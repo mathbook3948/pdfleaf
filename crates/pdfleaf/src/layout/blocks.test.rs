@@ -178,6 +178,29 @@ fn a_centered_title_over_three_narrowing_lines_stays_one_block() {
 }
 
 #[test]
+fn a_paragraph_indented_by_one_em_is_not_centered() {
+    let blocks = build(vec![
+        line(
+            "first line of the opening paragraph",
+            0.0,
+            300.0,
+            100.0,
+            10.0,
+        ),
+        line("its last line.", 0.0, 120.0, 88.0, 10.0),
+        line("Second paragraph starts here", 10.0, 300.0, 76.0, 10.0),
+        line("and ends.", 0.0, 80.0, 64.0, 10.0),
+    ]);
+    assert_eq!(
+        texts(&blocks),
+        vec![
+            vec!["first line of the opening paragraph", "its last line."],
+            vec!["Second paragraph starts here", "and ends."]
+        ]
+    );
+}
+
+#[test]
 fn a_short_line_followed_by_an_indented_line_of_unspaced_script_starts_a_new_paragraph() {
     let blocks = build(vec![
         line(

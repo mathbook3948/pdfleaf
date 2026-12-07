@@ -86,9 +86,10 @@ impl TextBlock {
     }
 
     fn is_centered_with(&self, line: &Line, size: f64) -> bool {
-        let center = |rect: Rect| (rect.x0 + rect.x1) / 2.0;
-        let flush_left = (line.rect.x0 - self.rect.x0).abs() <= SAME_EDGE * size;
-        !flush_left && (center(line.rect) - center(self.rect)).abs() <= SAME_CENTER * size
+        let left = line.rect.x0 - self.rect.x0;
+        let right = self.rect.x1 - line.rect.x1;
+        let apart = |margin: f64| margin.abs() > SAME_EDGE * size;
+        apart(left) && apart(right) && (left - right).abs() <= SAME_CENTER * size
     }
 
     fn push(&mut self, line: Line) {
