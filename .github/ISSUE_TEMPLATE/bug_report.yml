@@ -1,0 +1,47 @@
+name: Bug report
+description: pdfleaf extracts wrong text, fails, or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a security problem here. Follow the [security policy](https://github.com/mathbook3948/pdfleaf/security/policy) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The text you expected, and what pdfleaf returned instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Attach the PDF, or the smallest one that shows the problem, and name the page.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: pdfleaf version
+      description: The release, or the commit if you depend on the Git repository.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Wrong or missing characters
+        - Reading order
+        - Tables
+        - File fails to open
+        - Panic, hang, or memory
+        - Rust API
+        - Other
+  - type: textarea
+    id: output
+    attributes:
+      label: Error or panic output
+      render: text

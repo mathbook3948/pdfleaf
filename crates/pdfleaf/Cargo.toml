@@ -1,0 +1,17 @@
+[package]
+name = "pdfleaf"
+description = "Turn the pages of a PDF into Markdown, in reading order"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["pdf", "markdown", "text", "extract", "parser"]
+categories = ["parser-implementations", "text-processing"]
+include = ["src/**/*.rs", "!src/**/*.test.rs", "README.md", "LICENSE-APACHE", "LICENSE-MIT"]
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,23 @@
+# Check tiers
+
+Decides which checks run before a commit, before a push, and on a pull request.
+
+## Background
+
+The checks should catch a mistake as early as they can without slowing every commit.
+
+## Decisions
+
+- The `pre-commit` hook runs `mise run check-fast`, the format, guard, and license checks that finish in seconds.
+- The `commit-msg` hook checks that the subject is a Conventional Commit and that a `feat` or breaking commit updates the changelog.
+- The `pre-push` hook runs `mise run check`.
+- `mise run check` adds clippy with warnings denied, rustdoc with warnings denied, and every test.
+- Every pull request and every push to `main` runs `mise run check` on Linux, macOS, and Windows, packages the crate, and checks every commit subject.
+- Code carries no comments, and doc comments only on items with a visibility modifier, which `ast-grep` rules check.
+- Unit tests live in a sibling `<name>.test.rs` file, which an `ast-grep` rule checks.
+- Repository files use no en dashes, em dashes, middle dots, or CJK angle and corner brackets, except vendored skills and test PDFs.
+- Dependencies must be usable under MIT or Apache-2.0 and come from crates.io, which `cargo deny` checks.
+
+## Open
+
+None
