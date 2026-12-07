@@ -1,0 +1,88 @@
+use super::*;
+
+fn tokens(source: &str) -> Vec<Token> {
+    let mut lexer = Lexer::new(source.as_bytes(), 0);
+    std::iter::from_fn(|| lexer.next_token()).collect()
+}
+
+#[test]
+fn reads_numbers_in_every_spelling() {
+    assert_eq!(
+        tokens("12 -7 +3 4. -.5 0.25 --2"),
+        vec![
+            Token::Integer(12),
+            Token::Integer(-7),
+            Token::Integer(3),
+            Token::Real(4.0),
+            Token::Real(-0.5),
+            Token::Real(0.25),
+            Token::Integer(2),
+        ]
+    );
+}
+
+#[test]
+fn reads_an_integer_too_large_for_i64_as_a_real() {
+    assert_eq!(
+        tokens("99999999999999999999"),
+        vec![Token::Real(99999999999999999999.0)]
+    );
+}
+
+#[test]
+fn reads_literal_strings_with_escapes_and_nested_parentheses() {
+    assert_eq!(
+        tokens(
+            r"(a\(b\) (c) \101\n\
+d)"
+        ),
+        vec![Token::String(b"a(b) (c) A\nd".to_vec())]
+    );
+}
+
+#[test]
+fn reads_hex_strings_and_pads_an_odd_digit() {
+    assert_eq!(
+        tokens("<48 65 6c6C 6f7>"),
+        vec![Token::String(b"Hello\x70".to_vec())]
+    );
+}
+
+#[test]
+fn reads_names_with_hex_escapes() {
+    assert_eq!(
+        tokens("/A#20B /#41"),
+        vec![
+            Token::Name(Name(b"A B".to_vec())),
+            Token::Name(Name(b"A".to_vec()))
+        ]
+    );
+}
+
+#[test]
+fn reads_delimiters_keywords_and_skips_comments() {
+    assert_eq!(
+        tokens("<</K [true]>> % note\nobj{}"),
+        vec![
+            Token::DictStart,
+            Token::Name(Name(b"K".to_vec())),
+            Token::ArrayStart,
+            Token::Keyword(b"true".to_vec()),
+            Token::ArrayEnd,
+            Token::DictEnd,
+            Token::Keyword(b"obj".to_vec()),
+            Token::ProcStart,
+            Token::ProcEnd,
+        ]
+    );
+}
+
+#[test]
+fn ends_an_unterminated_string_at_the_end_of_input() {
+    assert_eq!(tokens("(abc"), vec![Token::String(b"abc".to_vec())]);
+}
+
+#[test]
+fn makes_progress_on_a_stray_closing_bracket() {
+    assert_eq!(tokens(")"), vec![Token::Keyword(b")".to_vec())]);
+}

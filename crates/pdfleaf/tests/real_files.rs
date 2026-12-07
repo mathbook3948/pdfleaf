@@ -1,0 +1,172 @@
+use std::path::PathBuf;
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(name)
+}
+
+#[test]
+fn a_report_keeps_its_headings_lists_and_reading_order() {
+    let document = pdfleaf::Document::open(fixture("report.pdf")).unwrap();
+    assert_eq!(document.page_count(), 2);
+    let markdown = document.page(0).unwrap().markdown();
+    assert!(markdown.starts_with("# Quarterly Report\n"), "{markdown}");
+    assert!(markdown.contains("## Findings\n"), "{markdown}");
+    assert!(
+        markdown.contains("- The first finding, written plainly.\n"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("\n1. Open the file.\n2. Read the pages."),
+        "{markdown}"
+    );
+    assert!(
+        document
+            .page(1)
+            .unwrap()
+            .markdown()
+            .contains("Page two starts here"),
+        "second page"
+    );
+}
+
+#[test]
+fn two_columns_read_down_each_column() {
+    let document = pdfleaf::Document::open(fixture("two-columns.pdf")).unwrap();
+    let text = document.page(0).unwrap().text();
+    let left = text.find("Left column first paragraph").unwrap();
+    let left_last = text.find("Left column last paragraph").unwrap();
+    let right = text.find("Right column first paragraph").unwrap();
+    assert!(left < left_last && left_last < right, "{text}");
+}
+
+#[test]
+fn a_whole_document_is_one_markdown_string_with_page_markers() {
+    let document = pdfleaf::Document::open(fixture("report.pdf")).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    assert!(markdown.starts_with("<!-- page 1 -->\n"), "{markdown}");
+    assert!(markdown.contains("\n<!-- page 2 -->\n"), "{markdown}");
+}
+
+#[test]
+fn every_heading_of_the_report_is_marked_up() {
+    let document = pdfleaf::Document::open(fixture("report.pdf")).unwrap();
+    let markdown = document.page(0).unwrap().markdown();
+    assert!(markdown.contains("Numbered steps"), "{markdown}");
+    let heading = markdown
+        .lines()
+        .find(|line| line.contains("Numbered steps"))
+        .unwrap();
+    assert!(heading.starts_with('#'), "{markdown}");
+}
+
+#[test]
+fn wrapped_bullets_and_numbers_keep_their_markers() {
+    let document = pdfleaf::Document::open(fixture("bullet-and-numbered-lists.pdf")).unwrap();
+    let markdown = document.page(0).unwrap().markdown();
+    assert!(
+        markdown.contains("- Bullet one. This item is deliberately long"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("\n- Bullet two."), "{markdown}");
+    assert!(markdown.contains("\n1. Numbered one."), "{markdown}");
+    assert!(markdown.contains("\n2. Numbered two."), "{markdown}");
+    assert!(markdown.contains("for the test."), "{markdown}");
+}
+
+#[test]
+fn table_cells_come_out_in_row_order() {
+    let document = pdfleaf::Document::open(fixture("two-row-table.pdf")).unwrap();
+    let markdown = document.page(0).unwrap().markdown();
+    let mut at = 0;
+    for cell in ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"] {
+        let found = markdown[at..]
+            .find(cell)
+            .unwrap_or_else(|| panic!("{cell} missing or out of order in {markdown}"));
+        at += found + cell.len();
+    }
+}
+
+#[test]
+fn a_landscape_page_keeps_its_text() {
+    let document = pdfleaf::Document::open(fixture("landscape-page.pdf")).unwrap();
+    let markdown = document.page(0).unwrap().markdown();
+    assert!(markdown.contains("Landscape"), "{markdown}");
+    assert!(
+        markdown.contains("plenty of text on a wide line to check the geometry handling."),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_page_with_rotate_keeps_its_text() {
+    let document = pdfleaf::Document::open(fixture("rotated-90-page.pdf")).unwrap();
+    let markdown = document.page(0).unwrap().markdown();
+    assert!(markdown.contains("Bold Heading Here"), "{markdown}");
+    assert!(
+        markdown.contains("Body text follows the heading"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_page_range_returns_exactly_those_pages() {
+    let document = pdfleaf::Document::open(fixture("five-pages.pdf")).unwrap();
+    assert_eq!(document.page_count(), 5);
+    let markdown = document.markdown(1..3).unwrap();
+    assert!(markdown.starts_with("<!-- page 2 -->\n"), "{markdown}");
+    assert!(markdown.contains("\n<!-- page 3 -->\n"), "{markdown}");
+    assert!(markdown.contains("Chapter 2"), "{markdown}");
+    assert!(markdown.contains("Chapter 3"), "{markdown}");
+    for absent in [
+        "<!-- page 1 -->",
+        "<!-- page 4 -->",
+        "Chapter 1",
+        "Chapter 4",
+    ] {
+        assert!(!markdown.contains(absent), "{absent} in {markdown}");
+    }
+    assert_eq!(markdown.matches("<!-- page").count(), 2);
+}
+
+#[test]
+fn a_page_past_the_end_is_out_of_range() {
+    let document = pdfleaf::Document::open(fixture("five-pages.pdf")).unwrap();
+    let error = document.page(99).unwrap_err();
+    assert_eq!(error.kind(), pdfleaf::ErrorKind::PageOutOfRange);
+    assert!(document.page(4).is_ok());
+    assert_eq!(
+        document.page(5).unwrap_err().kind(),
+        pdfleaf::ErrorKind::PageOutOfRange
+    );
+}
+
+#[test]
+fn korean_accents_and_ligature_words_come_back_exactly() {
+    let document = pdfleaf::Document::open(fixture("korean-accents-ligatures.pdf")).unwrap();
+    let text = document.page(0).unwrap().text();
+    for expected in [
+        "한국어 문장입니다. 안녕하세요.",
+        "Café naïve résumé Zürich",
+        "efficient",
+        "fjord",
+        "office",
+        "fluffy waffle",
+    ] {
+        assert!(text.contains(expected), "{expected} missing from {text}");
+    }
+}
+
+#[test]
+fn a_bold_heading_is_marked_up_and_the_body_is_not() {
+    let document = pdfleaf::Document::open(fixture("bold-heading-and-body.pdf")).unwrap();
+    let markdown = document.page(0).unwrap().markdown();
+    assert!(markdown.starts_with("# Bold Heading Here\n"), "{markdown}");
+    let body = markdown
+        .lines()
+        .find(|line| line.contains("Body text follows"))
+        .unwrap();
+    assert!(!body.starts_with('#'), "{markdown}");
+}

@@ -1,0 +1,294 @@
+use crate::syntax::object::Name;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Token {
+    Integer(i64),
+    Real(f64),
+    String(Vec<u8>),
+    Name(Name),
+    Keyword(Vec<u8>),
+    ArrayStart,
+    ArrayEnd,
+    DictStart,
+    DictEnd,
+    ProcStart,
+    ProcEnd,
+}
+
+impl Token {
+    pub(crate) fn is_keyword(&self, keyword: &str) -> bool {
+        matches!(self, Token::Keyword(bytes) if bytes == keyword.as_bytes())
+    }
+}
+
+pub(crate) fn is_whitespace(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | 0x0C | 0x00)
+}
+
+pub(crate) fn is_delimiter(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
+    )
+}
+
+fn is_regular(byte: u8) -> bool {
+    !is_whitespace(byte) && !is_delimiter(byte)
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Lexer<'a> {
+    bytes: &'a [u8],
+    position: usize,
+}
+
+impl<'a> Lexer<'a> {
+    pub(crate) fn new(bytes: &'a [u8], position: usize) -> Self {
+        Self {
+            bytes,
+            position: position.min(bytes.len()),
+        }
+    }
+
+    pub(crate) fn bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+
+    pub(crate) fn position(&self) -> usize {
+        self.position
+    }
+
+    pub(crate) fn set_position(&mut self, position: usize) {
+        self.position = position.min(self.bytes.len());
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.position).copied()
+    }
+
+    pub(crate) fn skip_whitespace_and_comments(&mut self) {
+        while let Some(byte) = self.peek() {
+            if is_whitespace(byte) {
+                self.position += 1;
+            } else if byte == b'%' {
+                while let Some(byte) = self.peek() {
+                    if byte == b'\r' || byte == b'\n' {
+                        break;
+                    }
+                    self.position += 1;
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn next_token(&mut self) -> Option<Token> {
+        self.skip_whitespace_and_comments();
+        let byte = self.peek()?;
+        self.position += 1;
+        let token = match byte {
+            b'[' => Token::ArrayStart,
+            b']' => Token::ArrayEnd,
+            b'{' => Token::ProcStart,
+            b'}' => Token::ProcEnd,
+            b'(' => Token::String(self.literal_string()),
+            b'/' => Token::Name(self.name()),
+            b'<' if self.peek() == Some(b'<') => {
+                self.position += 1;
+                Token::DictStart
+            }
+            b'<' => Token::String(self.hex_string()),
+            b'>' if self.peek() == Some(b'>') => {
+                self.position += 1;
+                Token::DictEnd
+            }
+            b'+' | b'-' | b'.' | b'0'..=b'9' => {
+                self.position -= 1;
+                self.number()
+            }
+            _ => {
+                self.position -= 1;
+                Token::Keyword(self.regular_run().to_vec())
+            }
+        };
+        Some(token)
+    }
+
+    pub(crate) fn peek_token(&mut self) -> Option<Token> {
+        let start = self.position;
+        let token = self.next_token();
+        self.position = start;
+        token
+    }
+
+    fn regular_run(&mut self) -> &'a [u8] {
+        let start = self.position;
+        while self.peek().is_some_and(is_regular) {
+            self.position += 1;
+        }
+        if self.position == start {
+            self.position += 1;
+        }
+        &self.bytes[start..self.position]
+    }
+
+    fn number(&mut self) -> Token {
+        let run = self.regular_run();
+        let mut negative = false;
+        let mut rest = run;
+        while let Some((&first, tail)) = rest.split_first() {
+            match first {
+                b'-' => negative = !negative,
+                b'+' => {}
+                _ => break,
+            }
+            rest = tail;
+        }
+        let mut seen_point = false;
+        let length = rest
+            .iter()
+            .take_while(|byte| match byte {
+                b'0'..=b'9' => true,
+                b'.' if !seen_point => {
+                    seen_point = true;
+                    true
+                }
+                _ => false,
+            })
+            .count();
+        let mut number = String::from(if negative { "-" } else { "" });
+        number.extend(rest[..length].iter().map(|byte| char::from(*byte)));
+        if !number.bytes().any(|byte| byte.is_ascii_digit()) {
+            return Token::Integer(0);
+        }
+        if !seen_point && let Ok(integer) = number.parse::<i64>() {
+            return Token::Integer(integer);
+        }
+        if number.ends_with('.') {
+            number.push('0');
+        }
+        Token::Real(number.parse().unwrap_or(0.0))
+    }
+
+    fn name(&mut self) -> Name {
+        let mut name = Vec::new();
+        while let Some(byte) = self.peek().filter(|byte| is_regular(*byte)) {
+            self.position += 1;
+            if byte == b'#' {
+                let high = self.peek().and_then(hex_value);
+                let low = self
+                    .bytes
+                    .get(self.position + 1)
+                    .copied()
+                    .and_then(hex_value);
+                if let (Some(high), Some(low)) = (high, low) {
+                    name.push(high << 4 | low);
+                    self.position += 2;
+                    continue;
+                }
+            }
+            name.push(byte);
+        }
+        Name(name)
+    }
+
+    fn hex_string(&mut self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut high: Option<u8> = None;
+        while let Some(byte) = self.peek() {
+            self.position += 1;
+            if byte == b'>' {
+                break;
+            }
+            let Some(value) = hex_value(byte) else {
+                continue;
+            };
+            match high.take() {
+                Some(first) => bytes.push(first << 4 | value),
+                None => high = Some(value),
+            }
+        }
+        if let Some(first) = high {
+            bytes.push(first << 4);
+        }
+        bytes
+    }
+
+    fn literal_string(&mut self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut depth = 1usize;
+        while let Some(byte) = self.peek() {
+            self.position += 1;
+            match byte {
+                b'(' => {
+                    depth += 1;
+                    bytes.push(byte);
+                }
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                    bytes.push(byte);
+                }
+                b'\\' => self.escape(&mut bytes),
+                b'\r' => {
+                    if self.peek() == Some(b'\n') {
+                        self.position += 1;
+                    }
+                    bytes.push(b'\n');
+                }
+                _ => bytes.push(byte),
+            }
+        }
+        bytes
+    }
+
+    fn escape(&mut self, bytes: &mut Vec<u8>) {
+        let Some(byte) = self.peek() else {
+            return;
+        };
+        self.position += 1;
+        match byte {
+            b'n' => bytes.push(b'\n'),
+            b'r' => bytes.push(b'\r'),
+            b't' => bytes.push(b'\t'),
+            b'b' => bytes.push(0x08),
+            b'f' => bytes.push(0x0C),
+            b'\r' => {
+                if self.peek() == Some(b'\n') {
+                    self.position += 1;
+                }
+            }
+            b'\n' => {}
+            b'0'..=b'7' => {
+                let mut value = u32::from(byte - b'0');
+                for _ in 0..2 {
+                    match self.peek() {
+                        Some(digit @ b'0'..=b'7') => {
+                            self.position += 1;
+                            value = value * 8 + u32::from(digit - b'0');
+                        }
+                        _ => break,
+                    }
+                }
+                bytes.push((value & 0xFF) as u8);
+            }
+            _ => bytes.push(byte),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "lexer.test.rs"]
+mod tests;

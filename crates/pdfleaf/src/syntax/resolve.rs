@@ -1,0 +1,24 @@
+use std::sync::Arc;
+
+use crate::error::Result;
+use crate::syntax::object::Object;
+use crate::syntax::object::Stream;
+
+/// What the layers above the object store need from it.
+pub(crate) trait Resolve {
+    /// The object a reference names, followed until it is not a reference, or the object
+    /// itself when it is direct. A reference to a missing or free object resolves to `Null`.
+    fn resolve(&self, object: &Object) -> Result<Object>;
+
+    /// The decoded data of a stream, with every filter applied.
+    fn decode(&self, stream: &Stream) -> Result<Vec<u8>>;
+
+    /// The decoded data of the stream `object` names, shared and kept while it is worth
+    /// keeping, so a form drawn many times on one page decodes once.
+    fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {
+        match self.resolve(object)? {
+            Object::Stream(stream) => self.decode(&stream).map(Arc::from),
+            _ => Ok(Arc::from(Vec::new())),
+        }
+    }
+}

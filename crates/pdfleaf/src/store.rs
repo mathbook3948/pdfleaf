@@ -1,0 +1,362 @@
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::PoisonError;
+
+use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::error::Result;
+use crate::filter;
+use crate::syntax::lexer::Lexer;
+use crate::syntax::object::Dictionary;
+use crate::syntax::object::ObjRef;
+use crate::syntax::object::Object;
+use crate::syntax::object::Stream;
+use crate::syntax::parser::object_stream_offsets;
+use crate::syntax::parser::parse_indirect_object;
+use crate::syntax::parser::parse_object;
+use crate::syntax::resolve::Resolve;
+use crate::xref::Entry;
+use crate::xref::Xref;
+
+/// The most bytes any one stream may decode to.
+pub(crate) const MAX_DECODED_STREAM: usize = 128 << 20;
+
+/// The most bytes one page may decode in all, counting a stream once while it stays cached.
+pub(crate) const MAX_PAGE_DECODE: usize = 512 << 20;
+
+const MAX_CACHED_DECODED: usize = 64 << 20;
+
+const MAX_REFERENCE_CHAIN: usize = 32;
+const HEADER_WINDOW: usize = 1024;
+
+#[derive(Debug, Default)]
+struct DecodedStreams {
+    held: HashMap<u32, (Arc<[u8]>, u64)>,
+    bytes: usize,
+    uses: u64,
+}
+
+impl DecodedStreams {
+    fn take(&mut self, number: u32) -> Option<Arc<[u8]>> {
+        self.uses += 1;
+        let uses = self.uses;
+        let (data, last_used) = self.held.get_mut(&number)?;
+        *last_used = uses;
+        Some(Arc::clone(data))
+    }
+
+    fn keep(&mut self, number: u32, data: &Arc<[u8]>) {
+        if data.len() > MAX_CACHED_DECODED {
+            return;
+        }
+        self.uses += 1;
+        if let Some((old, _)) = self.held.insert(number, (Arc::clone(data), self.uses)) {
+            self.bytes -= old.len();
+        }
+        self.bytes += data.len();
+        while self.bytes > MAX_CACHED_DECODED {
+            let Some(oldest) = self
+                .held
+                .iter()
+                .min_by_key(|(_, (_, last_used))| *last_used)
+                .map(|(number, _)| *number)
+            else {
+                break;
+            };
+            if let Some((dropped, _)) = self.held.remove(&oldest) {
+                self.bytes -= dropped.len();
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ObjectStream {
+    data: Vec<u8>,
+    offsets: Vec<(u32, usize)>,
+}
+
+/// The objects of one file, loaded on demand and cached.
+#[derive(Debug)]
+pub(crate) struct Store {
+    bytes: Arc<[u8]>,
+    xref: Xref,
+    cache: Mutex<HashMap<u32, Object>>,
+    streams: Mutex<HashMap<u32, Arc<ObjectStream>>>,
+    decoded: Mutex<DecodedStreams>,
+    rebuilt: OnceLock<Option<Xref>>,
+}
+
+impl Store {
+    /// Checks the header, reads the cross-reference index, and refuses encrypted files.
+    pub(crate) fn open(bytes: Arc<[u8]>) -> Result<Store> {
+        let window = bytes.get(..HEADER_WINDOW).unwrap_or(&bytes);
+        if !window.windows(5).any(|candidate| candidate == b"%PDF-") {
+            return Err(Error::new(
+                ErrorKind::NotPdf,
+                "the file has no %PDF- header",
+            ));
+        }
+        let xref = Xref::read(&bytes)?;
+        if xref.trailer().get("Encrypt").is_some() {
+            return Err(Error::new(
+                ErrorKind::Encrypted,
+                "encrypted files are not supported yet",
+            ));
+        }
+        Ok(Store {
+            bytes,
+            xref,
+            cache: Mutex::new(HashMap::new()),
+            streams: Mutex::new(HashMap::new()),
+            decoded: Mutex::new(DecodedStreams::default()),
+            rebuilt: OnceLock::new(),
+        })
+    }
+
+    /// A reader for one page, with a decoding budget of its own that no other reader shares.
+    pub(crate) fn page_reader(&self) -> PageReader<'_> {
+        self.reader_with_budget(MAX_PAGE_DECODE)
+    }
+
+    fn reader_with_budget(&self, budget: usize) -> PageReader<'_> {
+        PageReader {
+            store: self,
+            remaining: Cell::new(budget),
+        }
+    }
+
+    fn held(&self, number: u32) -> Option<Arc<[u8]>> {
+        self.decoded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take(number)
+    }
+
+    fn hold(&self, number: u32, data: &Arc<[u8]>) {
+        self.decoded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keep(number, data);
+    }
+
+    /// The merged trailer dictionary.
+    pub(crate) fn trailer(&self) -> &Dictionary {
+        self.xref.trailer()
+    }
+
+    /// The object a reference names, exactly as stored, or `Null` for a free or missing one.
+    pub(crate) fn object(&self, reference: ObjRef) -> Result<Object> {
+        let number = reference.number;
+        let cached = self
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&number)
+            .cloned();
+        if let Some(object) = cached {
+            return Ok(object);
+        }
+        let object = self.load(number)?;
+        self.cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(number, object.clone());
+        Ok(object)
+    }
+
+    fn load(&self, number: u32) -> Result<Object> {
+        let error = match self.load_with(&self.xref, number) {
+            Ok(object) => return Ok(object),
+            Err(error) => error,
+        };
+        if self.xref.is_scanned() {
+            return Err(error);
+        }
+        let rebuilt = self
+            .rebuilt
+            .get_or_init(|| Xref::rebuild(&self.bytes).ok())
+            .as_ref();
+        match rebuilt.map(|xref| self.load_with(xref, number)) {
+            Some(Ok(object)) => Ok(object),
+            _ => Err(error),
+        }
+    }
+
+    fn load_with(&self, xref: &Xref, number: u32) -> Result<Object> {
+        match xref.entry(number) {
+            None | Some(Entry::Free) => Ok(Object::Null),
+            Some(Entry::InFile { offset, .. }) => self.parse_at(number, offset),
+            Some(Entry::InStream { stream, index }) => {
+                self.load_member(xref, number, stream, index)
+            }
+        }
+    }
+
+    fn parse_at(&self, number: u32, offset: usize) -> Result<Object> {
+        let mut length_of = |reference: ObjRef| self.length_of(reference);
+        let (header, object) = parse_indirect_object(&self.bytes, offset, &mut length_of)?;
+        if header.number != number {
+            return Err(Error::damaged("object header does not match its entry"));
+        }
+        Ok(object)
+    }
+
+    fn length_of(&self, reference: ObjRef) -> Option<usize> {
+        let Some(Entry::InFile { offset, .. }) = self.xref.entry(reference.number) else {
+            return None;
+        };
+        let (header, object) = parse_indirect_object(&self.bytes, offset, &mut |_| None).ok()?;
+        if header.number != reference.number {
+            return None;
+        }
+        match object {
+            Object::Integer(length) => usize::try_from(length).ok(),
+            _ => None,
+        }
+    }
+
+    fn load_member(&self, xref: &Xref, number: u32, stream: u32, index: usize) -> Result<Object> {
+        let container = self.object_stream(xref, stream)?;
+        let position = container
+            .offsets
+            .get(index)
+            .filter(|(member, _)| *member == number)
+            .map(|(_, position)| *position)
+            .ok_or_else(|| Error::damaged("object is not at its place in the object stream"))?;
+        parse_object(&mut Lexer::new(&container.data, position))
+    }
+
+    fn object_stream(&self, xref: &Xref, number: u32) -> Result<Arc<ObjectStream>> {
+        let cached = self
+            .streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&number)
+            .cloned();
+        if let Some(found) = cached {
+            return Ok(found);
+        }
+        let Some(Entry::InFile { offset, .. }) = xref.entry(number) else {
+            return Err(Error::damaged("object stream is not a plain object"));
+        };
+        let Object::Stream(stream) = self.parse_at(number, offset)? else {
+            return Err(Error::damaged("object stream is not a stream"));
+        };
+        let count = integer_entry(&stream.dict, "N")?;
+        let first = integer_entry(&stream.dict, "First")?;
+        let data = filter::decode(&stream.raw, &stream.dict, MAX_DECODED_STREAM)?;
+        let offsets = object_stream_offsets(&data, count, first)?;
+        let container = Arc::new(ObjectStream { data, offsets });
+        self.streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(number, container.clone());
+        Ok(container)
+    }
+
+    fn resolve_each(&self, value: &Object) -> Result<Object> {
+        match self.resolve(value)? {
+            Object::Array(items) => items
+                .iter()
+                .map(|item| self.resolve(item))
+                .collect::<Result<Vec<_>>>()
+                .map(Object::Array),
+            other => Ok(other),
+        }
+    }
+}
+
+fn integer_entry(dict: &Dictionary, key: &str) -> Result<usize> {
+    dict.get(key)
+        .and_then(Object::as_integer)
+        .and_then(|value| usize::try_from(value).ok())
+        .ok_or_else(|| Error::damaged(format!("object stream has no usable /{key}")))
+}
+
+impl Resolve for Store {
+    fn resolve(&self, object: &Object) -> Result<Object> {
+        let mut current = object.clone();
+        for _ in 0..MAX_REFERENCE_CHAIN {
+            let Object::Reference(reference) = current else {
+                return Ok(current);
+            };
+            current = self.object(reference)?;
+        }
+        match current {
+            Object::Reference(_) => Err(Error::damaged("reference chain is too long or loops")),
+            direct => Ok(direct),
+        }
+    }
+
+    fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
+        let mut dict = Dictionary::new();
+        for (key, value) in stream.dict.iter() {
+            let value = if key.is("Filter") || key.is("DecodeParms") {
+                self.resolve_each(value)?
+            } else {
+                value.clone()
+            };
+            dict.insert(key.clone(), value);
+        }
+        filter::decode(&stream.raw, &dict, MAX_DECODED_STREAM)
+    }
+}
+
+/// Reads the objects of one page, spending that page's decoding budget.
+///
+/// A stream that is still cached from an earlier read costs nothing, so a form drawn many
+/// times is paid for once.
+#[derive(Debug)]
+pub(crate) struct PageReader<'a> {
+    store: &'a Store,
+    remaining: Cell<usize>,
+}
+
+impl PageReader<'_> {
+    fn spend(&self, bytes: usize) -> Result<()> {
+        let remaining =
+            self.remaining.get().checked_sub(bytes).ok_or_else(|| {
+                Error::limit("the page decodes more stream data than pdfleaf allows")
+            })?;
+        self.remaining.set(remaining);
+        Ok(())
+    }
+}
+
+impl Resolve for PageReader<'_> {
+    fn resolve(&self, object: &Object) -> Result<Object> {
+        self.store.resolve(object)
+    }
+
+    fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
+        let data = self.store.decode(stream)?;
+        self.spend(data.len())?;
+        Ok(data)
+    }
+
+    fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {
+        let Some(reference) = object.as_reference() else {
+            return match self.resolve(object)? {
+                Object::Stream(stream) => self.decode(&stream).map(Arc::from),
+                _ => Ok(Arc::from(Vec::new())),
+            };
+        };
+        if let Some(held) = self.store.held(reference.number) {
+            return Ok(held);
+        }
+        let Object::Stream(stream) = self.resolve(object)? else {
+            return Ok(Arc::from(Vec::new()));
+        };
+        let data: Arc<[u8]> = Arc::from(self.decode(&stream)?);
+        self.store.hold(reference.number, &data);
+        Ok(data)
+    }
+}
+
+#[cfg(test)]
+#[path = "store.test.rs"]
+mod tests;
