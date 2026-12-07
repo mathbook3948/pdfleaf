@@ -7,6 +7,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Added
 
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
+- Page numbers are left out of Markdown, and `Document::markdown` also leaves out running headers and footers that repeat across the pages it reads, while `Page::text` and `Page::lines` keep every line.
 
 ## 0.0.1
 

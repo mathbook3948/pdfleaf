@@ -174,6 +174,19 @@ fn a_page_range_returns_exactly_those_pages() {
 }
 
 #[test]
+fn a_chapter_heading_at_the_top_of_every_page_is_not_a_running_header() {
+    let document = pdfleaf::Document::open(fixture("five-pages.pdf")).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    for number in 1..=5 {
+        let heading = format!("# Chapter {number}\n");
+        assert!(
+            markdown.contains(&heading),
+            "{heading} missing in {markdown}"
+        );
+    }
+}
+
+#[test]
 fn a_page_past_the_end_is_out_of_range() {
     let document = pdfleaf::Document::open(fixture("five-pages.pdf")).unwrap();
     let error = document.page(99).unwrap_err();
@@ -211,4 +224,65 @@ fn a_bold_heading_is_marked_up_and_the_body_is_not() {
         .find(|line| line.contains("Body text follows"))
         .unwrap();
     assert!(!body.starts_with('#'), "{markdown}");
+}
+
+const BODY_PARAGRAPHS: usize = 40;
+
+fn numbered_paragraph_positions(text: &str) -> Vec<usize> {
+    (1..=BODY_PARAGRAPHS)
+        .map(|number| {
+            text.find(&format!("Paragraph {number}. "))
+                .unwrap_or_else(|| panic!("paragraph {number} is missing: {text}"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_document_leaves_out_its_running_header_and_page_numbers() {
+    let document = pdfleaf::Document::open(fixture("running-header-and-page-numbers.pdf")).unwrap();
+    assert_eq!(document.page_count(), 4);
+    let markdown = document.markdown(..).unwrap();
+    assert!(!markdown.contains("Quarterly Report"), "{markdown}");
+    let bare_numbers = markdown
+        .lines()
+        .filter(|line| line.trim().parse::<usize>().is_ok())
+        .count();
+    assert_eq!(bare_numbers, 0, "{markdown}");
+    let positions = numbered_paragraph_positions(&markdown);
+    assert!(
+        positions.windows(2).all(|pair| pair[0] < pair[1]),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_paragraph_across_a_page_break_is_not_interrupted_by_furniture() {
+    let document = pdfleaf::Document::open(fixture("running-header-and-page-numbers.pdf")).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    let marker = markdown.find("<!-- page 2 -->\n\n").unwrap();
+    let before = markdown[..marker].trim_end();
+    let after = markdown[marker + "<!-- page 2 -->\n\n".len()..].trim_start();
+    assert!(before.ends_with("The quick survey"), "{before}");
+    assert!(after.starts_with("of the quarter shows"), "{after}");
+}
+
+#[test]
+fn a_page_alone_drops_its_number_but_keeps_its_header() {
+    let document = pdfleaf::Document::open(fixture("running-header-and-page-numbers.pdf")).unwrap();
+    let page = document.page(1).unwrap();
+    let markdown = page.markdown();
+    assert!(markdown.starts_with("Quarterly Report\n"), "{markdown}");
+    assert!(!markdown.trim_end().ends_with('2'), "{markdown}");
+    let text = page.text();
+    assert!(text.starts_with("Quarterly Report\n"), "{text}");
+    assert!(text.trim_end().ends_with("\n\n2"), "{text}");
+    let mut lines = page.lines();
+    assert_eq!(
+        lines.next().map(|line| line.text().to_string()).as_deref(),
+        Some("Quarterly Report")
+    );
+    assert_eq!(
+        lines.last().map(|line| line.text().to_string()).as_deref(),
+        Some("2")
+    );
 }

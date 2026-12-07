@@ -1,5 +1,10 @@
 use crate::layout::Block;
+use std::collections::HashSet;
+
+use crate::furniture;
+use crate::furniture::Candidate;
 use crate::layout::Line;
+use crate::layout::Rect;
 use crate::layout::Table;
 use crate::markdown;
 
@@ -69,11 +74,34 @@ impl TextLine<'_> {
 pub struct Page {
     index: usize,
     blocks: Vec<Block>,
+    displayed: Rect,
 }
 
 impl Page {
-    pub(crate) fn new(index: usize, blocks: Vec<Block>) -> Page {
-        Page { index, blocks }
+    pub(crate) fn new(index: usize, blocks: Vec<Block>, displayed: Rect) -> Page {
+        Page {
+            index,
+            blocks,
+            displayed,
+        }
+    }
+
+    pub(crate) fn furniture_candidates(&self) -> Vec<Candidate> {
+        furniture::candidates(&self.blocks, self.displayed)
+    }
+
+    pub(crate) fn markdown_without(&self, dropped: &HashSet<usize>) -> String {
+        if dropped.is_empty() {
+            return markdown::render(&self.blocks);
+        }
+        let kept: Vec<Block> = self
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !dropped.contains(index))
+            .map(|(_, block)| block.clone())
+            .collect();
+        markdown::render(&kept)
     }
 
     /// The index of the page, counted from 0.
@@ -81,9 +109,14 @@ impl Page {
         self.index
     }
 
-    /// The page as Markdown: headings, paragraphs, lists, and tables in reading order.
+    /// The page as Markdown: headings, paragraphs, lists, and tables in reading order, without
+    /// its page number.
+    ///
+    /// One page cannot show what repeats, so running headers and footers stay here; use
+    /// [`Document::markdown`](crate::Document::markdown) to drop them.
     pub fn markdown(&self) -> String {
-        markdown::render(&self.blocks)
+        let candidates = self.furniture_candidates();
+        self.markdown_without(&furniture::page_numbers(&candidates))
     }
 
     /// The plain text of the page in reading order, one blank line between blocks, a table one

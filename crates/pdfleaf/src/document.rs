@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::error::Result;
+use crate::furniture;
 use crate::layout;
 use crate::page::Page;
 use crate::store::PageReader;
@@ -149,24 +150,40 @@ impl Document {
             Bound::Unbounded => self.page_count,
         }
         .min(self.page_count);
-        let mut sections = Vec::new();
         let mut first_error = None;
-        let mut read_any = false;
+        let mut pages = Vec::new();
         for index in start..end {
-            let body = match self.page(index) {
-                Ok(page) => {
-                    read_any = true;
-                    page.markdown()
-                }
+            match self.page(index) {
+                Ok(page) => pages.push((index, Some(page))),
                 Err(error) => {
                     first_error.get_or_insert(error);
-                    String::new()
+                    pages.push((index, None));
                 }
+            }
+        }
+        let candidates: Vec<Vec<furniture::Candidate>> = pages
+            .iter()
+            .filter_map(|(_, page)| page.as_ref())
+            .map(Page::furniture_candidates)
+            .collect();
+        let mut running = furniture::running(&candidates).into_iter();
+        let mut candidates = candidates.into_iter();
+        let mut sections = Vec::with_capacity(pages.len());
+        for (index, page) in &pages {
+            let body = match page {
+                Some(page) => {
+                    let mut dropped = running.next().unwrap_or_default();
+                    dropped.extend(furniture::page_numbers(
+                        &candidates.next().unwrap_or_default(),
+                    ));
+                    page.markdown_without(&dropped)
+                }
+                None => String::new(),
             };
-            sections.push(page_section(index, &body));
+            sections.push(page_section(*index, &body));
         }
         match first_error {
-            Some(error) if !read_any => Err(error),
+            Some(error) if pages.iter().all(|(_, page)| page.is_none()) => Err(error),
             _ => Ok(sections.join("\n")),
         }
     }
@@ -296,7 +313,8 @@ impl Document {
         let contents = contents(&reader, node.dict.get("Contents"))?;
         let content = extract_page(&reader, &contents, &resources, &geometry)?;
         let blocks = layout::lay_out(content.chars, &content.rulings);
-        Ok(Page::new(index, blocks))
+        let displayed = furniture::displayed_box(crop_box, rotate);
+        Ok(Page::new(index, blocks, displayed))
     }
 
     fn rectangle(&self, value: Option<&Object>) -> Option<[f64; 4]> {

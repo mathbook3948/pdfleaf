@@ -4,7 +4,8 @@ use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::join_lines;
 
-const HEADING_RATIO: f64 = 1.1;
+/// How much larger than the body size a block must be to read as a heading.
+pub(crate) const HEADING_RATIO: f64 = 1.1;
 const MAX_HEADING_LEVEL: usize = 6;
 const MAX_HEADING_LINES: usize = 3;
 const MAX_HEADING_CHARS: usize = 200;
@@ -61,7 +62,8 @@ pub(crate) fn render(blocks: &[Block]) -> String {
     out
 }
 
-fn body_size(blocks: &[Block]) -> f64 {
+/// The size that covers the most characters of a page, table text included.
+pub(crate) fn body_size(blocks: &[Block]) -> f64 {
     let mut weights: Vec<(f64, usize)> = Vec::new();
     for line in blocks.iter().flat_map(Block::lines) {
         let size = (line.size * 2.0).round() / 2.0;
