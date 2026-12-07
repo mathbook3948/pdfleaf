@@ -1,0 +1,17 @@
+[package]
+name = "pdfleaf"
+description = "Extract the text of a PDF one page at a time, in reading order"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["pdf", "text", "extract", "parser"]
+categories = ["parser-implementations", "text-processing"]
+include = ["src/**/*.rs", "!src/**/*.test.rs", "README.md", "LICENSE-APACHE", "LICENSE-MIT"]
+
+[dependencies]
+
+[lints]
+workspace = true
