@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::error::Result;
+use crate::furniture;
 use crate::layout;
 use crate::page::Page;
 use crate::store::PageReader;
@@ -57,7 +58,7 @@ struct PageNode {
 /// A PDF file opened for reading.
 ///
 /// Opening reads the cross-reference index and the document catalog. Each call to
-/// [`Document::page`] reads only the objects that page needs.
+/// [`Document::markdown`] reads only the objects the pages in its range need.
 pub struct Document {
     store: Store,
     root_pages: Object,
@@ -111,8 +112,7 @@ impl Document {
         self.page_count
     }
 
-    /// Reads the page at `index`, counted from 0, and lays out its text.
-    pub fn page(&self, index: usize) -> Result<Page> {
+    pub(crate) fn page(&self, index: usize) -> Result<Page> {
         if index >= self.page_count {
             return Err(Error::new(
                 ErrorKind::PageOutOfRange,
@@ -129,14 +129,16 @@ impl Document {
                     Error::damaged(format!("page {index} is missing from the tree"))
                 })?,
             };
-        self.read_page(index, &node)
+        self.read_page(&node)
     }
 
-    /// Lays out the pages in `range` as one Markdown document, each page after a
-    /// `<!-- page N -->` marker that counts pages from 1.
+    /// Lays out the pages in `range`, counted from 0, as one Markdown document, each page after
+    /// a `<!-- page N -->` marker that counts pages from 1.
     ///
-    /// A page that cannot be read appears as its marker alone; the first error is returned
-    /// only when no page in the range could be read.
+    /// Page numbers and running headers and footers that repeat across the range are left out.
+    /// A page that cannot be read appears as its marker alone, and the first error is returned
+    /// only when no page in the range could be read. A bound that names a page past the end
+    /// gives [`ErrorKind::PageOutOfRange`], and an unbounded end means the last page.
     pub fn markdown(&self, range: impl RangeBounds<usize>) -> Result<String> {
         let start = match range.start_bound() {
             Bound::Included(start) => *start,
@@ -147,26 +149,48 @@ impl Document {
             Bound::Included(end) => end.saturating_add(1),
             Bound::Excluded(end) => *end,
             Bound::Unbounded => self.page_count,
+        };
+        if start > self.page_count || end > self.page_count {
+            return Err(Error::new(
+                ErrorKind::PageOutOfRange,
+                format!(
+                    "pages {start} up to {end} reach past the last page, {}",
+                    self.page_count.saturating_sub(1)
+                ),
+            ));
         }
-        .min(self.page_count);
-        let mut sections = Vec::new();
         let mut first_error = None;
-        let mut read_any = false;
+        let mut pages = Vec::new();
         for index in start..end {
-            let body = match self.page(index) {
-                Ok(page) => {
-                    read_any = true;
-                    page.markdown()
-                }
+            match self.page(index) {
+                Ok(page) => pages.push((index, Some(page))),
                 Err(error) => {
                     first_error.get_or_insert(error);
-                    String::new()
+                    pages.push((index, None));
                 }
+            }
+        }
+        let (indices, candidates): (Vec<usize>, Vec<Vec<furniture::Candidate>>) = pages
+            .iter()
+            .filter_map(|(index, page)| Some((*index, page.as_ref()?.furniture_candidates())))
+            .unzip();
+        let numbered = furniture::page_numbers(&candidates, &indices);
+        let mut running = furniture::running(&candidates, &numbered).into_iter();
+        let mut numbered = numbered.into_iter();
+        let mut sections = Vec::with_capacity(pages.len());
+        for (index, page) in &pages {
+            let body = match page {
+                Some(page) => {
+                    let mut dropped = running.next().unwrap_or_default();
+                    dropped.extend(numbered.next().unwrap_or_default());
+                    page.markdown_without(&dropped)
+                }
+                None => String::new(),
             };
-            sections.push(page_section(index, &body));
+            sections.push(page_section(*index, &body));
         }
         match first_error {
-            Some(error) if !read_any => Err(error),
+            Some(error) if pages.iter().all(|(_, page)| page.is_none()) => Err(error),
             _ => Ok(sections.join("\n")),
         }
     }
@@ -269,7 +293,7 @@ impl Document {
         }
     }
 
-    fn read_page(&self, index: usize, node: &PageNode) -> Result<Page> {
+    fn read_page(&self, node: &PageNode) -> Result<Page> {
         let resources = node
             .inherited
             .resources
@@ -296,7 +320,8 @@ impl Document {
         let contents = contents(&reader, node.dict.get("Contents"))?;
         let content = extract_page(&reader, &contents, &resources, &geometry)?;
         let blocks = layout::lay_out(content.chars, &content.rulings);
-        Ok(Page::new(index, blocks))
+        let displayed = furniture::displayed_box(crop_box, rotate);
+        Ok(Page::new(blocks, displayed))
     }
 
     fn rectangle(&self, value: Option<&Object>) -> Option<[f64; 4]> {

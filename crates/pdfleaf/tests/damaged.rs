@@ -83,9 +83,8 @@ fn run(bytes: Vec<u8>, limit: Duration) -> Outcome {
             Ok(document) => {
                 let mut text = String::new();
                 for index in 0..document.page_count().min(8) {
-                    if let Ok(page) = document.page(index) {
-                        text.push_str(&page.text());
-                        text.push_str(&page.markdown());
+                    if let Ok(page) = document.markdown(index..=index) {
+                        text.push_str(&page);
                     }
                 }
                 if let Ok(markdown) = document.markdown(..) {
@@ -123,7 +122,7 @@ fn survives(bytes: Vec<u8>) -> Outcome {
 fn first_page_refusal(bytes: Vec<u8>) -> Option<ErrorKind> {
     let started = Instant::now();
     let refusal = Document::from_bytes(bytes)
-        .and_then(|document| document.page(0))
+        .and_then(|document| document.markdown(0..1))
         .err()
         .map(|error| error.kind());
     assert!(
@@ -184,9 +183,9 @@ fn the_control_file_parses_and_gives_its_text() {
     }
     let document = Document::from_bytes(valid_pdf()).unwrap();
     assert_eq!(document.page_count(), 1);
-    assert!(document.page(0).unwrap().text().contains(GREETING));
+    assert!(document.markdown(0..1).unwrap().contains(GREETING));
     assert_eq!(
-        document.page(1).unwrap_err().kind(),
+        document.markdown(1..2).unwrap_err().kind(),
         ErrorKind::PageOutOfRange
     );
 }
@@ -526,7 +525,7 @@ fn mutate_many(rounds: usize, limit: Duration) {
                 bytes[second] = random.next() as u8;
             }
             if let Ok(document) = Document::from_bytes(bytes) {
-                let _ = document.page(0);
+                let _ = document.markdown(0..1);
                 let _ = document.markdown(..);
             }
             let _ = sender.send(round);

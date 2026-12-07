@@ -19,7 +19,8 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Blocks are ordered by a recursive XY cut: a region splits at its leftmost vertical gap that no block crosses and that is wider than four fifths of the font size, giving columns read left to right, and where it has none, at its topmost horizontal gap, giving bands read top to bottom.
 - A table is one unit of the cut, with the box of its grid, so the text around it is cut as it would be around any other block.
 - A region that cannot be cut comes out top to bottom, then left to right.
+- Running headers, footers, and page numbers stay in reading order here, and page furniture decides which of them to drop.
 
 ## Open
 
-- Headers, footers, and page numbers, which should be dropped or marked.
+None
