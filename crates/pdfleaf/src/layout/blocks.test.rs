@@ -106,12 +106,36 @@ fn a_short_last_line_followed_by_an_indented_line_starts_a_new_paragraph() {
 }
 
 #[test]
-fn a_short_last_line_followed_by_a_flush_line_keeps_the_block() {
+fn a_short_last_line_followed_by_a_flush_line_starts_a_new_paragraph() {
     let blocks = build(vec![
         line("first line of text", 0.0, 100.0, 100.0, 10.0),
         line("second line of text", 0.0, 100.0, 88.0, 10.0),
         line("end.", 0.0, 40.0, 76.0, 10.0),
         line("Flush start", 0.0, 100.0, 64.0, 10.0),
+    ]);
+    assert_eq!(
+        texts(&blocks),
+        vec![
+            vec!["first line of text", "second line of text", "end."],
+            vec!["Flush start"]
+        ]
+    );
+}
+
+#[test]
+fn a_ragged_line_whose_next_word_would_not_fit_keeps_the_paragraph() {
+    let blocks = build(vec![
+        line("first line of", 0.0, 80.0, 100.0, 10.0),
+        line("extraordinarily long words", 0.0, 100.0, 88.0, 10.0),
+    ]);
+    assert_eq!(blocks.len(), 1);
+}
+
+#[test]
+fn a_hyphenated_line_keeps_the_paragraph() {
+    let blocks = build(vec![
+        line("first line of infor-", 0.0, 60.0, 100.0, 10.0),
+        line("mation and more text", 0.0, 100.0, 88.0, 10.0),
     ]);
     assert_eq!(blocks.len(), 1);
 }

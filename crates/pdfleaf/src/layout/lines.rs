@@ -10,6 +10,7 @@ const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
 const BACKSTEP: f64 = 0.5;
 const DUPLICATE_DISTANCE: f64 = 0.1;
+const SPACE: f64 = 0.25;
 
 /// A run of glyphs on one baseline, read left to right.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +20,22 @@ pub(crate) struct Line {
     pub(crate) baseline: f64,
     pub(crate) size: f64,
     pub(crate) font: Arc<FontStyle>,
+}
+
+impl Line {
+    /// How far right this line would reach with a space and the first word of `next` set after it.
+    ///
+    /// The word's width is estimated from its share of the characters of `next`.
+    pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
+        let total = next.text.chars().count().max(1);
+        let word = next
+            .text
+            .split(' ')
+            .next()
+            .map_or(0, |word| word.chars().count());
+        let width = next.rect.width() * word as f64 / total as f64;
+        self.rect.x1 + SPACE * self.size + width
+    }
 }
 
 #[derive(Debug)]
