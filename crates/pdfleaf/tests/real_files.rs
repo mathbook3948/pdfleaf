@@ -416,6 +416,29 @@ fn a_table_header_repeated_on_every_page_stays_the_header_of_each_pages_table() 
 }
 
 #[test]
+fn a_source_line_right_below_an_unruled_table_stays_outside_its_last_row() {
+    let mut content = String::new();
+    let rows = [
+        ("Country", "GDP", "Growth"),
+        ("Korea", "1.7", "2.1%"),
+        ("Japan", "4.2", "1.0%"),
+        ("France", "3.0", "0.9%"),
+    ];
+    for (index, (name, gdp, growth)) in rows.iter().enumerate() {
+        let y = 700 - index as u32 * 12;
+        content.push_str(&text_at(72, y, name));
+        content.push_str(&text_at(250, y, gdp));
+        content.push_str(&text_at(400, y, growth));
+    }
+    content.push_str(&text_at(72, 652, "Source: OECD"));
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&[content])).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(markdown.contains("| France | 3.0 | 0.9% |"), "{markdown}");
+    assert!(markdown.contains("\nSource: OECD"), "{markdown}");
+    assert!(!markdown.contains("France Source"), "{markdown}");
+}
+
+#[test]
 fn printed_numbers_that_start_past_the_first_page_are_all_dropped() {
     let pages = numbered_pages(7, |page| (page.saturating_sub(2)).to_string());
     let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();

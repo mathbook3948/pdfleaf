@@ -111,6 +111,28 @@ fn a_cell_wrapped_onto_a_second_line_joins_the_cell_above() {
 }
 
 #[test]
+fn a_source_line_below_the_table_stays_text() {
+    let mut lines = sales();
+    lines.push(line("Source: OECD", 72.0, 628.0));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows(), detect(sales()).0[0].rows());
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0].text, "Source: OECD");
+}
+
+#[test]
+fn a_wrapped_second_line_of_the_last_row_becomes_text() {
+    let mut lines = sales();
+    lines.push(line("and West", 200.0, 630.0));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[3], vec!["Gizmo", "East", "40"]);
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0].text, "and West");
+}
+
+#[test]
 fn a_paragraph_after_the_table_ends_it_and_stays_text() {
     let mut lines = sales();
     lines.push(line(

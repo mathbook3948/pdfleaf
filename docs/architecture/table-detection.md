@@ -28,7 +28,8 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Consecutive row candidates form a table when at least three of them share column edges, a column being a band of the page that every cell of those rows fits inside and that no cell crosses.
 - Rows join while each next baseline lies within two and a half times the font size below the one above, so a table ends where a paragraph or a heading begins.
 - An unruled table must have short cells, at most a few words each on average, or a column whose cells are mostly numbers, so two columns of prose that share baselines stay text.
-- A line between rows that fits inside one column and sits within the line pitch continues the cell above it in that column.
+- A line that fits inside one column and sits within the line pitch continues the cell above it in that column only when another row follows it, and a line after the last row stays text.
+- A table of contents, with titles and page numbers set apart, and a list of short labels with values become tables, since their entries line up as cells.
 - The first row of an unruled table is its header, as in a ruled one.
 
 ## Open

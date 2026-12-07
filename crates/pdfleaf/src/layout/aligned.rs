@@ -30,7 +30,9 @@ struct Entry {
 struct Run {
     entries: Vec<Entry>,
     bands: Vec<Band>,
+    settled: Vec<Band>,
     rows: usize,
+    last_row: usize,
 }
 
 fn widen(bands: &[Band], lines: &[&Line]) -> Option<Vec<Band>> {
@@ -91,16 +93,26 @@ struct Grid {
 }
 
 impl Run {
+    fn push(&mut self, entry: Entry, bands: Vec<Band>) {
+        self.bands = bands;
+        if entry.is_row {
+            self.rows += 1;
+            self.last_row = self.entries.len();
+            self.settled.clone_from(&self.bands);
+        }
+        self.entries.push(entry);
+    }
+
     fn grid(&self, lines: &[Line]) -> Grid {
-        let cols = self.bands.len();
+        let cols = self.settled.len();
         let mut cells: Vec<Vec<Vec<usize>>> = Vec::with_capacity(self.rows);
-        for entry in &self.entries {
+        for entry in &self.entries[..=self.last_row] {
             if entry.is_row {
                 cells.push(vec![Vec::new(); cols]);
             }
             for index in &entry.members {
                 if let (Some(row), Some(col)) =
-                    (cells.last_mut(), band_of(&self.bands, &lines[*index]))
+                    (cells.last_mut(), band_of(&self.settled, &lines[*index]))
                 {
                     row[col].push(*index);
                 }
@@ -210,11 +222,7 @@ fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
     }
     let line = members[0];
     let column = band_of(&bands, line)?;
-    let above = run
-        .entries
-        .iter()
-        .rev()
-        .find(|entry| entry.is_row)?
+    let above = run.entries[run.last_row]
         .members
         .iter()
         .any(|index| band_of(&bands, &lines[*index]) == Some(column));
@@ -254,6 +262,9 @@ fn build_table(grid: &Grid, lines: &mut [Option<Line>]) -> Table {
 }
 
 fn finish(run: &Run, lines: &[Line]) -> Option<Grid> {
+    if run.entries.is_empty() {
+        return None;
+    }
     let grid = run.grid(lines);
     grid.is_table(lines).then_some(grid)
 }
@@ -269,9 +280,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
         let is_row = group.len() >= 2;
         let entry = entry_of(group, &lines, is_row);
         if let Some(bands) = continues(&run, &entry, &lines) {
-            run.bands = bands;
-            run.rows += usize::from(entry.is_row);
-            run.entries.push(entry);
+            run.push(entry, bands);
             continue;
         }
         grids.extend(finish(&run, &lines));
@@ -286,9 +295,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
                     .collect::<Vec<_>>(),
             )
         {
-            run.bands = bands;
-            run.rows = 1;
-            run.entries.push(entry);
+            run.push(entry, bands);
         }
     }
     grids.extend(finish(&run, &lines));
