@@ -14,7 +14,13 @@ fn line(text: &str, x0: f64, x1: f64, baseline: f64, size: f64) -> Line {
         baseline,
         size,
         font: Arc::new(FontStyle::default()),
+        first_word: (x1 - x0) * first_word_share(text),
     }
+}
+
+fn first_word_share(text: &str) -> f64 {
+    let word = text.split(' ').next().unwrap_or("").chars().count();
+    word as f64 / text.chars().count().max(1) as f64
 }
 
 fn texts(blocks: &[TextBlock]) -> Vec<Vec<&str>> {
@@ -138,6 +144,44 @@ fn a_hyphenated_line_keeps_the_paragraph() {
         line("mation and more text", 0.0, 100.0, 88.0, 10.0),
     ]);
     assert_eq!(blocks.len(), 1);
+}
+
+#[test]
+fn a_centered_title_over_two_lines_stays_one_block() {
+    let blocks = build(vec![
+        line("Annual Report on the", 150.0, 270.0, 700.0, 18.0),
+        line(
+            "Regional Economic Development Programme",
+            60.0,
+            360.0,
+            678.0,
+            18.0,
+        ),
+    ]);
+    assert_eq!(blocks.len(), 1);
+}
+
+#[test]
+fn a_short_line_followed_by_an_indented_line_of_unspaced_script_starts_a_new_paragraph() {
+    let blocks = build(vec![
+        line(
+            "\u{65e5}\u{672c}\u{8a9e}\u{306e}\u{6587}\u{7ae0}",
+            0.0,
+            100.0,
+            100.0,
+            10.0,
+        ),
+        line(
+            "\u{65e5}\u{672c}\u{8a9e}\u{306e}\u{6587}\u{7ae0}",
+            0.0,
+            100.0,
+            88.0,
+            10.0,
+        ),
+        line("\u{7d42}\u{308f}\u{308a}", 0.0, 50.0, 76.0, 10.0),
+        line("\u{6b21}\u{306e}\u{6bb5}\u{843d}", 20.0, 100.0, 64.0, 10.0),
+    ]);
+    assert_eq!(blocks.len(), 2);
 }
 
 #[test]

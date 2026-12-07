@@ -4,6 +4,9 @@ use crate::layout::Table;
 
 const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_SIZE_RATIO: f64 = 1.08;
+const SHORT_LINE: f64 = 0.15;
+const INDENT: f64 = 0.8;
+const SAME_EDGE: f64 = 0.1;
 const OPEN_BLOCKS_SCANNED: usize = 32;
 
 /// Lines that read as one unit, such as a paragraph, a heading, or a list.
@@ -65,12 +68,18 @@ impl TextBlock {
             && pitch <= MAX_LINE_PITCH * size
             && ratio <= MAX_SIZE_RATIO
             && last.rect.horizontal_overlap(&line.rect) > 0.0
-            && !self.starts_paragraph(last, line)
+            && !self.starts_paragraph(last, line, size)
     }
 
-    fn starts_paragraph(&self, last: &Line, line: &Line) -> bool {
+    fn starts_paragraph(&self, last: &Line, line: &Line, size: f64) -> bool {
+        let ends_short = last.rect.x1 < self.rect.x1 - SHORT_LINE * self.rect.width();
+        let indented = line.rect.x0 - self.rect.x0 > INDENT * size;
+        if self.lines.len() > 1 && ends_short && indented {
+            return true;
+        }
+        let flush_left = line.rect.x0 >= self.rect.x0 - SAME_EDGE * size;
         let edge = self.rect.x1.max(line.rect.x1);
-        !last.text.ends_with('-') && last.reach_with_first_word_of(line) <= edge
+        flush_left && !last.text.ends_with('-') && last.reach_with_first_word_of(line) <= edge
     }
 
     fn push(&mut self, line: Line) {

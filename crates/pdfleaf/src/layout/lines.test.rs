@@ -186,3 +186,40 @@ fn the_plain_font_wins_when_it_covers_more_characters() {
     let lines = build(vec![a, b]);
     assert!(!lines[0].font.bold);
 }
+
+fn glyphs(words: &[(&str, f64)], gap: f64) -> Vec<TextChar> {
+    let mut chars: Vec<TextChar> = Vec::new();
+    for (word, width) in words {
+        for (at, text) in word.chars().enumerate() {
+            let x = match chars.last() {
+                Some(last) if at == 0 => last.x1 + gap,
+                Some(last) => last.x1,
+                None => 0.0,
+            };
+            let mut char = glyph(&text.to_string(), x, 100.0, 10.0);
+            char.x1 = x + width;
+            chars.push(char);
+        }
+    }
+    chars
+}
+
+#[test]
+fn a_line_measures_its_first_word_from_its_glyphs() {
+    let lines = build(glyphs(&[("WIDE", 9.0), ("narrow", 3.0)], 3.0));
+    assert_eq!(texts(&lines), vec!["WIDE narrow"]);
+    assert!((lines[0].first_word - 36.0).abs() < 1e-9);
+}
+
+#[test]
+fn an_explicit_space_glyph_ends_the_first_word() {
+    let lines = build(glyphs(&[("ab", 5.0), (" ", 3.0), ("cd", 5.0)], 0.0));
+    assert_eq!(texts(&lines), vec!["ab cd"]);
+    assert!((lines[0].first_word - 10.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_line_of_unspaced_script_measures_its_first_character() {
+    let lines = build(glyphs(&[("\u{65e5}\u{672c}\u{8a9e}", 10.0)], 0.0));
+    assert!((lines[0].first_word - 10.0).abs() < 1e-9);
+}
