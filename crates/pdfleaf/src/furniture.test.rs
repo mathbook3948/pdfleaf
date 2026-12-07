@@ -431,9 +431,9 @@ fn a_roman_sequence_is_dropped() {
 
 #[test]
 fn styles_and_edges_do_not_combine() {
-    let texts = [Some("1"), Some("ii"), Some("III"), Some("4")];
+    let texts = [Some("1"), Some("ii"), Some("III"), Some("4"), Some("5")];
     let dropped = numbers_dropped(&texts, 0);
-    assert_eq!(dropped_pages(&dropped), [true, false, false, true]);
+    assert_eq!(dropped_pages(&dropped), [true, false, false, true, true]);
     let pages = vec![
         page_of(vec![body(), footer("1", 40.0)]),
         page_of(vec![footer("2", 740.0), body()]),
@@ -443,9 +443,16 @@ fn styles_and_edges_do_not_combine() {
 }
 
 #[test]
-fn two_agreeing_pages_are_enough() {
+fn two_agreeing_pages_are_enough_in_a_two_page_range() {
     let dropped = numbers_dropped(&[Some("1"), Some("2")], 0);
     assert_eq!(dropped_pages(&dropped), [true, true]);
+}
+
+#[test]
+fn years_at_the_foot_of_two_pages_of_a_longer_range_are_kept() {
+    let texts = [None, Some("2019"), Some("2020"), None, None];
+    let dropped = numbers_dropped(&texts, 0);
+    assert!(dropped.iter().all(HashSet::is_empty), "{dropped:?}");
 }
 
 #[test]

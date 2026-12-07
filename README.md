@@ -21,7 +21,9 @@ Markdown carries the headings, lists, and tables of each page, and its blocks co
 
 A damaged file yields what can be read, or an error. Reading never panics, and every allocation a file's own numbers decide is bounded.
 
-pdfleaf is in early development and its API will change. Tables without ruling lines, encrypted files, and text inside annotations are not read yet.
+pdfleaf is in early development and its API will change.
+
+Page numbers and running headers and footers are left out only when `Document::markdown` reads several pages together, since one page alone cannot show what repeats. Tables without ruling lines, encrypted files, and text inside annotations are not read yet.
 
 ## License
 

@@ -11,6 +11,7 @@ const HEIGHT_TOLERANCE: f64 = 3.0;
 const MIN_PAGES: usize = 3;
 const MAX_DIGITS: usize = 5;
 const MIN_SEQUENCE: usize = 2;
+const MIN_LONG_SEQUENCE: usize = 3;
 
 type Member = (f64, usize, usize);
 
@@ -115,13 +116,13 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
 
 /// For each page, the blocks that are page numbers of the pages read together.
 ///
-/// `indices` holds each page's index in the whole document. A candidate is a page number when at
-/// least two pages hold one at the same edge, in the same style, whose value minus its page index
-/// is the same.
+/// `indices` holds each page's index in the whole document. A candidate is a page number when
+/// at least three pages, or both pages of a two-page range, hold one at the same edge, in the
+/// same style, whose value minus its page index is the same.
 pub(crate) fn page_numbers(pages: &[Vec<Candidate>], indices: &[usize]) -> Vec<HashSet<usize>> {
     let mut groups: HashMap<(Edge, NumberStyle, i64), Vec<(usize, usize)>> = HashMap::new();
-    for (page, candidates) in pages.iter().enumerate() {
-        let index = indices.get(page).copied().unwrap_or(page) as i64;
+    for (page, (candidates, index)) in pages.iter().zip(indices).enumerate() {
+        let index = *index as i64;
         for candidate in candidates {
             if let Some(number) = candidate.page_number {
                 groups
@@ -131,10 +132,15 @@ pub(crate) fn page_numbers(pages: &[Vec<Candidate>], indices: &[usize]) -> Vec<H
             }
         }
     }
+    let needed = if pages.len() >= MIN_LONG_SEQUENCE {
+        MIN_LONG_SEQUENCE
+    } else {
+        MIN_SEQUENCE
+    };
     let mut dropped = vec![HashSet::new(); pages.len()];
     for members in groups.into_values() {
         let distinct: HashSet<usize> = members.iter().map(|member| member.0).collect();
-        if distinct.len() >= MIN_SEQUENCE {
+        if distinct.len() >= needed {
             for (page, block) in members {
                 dropped[page].insert(block);
             }
