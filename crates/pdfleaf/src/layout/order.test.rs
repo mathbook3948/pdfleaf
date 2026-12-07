@@ -19,6 +19,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
             baseline: top - 8.0,
             size: 10.0,
             font: Arc::new(FontStyle::default()),
+            first_word: 0.0,
         }],
         rect,
     })

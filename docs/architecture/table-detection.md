@@ -29,10 +29,11 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Rows join while each next baseline lies within two and a half times the font size below the one above, so a table ends where a paragraph or a heading begins.
 - An unruled table must have short cells, at most a few words each on average, or a column whose cells are mostly numbers, so two columns of prose that share baselines stay text.
 - A line that fits inside one column and sits within the line pitch is a wrapped part of the cell above it only when its first word would not have fit after that cell's last line within the column's right edge.
-- The column's right edge for that test comes from the other rows, so a line under the widest cell of its column is never a wrapped part.
+- The column's right edge for that test comes from the other rows, so a line under the widest cell of its column is a wrapped part only when it sits closer below that cell than the rows sit to each other.
+- Rows sit apart by the median pitch of rows that follow each other directly, and a line counts as closer when its pitch falls short of it by a clear fraction of the font size.
 - A wrapped line is never wider than the column's right edge from the other rows.
 - A line between rows that is not a wrapped part becomes a row of its own with one filled cell, and such a line after the last row stays text.
-- A wrapped cell that is the widest of its column loses its wrapped line to the text, which keeps a source line under the table out of the cell.
+- In a table whose rows sit as close as the lines in a cell, a wrapped cell that is the widest of its column loses its wrapped line to the text, which keeps a source line under the table out of the cell.
 - A table of contents, with titles and page numbers set apart, and a list of short labels with values become tables, since their entries line up as cells.
 - The first row of an unruled table is its header, as in a ruled one.
 

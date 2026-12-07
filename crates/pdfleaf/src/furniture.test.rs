@@ -29,6 +29,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         baseline: y0,
         size: 10.0,
         font: Arc::new(FontStyle::default()),
+        first_word: 0.0,
     };
     Block::Text(TextBlock {
         lines: vec![line],

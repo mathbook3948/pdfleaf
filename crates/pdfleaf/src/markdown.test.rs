@@ -19,6 +19,7 @@ fn styled(text: &str, size: f64, bold: bool) -> Line {
             y1: size,
         },
         baseline: 0.0,
+        first_word: 0.0,
         size,
         font: Arc::new(FontStyle {
             bold,

@@ -1,5 +1,6 @@
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::median;
 use crate::layout::tables::Cell;
 use crate::layout::tables::Table;
 
@@ -8,8 +9,8 @@ const MAX_ROW_PITCH: f64 = 2.5;
 const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_SIZE_RATIO: f64 = 1.08;
 const CHANNEL: f64 = 1.0;
-const SPACE: f64 = 0.25;
 const SAME_EDGE: f64 = 0.1;
+const TIGHT_PITCH: f64 = 0.15;
 const MIN_ROWS: usize = 3;
 const MIN_COLUMNS: usize = 2;
 const MAX_WORDS_PER_CELL: f64 = 4.0;
@@ -109,6 +110,12 @@ impl Run {
     fn grid(&self, lines: &[Line]) -> Grid {
         let cols = self.settled.len();
         let edges = Edges::of(self, lines);
+        let row_pitch = median(
+            self.entries
+                .windows(2)
+                .filter(|pair| pair[0].is_row && pair[1].is_row)
+                .map(|pair| pair[0].baseline - pair[1].baseline),
+        );
         let mut cells: Vec<Vec<Vec<usize>>> = Vec::with_capacity(self.rows);
         let mut row_of_cells: Vec<usize> = Vec::with_capacity(self.rows);
         let mut row = 0;
@@ -132,11 +139,13 @@ impl Run {
             let Some(col) = band_of(&self.settled, &lines[*index]) else {
                 break;
             };
+            let pitch = self.entries[at - 1].baseline - entry.baseline;
+            let tight = pitch < row_pitch - TIGHT_PITCH * entry.size;
             let wraps = cells
                 .last()
                 .zip(row_of_cells.last())
                 .is_some_and(|(cell, row)| {
-                    edges.wraps(*row, col, &cell[col], &lines[*index], lines)
+                    edges.wraps(*row, col, &cell[col], &lines[*index], lines, tight)
                 });
             if let (true, Some(cell)) = (wraps, cells.last_mut()) {
                 cell[col].push(*index);
@@ -197,32 +206,33 @@ impl Edges {
         Edges(edges)
     }
 
-    fn wraps(&self, row: usize, col: usize, cell: &[usize], next: &Line, lines: &[Line]) -> bool {
+    fn wraps(
+        &self,
+        row: usize,
+        col: usize,
+        cell: &[usize],
+        next: &Line,
+        lines: &[Line],
+        tight: bool,
+    ) -> bool {
         let (Some(edge), Some(above)) = (self.0[col], cell.last().map(|index| &lines[*index]))
         else {
             return false;
         };
-        let others = if edge.row == row {
+        let mut others = if edge.row == row {
             edge.second
         } else {
             edge.widest
         };
+        if tight {
+            others = others.max(above.rect.x1);
+        }
         let reach = others + SAME_EDGE * above.size;
         if above.rect.x1 > reach || next.rect.x1 > reach {
             return false;
         }
-        above.rect.x1 + SPACE * above.size + first_word_width(next) > others
+        above.reach_with_first_word_of(next) > others
     }
-}
-
-fn first_word_width(line: &Line) -> f64 {
-    let total = line.text.chars().count().max(1);
-    let word = line
-        .text
-        .split(' ')
-        .next()
-        .map_or(0, |word| word.chars().count());
-    line.rect.width() * word as f64 / total as f64
 }
 
 impl Grid {

@@ -10,6 +10,7 @@ const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
 const BACKSTEP: f64 = 0.5;
 const DUPLICATE_DISTANCE: f64 = 0.1;
+const SPACE: f64 = 0.25;
 
 /// A run of glyphs on one baseline, read left to right.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +20,14 @@ pub(crate) struct Line {
     pub(crate) baseline: f64,
     pub(crate) size: f64,
     pub(crate) font: Arc<FontStyle>,
+    pub(crate) first_word: f64,
+}
+
+impl Line {
+    /// How far right this line would reach with a space and the first word of `next` set after it.
+    pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
+        self.rect.x1 + SPACE * self.size + next.first_word
+    }
 }
 
 #[derive(Debug)]
@@ -50,6 +59,7 @@ impl Builder {
         let mut rect = rect_of(first);
         let mut text = String::new();
         let mut previous: Option<&TextChar> = None;
+        let mut word_end: Option<f64> = None;
         for char in &self.chars {
             if let Some(previous) = previous {
                 let gap = char.x0 - previous.x1;
@@ -57,6 +67,15 @@ impl Builder {
                 let spaced = text.ends_with(' ') || char.text.starts_with(' ');
                 if gap > threshold && !spaced {
                     text.push(' ');
+                }
+            }
+            if word_end.is_none() {
+                let started = !text.trim().is_empty();
+                let breaks = text.ends_with(' ') || char.text.starts_with(' ');
+                if started && (breaks || char.text.chars().any(is_unspaced)) {
+                    word_end = previous.map(|previous| previous.x1);
+                } else if !started && char.text.chars().any(is_unspaced) {
+                    word_end = Some(char.x1);
                 }
             }
             text.push_str(&char.text);
@@ -75,8 +94,16 @@ impl Builder {
             baseline: median(self.chars.iter().map(|char| char.origin_y)),
             size,
             font,
+            first_word: word_end.unwrap_or(rect.x1) - rect.x0,
         })
     }
+}
+
+fn is_unspaced(char: char) -> bool {
+    matches!(
+        char,
+        '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}'
+    )
 }
 
 fn rect_of(char: &TextChar) -> Rect {
