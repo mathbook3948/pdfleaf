@@ -90,6 +90,16 @@ fn a_ruled_table_comes_out_as_a_github_table_after_its_paragraph() {
 }
 
 #[test]
+fn a_table_without_rulings_is_found_from_its_aligned_text() {
+    let document = pdfleaf::Document::open(fixture("table-without-rulings.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert_eq!(
+        markdown,
+        "# Regional Sales\n\nSales by region for the last quarter.\n\n| Region | Manager | Units |\n| --- | --- | --- |\n| North | Ada Lovelace | 1,200 |\n| South | Alan Turing | 950 |\n| East | Grace Hopper | 480 |\n| West | Edsger Dijkstra | 75 |\n\nFigures are preliminary and will be revised when the audit closes.\n"
+    );
+}
+
+#[test]
 fn a_bordered_table_with_a_spanning_header_keeps_the_text_around_it() {
     let document =
         pdfleaf::Document::open(fixture("bordered-table-with-colspan-header.pdf")).unwrap();
@@ -379,7 +389,7 @@ fn numbered_pages(count: usize, number: impl Fn(usize) -> String) -> Vec<String>
 }
 
 #[test]
-fn a_table_header_repeated_on_every_page_stays_on_the_first() {
+fn a_table_header_repeated_on_every_page_stays_the_header_of_each_pages_table() {
     let pages: Vec<String> = (0..5)
         .map(|page| {
             let mut content = text_at(72, 760, "Name");
@@ -396,10 +406,36 @@ fn a_table_header_repeated_on_every_page_stays_on_the_first() {
         .collect();
     let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();
     let markdown = document.markdown(..).unwrap();
-    assert_eq!(markdown.matches("Amount").count(), 1, "{markdown}");
-    let first_page = markdown.split("<!-- page 2 -->").next().unwrap();
-    assert!(first_page.contains("Amount"), "{markdown}");
+    assert_eq!(
+        markdown.matches("| Name | Date | Amount |").count(),
+        5,
+        "{markdown}"
+    );
+    assert!(!markdown.contains("# Name"), "{markdown}");
     assert!(markdown.contains("Person 19"), "{markdown}");
+}
+
+#[test]
+fn a_source_line_right_below_an_unruled_table_stays_outside_its_last_row() {
+    let mut content = String::new();
+    let rows = [
+        ("Country", "GDP", "Growth"),
+        ("Korea", "1.7", "2.1%"),
+        ("Japan", "4.2", "1.0%"),
+        ("France", "3.0", "0.9%"),
+    ];
+    for (index, (name, gdp, growth)) in rows.iter().enumerate() {
+        let y = 700 - index as u32 * 12;
+        content.push_str(&text_at(72, y, name));
+        content.push_str(&text_at(250, y, gdp));
+        content.push_str(&text_at(400, y, growth));
+    }
+    content.push_str(&text_at(72, 652, "Source: OECD"));
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&[content])).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(markdown.contains("| France | 3.0 | 0.9% |"), "{markdown}");
+    assert!(markdown.contains("\nSource: OECD"), "{markdown}");
+    assert!(!markdown.contains("France Source"), "{markdown}");
 }
 
 #[test]
