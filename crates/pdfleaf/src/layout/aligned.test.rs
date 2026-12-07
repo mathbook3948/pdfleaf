@@ -180,6 +180,21 @@ fn a_line_under_the_widest_cell_of_its_column_stays_text() {
 }
 
 #[test]
+fn a_widest_cell_keeps_a_line_set_closer_than_the_rows() {
+    let mut lines = row(&["Country", "GDP", "Growth"], &XS, 700.0);
+    lines.extend(row(&["Korea", "1.7", "2.1%"], &XS, 684.0));
+    lines.extend(row(&["Japan", "4.2", "1.0%"], &XS, 668.0));
+    lines.extend(row(&["Korea and Some", "3.3", "0.4%"], &XS, 652.0));
+    lines.push(line("More Text", 72.0, 640.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(
+        tables[0].rows()[3],
+        vec!["Korea and Some More Text", "3.3", "0.4%"]
+    );
+}
+
+#[test]
 fn a_paragraph_after_the_table_ends_it_and_stays_text() {
     let mut lines = sales();
     lines.push(line(
