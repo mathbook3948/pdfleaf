@@ -122,7 +122,19 @@ fn a_source_line_below_the_table_stays_text() {
 }
 
 #[test]
-fn a_wrapped_second_line_of_the_last_row_becomes_text() {
+fn a_last_row_cell_that_fills_its_column_keeps_its_wrapped_line() {
+    let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
+    lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
+    lines.extend(row(&["Gadget", "South", "950"], &XS, 660.0));
+    lines.extend(row(&["Gizmo", "East and", "40"], &XS, 640.0));
+    lines.push(line("West", 200.0, 630.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables[0].rows()[3], vec!["Gizmo", "East and West", "40"]);
+}
+
+#[test]
+fn a_line_under_a_short_last_row_cell_stays_text() {
     let mut lines = sales();
     lines.push(line("and West", 200.0, 630.0));
     let (tables, rest) = detect(lines);

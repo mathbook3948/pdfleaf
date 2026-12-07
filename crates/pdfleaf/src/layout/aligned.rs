@@ -8,6 +8,7 @@ const MAX_ROW_PITCH: f64 = 2.5;
 const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_SIZE_RATIO: f64 = 1.08;
 const CHANNEL: f64 = 1.0;
+const FULL_CELL: f64 = 0.25;
 const MIN_ROWS: usize = 3;
 const MIN_COLUMNS: usize = 2;
 const MAX_WORDS_PER_CELL: f64 = 4.0;
@@ -118,10 +119,31 @@ impl Run {
                 }
             }
         }
+        if let Some(last) = cells.last_mut() {
+            self.wrap_last_row(last, lines);
+        }
         Grid {
             rows: self.rows,
             cols,
             cells,
+        }
+    }
+
+    fn wrap_last_row(&self, last: &mut [Vec<usize>], lines: &[Line]) {
+        for entry in &self.entries[self.last_row + 1..] {
+            let [index] = entry.members.as_slice() else {
+                return;
+            };
+            let Some(col) = band_of(&self.settled, &lines[*index]) else {
+                return;
+            };
+            let Some(above) = last[col].last().map(|above| &lines[*above]) else {
+                return;
+            };
+            if above.rect.x1 < self.settled[col].x1 - FULL_CELL * above.size {
+                return;
+            }
+            last[col].push(*index);
         }
     }
 }
