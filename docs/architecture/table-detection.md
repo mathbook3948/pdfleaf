@@ -23,8 +23,14 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A table takes part in reading order as one unit with the box of its grid.
 - A cell's lines join with a space, a word hyphenated across them joined without the hyphen.
 - A table renders as a GitHub table whose first row is the header, with each spanning cell's text in its top left grid cell and the cells it covers left empty.
-- Plain text renders a table one row per line with its cells separated by tabs.
+
+- A table drawn without rulings is found, after ruled tables, from lines of text that sit apart on one baseline: each such run of glyphs is a cell candidate, and a baseline holding two or more of them is a row candidate.
+- Consecutive row candidates form a table when at least three of them share column edges, a column being a band of the page that every cell of those rows fits inside and that no cell crosses.
+- Rows join while each next baseline lies within two and a half times the font size below the one above, so a table ends where a paragraph or a heading begins.
+- An unruled table must have short cells, at most a few words each on average, or a column whose cells are mostly numbers, so two columns of prose that share baselines stay text.
+- A line between rows that fits inside one column and sits within the line pitch continues the cell above it in that column.
+- The first row of an unruled table is its header, as in a ruled one.
 
 ## Open
 
-- Tables drawn without ruling lines, found from the alignment of their text.
+None

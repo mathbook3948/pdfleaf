@@ -1,0 +1,187 @@
+use super::*;
+use crate::text::FontStyle;
+use std::sync::Arc;
+use std::time::Instant;
+
+const SIZE: f64 = 10.0;
+
+fn line(text: &str, x: f64, baseline: f64) -> Line {
+    let width = 5.0 * text.chars().count() as f64;
+    Line {
+        text: text.to_string(),
+        rect: Rect {
+            x0: x,
+            y0: baseline - 2.0,
+            x1: x + width,
+            y1: baseline + 8.0,
+        },
+        baseline,
+        size: SIZE,
+        font: Arc::new(FontStyle::default()),
+    }
+}
+
+fn row(cells: &[&str], xs: &[f64], baseline: f64) -> Vec<Line> {
+    cells
+        .iter()
+        .zip(xs)
+        .map(|(text, x)| line(text, *x, baseline))
+        .collect()
+}
+
+const XS: [f64; 3] = [72.0, 200.0, 330.0];
+
+fn sales() -> Vec<Line> {
+    let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
+    lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
+    lines.extend(row(&["Gadget", "South", "950"], &XS, 660.0));
+    lines.extend(row(&["Gizmo", "East", "40"], &XS, 640.0));
+    lines
+}
+
+#[test]
+fn a_header_and_three_rows_with_a_number_column_are_a_table() {
+    let (tables, rest) = detect(sales());
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+    assert_eq!((tables[0].rows, tables[0].cols), (4, 3));
+    assert_eq!(
+        tables[0].rows(),
+        vec![
+            vec!["Item", "Region", "Sales"],
+            vec!["Widget", "North", "1,200"],
+            vec!["Gadget", "South", "950"],
+            vec!["Gizmo", "East", "40"],
+        ]
+    );
+}
+
+#[test]
+fn two_columns_of_prose_sharing_baselines_stay_text() {
+    let left = "the quick brown fox jumps over the lazy dog again";
+    let right = "pack my box with five dozen liquor jugs right now";
+    let mut lines = Vec::new();
+    for step in 0..5 {
+        let baseline = 700.0 - 12.0 * f64::from(step);
+        lines.push(line(left, 72.0, baseline));
+        lines.push(line(right, 330.0, baseline));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 10);
+}
+
+#[test]
+fn two_aligned_rows_are_not_a_table() {
+    let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
+    lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 6);
+}
+
+#[test]
+fn a_key_value_list_of_short_cells_is_a_table() {
+    let xs = [72.0, 200.0];
+    let mut lines = row(&["Name", "Ada"], &xs, 700.0);
+    lines.extend(row(&["Role", "Engineer"], &xs, 680.0));
+    lines.extend(row(&["Team", "Compilers"], &xs, 660.0));
+    lines.extend(row(&["City", "London"], &xs, 640.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[3], vec!["City", "London"]);
+}
+
+#[test]
+fn a_cell_wrapped_onto_a_second_line_joins_the_cell_above() {
+    let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
+    lines.extend(row(&["Widget", "North and", "1,200"], &XS, 680.0));
+    lines.push(line("South", 200.0, 670.0));
+    lines.extend(row(&["Gadget", "South", "950"], &XS, 650.0));
+    lines.extend(row(&["Gizmo", "East", "40"], &XS, 630.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4);
+    assert_eq!(
+        tables[0].rows()[1],
+        vec!["Widget", "North and South", "1,200"]
+    );
+}
+
+#[test]
+fn a_paragraph_after_the_table_ends_it_and_stays_text() {
+    let mut lines = sales();
+    lines.push(line(
+        "This paragraph runs across the whole width of the page and past every column",
+        72.0,
+        625.0,
+    ));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4);
+    assert_eq!(rest.len(), 1);
+    assert!(rest[0].text.starts_with("This paragraph"));
+}
+
+#[test]
+fn a_heading_before_the_table_stays_text() {
+    let mut lines = vec![line("Quarterly sales", 72.0, 730.0)];
+    lines.extend(sales());
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4);
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0].text, "Quarterly sales");
+}
+
+#[test]
+fn a_line_that_crosses_a_channel_ends_the_table() {
+    let mut lines = sales();
+    lines.push(line("A note that spans the first two columns", 72.0, 625.0));
+    lines.extend(row(&["Sprocket", "West", "7"], &XS, 610.0));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4);
+    assert_eq!(rest.len(), 4);
+}
+
+#[test]
+fn a_far_gap_between_rows_splits_the_table() {
+    let mut lines = sales();
+    lines.extend(row(&["Sprocket", "West", "7"], &XS, 560.0));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4);
+    assert_eq!(rest.len(), 3);
+}
+
+#[test]
+fn thousands_of_rows_finish_quickly() {
+    let mut lines = Vec::new();
+    for index in 0..4_000 {
+        let baseline = 100_000.0 - 20.0 * f64::from(index);
+        lines.extend(row(&["Name", "Date", "12"], &XS, baseline));
+    }
+    let start = Instant::now();
+    let (tables, rest) = detect(lines);
+    assert!(start.elapsed().as_secs_f64() < 1.0);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4_000);
+    assert!(rest.is_empty());
+}
+
+#[test]
+fn thousands_of_scattered_lines_finish_quickly() {
+    let mut lines = Vec::new();
+    for index in 0..6_000 {
+        let baseline = 200_000.0 - 50.0 * f64::from(index);
+        lines.extend(row(&["Name", "Date"], &XS, baseline));
+    }
+    let start = Instant::now();
+    let (tables, rest) = detect(lines);
+    assert!(start.elapsed().as_secs_f64() < 1.0);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 12_000);
+}

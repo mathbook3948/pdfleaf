@@ -2,6 +2,7 @@ use crate::text::Direction;
 use crate::text::Ruling;
 use crate::text::TextChar;
 
+mod aligned;
 mod blocks;
 mod lines;
 mod order;
@@ -48,11 +49,16 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
                 Direction::Rightward => tables::detect(rulings, group),
                 _ => (Vec::new(), group),
             };
-            let text = blocks::build(lines::build(group));
+            let (aligned, lines) = match direction {
+                Direction::Rightward => aligned::detect(lines::build(group)),
+                _ => (Vec::new(), lines::build(group)),
+            };
+            let tables = tables.into_iter().chain(aligned);
+            let text = blocks::build(lines);
             let items = text
                 .into_iter()
                 .map(Block::Text)
-                .chain(tables.into_iter().map(Block::Table));
+                .chain(tables.map(Block::Table));
             order::reading_order(items.collect())
         })
         .collect()
