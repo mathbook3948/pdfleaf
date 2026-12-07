@@ -14,7 +14,7 @@ The crate is developed in its own repository, and hosts depend on it through cra
 - Pushing such a tag runs the full check on every supported platform, then publishes the crate to crates.io and creates a GitHub release.
 - A maintainer or an agent that cannot push tags runs the `tag` workflow on `main`, which tags the crate version of `main`'s head through the GitHub API, and then runs the release workflow by hand on that tag, since a tag the workflow token creates starts no workflow by itself.
 - A release that stopped partway finishes when its workflow is run again, skipping the steps that already happened.
-- The crates.io token is the `CARGO_REGISTRY_TOKEN` secret of the `release` environment, and only the step that uploads sets it.
+- The crates.io token is the `CARGO_REGISTRY_TOKEN` secret of the `release` environment, which needs a reviewer's approval, and only the step that uploads sets it.
 - A job without the token packages the crate and builds it from its packaged files, and the publish job installs only the pinned Rust toolchain and uploads the package unbuilt, so no dependency's build script runs on the runner that holds the token.
 - Every workflow pins each action to a full commit SHA, which a guard rule checks.
 - `CHANGELOG.md` keeps an `Unreleased` section, and each user-visible change adds a line to it in the same pull request.
