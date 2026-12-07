@@ -73,7 +73,8 @@ impl TextBlock {
     }
 
     fn starts_paragraph(&self, last: &Line, line: &Line, size: f64) -> bool {
-        if self.is_centered_with(line, size) {
+        let flush = (line.rect.x0 - self.rect.x0).abs() <= SAME_EDGE * size;
+        if !flush && Self::is_centered_with(last, line, size) {
             return false;
         }
         let ends_short = last.rect.x1 < self.rect.x1 - SHORT_LINE * self.rect.width();
@@ -85,9 +86,9 @@ impl TextBlock {
         !last.text.ends_with('-') && last.reach_with_first_word_of(line) <= edge
     }
 
-    fn is_centered_with(&self, line: &Line, size: f64) -> bool {
-        let left = line.rect.x0 - self.rect.x0;
-        let right = self.rect.x1 - line.rect.x1;
+    fn is_centered_with(last: &Line, line: &Line, size: f64) -> bool {
+        let left = line.rect.x0 - last.rect.x0;
+        let right = last.rect.x1 - line.rect.x1;
         let apart = |margin: f64| margin.abs() > SAME_EDGE * size;
         apart(left) && apart(right) && (left - right).abs() <= SAME_CENTER * size
     }

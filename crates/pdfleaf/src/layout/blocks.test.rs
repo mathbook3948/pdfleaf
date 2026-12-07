@@ -201,6 +201,60 @@ fn a_paragraph_indented_by_one_em_is_not_centered() {
 }
 
 #[test]
+fn a_quotation_indented_on_both_sides_is_its_own_block() {
+    let blocks = build(vec![
+        line(
+            "body text that runs across the column",
+            0.0,
+            300.0,
+            100.0,
+            10.0,
+        ),
+        line("and stops a little short here", 0.0, 230.0, 88.0, 10.0),
+        line(
+            "A quoted passage set in on both sides",
+            36.0,
+            264.0,
+            76.0,
+            10.0,
+        ),
+        line("of the column.", 36.0, 120.0, 64.0, 10.0),
+    ]);
+    assert_eq!(
+        texts(&blocks),
+        vec![
+            vec![
+                "body text that runs across the column",
+                "and stops a little short here"
+            ],
+            vec!["A quoted passage set in on both sides", "of the column."]
+        ]
+    );
+}
+
+#[test]
+fn a_centered_last_line_does_not_pull_in_the_next_flush_paragraph() {
+    let blocks = build(vec![
+        line(
+            "first line of the opening paragraph",
+            0.0,
+            300.0,
+            100.0,
+            10.0,
+        ),
+        line("ends here.", 110.0, 190.0, 88.0, 10.0),
+        line("Second paragraph starts here", 0.0, 300.0, 76.0, 10.0),
+    ]);
+    assert_eq!(
+        texts(&blocks),
+        vec![
+            vec!["first line of the opening paragraph", "ends here."],
+            vec!["Second paragraph starts here"]
+        ]
+    );
+}
+
+#[test]
 fn a_short_line_followed_by_an_indented_line_of_unspaced_script_starts_a_new_paragraph() {
     let blocks = build(vec![
         line(
