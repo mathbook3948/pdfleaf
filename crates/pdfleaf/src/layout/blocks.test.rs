@@ -162,6 +162,22 @@ fn a_centered_title_over_two_lines_stays_one_block() {
 }
 
 #[test]
+fn a_centered_title_over_three_narrowing_lines_stays_one_block() {
+    let blocks = build(vec![
+        line(
+            "A Study of Regional Economic Development",
+            60.0,
+            360.0,
+            700.0,
+            18.0,
+        ),
+        line("in the Northern", 150.0, 270.0, 678.0, 18.0),
+        line("Provinces", 175.0, 245.0, 656.0, 18.0),
+    ]);
+    assert_eq!(blocks.len(), 1);
+}
+
+#[test]
 fn a_short_line_followed_by_an_indented_line_of_unspaced_script_starts_a_new_paragraph() {
     let blocks = build(vec![
         line(

@@ -7,6 +7,7 @@ const MAX_SIZE_RATIO: f64 = 1.08;
 const SHORT_LINE: f64 = 0.15;
 const INDENT: f64 = 0.8;
 const SAME_EDGE: f64 = 0.1;
+const SAME_CENTER: f64 = 0.5;
 const OPEN_BLOCKS_SCANNED: usize = 32;
 
 /// Lines that read as one unit, such as a paragraph, a heading, or a list.
@@ -72,14 +73,22 @@ impl TextBlock {
     }
 
     fn starts_paragraph(&self, last: &Line, line: &Line, size: f64) -> bool {
+        if self.is_centered_with(line, size) {
+            return false;
+        }
         let ends_short = last.rect.x1 < self.rect.x1 - SHORT_LINE * self.rect.width();
         let indented = line.rect.x0 - self.rect.x0 > INDENT * size;
         if self.lines.len() > 1 && ends_short && indented {
             return true;
         }
-        let flush_left = line.rect.x0 >= self.rect.x0 - SAME_EDGE * size;
         let edge = self.rect.x1.max(line.rect.x1);
-        flush_left && !last.text.ends_with('-') && last.reach_with_first_word_of(line) <= edge
+        !last.text.ends_with('-') && last.reach_with_first_word_of(line) <= edge
+    }
+
+    fn is_centered_with(&self, line: &Line, size: f64) -> bool {
+        let center = |rect: Rect| (rect.x0 + rect.x1) / 2.0;
+        let flush_left = (line.rect.x0 - self.rect.x0).abs() <= SAME_EDGE * size;
+        !flush_left && (center(line.rect) - center(self.rect)).abs() <= SAME_CENTER * size
     }
 
     fn push(&mut self, line: Line) {
