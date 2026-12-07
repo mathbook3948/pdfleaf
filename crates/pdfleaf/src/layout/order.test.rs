@@ -1,6 +1,7 @@
 use super::*;
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::TextBlock;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
         x1,
         y1: top,
     };
-    Block {
+    Block::Text(TextBlock {
         lines: vec![Line {
             text: text.to_string(),
             rect,
@@ -20,13 +21,13 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
             font: Arc::new(FontStyle::default()),
         }],
         rect,
-    }
+    })
 }
 
 fn order(blocks: Vec<Block>) -> Vec<String> {
     reading_order(blocks)
         .into_iter()
-        .map(|block| block.lines[0].text.clone())
+        .map(|block| block.lines()[0].text.clone())
         .collect()
 }
 
@@ -71,10 +72,15 @@ fn a_full_width_heading_above_two_columns_of_several_blocks_comes_first_and_colu
 
 #[test]
 fn a_full_width_heading_above_one_block_per_column_comes_first() {
-    let mut left = block("left", 0.0, 100.0, 200.0);
-    left.rect.y0 = 50.0;
-    let mut right = block("right", 200.0, 300.0, 200.0);
-    right.rect.y0 = 50.0;
+    let tall = |block: Block| match block {
+        Block::Text(mut block) => {
+            block.rect.y0 = 50.0;
+            Block::Text(block)
+        }
+        other => other,
+    };
+    let left = tall(block("left", 0.0, 100.0, 200.0));
+    let right = tall(block("right", 200.0, 300.0, 200.0));
     let blocks = vec![right, block("Heading", 0.0, 300.0, 300.0), left];
     assert_eq!(order(blocks), vec!["Heading", "left", "right"]);
 }

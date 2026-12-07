@@ -77,16 +77,58 @@ fn wrapped_bullets_and_numbers_keep_their_markers() {
 }
 
 #[test]
-fn table_cells_come_out_in_row_order() {
+fn a_ruled_table_comes_out_as_a_github_table_after_its_paragraph() {
     let document = pdfleaf::Document::open(fixture("two-row-table.pdf")).unwrap();
     let markdown = document.page(0).unwrap().markdown();
-    let mut at = 0;
-    for cell in ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"] {
-        let found = markdown[at..]
-            .find(cell)
-            .unwrap_or_else(|| panic!("{cell} missing or out of order in {markdown}"));
-        at += found + cell.len();
-    }
+    assert_eq!(
+        markdown,
+        "Table below.\n\n| Alpha | Beta | Gamma |\n| --- | --- | --- |\n| Delta | Epsilon | Zeta |\n"
+    );
+}
+
+#[test]
+fn a_table_is_plain_text_one_row_per_line_with_tabs_between_cells() {
+    let document = pdfleaf::Document::open(fixture("two-row-table.pdf")).unwrap();
+    let page = document.page(0).unwrap();
+    assert_eq!(
+        page.text(),
+        "Table below.\n\nAlpha\tBeta\tGamma\nDelta\tEpsilon\tZeta"
+    );
+    let lines: Vec<String> = page.lines().map(|line| line.text().to_string()).collect();
+    assert_eq!(
+        lines,
+        vec![
+            "Table below.",
+            "Alpha",
+            "Beta",
+            "Gamma",
+            "Delta",
+            "Epsilon",
+            "Zeta"
+        ]
+    );
+}
+
+#[test]
+fn a_bordered_table_with_a_spanning_header_keeps_the_text_around_it() {
+    let document =
+        pdfleaf::Document::open(fixture("bordered-table-with-colspan-header.pdf")).unwrap();
+    let markdown = document.page(0).unwrap().markdown();
+    assert_eq!(
+        markdown,
+        "Before the table.\n\n| Fruit prices | | Unit |\n| --- | --- | --- |\n| Apple | 1.20 | kg |\n| Pear | 2.50 | kg |\n\nAfter the table.\n"
+    );
+}
+
+#[test]
+fn table_cells_of_two_lines_are_joined_with_a_space() {
+    let document =
+        pdfleaf::Document::open(fixture("bordered-table-with-two-line-cells.pdf")).unwrap();
+    let markdown = document.page(0).unwrap().markdown();
+    assert_eq!(
+        markdown,
+        "| Name | Address |\n| --- | --- |\n| Alice | 12 Oak Street Springfield |\n| Bob | 7 Pine Road Shelbyville |\n"
+    );
 }
 
 #[test]

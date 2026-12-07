@@ -20,21 +20,25 @@ fn cut(blocks: Vec<Block>, depth: usize, ordered: &mut Vec<Block>) {
     }
     let min_gap = MIN_COLUMN_GAP * typical_size(&blocks);
     let columns = first_gap(
-        blocks.iter().map(|block| (block.rect.x0, block.rect.x1)),
+        blocks
+            .iter()
+            .map(|block| (block.rect().x0, block.rect().x1)),
         min_gap,
     );
     if let Some(x) = columns {
-        let (left, right) = blocks.into_iter().partition(|block| block.rect.x1 <= x);
+        let (left, right) = blocks.into_iter().partition(|block| block.rect().x1 <= x);
         cut(left, depth + 1, ordered);
         cut(right, depth + 1, ordered);
         return;
     }
     let bands = first_gap(
-        blocks.iter().map(|block| (-block.rect.y1, -block.rect.y0)),
+        blocks
+            .iter()
+            .map(|block| (-block.rect().y1, -block.rect().y0)),
         0.0,
     );
     if let Some(y) = bands.map(|edge| -edge) {
-        let (below, above) = blocks.into_iter().partition(|block| block.rect.y1 <= y);
+        let (below, above) = blocks.into_iter().partition(|block| block.rect().y1 <= y);
         cut(above, depth + 1, ordered);
         cut(below, depth + 1, ordered);
         return;
@@ -44,10 +48,10 @@ fn cut(blocks: Vec<Block>, depth: usize, ordered: &mut Vec<Block>) {
 
 fn sorted(mut blocks: Vec<Block>) -> Vec<Block> {
     blocks.sort_by(|a, b| {
-        b.rect
+        b.rect()
             .y1
-            .total_cmp(&a.rect.y1)
-            .then(a.rect.x0.total_cmp(&b.rect.x0))
+            .total_cmp(&a.rect().y1)
+            .then(a.rect().x0.total_cmp(&b.rect().x0))
     });
     blocks
 }
@@ -56,6 +60,7 @@ fn typical_size(blocks: &[Block]) -> f64 {
     crate::layout::median(
         blocks
             .iter()
+            .filter_map(Block::as_text)
             .flat_map(|block| block.lines.iter().map(|line| line.size)),
     )
     .max(1.0)

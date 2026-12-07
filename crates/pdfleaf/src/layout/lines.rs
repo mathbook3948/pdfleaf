@@ -123,6 +123,29 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
     lines
 }
 
+/// Joins lines into one text with a space between them, a word hyphenated across two lines
+/// joined without the hyphen.
+pub(crate) fn join_lines<'a>(lines: impl IntoIterator<Item = &'a Line>) -> String {
+    let mut text = String::new();
+    for line in lines {
+        let next = line.text.as_str();
+        let hyphenated = text.ends_with('-')
+            && text
+                .chars()
+                .rev()
+                .nth(1)
+                .is_some_and(|char| char.is_alphabetic())
+            && next.chars().next().is_some_and(|char| char.is_lowercase());
+        if hyphenated {
+            text.pop();
+        } else if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(next);
+    }
+    text
+}
+
 #[cfg(test)]
 #[path = "lines.test.rs"]
 mod tests;

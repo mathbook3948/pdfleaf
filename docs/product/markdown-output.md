@@ -18,11 +18,11 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Consecutive items of the same kind are one list, and a different kind starts a new one.
 - A word hyphenated across a line break is joined without the hyphen.
 - Text that Markdown would read as structure is escaped, so a page renders as what it says.
+- A table renders as a GitHub table, as table-detection decides, and its cells count toward neither the body size nor the headings.
 - `Document::markdown` joins a range of pages, each after a `<!-- page N -->` marker that counts from 1.
 - A page whose text could not be read appears as its marker alone.
 - `Page::lines` exposes each line with its box, size, and style, for a host that wants to lay the page out itself.
 
 ## Open
 
-- Tables, which render as paragraphs until the table detection lands.
 - Whether to mark a heading that a tagged PDF names as one.

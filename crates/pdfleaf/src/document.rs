@@ -18,7 +18,7 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::interpreter::PageGeometry;
-use crate::text::interpreter::extract_chars;
+use crate::text::interpreter::extract_page;
 
 const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
@@ -294,8 +294,8 @@ impl Document {
         let geometry = PageGeometry { crop_box, rotate };
         let reader = self.store.page_reader();
         let contents = contents(&reader, node.dict.get("Contents"))?;
-        let chars = extract_chars(&reader, &contents, &resources, &geometry)?;
-        let blocks = layout::lay_out(chars);
+        let content = extract_page(&reader, &contents, &resources, &geometry)?;
+        let blocks = layout::lay_out(content.chars, &content.rulings);
         Ok(Page::new(index, blocks))
     }
 

@@ -17,7 +17,7 @@ fn line(text: &str, x0: f64, x1: f64, baseline: f64, size: f64) -> Line {
     }
 }
 
-fn texts(blocks: &[Block]) -> Vec<Vec<&str>> {
+fn texts(blocks: &[TextBlock]) -> Vec<Vec<&str>> {
     blocks
         .iter()
         .map(|block| block.lines.iter().map(|line| line.text.as_str()).collect())
