@@ -424,3 +424,40 @@ fn many_obj_words_scan_quickly() {
     let xref = Xref::rebuild(&bytes).unwrap();
     assert_eq!(root(&xref), Some(1));
 }
+
+#[test]
+fn a_file_of_nested_strings_is_scanned_without_parsing_their_bodies() {
+    let depth = 200_000;
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    for _ in 0..depth {
+        bytes.extend_from_slice(b"1 0 obj (");
+    }
+    bytes.extend(std::iter::repeat_n(b')', depth));
+    let started = std::time::Instant::now();
+
+    let scanned = Xref::rebuild(&bytes);
+
+    assert_eq!(
+        scanned.unwrap_err().kind(),
+        crate::error::ErrorKind::Damaged
+    );
+    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_scan_classifies_an_object_whose_dictionary_is_longer_than_the_window() {
+    let filler = "/K ".repeat(40_000);
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    bytes.extend_from_slice(format!("1 0 obj\n<< {filler} /Type /Catalog >>\nendobj\n").as_bytes());
+    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Catalog >>\nendobj\n");
+
+    let scanned = Xref::rebuild(&bytes).unwrap();
+
+    assert_eq!(
+        scanned.trailer().get("Root").and_then(Object::as_reference),
+        Some(ObjRef {
+            number: 2,
+            generation: 0
+        })
+    );
+}

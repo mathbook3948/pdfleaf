@@ -543,3 +543,46 @@ fn two_thousand_single_byte_mutations_never_panic_or_hang() {
 fn two_hundred_thousand_mutations_never_panic_or_hang() {
     mutate_many(200_000, Duration::from_secs(5));
 }
+
+fn blank_stream_object(extra: &str, length: usize) -> Vec<u8> {
+    let mut object = format!("<< {extra} /Length {length} >>\nstream\n").into_bytes();
+    object.extend(std::iter::repeat_n(b' ', length));
+    object.extend_from_slice(b"\nendstream");
+    object
+}
+
+#[test]
+fn a_file_of_nested_strings_without_an_xref_is_scanned_quickly() {
+    let depth = 200_000;
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    for _ in 0..depth {
+        bytes.extend_from_slice(b"1 0 obj (");
+    }
+    bytes.extend(std::iter::repeat_n(b')', depth));
+
+    assert!(matches!(survives(bytes), Outcome::Refused(_)));
+}
+
+#[test]
+fn one_form_drawn_many_times_is_decoded_once() {
+    let bytes = with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /F 5 0 R >> >> >>".to_vec();
+        objects[3] = stream_object("", &"/F Do\n".repeat(40));
+        objects[4] = blank_stream_object("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", 20 << 20);
+    });
+
+    assert!(matches!(survives(bytes), Outcome::Read(_)));
+}
+
+#[test]
+fn a_page_whose_contents_repeat_one_huge_stream_is_bounded() {
+    let bytes = with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R] >>".to_vec();
+        objects[3] = blank_stream_object("", 100 << 20);
+    });
+
+    assert!(matches!(
+        survives(bytes),
+        Outcome::Read(_) | Outcome::Refused(ErrorKind::LimitExceeded)
+    ));
+}

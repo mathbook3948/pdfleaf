@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::error::Result;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
@@ -10,4 +12,13 @@ pub(crate) trait Resolve {
 
     /// The decoded data of a stream, with every filter applied.
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>>;
+
+    /// The decoded data of the stream `object` names, shared and kept while it is worth
+    /// keeping, so a form drawn many times on one page decodes once.
+    fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {
+        match self.resolve(object)? {
+            Object::Stream(stream) => self.decode(&stream).map(Arc::from),
+            _ => Ok(Arc::from(Vec::new())),
+        }
+    }
 }

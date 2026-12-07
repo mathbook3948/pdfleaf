@@ -2,7 +2,7 @@ use super::*;
 use crate::syntax::object::Name;
 
 fn operations(source: &[u8]) -> Vec<Operation> {
-    ContentParser::new(source).collect()
+    ContentParser::resuming(source, Vec::new()).collect()
 }
 
 fn operator_names(source: &[u8]) -> Vec<String> {

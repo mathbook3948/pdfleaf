@@ -282,3 +282,56 @@ fn the_store_is_send_and_sync() {
     fn check<T: Send + Sync>() {}
     check::<Store>();
 }
+
+fn with_blank_stream(length: usize) -> Store {
+    let mut builder = Builder::new();
+    builder.object(1, CATALOG);
+    builder.object(2, PAGES);
+    let blank = vec![b' '; length];
+    builder.stream(3, "", &length.to_string(), &blank);
+    let start = builder.table(&[0, 1, 2, 3], 20, "/Root 1 0 R");
+    open(builder.finish(start)).unwrap()
+}
+
+#[test]
+fn a_stream_decoded_through_its_reference_is_kept_for_the_next_reader() {
+    let store = with_blank_stream(8);
+    let object = Object::Reference(reference(3));
+
+    let first = store.decode_shared(&object).unwrap();
+    let again = store.decode_shared(&object).unwrap();
+
+    assert_eq!(first.len(), 8);
+    assert!(Arc::ptr_eq(&first, &again));
+}
+
+#[test]
+fn decoding_more_than_a_page_may_is_refused() {
+    let length = 32 << 20;
+    let store = with_blank_stream(length);
+    let Object::Stream(stream) = store.object(reference(3)).unwrap() else {
+        panic!("object 3 is not a stream");
+    };
+
+    let mut spent = 0;
+    let refusal = loop {
+        match store.decode(&stream) {
+            Ok(data) => spent += data.len(),
+            Err(error) => break error,
+        }
+        assert!(spent <= MAX_PAGE_DECODE, "spent {spent}");
+    };
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+}
+
+#[test]
+fn a_new_page_gets_its_own_decoding_budget() {
+    let store = with_blank_stream(8);
+    let object = Object::Reference(reference(3));
+
+    store.decode_shared(&object).unwrap();
+    store.start_page();
+
+    assert_eq!(store.decode_shared(&object).unwrap().len(), 8);
+}

@@ -22,6 +22,8 @@ const MAX_SECTIONS: usize = 1024;
 const MAX_FIELD_WIDTH: usize = 8;
 const SCAN_STREAM_BUDGET: usize = 1 << 30;
 const MEMBER_WINDOW: usize = 8 << 10;
+const CLASSIFY_WINDOW: usize = 64 << 10;
+const CLASSIFY_BUDGET: usize = 64 << 20;
 const STARTXREF: &[u8] = b"startxref";
 const NOT_TRAILER_KEYS: [&str; 8] = [
     "Length",
@@ -98,6 +100,7 @@ impl Xref {
     pub(crate) fn rebuild(bytes: &[u8]) -> Result<Xref> {
         let mut scan = Scan::default();
         scan.find_objects(bytes)?;
+        scan.classify_objects(bytes);
         scan.index_object_streams(bytes)?;
         scan.finish()
     }
@@ -385,9 +388,28 @@ fn field(row: &[u8], offset: usize, width: usize) -> u64 {
         .fold(0u64, |value, byte| (value << 8) | u64::from(*byte))
 }
 
-#[derive(Default)]
+fn dictionary_at(bytes: &[u8], body: usize, budget: &mut usize) -> Option<Dictionary> {
+    let rest = bytes.get(body..)?;
+    let opens = rest.iter().take_while(|byte| is_whitespace(**byte)).count();
+    if rest.get(opens..opens + 2)? != b"<<" {
+        return None;
+    }
+    let window = CLASSIFY_WINDOW.min(*budget).min(rest.len() - opens);
+    if window < 4 {
+        return None;
+    }
+    *budget -= window;
+    let peek = rest.get(opens..opens + window)?;
+    match parse_object(&mut Lexer::new(peek, 0)) {
+        Ok(Object::Dictionary(dict)) => Some(dict),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Default)]
 struct Scan {
     located: HashMap<u32, (Entry, usize)>,
+    bodies: HashMap<u32, usize>,
     trailers: Vec<Dictionary>,
     catalogs: HashMap<u32, usize>,
     object_streams: Vec<(u32, usize)>,
@@ -400,7 +422,7 @@ impl Scan {
             match bytes.get(at) {
                 Some(b'o') if rest.starts_with(b"obj") && ends_word(bytes, at + 3) => {
                     if let Some((reference, start)) = header_before(bytes, at) {
-                        self.record_object(bytes, reference, start, at + 3)?;
+                        self.record_object(reference, start, at + 3)?;
                     }
                 }
                 Some(b't')
@@ -419,13 +441,7 @@ impl Scan {
         Ok(())
     }
 
-    fn record_object(
-        &mut self,
-        bytes: &[u8],
-        reference: ObjRef,
-        start: usize,
-        body: usize,
-    ) -> Result<()> {
+    fn record_object(&mut self, reference: ObjRef, start: usize, body: usize) -> Result<()> {
         if self.located.len() >= MAX_ENTRIES && !self.located.contains_key(&reference.number) {
             return Err(Error::limit("too many objects"));
         }
@@ -439,20 +455,31 @@ impl Scan {
                 start,
             ),
         );
-        self.catalogs.remove(&reference.number);
-        let mut lexer = Lexer::new(bytes, body);
-        let Ok(Object::Dictionary(dict)) = parse_object(&mut lexer) else {
-            return Ok(());
-        };
-        match dict.get("Type").and_then(Object::as_name) {
-            Some(name) if name.is("Catalog") => {
-                self.catalogs.insert(reference.number, start);
-            }
-            Some(name) if name.is("XRef") => self.trailers.push(dict),
-            Some(name) if name.is("ObjStm") => self.object_streams.push((reference.number, start)),
-            _ => {}
-        }
+        self.bodies.insert(reference.number, body);
         Ok(())
+    }
+
+    fn classify_objects(&mut self, bytes: &[u8]) {
+        let mut bodies: Vec<(u32, usize)> = std::mem::take(&mut self.bodies).into_iter().collect();
+        bodies.sort_by_key(|(number, _)| *number);
+        let mut budget = CLASSIFY_BUDGET;
+        for (number, body) in bodies {
+            let Some((Entry::InFile { offset, .. }, start)) = self.located.get(&number).copied()
+            else {
+                continue;
+            };
+            let Some(dict) = dictionary_at(bytes, body, &mut budget) else {
+                continue;
+            };
+            match dict.get("Type").and_then(Object::as_name) {
+                Some(name) if name.is("Catalog") => {
+                    self.catalogs.insert(number, start);
+                }
+                Some(name) if name.is("XRef") => self.trailers.push(dict),
+                Some(name) if name.is("ObjStm") => self.object_streams.push((number, offset)),
+                _ => {}
+            }
+        }
     }
 
     fn index_object_streams(&mut self, bytes: &[u8]) -> Result<()> {

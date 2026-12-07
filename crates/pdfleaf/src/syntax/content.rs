@@ -24,12 +24,19 @@ pub(crate) struct ContentParser<'a> {
 }
 
 impl<'a> ContentParser<'a> {
-    /// Starts reading operations at the beginning of `bytes`.
-    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+    /// Starts reading operations at the beginning of `bytes`, with the operands a previous
+    /// stream of the same page left unused, since the specification lets an operand and its
+    /// operator lie in different streams.
+    pub(crate) fn resuming(bytes: &'a [u8], operands: Vec<Object>) -> Self {
         Self {
             lexer: Lexer::new(bytes, 0),
-            operands: Vec::new(),
+            operands,
         }
+    }
+
+    /// The operands read but not yet used by an operator.
+    pub(crate) fn pending(self) -> Vec<Object> {
+        self.operands
     }
 
     fn push_operand(&mut self, operand: Object) {

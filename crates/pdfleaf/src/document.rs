@@ -291,25 +291,24 @@ impl Document {
             .and_then(|rotate| rotate.as_integer())
             .unwrap_or(0);
         let geometry = PageGeometry { crop_box, rotate };
+        self.store.start_page();
         let contents = self.contents(node.dict.get("Contents"))?;
         let chars = extract_chars(&self.store, &contents, &resources, &geometry);
         let blocks = layout::lay_out(chars);
         Ok(Page::new(index, blocks))
     }
 
-    fn contents(&self, contents: Option<&Object>) -> Result<Vec<Vec<u8>>> {
+    fn contents(&self, contents: Option<&Object>) -> Result<Vec<Arc<[u8]>>> {
         let Some(contents) = contents else {
             return Ok(Vec::new());
         };
         let streams = match self.store.resolve(contents)? {
             Object::Array(items) => items,
-            single => vec![single],
+            _ => vec![contents.clone()],
         };
         let mut decoded = Vec::new();
         for stream in &streams {
-            if let Object::Stream(stream) = self.store.resolve(stream)? {
-                decoded.push(self.store.decode(&stream)?);
-            }
+            decoded.push(self.store.decode_shared(stream)?);
         }
         Ok(decoded)
     }

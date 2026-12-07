@@ -15,6 +15,7 @@ const MAX_STACK: usize = 64;
 const MAX_FORM_DEPTH: usize = 12;
 const MAX_GLYPHS: usize = 1_000_000;
 const MAX_FORM_CALLS: usize = 10_000;
+const MAX_CONTENT_BYTES: usize = 64 << 20;
 const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
 
 /// The part of a page that decides where its glyphs land: the crop box and the rotation.
@@ -144,6 +145,7 @@ struct Interpreter<'a> {
     fonts_by_reference: HashMap<ObjRef, Arc<Font>>,
     forms_open: Vec<ObjRef>,
     form_calls: usize,
+    content_read: usize,
 }
 
 fn numbers(operands: &[Object]) -> Vec<f64> {
@@ -184,6 +186,7 @@ impl<'a> Interpreter<'a> {
             fonts_by_reference: HashMap::new(),
             forms_open: Vec::new(),
             form_calls: 0,
+            content_read: 0,
         }
     }
 
@@ -192,13 +195,29 @@ impl<'a> Interpreter<'a> {
     }
 
     fn run(&mut self, content: &[u8], resources: &Dictionary, depth: usize) {
+        self.run_chunks(std::slice::from_ref(&content), resources, depth);
+    }
+
+    fn run_chunks(&mut self, chunks: &[&[u8]], resources: &Dictionary, depth: usize) {
         let mut stack: Vec<GraphicsState> = Vec::new();
         let mut local_fonts = LocalFonts::new();
-        for operation in ContentParser::new(content) {
-            if self.full() {
-                break;
+        let mut pending = Vec::new();
+        for chunk in chunks {
+            self.content_read += chunk.len();
+            if self.content_read > MAX_CONTENT_BYTES {
+                return;
             }
-            self.operate(&operation, resources, depth, &mut stack, &mut local_fonts);
+            let mut parser = ContentParser::resuming(chunk, std::mem::take(&mut pending));
+            loop {
+                if self.full() {
+                    return;
+                }
+                let Some(operation) = parser.next() else {
+                    break;
+                };
+                self.operate(&operation, resources, depth, &mut stack, &mut local_fonts);
+            }
+            pending = parser.pending();
         }
     }
 
@@ -444,7 +463,11 @@ impl<'a> Interpreter<'a> {
         if !is_form {
             return;
         }
-        let Ok(content) = self.resolver.decode(&stream) else {
+        let content = match entry.as_reference() {
+            Some(_) => self.resolver.decode_shared(entry),
+            None => self.resolver.decode(&stream).map(Arc::from),
+        };
+        let Ok(content) = content else {
             return;
         };
         self.form_calls += 1;
@@ -479,13 +502,13 @@ impl<'a> Interpreter<'a> {
 /// The glyphs shown by a page's content streams, placed on the upright page.
 pub(crate) fn extract_chars(
     resolver: &dyn Resolve,
-    contents: &[Vec<u8>],
+    contents: &[Arc<[u8]>],
     resources: &Dictionary,
     geometry: &PageGeometry,
 ) -> Vec<TextChar> {
-    let joined = contents.join(&b'\n');
+    let chunks: Vec<&[u8]> = contents.iter().map(|content| &content[..]).collect();
     let mut interpreter = Interpreter::new(resolver, geometry);
-    interpreter.run(&joined, resources, 0);
+    interpreter.run_chunks(&chunks, resources, 0);
     interpreter.chars
 }
 

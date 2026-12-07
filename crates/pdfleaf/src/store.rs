@@ -3,6 +3,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -20,11 +22,57 @@ use crate::syntax::resolve::Resolve;
 use crate::xref::Entry;
 use crate::xref::Xref;
 
-/// The most bytes any stream may decode to.
-pub(crate) const MAX_DECODED_STREAM: usize = 256 << 20;
+/// The most bytes any one stream may decode to.
+pub(crate) const MAX_DECODED_STREAM: usize = 128 << 20;
+
+/// The most bytes one page may decode in all, counting a stream once while it stays cached.
+pub(crate) const MAX_PAGE_DECODE: usize = 512 << 20;
+
+const MAX_CACHED_DECODED: usize = 64 << 20;
 
 const MAX_REFERENCE_CHAIN: usize = 32;
 const HEADER_WINDOW: usize = 1024;
+
+#[derive(Debug, Default)]
+struct DecodedStreams {
+    held: HashMap<u32, (Arc<[u8]>, u64)>,
+    bytes: usize,
+    uses: u64,
+}
+
+impl DecodedStreams {
+    fn take(&mut self, number: u32) -> Option<Arc<[u8]>> {
+        self.uses += 1;
+        let uses = self.uses;
+        let (data, last_used) = self.held.get_mut(&number)?;
+        *last_used = uses;
+        Some(Arc::clone(data))
+    }
+
+    fn keep(&mut self, number: u32, data: &Arc<[u8]>) {
+        if data.len() > MAX_CACHED_DECODED {
+            return;
+        }
+        self.uses += 1;
+        if let Some((old, _)) = self.held.insert(number, (Arc::clone(data), self.uses)) {
+            self.bytes -= old.len();
+        }
+        self.bytes += data.len();
+        while self.bytes > MAX_CACHED_DECODED {
+            let Some(oldest) = self
+                .held
+                .iter()
+                .min_by_key(|(_, (_, last_used))| *last_used)
+                .map(|(number, _)| *number)
+            else {
+                break;
+            };
+            if let Some((dropped, _)) = self.held.remove(&oldest) {
+                self.bytes -= dropped.len();
+            }
+        }
+    }
+}
 
 #[derive(Debug)]
 struct ObjectStream {
@@ -39,6 +87,8 @@ pub(crate) struct Store {
     xref: Xref,
     cache: Mutex<HashMap<u32, Object>>,
     streams: Mutex<HashMap<u32, Arc<ObjectStream>>>,
+    decoded: Mutex<DecodedStreams>,
+    remaining: AtomicUsize,
     rebuilt: OnceLock<Option<Xref>>,
 }
 
@@ -64,8 +114,35 @@ impl Store {
             xref,
             cache: Mutex::new(HashMap::new()),
             streams: Mutex::new(HashMap::new()),
+            decoded: Mutex::new(DecodedStreams::default()),
+            remaining: AtomicUsize::new(MAX_PAGE_DECODE),
             rebuilt: OnceLock::new(),
         })
+    }
+
+    /// Gives the next page its own decoding budget, so one page cannot spend another's.
+    pub(crate) fn start_page(&self) {
+        self.remaining.store(MAX_PAGE_DECODE, Ordering::Relaxed);
+    }
+
+    fn spend(&self, bytes: usize) -> Result<()> {
+        let mut remaining = self.remaining.load(Ordering::Relaxed);
+        loop {
+            if bytes > remaining {
+                return Err(Error::limit(
+                    "the page decodes more stream data than pdfleaf allows",
+                ));
+            }
+            match self.remaining.compare_exchange_weak(
+                remaining,
+                remaining - bytes,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return Ok(()),
+                Err(current) => remaining = current,
+            }
+        }
     }
 
     /// The merged trailer dictionary.
@@ -217,6 +294,32 @@ impl Resolve for Store {
         }
     }
 
+    fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {
+        let Some(reference) = object.as_reference() else {
+            return match self.resolve(object)? {
+                Object::Stream(stream) => self.decode(&stream).map(Arc::from),
+                _ => Ok(Arc::from(Vec::new())),
+            };
+        };
+        if let Some(held) = self
+            .decoded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take(reference.number)
+        {
+            return Ok(held);
+        }
+        let Object::Stream(stream) = self.resolve(object)? else {
+            return Ok(Arc::from(Vec::new()));
+        };
+        let data: Arc<[u8]> = Arc::from(self.decode(&stream)?);
+        self.decoded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keep(reference.number, &data);
+        Ok(data)
+    }
+
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
         let mut dict = Dictionary::new();
         for (key, value) in stream.dict.iter() {
@@ -227,7 +330,9 @@ impl Resolve for Store {
             };
             dict.insert(key.clone(), value);
         }
-        filter::decode(&stream.raw, &dict, MAX_DECODED_STREAM)
+        let data = filter::decode(&stream.raw, &dict, MAX_DECODED_STREAM)?;
+        self.spend(data.len())?;
+        Ok(data)
     }
 }
 

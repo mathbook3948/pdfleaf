@@ -87,7 +87,7 @@ fn run_with(
 ) -> Vec<TextChar> {
     extract_chars(
         &Objects(objects),
-        &[content.as_bytes().to_vec()],
+        &[std::sync::Arc::from(content.as_bytes().to_vec())],
         resources,
         geometry,
     )
@@ -301,14 +301,20 @@ fn many_unclosed_saves_stay_bounded() {
 fn content_streams_are_joined_with_whitespace() {
     let chars = extract_chars(
         &Objects(HashMap::new()),
-        &[b"BT /F1 10 Tf (A) T".to_vec(), b"j ET".to_vec()],
+        &[
+            std::sync::Arc::from(b"BT /F1 10 Tf (A) T".to_vec()),
+            std::sync::Arc::from(b"j ET".to_vec()),
+        ],
         &resources(&[]),
         &page(10.0, 10.0),
     );
     assert!(chars.is_empty());
     let chars = extract_chars(
         &Objects(HashMap::new()),
-        &[b"BT /F1 10 Tf (A)".to_vec(), b"Tj ET".to_vec()],
+        &[
+            std::sync::Arc::from(b"BT /F1 10 Tf (A)".to_vec()),
+            std::sync::Arc::from(b"Tj ET".to_vec()),
+        ],
         &resources(&[]),
         &page(10.0, 10.0),
     );
