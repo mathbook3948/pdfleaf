@@ -5,9 +5,9 @@
 [![Documentation](https://docs.rs/pdfleaf/badge.svg)](https://docs.rs/pdfleaf)
 [![License](https://img.shields.io/crates/l/pdfleaf)](#license)
 
-Extract the text of a PDF one page at a time, in reading order, in pure Rust.
+Turn the pages of a PDF into Markdown, in reading order, in pure Rust.
 
-pdfleaf reads only the objects a page needs, so pulling three pages out of a long file costs three pages.
+pdfleaf keeps headings, lists, and tables, and reads only the objects a page needs, so pulling three pages out of a long file costs three pages.
 It is written from the PDF specification, with no PDF library underneath.
 
 pdfleaf is in early development and its API will change.

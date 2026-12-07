@@ -7,7 +7,7 @@ Thanks for your interest in pdfleaf. One person maintains it in their spare time
 - To report a bug or ask for a feature, open an issue with one of the issue forms. For wrong text, attach the PDF.
 - To make a large change, open an issue first and describe the change. A short talk first saves you from work that does not fit the design.
 - Write issues, pull requests, code, docs, and commit messages in English.
-- Do not copy code from GPL projects, and do not read one to write pdfleaf code.
+- Write your code fresh. Do not copy or translate code from another PDF implementation, whatever its license, and do not read GPL or AGPL code to write pdfleaf code.
 
 The design decisions are in [`docs/`](../docs/README.md). Each document records the decisions for one part of pdfleaf. If your change goes against a decision there, say so in the pull request and update the document in the same pull request.
 

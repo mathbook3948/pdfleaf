@@ -1,12 +1,14 @@
 # pdfleaf
 
-A PDF text extractor in Rust that reads one page at a time, in reading order.
+A PDF parser in Rust that turns each page into Markdown, in reading order.
 
 ## Working rules
 
 - For non-trivial work, read `.claude/skills/rigor-mode/SKILL.md` and follow it.
 - Pass `mise run check` before every commit.
 - Write code, docs, and commit messages in English.
-- Read no GPL code, and copy none. pdf.js (Apache-2.0) is the reference for objects, streams, fonts, and text, and opendataloader-pdf 2.0 or later (Apache-2.0) for layout.
+- Write all code fresh. Other implementations, such as pdf.js or opendataloader-pdf, are only for understanding the specification and how real files behave. Never translate or copy their code, whatever the language or license.
+- Never read GPL or AGPL code.
+- A brief for a subagent describes the behavior to build and points at the specification, never at source to translate.
 
 Docs are indexed in `docs/README.md`. Doc rules live in `docs/CLAUDE.md`.
