@@ -629,3 +629,31 @@ fn a_page_drawing_a_hundred_thousand_tiny_rectangles_keeps_its_text() {
     let bytes = with_objects(|objects| objects[3] = stream_object("", &drawing));
     recovers(bytes);
 }
+
+#[test]
+fn many_empty_ruled_grids_over_much_text_are_survived() {
+    let mut content = String::new();
+    for grid in 0..300 {
+        let y = 400.0 + 12.0 * f64::from(grid);
+        for step in 0..3 {
+            content.push_str(&format!("10 {} 590 0.5 re f\n", y + 3.0 * f64::from(step)));
+        }
+        for x in [10, 300, 590] {
+            content.push_str(&format!("{x} {y} 0.5 6.5 re f\n"));
+        }
+    }
+    let line = "a".repeat(300);
+    content.push_str("BT /F1 2 Tf\n");
+    for index in 0..200 {
+        content.push_str(&format!("1 0 0 1 12 {} Tm ({line}) Tj\n", 20 + index * 2));
+    }
+    content.push_str("ET\n");
+    let bytes = with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 4200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec();
+        objects[3] = stream_object("", &content);
+    });
+    match survives(bytes) {
+        Outcome::Read(text) => assert!(text.contains(&line), "text lost"),
+        Outcome::Refused(kind) => panic!("refused: {kind:?}"),
+    }
+}

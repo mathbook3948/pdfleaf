@@ -288,3 +288,93 @@ fn a_grid_of_too_many_cells_is_not_read() {
     let (tables, _) = detect(&rulings, chars);
     assert!(tables.is_empty());
 }
+
+#[test]
+fn many_empty_full_width_grids_over_much_text_finish_quickly_and_keep_the_text() {
+    let mut rulings = Vec::new();
+    for grid in 0..600 {
+        let base = 1000.0 + 12.0 * grid as f64;
+        rulings.extend(grid_lines(
+            &[0.0, 300.0, 600.0],
+            &[base, base + 3.0, base + 6.0],
+        ));
+    }
+    let mut chars = Vec::new();
+    for line in 0..300 {
+        for column in 0..60 {
+            chars.push(glyph("a", 1.0 + 10.0 * column as f64, 2.0 * line as f64));
+        }
+    }
+    let count = chars.len();
+    let started = std::time::Instant::now();
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), count);
+}
+
+#[test]
+fn nested_grids_that_reject_their_glyphs_stop_at_the_budget_and_keep_the_text() {
+    let mut rulings = Vec::new();
+    let (mut origin, mut width) = (0.0, 1.0e8);
+    let mut depth = 0;
+    while width > 40.0 {
+        let (mid, far) = (origin + width / 2.0, origin + width);
+        rulings.extend(grid_lines(&[origin, mid, far], &[origin, mid, far]));
+        origin += 10.0;
+        width = width / 2.0 - 20.0;
+        depth += 1;
+    }
+    assert!(depth >= 18);
+    rulings.extend(grid_lines(
+        &[-1000.0, -900.0, -800.0],
+        &[-1000.0, -950.0, -900.0],
+    ));
+    rulings.extend(grid_lines(&[2.0e8, 4.0e8, 6.0e8], &[0.0, 1.0e8, 2.0e8]));
+    let mut chars = word("P", -990.0, -990.0);
+    chars.extend(word("Q", -890.0, -940.0));
+    let mut crowd = Vec::new();
+    for index in 0..120_000 {
+        crowd.push(glyph(
+            "a",
+            origin + 1.0 + 0.0001 * index as f64,
+            origin + 1.0,
+        ));
+    }
+    chars.extend(crowd.clone());
+    let late = word("L", 2.0e8 + 10.0, 100.0);
+    chars.extend(late.clone());
+    chars.extend(word("M", 4.0e8 + 10.0, 1.0e8 + 100.0));
+    let late_all: Vec<TextChar> = late
+        .into_iter()
+        .chain(word("M", 4.0e8 + 10.0, 1.0e8 + 100.0))
+        .collect();
+    let started = std::time::Instant::now();
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(tables.len(), 1);
+    assert_eq!(rest.len(), crowd.len() + late_all.len());
+    assert_eq!(rest[..crowd.len()], crowd[..]);
+}
+
+#[test]
+fn a_grid_whose_missing_rulings_merge_cells_into_an_l_shape_is_not_a_table() {
+    let mut rulings = vec![
+        hline(250.0, 0.0, 300.0),
+        hline(200.0, 100.0, 300.0),
+        hline(150.0, 0.0, 300.0),
+        hline(100.0, 0.0, 300.0),
+        vline(0.0, 100.0, 250.0),
+        vline(100.0, 100.0, 200.0),
+        vline(200.0, 100.0, 250.0),
+        vline(300.0, 100.0, 250.0),
+    ];
+    rulings.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let mut chars = word("A", 10.0, 210.0);
+    chars.extend(word("B", 210.0, 210.0));
+    chars.extend(word("C", 110.0, 160.0));
+    chars.extend(word("D", 210.0, 110.0));
+    let (tables, rest) = detect(&rulings, chars.clone());
+    assert!(tables.is_empty());
+    assert_eq!(rest, chars);
+}

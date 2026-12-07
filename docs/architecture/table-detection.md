@@ -14,8 +14,10 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Collinear rulings that touch or overlap are joined, and rulings that cross or meet within two points of each other form one grid.
 - A grid's column edges are the distinct positions of its vertical rulings and its row edges those of its horizontal rulings, and a missing ruling between two cells merges them into one spanning cell.
 - A grid becomes a table only when it has at least two rows and two columns, at least two of its cells hold text, and no cell holds more lines than a table cell plausibly does, so a page border or a boxed layout stays text.
+- A grid whose missing rulings would merge cells into a shape that is not a rectangle is not a table.
 - A glyph belongs to the cell that holds its center, and glyphs outside every cell stay in the page's text.
 - A grid of more than ten thousand cells is not read as a table.
+- Table detection on a page stops once it has tested more glyphs against grids than pdfleaf allows, keeping the tables found so far.
 - Only text that reads left to right on the displayed page is put in tables.
 - A table takes part in reading order as one unit with the box of its grid.
 - A cell's lines join with a space, a word hyphenated across them joined without the hyphen.

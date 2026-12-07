@@ -14,6 +14,7 @@ const MIN_COLUMNS: usize = 2;
 const MIN_TEXT_CELLS: usize = 2;
 const MAX_CELL_LINES: usize = 12;
 const MAX_GRID_CELLS: usize = 10_000;
+const MAX_CLAIM_TESTS: usize = 2_000_000;
 
 /// One cell of a table: the grid cell at `row` and `col`, extended over the cells it spans.
 #[derive(Clone, Debug, PartialEq)]
@@ -273,7 +274,7 @@ fn grid_of(horizontals: &[Segment], verticals: &[Segment]) -> Option<Grid> {
             }
         }
     }
-    let regions = rectangular_regions(&mut sets, rows, cols);
+    let regions = rectangular_regions(&mut sets, rows, cols)?;
     Some(Grid {
         xs,
         ys,
@@ -282,56 +283,51 @@ fn grid_of(horizontals: &[Segment], verticals: &[Segment]) -> Option<Grid> {
     })
 }
 
-fn rectangular_regions(sets: &mut Sets, rows: usize, cols: usize) -> (Vec<Region>, Vec<usize>) {
-    loop {
-        let mut bounds: Vec<Option<[usize; 4]>> = vec![None; rows * cols];
-        for row in 0..rows {
-            for col in 0..cols {
-                let root = sets.find(row * cols + col);
-                let entry = bounds[root].get_or_insert([row, col, row, col]);
-                entry[0] = entry[0].min(row);
-                entry[1] = entry[1].min(col);
-                entry[2] = entry[2].max(row);
-                entry[3] = entry[3].max(col);
-            }
-        }
-        let mut changed = false;
-        for (root, bound) in bounds.iter().enumerate() {
-            let Some([row0, col0, row1, col1]) = *bound else {
-                continue;
-            };
-            for row in row0..=row1 {
-                for col in col0..=col1 {
-                    changed |= sets.union(root, row * cols + col);
-                }
-            }
-        }
-        if !changed {
-            let mut regions = Vec::new();
-            let mut slot_of = vec![usize::MAX; rows * cols];
-            for (root, bound) in bounds.iter().enumerate() {
-                if let Some([row0, col0, row1, col1]) = *bound {
-                    slot_of[root] = regions.len();
-                    regions.push(Region {
-                        row: row0,
-                        col: col0,
-                        row_span: row1 - row0 + 1,
-                        col_span: col1 - col0 + 1,
-                    });
-                }
-            }
-            let owner = (0..rows * cols)
-                .map(|cell| slot_of[sets.find(cell)])
-                .collect();
-            return (regions, owner);
+fn rectangular_regions(
+    sets: &mut Sets,
+    rows: usize,
+    cols: usize,
+) -> Option<(Vec<Region>, Vec<usize>)> {
+    let mut bounds: Vec<Option<[usize; 5]>> = vec![None; rows * cols];
+    for row in 0..rows {
+        for col in 0..cols {
+            let root = sets.find(row * cols + col);
+            let entry = bounds[root].get_or_insert([row, col, row, col, 0]);
+            entry[0] = entry[0].min(row);
+            entry[1] = entry[1].min(col);
+            entry[2] = entry[2].max(row);
+            entry[3] = entry[3].max(col);
+            entry[4] += 1;
         }
     }
+    let mut regions = Vec::new();
+    let mut slot_of = vec![usize::MAX; rows * cols];
+    for (root, bound) in bounds.iter().enumerate() {
+        if let Some([row0, col0, row1, col1, count]) = *bound {
+            let (row_span, col_span) = (row1 - row0 + 1, col1 - col0 + 1);
+            if count != row_span * col_span {
+                return None;
+            }
+            slot_of[root] = regions.len();
+            regions.push(Region {
+                row: row0,
+                col: col0,
+                row_span,
+                col_span,
+            });
+        }
+    }
+    let owner = (0..rows * cols)
+        .map(|cell| slot_of[sets.find(cell)])
+        .collect();
+    Some((regions, owner))
 }
 
 /// Finds the tables the rulings of a page draw and takes their glyphs out of `chars`.
 ///
-/// `chars` must read left to right on the page. Returns the tables and the glyphs that
-/// belong to none of them, in their original order.
+/// Returns the tables and the glyphs that belong to none of them, in their original order.
+/// Detection stops once it has tested too many glyphs against grids, keeping the tables found
+/// so far.
 pub(crate) fn detect(rulings: &[Ruling], chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
     let horizontals = joined(rulings, Orientation::Horizontal);
     let verticals = joined(rulings, Orientation::Vertical);
@@ -343,39 +339,100 @@ pub(crate) fn detect(rulings: &[Ruling], chars: Vec<TextChar>) -> (Vec<Table>, V
         return (Vec::new(), chars);
     }
     grids.sort_by(|a, b| a.area().total_cmp(&b.area()));
-    let mut by_center: Vec<(f64, usize)> = chars
-        .iter()
-        .enumerate()
-        .map(|(index, char)| (center(char).0, index))
-        .collect();
-    by_center.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let index = GlyphIndex::new(&chars);
     let mut slots: Vec<Option<TextChar>> = chars.into_iter().map(Some).collect();
     let mut tables = Vec::new();
+    let mut tests = 0;
     for grid in &grids {
-        if let Some(table) = claim(grid, &by_center, &mut slots) {
+        if tests >= MAX_CLAIM_TESTS {
+            break;
+        }
+        if let Some(table) = claim(grid, &index, &mut slots, &mut tests) {
             tables.push(table);
         }
     }
     (tables, slots.into_iter().flatten().collect())
 }
 
+struct Strip {
+    left: f64,
+    right: f64,
+    items: Vec<(f64, f64, usize)>,
+}
+
+struct GlyphIndex {
+    strips: Vec<Strip>,
+}
+
+impl GlyphIndex {
+    fn new(chars: &[TextChar]) -> GlyphIndex {
+        let mut centers: Vec<(f64, f64, usize)> = chars
+            .iter()
+            .enumerate()
+            .map(|(index, char)| {
+                let (x, y) = center(char);
+                (x, y, index)
+            })
+            .collect();
+        centers.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let size = ((centers.len() as f64).sqrt().ceil() as usize).max(1);
+        let strips = centers
+            .chunks(size)
+            .map(|chunk| {
+                let mut items = chunk.to_vec();
+                items.sort_by(|a, b| a.1.total_cmp(&b.1));
+                Strip {
+                    left: chunk[0].0,
+                    right: chunk[chunk.len() - 1].0,
+                    items,
+                }
+            })
+            .collect();
+        GlyphIndex { strips }
+    }
+
+    fn query(&self, grid: &Grid, tests: &mut usize) -> Vec<(f64, f64, usize)> {
+        let (left, right) = (grid.xs[0], grid.xs[grid.cols()]);
+        let (top, bottom) = (grid.ys[0], grid.ys[grid.rows()]);
+        let mut found = Vec::new();
+        for strip in &self.strips {
+            if strip.right < left || strip.left >= right {
+                continue;
+            }
+            if strip.left >= left && strip.right < right {
+                let from = strip.items.partition_point(|item| item.1 <= bottom);
+                let to = strip.items.partition_point(|item| item.1 <= top);
+                *tests += to - from + 1;
+                found.extend_from_slice(&strip.items[from..to]);
+            } else {
+                *tests += strip.items.len();
+                found.extend(strip.items.iter().filter(|item| {
+                    item.0 >= left && item.0 < right && item.1 > bottom && item.1 <= top
+                }));
+            }
+        }
+        found
+    }
+}
+
 fn center(char: &TextChar) -> (f64, f64) {
     ((char.x0 + char.x1) / 2.0, (char.y0 + char.y1) / 2.0)
 }
 
-fn claim(grid: &Grid, by_center: &[(f64, usize)], slots: &mut [Option<TextChar>]) -> Option<Table> {
+fn claim(
+    grid: &Grid,
+    index: &GlyphIndex,
+    slots: &mut [Option<TextChar>],
+    tests: &mut usize,
+) -> Option<Table> {
     let (left, right) = (grid.xs[0], grid.xs[grid.cols()]);
-    let start = by_center.partition_point(|(x, _)| *x < left);
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); grid.regions.len()];
-    for (x, index) in &by_center[start..] {
-        if *x >= right {
-            break;
-        }
-        let Some(char) = slots[*index].as_ref() else {
+    for (x, y, index) in index.query(grid, tests) {
+        if slots[index].is_none() {
             continue;
-        };
-        if let Some(region) = grid.region_at(*x, center(char).1) {
-            members[region].push(*index);
+        }
+        if let Some(region) = grid.region_at(x, y) {
+            members[region].push(index);
         }
     }
     let built: Vec<Vec<Line>> = members
