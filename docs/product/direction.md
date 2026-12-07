@@ -20,7 +20,7 @@ Programs that read PDFs for their content, such as search indexers and language 
 - Other implementations serve only to understand the specification and how real files behave, so the crate stays under MIT OR Apache-2.0.
 - No GPL or AGPL code is read at all.
 - Data tables that the specification or a font vendor publishes, such as glyph lists, are generated from that source.
-- The notice of each such source lives in `crates/pdfleaf/THIRD-PARTY-NOTICES.md`, which the package includes.
+- The notice of each such source goes in `crates/pdfleaf/THIRD-PARTY-NOTICES.md`, which the change that adds the first data table creates and adds to the package.
 - A damaged or hostile file fails with an error or yields what can be read, and never panics, hangs, or uses memory without bound.
 - Rendering, images, OCR, forms, and annotations are out of scope.
 
