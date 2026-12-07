@@ -1,0 +1,128 @@
+use std::sync::Arc;
+
+use crate::layout::Rect;
+use crate::layout::median;
+use crate::text::FontStyle;
+use crate::text::TextChar;
+
+const SAME_BASELINE: f64 = 0.4;
+const WORD_GAP: f64 = 0.15;
+const LINE_BREAK_GAP: f64 = 1.5;
+const BACKSTEP: f64 = 0.5;
+const DUPLICATE_DISTANCE: f64 = 0.1;
+
+/// A run of glyphs on one baseline, read left to right.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Line {
+    pub(crate) text: String,
+    pub(crate) rect: Rect,
+    pub(crate) baseline: f64,
+    pub(crate) size: f64,
+    pub(crate) font: Arc<FontStyle>,
+}
+
+#[derive(Debug)]
+struct Builder {
+    chars: Vec<TextChar>,
+}
+
+impl Builder {
+    fn accepts(&self, next: &TextChar) -> bool {
+        let Some(last) = self.chars.last() else {
+            return true;
+        };
+        let size = last.size.max(next.size).max(1.0);
+        let same_baseline = (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size;
+        let gap = next.x0 - last.x1;
+        same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
+    }
+
+    fn is_duplicate(&self, next: &TextChar) -> bool {
+        self.chars.iter().rev().take(4).any(|seen| {
+            seen.text == next.text
+                && (seen.x0 - next.x0).abs() <= DUPLICATE_DISTANCE * next.size
+                && (seen.origin_y - next.origin_y).abs() <= DUPLICATE_DISTANCE * next.size
+        })
+    }
+
+    fn finish(self) -> Option<Line> {
+        let first = self.chars.first()?;
+        let mut rect = rect_of(first);
+        let mut text = String::new();
+        let mut previous: Option<&TextChar> = None;
+        for char in &self.chars {
+            if let Some(previous) = previous {
+                let gap = char.x0 - previous.x1;
+                let threshold = WORD_GAP * previous.size.max(char.size);
+                let spaced = text.ends_with(' ') || char.text.starts_with(' ');
+                if gap > threshold && !spaced {
+                    text.push(' ');
+                }
+            }
+            text.push_str(&char.text);
+            rect = rect.union(rect_of(char));
+            previous = Some(char);
+        }
+        let trimmed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if trimmed.is_empty() {
+            return None;
+        }
+        let size = median(self.chars.iter().map(|char| char.size));
+        let font = dominant_font(&self.chars);
+        Some(Line {
+            text: trimmed,
+            rect,
+            baseline: median(self.chars.iter().map(|char| char.origin_y)),
+            size,
+            font,
+        })
+    }
+}
+
+fn rect_of(char: &TextChar) -> Rect {
+    Rect {
+        x0: char.x0,
+        y0: char.y0,
+        x1: char.x1,
+        y1: char.y1,
+    }
+}
+
+fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
+    let mut counts: Vec<(&Arc<FontStyle>, usize)> = Vec::new();
+    for char in chars {
+        let weight = char.text.chars().count();
+        match counts.iter_mut().find(|(font, _)| **font == char.font) {
+            Some((_, count)) => *count += weight,
+            None => counts.push((&char.font, weight)),
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, count)| *count)
+        .map(|(font, _)| font.clone())
+        .unwrap_or_default()
+}
+
+/// Joins glyphs into lines in the order the content stream shows them, starting a new line
+/// whenever a glyph leaves the baseline, steps back, or jumps far ahead.
+pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut current = Builder { chars: Vec::new() };
+    for char in chars {
+        if current.is_duplicate(&char) {
+            continue;
+        }
+        if !current.accepts(&char) {
+            let finished = std::mem::replace(&mut current, Builder { chars: Vec::new() });
+            lines.extend(finished.finish());
+        }
+        current.chars.push(char);
+    }
+    lines.extend(current.finish());
+    lines
+}
+
+#[cfg(test)]
+#[path = "lines.test.rs"]
+mod tests;

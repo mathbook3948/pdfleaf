@@ -1,0 +1,25 @@
+# Reading order
+
+Decides the order the text of a page comes out in.
+
+## Background
+
+A PDF draws glyphs in whatever order its producer chose, which is often not the order a person reads them. Columns, sidebars, headers, and rotated captions all have to come out as a reader would read them.
+
+## Decisions
+
+- Glyphs are grouped by the direction their baseline runs, to the nearest quarter turn, and each group is laid out in the frame where that direction reads left to right.
+- The group with the most glyphs comes first, so the body of a rotated page reads as text rather than breaking the page up.
+- A glyph whose baseline lies more than 10 degrees from every quarter turn is dropped.
+- Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.
+- A gap wider than a sixth of the font size between two glyphs becomes one space.
+- The same glyph drawn again at the same spot, as a fake bold does, is kept once.
+- Lines join a block while they are close in baseline, overlap horizontally, and keep the same size.
+- A short last line followed by an indented line starts a new block.
+- Blocks are ordered by a recursive XY cut: a region splits at its leftmost vertical gap that no block crosses and that is wider than four fifths of the font size, giving columns read left to right, and where it has none, at its topmost horizontal gap, giving bands read top to bottom.
+- A region that cannot be cut comes out top to bottom, then left to right.
+
+## Open
+
+- Table detection, which needs its own cut rules.
+- Headers, footers, and page numbers, which should be dropped or marked.

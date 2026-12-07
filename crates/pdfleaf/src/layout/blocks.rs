@@ -1,0 +1,84 @@
+use crate::layout::Line;
+use crate::layout::Rect;
+
+const MAX_LINE_PITCH: f64 = 1.55;
+const MAX_SIZE_RATIO: f64 = 1.08;
+const SHORT_LINE: f64 = 0.15;
+const INDENT: f64 = 0.8;
+const OPEN_BLOCKS_SCANNED: usize = 32;
+
+/// Lines that read as one unit, such as a paragraph, a heading, or a list.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Block {
+    pub(crate) lines: Vec<Line>,
+    pub(crate) rect: Rect,
+}
+
+impl Block {
+    fn new(line: Line) -> Block {
+        Block {
+            rect: line.rect,
+            lines: vec![line],
+        }
+    }
+
+    fn continues_with(&self, line: &Line) -> bool {
+        let Some(last) = self.lines.last() else {
+            return false;
+        };
+        let size = last.size.max(line.size).max(1.0);
+        let pitch = last.baseline - line.baseline;
+        let ratio = last.size.max(line.size) / last.size.min(line.size).max(0.01);
+        pitch > 0.0
+            && pitch <= MAX_LINE_PITCH * size
+            && ratio <= MAX_SIZE_RATIO
+            && last.rect.horizontal_overlap(&line.rect) > 0.0
+            && !self.starts_paragraph(last, line, size)
+    }
+
+    fn starts_paragraph(&self, last: &Line, line: &Line, size: f64) -> bool {
+        let ends_short = last.rect.x1 < self.rect.x1 - SHORT_LINE * self.rect.width();
+        let indented = line.rect.x0 - self.rect.x0 > INDENT * size;
+        self.lines.len() > 1 && ends_short && indented
+    }
+
+    fn push(&mut self, line: Line) {
+        self.rect = self.rect.union(line.rect);
+        self.lines.push(line);
+    }
+}
+
+/// Stacks lines into blocks, each line joining the nearest block it continues directly below.
+pub(crate) fn build(mut lines: Vec<Line>) -> Vec<Block> {
+    lines.sort_by(|a, b| {
+        b.baseline
+            .total_cmp(&a.baseline)
+            .then(a.rect.x0.total_cmp(&b.rect.x0))
+    });
+    let mut blocks: Vec<Block> = Vec::new();
+    for line in lines {
+        let target = blocks
+            .iter_mut()
+            .rev()
+            .take(OPEN_BLOCKS_SCANNED)
+            .filter(|block| block.continues_with(&line))
+            .min_by(|a, b| distance(a, &line).total_cmp(&distance(b, &line)));
+        match target {
+            Some(block) => block.push(line),
+            None => blocks.push(Block::new(line)),
+        }
+    }
+    blocks
+}
+
+fn distance(block: &Block, line: &Line) -> f64 {
+    block
+        .lines
+        .last()
+        .map(|last| (last.baseline - line.baseline).abs() + (last.rect.x0 - line.rect.x0).abs())
+        .unwrap_or(f64::INFINITY)
+}
+
+#[cfg(test)]
+#[path = "blocks.test.rs"]
+mod tests;

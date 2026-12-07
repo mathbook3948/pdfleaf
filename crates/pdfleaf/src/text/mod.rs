@@ -1,0 +1,73 @@
+use std::sync::Arc;
+
+pub(crate) mod interpreter;
+
+/// How a font looks, as far as layout cares: its name and style.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FontStyle {
+    pub(crate) name: String,
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
+    pub(crate) monospace: bool,
+}
+
+/// Which way a glyph's baseline runs on the upright page, to the nearest quarter turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Direction {
+    /// Left to right.
+    #[default]
+    Rightward,
+    /// Bottom to top.
+    Upward,
+    /// Right to left.
+    Leftward,
+    /// Top to bottom.
+    Downward,
+}
+
+impl Direction {
+    /// The direction a baseline at `degrees` counterclockwise from rightward runs, or `None`
+    /// when it lies more than `tolerance` degrees from every quarter turn.
+    pub(crate) fn nearest(degrees: f64, tolerance: f64) -> Option<Direction> {
+        let turns = degrees / 90.0;
+        let nearest = turns.round();
+        if (turns - nearest).abs() * 90.0 > tolerance {
+            return None;
+        }
+        Some(match (nearest as i64).rem_euclid(4) {
+            1 => Direction::Upward,
+            2 => Direction::Leftward,
+            3 => Direction::Downward,
+            _ => Direction::Rightward,
+        })
+    }
+
+    /// Turns a point of the page into the frame where this direction reads left to right.
+    pub(crate) fn upright(self, x: f64, y: f64) -> (f64, f64) {
+        match self {
+            Direction::Rightward => (x, y),
+            Direction::Upward => (y, -x),
+            Direction::Leftward => (-x, -y),
+            Direction::Downward => (-y, x),
+        }
+    }
+}
+
+/// One shown glyph, placed on the page.
+///
+/// Coordinates are in points on the page as it is displayed: the origin is the lower left
+/// corner of the crop box after the page's `/Rotate` is applied, x grows to the right and y
+/// grows up. `origin_x` and `origin_y` are where the glyph sits on its baseline.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TextChar {
+    pub(crate) text: String,
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) x1: f64,
+    pub(crate) y1: f64,
+    pub(crate) origin_x: f64,
+    pub(crate) origin_y: f64,
+    pub(crate) size: f64,
+    pub(crate) direction: Direction,
+    pub(crate) font: Arc<FontStyle>,
+}

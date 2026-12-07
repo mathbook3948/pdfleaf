@@ -1,0 +1,188 @@
+use super::*;
+use crate::text::Direction;
+
+fn font(bold: bool) -> Arc<FontStyle> {
+    Arc::new(FontStyle {
+        name: if bold { "Bold" } else { "Plain" }.to_string(),
+        bold,
+        ..FontStyle::default()
+    })
+}
+
+fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
+    let width = size * 0.5 * text.chars().count() as f64;
+    TextChar {
+        text: text.to_string(),
+        x0: x,
+        y0: baseline - size * 0.2,
+        x1: x + width,
+        y1: baseline + size * 0.8,
+        origin_x: x,
+        origin_y: baseline,
+        size,
+        direction: Direction::Rightward,
+        font: font(false),
+    }
+}
+
+fn next_to(previous: &TextChar, text: &str, gap: f64) -> TextChar {
+    glyph(text, previous.x1 + gap, previous.origin_y, previous.size)
+}
+
+fn texts(lines: &[Line]) -> Vec<&str> {
+    lines.iter().map(|line| line.text.as_str()).collect()
+}
+
+#[test]
+fn glyphs_on_one_baseline_join_into_one_line() {
+    let h = glyph("H", 0.0, 100.0, 10.0);
+    let i = next_to(&h, "i", 0.0);
+    let bang = next_to(&i, "!", 0.0);
+    assert_eq!(texts(&build(vec![h, i, bang])), vec!["Hi!"]);
+}
+
+#[test]
+fn a_line_keeps_the_order_of_the_content_stream() {
+    let first = glyph("b", 20.0, 100.0, 10.0);
+    let second = next_to(&first, "a", 0.0);
+    let lines = build(vec![first, second]);
+    assert_eq!(texts(&lines), vec!["ba"]);
+}
+
+#[test]
+fn a_wide_gap_between_glyphs_inserts_one_space() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let b = next_to(&a, "b", 3.0);
+    assert_eq!(texts(&build(vec![a, b])), vec!["a b"]);
+}
+
+#[test]
+fn a_small_gap_between_glyphs_inserts_no_space() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let b = next_to(&a, "b", 0.5);
+    assert_eq!(texts(&build(vec![a, b])), vec!["ab"]);
+}
+
+#[test]
+fn a_gap_next_to_an_explicit_space_does_not_add_another() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let space = next_to(&a, " ", 0.0);
+    let b = next_to(&space, "b", 3.0);
+    assert_eq!(texts(&build(vec![a, space, b])), vec!["a b"]);
+}
+
+#[test]
+fn a_glyph_whose_baseline_moves_beyond_the_tolerance_starts_a_new_line() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let b = glyph("b", a.x1, 90.0, 10.0);
+    assert_eq!(texts(&build(vec![a, b])), vec!["a", "b"]);
+}
+
+#[test]
+fn a_small_baseline_wobble_stays_on_the_line() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let b = glyph("b", a.x1, 102.0, 10.0);
+    assert_eq!(texts(&build(vec![a, b])), vec!["ab"]);
+}
+
+#[test]
+fn a_glyph_that_steps_back_far_to_the_left_starts_a_new_line() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let b = next_to(&a, "b", 0.0);
+    let c = glyph("c", 0.0, 100.0, 10.0);
+    assert_eq!(texts(&build(vec![a, b, c])), vec!["ab", "c"]);
+}
+
+#[test]
+fn a_glyph_far_to_the_right_on_the_same_baseline_starts_a_new_line() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let b = next_to(&a, "b", 40.0);
+    assert_eq!(texts(&build(vec![a, b])), vec!["a", "b"]);
+}
+
+#[test]
+fn glyphs_drawn_twice_at_the_same_spot_appear_once() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let shadow = glyph("a", 0.4, 100.0, 10.0);
+    let b = next_to(&a, "b", 0.0);
+    assert_eq!(texts(&build(vec![a, shadow, b])), vec!["ab"]);
+}
+
+#[test]
+fn the_same_letter_twice_in_a_row_is_kept_when_they_are_apart() {
+    let a = glyph("l", 0.0, 100.0, 10.0);
+    let b = next_to(&a, "l", 0.0);
+    assert_eq!(texts(&build(vec![a, b])), vec!["ll"]);
+}
+
+#[test]
+fn a_line_of_only_whitespace_is_dropped() {
+    let a = glyph(" ", 0.0, 100.0, 10.0);
+    let b = next_to(&a, " ", 0.0);
+    assert!(build(vec![a, b]).is_empty());
+}
+
+#[test]
+fn runs_of_whitespace_inside_a_line_collapse_to_single_spaces() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let gap = next_to(&a, "  \t ", 0.0);
+    let b = next_to(&gap, "b", 0.0);
+    assert_eq!(texts(&build(vec![a, gap, b])), vec!["a b"]);
+}
+
+#[test]
+fn no_glyphs_give_no_lines() {
+    assert!(build(Vec::new()).is_empty());
+}
+
+#[test]
+fn the_rect_of_a_line_is_the_union_of_its_glyphs() {
+    let a = glyph("a", 10.0, 100.0, 10.0);
+    let mut b = next_to(&a, "b", 0.0);
+    b.y1 = 120.0;
+    let b_x1 = b.x1;
+    let lines = build(vec![a, b]);
+    assert_eq!(
+        lines[0].rect,
+        Rect {
+            x0: 10.0,
+            y0: 98.0,
+            x1: b_x1,
+            y1: 120.0,
+        }
+    );
+}
+
+#[test]
+fn the_size_and_baseline_of_a_line_are_the_medians_of_its_glyphs() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let mut b = next_to(&a, "b", 0.0);
+    b.origin_y = 101.0;
+    b.size = 10.0;
+    let mut c = next_to(&b, "c", 0.0);
+    c.origin_y = 100.5;
+    c.size = 12.0;
+    let lines = build(vec![a, b, c]);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].size, 10.0);
+    assert_eq!(lines[0].baseline, 100.5);
+}
+
+#[test]
+fn the_font_of_a_line_is_the_one_covering_the_most_characters() {
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let b = next_to(&a, "b", 0.0);
+    let mut ligature = next_to(&b, "ffi", 0.0);
+    ligature.font = font(true);
+    let lines = build(vec![a, b, ligature]);
+    assert!(lines[0].font.bold);
+}
+
+#[test]
+fn the_plain_font_wins_when_it_covers_more_characters() {
+    let a = glyph("abc", 0.0, 100.0, 10.0);
+    let mut b = next_to(&a, "d", 0.0);
+    b.font = font(true);
+    let lines = build(vec![a, b]);
+    assert!(!lines[0].font.bold);
+}

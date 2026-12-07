@@ -1,0 +1,354 @@
+use std::collections::HashSet;
+use std::fmt;
+use std::ops::Bound;
+use std::ops::RangeBounds;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::OnceLock;
+
+use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::error::Result;
+use crate::layout;
+use crate::page::Page;
+use crate::store::Store;
+use crate::syntax::object::Dictionary;
+use crate::syntax::object::ObjRef;
+use crate::syntax::object::Object;
+use crate::syntax::resolve::Resolve;
+use crate::text::interpreter::PageGeometry;
+use crate::text::interpreter::extract_chars;
+
+const MAX_TREE_DEPTH: usize = 64;
+const MAX_PAGES: usize = 1 << 20;
+const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
+
+#[derive(Clone, Debug, Default)]
+struct Inherited {
+    resources: Option<Object>,
+    media_box: Option<Object>,
+    crop_box: Option<Object>,
+    rotate: Option<Object>,
+}
+
+impl Inherited {
+    fn take_from(&mut self, node: &Dictionary) {
+        let slots = [
+            (&mut self.resources, "Resources"),
+            (&mut self.media_box, "MediaBox"),
+            (&mut self.crop_box, "CropBox"),
+            (&mut self.rotate, "Rotate"),
+        ];
+        for (slot, key) in slots {
+            if let Some(value) = node.get(key) {
+                *slot = Some(value.clone());
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct PageNode {
+    dict: Dictionary,
+    inherited: Inherited,
+}
+
+/// A PDF file opened for reading.
+///
+/// Opening reads the cross-reference index and the document catalog. Each call to
+/// [`Document::page`] reads only the objects that page needs.
+pub struct Document {
+    store: Store,
+    root_pages: Object,
+    page_count: usize,
+    every_page: OnceLock<Vec<PageNode>>,
+}
+
+impl fmt::Debug for Document {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Document")
+            .field("page_count", &self.page_count)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Document {
+    /// Opens a PDF held in memory.
+    pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Result<Document> {
+        let bytes: Arc<[u8]> = Arc::from(bytes.into());
+        let store = Store::open(bytes)?;
+        let catalog = store.resolve(store.trailer().get("Root").unwrap_or(&Object::Null))?;
+        let root_pages = catalog
+            .as_dictionary()
+            .and_then(|catalog| catalog.get("Pages"))
+            .cloned()
+            .ok_or_else(|| Error::damaged("the document catalog has no page tree"))?;
+        let mut document = Document {
+            store,
+            root_pages,
+            page_count: 0,
+            every_page: OnceLock::new(),
+        };
+        document.page_count = document.declared_page_count();
+        Ok(document)
+    }
+
+    /// Opens the PDF file at `path`.
+    pub fn open(path: impl AsRef<Path>) -> Result<Document> {
+        let bytes = std::fs::read(path.as_ref()).map_err(|error| {
+            Error::new(
+                ErrorKind::Io,
+                format!("cannot read {}: {error}", path.as_ref().display()),
+            )
+        })?;
+        Document::from_bytes(bytes)
+    }
+
+    /// The number of pages.
+    pub fn page_count(&self) -> usize {
+        self.page_count
+    }
+
+    /// Reads the page at `index`, counted from 0, and lays out its text.
+    pub fn page(&self, index: usize) -> Result<Page> {
+        if index >= self.page_count {
+            return Err(Error::new(
+                ErrorKind::PageOutOfRange,
+                format!(
+                    "page {index} is past the last page, {}",
+                    self.page_count.saturating_sub(1)
+                ),
+            ));
+        }
+        let node =
+            match self.descend(index) {
+                Some(node) => node,
+                None => self.every_page().get(index).cloned().ok_or_else(|| {
+                    Error::damaged(format!("page {index} is missing from the tree"))
+                })?,
+            };
+        self.read_page(index, &node)
+    }
+
+    /// Lays out the pages in `range` as one Markdown document, each page after a
+    /// `<!-- page N -->` marker that counts pages from 1.
+    ///
+    /// A page that cannot be read appears as its marker alone; the first error is returned
+    /// only when no page in the range could be read.
+    pub fn markdown(&self, range: impl RangeBounds<usize>) -> Result<String> {
+        let start = match range.start_bound() {
+            Bound::Included(start) => *start,
+            Bound::Excluded(start) => start.saturating_add(1),
+            Bound::Unbounded => 0,
+        };
+        let end = match range.end_bound() {
+            Bound::Included(end) => end.saturating_add(1),
+            Bound::Excluded(end) => *end,
+            Bound::Unbounded => self.page_count,
+        }
+        .min(self.page_count);
+        let mut sections = Vec::new();
+        let mut first_error = None;
+        let mut read_any = false;
+        for index in start..end {
+            let body = match self.page(index) {
+                Ok(page) => {
+                    read_any = true;
+                    page.markdown()
+                }
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                    String::new()
+                }
+            };
+            sections.push(page_section(index, &body));
+        }
+        match first_error {
+            Some(error) if !read_any => Err(error),
+            _ => Ok(sections.join("\n")),
+        }
+    }
+
+    fn declared_page_count(&self) -> usize {
+        let declared = self
+            .store
+            .resolve(&self.root_pages)
+            .ok()
+            .and_then(|pages| pages.as_dictionary()?.get("Count")?.as_integer())
+            .and_then(|count| usize::try_from(count).ok())
+            .filter(|count| *count > 0 && *count <= MAX_PAGES);
+        match declared {
+            Some(count) if self.descend(count - 1).is_some() => count,
+            _ => self.every_page().len(),
+        }
+    }
+
+    fn descend(&self, index: usize) -> Option<PageNode> {
+        let mut inherited = Inherited::default();
+        let mut node = self.store.resolve(&self.root_pages).ok()?;
+        let mut remaining = index;
+        for _ in 0..MAX_TREE_DEPTH {
+            let dict = node.as_dictionary()?.clone();
+            inherited.take_from(&dict);
+            let Some(kids) = dict.get("Kids") else {
+                return (remaining == 0).then_some(PageNode { dict, inherited });
+            };
+            let kids = self.store.resolve(kids).ok()?;
+            let mut next = None;
+            for kid in kids.as_array()? {
+                let kid = self.store.resolve(kid).ok()?;
+                let kid_dict = kid.as_dictionary()?;
+                let span = match kid_dict.get("Kids") {
+                    Some(_) => usize::try_from(kid_dict.get("Count")?.as_integer()?).ok()?,
+                    None => 1,
+                };
+                if remaining < span {
+                    next = Some(kid);
+                    break;
+                }
+                remaining -= span;
+            }
+            node = next?;
+        }
+        None
+    }
+
+    fn every_page(&self) -> &[PageNode] {
+        self.every_page.get_or_init(|| {
+            let mut pages = Vec::new();
+            let mut visited = HashSet::new();
+            self.collect(
+                &self.root_pages,
+                Inherited::default(),
+                0,
+                &mut visited,
+                &mut pages,
+            );
+            pages
+        })
+    }
+
+    fn collect(
+        &self,
+        node: &Object,
+        mut inherited: Inherited,
+        depth: usize,
+        visited: &mut HashSet<ObjRef>,
+        pages: &mut Vec<PageNode>,
+    ) {
+        if depth > MAX_TREE_DEPTH || pages.len() >= MAX_PAGES {
+            return;
+        }
+        if let Some(reference) = node.as_reference()
+            && !visited.insert(reference)
+        {
+            return;
+        }
+        let Ok(resolved) = self.store.resolve(node) else {
+            return;
+        };
+        let Some(dict) = resolved.as_dictionary() else {
+            return;
+        };
+        inherited.take_from(dict);
+        let kids = dict
+            .get("Kids")
+            .and_then(|kids| self.store.resolve(kids).ok());
+        match kids {
+            Some(Object::Array(kids)) => {
+                for kid in &kids {
+                    self.collect(kid, inherited.clone(), depth + 1, visited, pages);
+                }
+            }
+            _ => pages.push(PageNode {
+                dict: dict.clone(),
+                inherited,
+            }),
+        }
+    }
+
+    fn read_page(&self, index: usize, node: &PageNode) -> Result<Page> {
+        let resources = node
+            .inherited
+            .resources
+            .as_ref()
+            .and_then(|resources| self.store.resolve(resources).ok())
+            .and_then(|resources| resources.as_dictionary().cloned())
+            .unwrap_or_default();
+        let media_box = self
+            .rectangle(node.inherited.media_box.as_ref())
+            .unwrap_or(LETTER);
+        let crop_box = self
+            .rectangle(node.inherited.crop_box.as_ref())
+            .and_then(|crop| intersect(crop, media_box))
+            .unwrap_or(media_box);
+        let rotate = node
+            .inherited
+            .rotate
+            .as_ref()
+            .and_then(|rotate| self.store.resolve(rotate).ok())
+            .and_then(|rotate| rotate.as_integer())
+            .unwrap_or(0);
+        let geometry = PageGeometry { crop_box, rotate };
+        let contents = self.contents(node.dict.get("Contents"))?;
+        let chars = extract_chars(&self.store, &contents, &resources, &geometry);
+        let blocks = layout::lay_out(chars);
+        Ok(Page::new(index, blocks))
+    }
+
+    fn contents(&self, contents: Option<&Object>) -> Result<Vec<Vec<u8>>> {
+        let Some(contents) = contents else {
+            return Ok(Vec::new());
+        };
+        let streams = match self.store.resolve(contents)? {
+            Object::Array(items) => items,
+            single => vec![single],
+        };
+        let mut decoded = Vec::new();
+        for stream in &streams {
+            if let Object::Stream(stream) = self.store.resolve(stream)? {
+                decoded.push(self.store.decode(&stream)?);
+            }
+        }
+        Ok(decoded)
+    }
+
+    fn rectangle(&self, value: Option<&Object>) -> Option<[f64; 4]> {
+        let value = self.store.resolve(value?).ok()?;
+        let numbers: Vec<f64> = value
+            .as_array()?
+            .iter()
+            .filter_map(|item| self.store.resolve(item).ok()?.as_number())
+            .collect();
+        let [x0, y0, x1, y1] = numbers.as_slice() else {
+            return None;
+        };
+        let rectangle = [x0.min(*x1), y0.min(*y1), x0.max(*x1), y0.max(*y1)];
+        let finite = rectangle.iter().all(|value| value.is_finite());
+        (finite && rectangle[2] > rectangle[0] && rectangle[3] > rectangle[1]).then_some(rectangle)
+    }
+}
+
+fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
+    let joined = [
+        a[0].max(b[0]),
+        a[1].max(b[1]),
+        a[2].min(b[2]),
+        a[3].min(b[3]),
+    ];
+    (joined[2] > joined[0] && joined[3] > joined[1]).then_some(joined)
+}
+
+fn page_section(index: usize, body: &str) -> String {
+    let marker = format!("<!-- page {} -->\n", index + 1);
+    if body.is_empty() {
+        marker
+    } else {
+        format!("{marker}\n{body}")
+    }
+}
+
+#[cfg(test)]
+#[path = "document.test.rs"]
+mod tests;

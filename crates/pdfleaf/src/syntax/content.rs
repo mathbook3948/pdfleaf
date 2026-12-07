@@ -1,0 +1,165 @@
+use crate::syntax::lexer::Lexer;
+use crate::syntax::lexer::Token;
+use crate::syntax::lexer::is_delimiter;
+use crate::syntax::lexer::is_whitespace;
+use crate::syntax::object::Dictionary;
+use crate::syntax::object::Object;
+use crate::syntax::parser::parse_direct_object;
+
+const MAX_OPERANDS: usize = 64;
+const MAX_INLINE_IMAGE_ENTRIES: usize = 64;
+const LOOKAHEAD_AFTER_EI: usize = 32;
+
+/// One operator of a content stream with the operands that came before it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Operation {
+    pub(crate) operator: Vec<u8>,
+    pub(crate) operands: Vec<Object>,
+}
+
+/// Reads the operations of a content stream and skips whatever is malformed.
+pub(crate) struct ContentParser<'a> {
+    lexer: Lexer<'a>,
+    operands: Vec<Object>,
+}
+
+impl<'a> ContentParser<'a> {
+    /// Starts reading operations at the beginning of `bytes`.
+    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            lexer: Lexer::new(bytes, 0),
+            operands: Vec::new(),
+        }
+    }
+
+    fn push_operand(&mut self, operand: Object) {
+        if self.operands.len() < MAX_OPERANDS {
+            self.operands.push(operand);
+        }
+    }
+
+    fn inline_image(&mut self) -> Option<Operation> {
+        let dict = self.inline_image_dictionary()?;
+        let bytes = self.lexer.bytes();
+        let mut start = self.lexer.position();
+        if bytes.get(start).copied().is_some_and(is_whitespace) {
+            start += 1;
+        }
+        let length = declared_image_length(&dict);
+        let end_marker = find_inline_image_end(bytes, start, length)?;
+        self.lexer.set_position(end_marker + 2);
+        Some(Operation {
+            operator: b"BI".to_vec(),
+            operands: vec![Object::Dictionary(dict)],
+        })
+    }
+
+    fn inline_image_dictionary(&mut self) -> Option<Dictionary> {
+        let mut dict = Dictionary::new();
+        let mut entries = 0;
+        loop {
+            let token = self.lexer.next_token()?;
+            if token.is_keyword("ID") {
+                return Some(dict);
+            }
+            let Token::Name(key) = token else {
+                continue;
+            };
+            let value_token = self.lexer.next_token()?;
+            if value_token.is_keyword("ID") {
+                return Some(dict);
+            }
+            let Ok(value) = parse_direct_object(&mut self.lexer, value_token) else {
+                continue;
+            };
+            if entries < MAX_INLINE_IMAGE_ENTRIES {
+                dict.insert(key, value);
+                entries += 1;
+            }
+        }
+    }
+}
+
+impl Iterator for ContentParser<'_> {
+    type Item = Operation;
+
+    fn next(&mut self) -> Option<Operation> {
+        loop {
+            let token = self.lexer.next_token()?;
+            match token {
+                Token::Keyword(keyword) => match keyword.as_slice() {
+                    b"true" => self.push_operand(Object::Boolean(true)),
+                    b"false" => self.push_operand(Object::Boolean(false)),
+                    b"null" => self.push_operand(Object::Null),
+                    [first, ..] if is_delimiter(*first) => {}
+                    b"BI" => {
+                        self.operands.clear();
+                        return self.inline_image();
+                    }
+                    _ => {
+                        return Some(Operation {
+                            operator: keyword,
+                            operands: std::mem::take(&mut self.operands),
+                        });
+                    }
+                },
+                Token::ArrayEnd | Token::DictEnd | Token::ProcStart | Token::ProcEnd => {}
+                other => {
+                    if let Ok(operand) = parse_direct_object(&mut self.lexer, other) {
+                        self.push_operand(operand);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn declared_image_length(dict: &Dictionary) -> Option<usize> {
+    let length = dict.get("L").or_else(|| dict.get("Length"))?;
+    length
+        .as_integer()
+        .and_then(|length| usize::try_from(length).ok())
+}
+
+fn is_text_byte(byte: u8) -> bool {
+    matches!(byte, 0x20..=0x7E | b'\t' | b'\r' | b'\n' | 0x0C)
+}
+
+fn is_end_marker(bytes: &[u8], position: usize, require_text_after: bool) -> bool {
+    if bytes.get(position..position + 2) != Some(b"EI".as_slice()) {
+        return false;
+    }
+    let after = bytes.get(position + 2..).unwrap_or_default();
+    if after.first().is_some_and(|byte| !is_whitespace(*byte)) {
+        return false;
+    }
+    !require_text_after
+        || after
+            .iter()
+            .take(LOOKAHEAD_AFTER_EI)
+            .all(|byte| is_text_byte(*byte))
+}
+
+fn find_inline_image_end(bytes: &[u8], start: usize, length: Option<usize>) -> Option<usize> {
+    if let Some(end) = length
+        .and_then(|length| start.checked_add(length))
+        .filter(|end| *end <= bytes.len())
+    {
+        let rest = bytes.get(end..).unwrap_or_default();
+        let skipped = rest.iter().take_while(|byte| is_whitespace(**byte)).count();
+        if is_end_marker(bytes, end + skipped, true) {
+            return Some(end + skipped);
+        }
+    }
+    [true, false].into_iter().find_map(|strict| {
+        (start..bytes.len()).find(|position| {
+            *position > 0
+                && bytes.get(position - 1).copied().is_some_and(is_whitespace)
+                && is_end_marker(bytes, *position, strict)
+        })
+    })
+}
+
+#[cfg(test)]
+#[path = "content.test.rs"]
+mod tests;

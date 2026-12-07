@@ -9,9 +9,18 @@ rust-version.workspace = true
 readme = "README.md"
 keywords = ["pdf", "markdown", "text", "extract", "parser"]
 categories = ["parser-implementations", "text-processing"]
-include = ["src/**/*.rs", "!src/**/*.test.rs", "README.md", "LICENSE-APACHE", "LICENSE-MIT"]
+include = [
+    "src/**/*.rs",
+    "!src/**/*.test.rs",
+    "examples/**/*.rs",
+    "README.md",
+    "THIRD-PARTY-NOTICES.md",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+]
 
 [dependencies]
+miniz_oxide = "0.8"
 
 [lints]
 workspace = true

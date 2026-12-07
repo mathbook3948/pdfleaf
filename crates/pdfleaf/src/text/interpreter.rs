@@ -1,0 +1,494 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::font::load::Font;
+use crate::syntax::content::ContentParser;
+use crate::syntax::content::Operation;
+use crate::syntax::object::Dictionary;
+use crate::syntax::object::ObjRef;
+use crate::syntax::object::Object;
+use crate::syntax::resolve::Resolve;
+use crate::text::Direction;
+use crate::text::TextChar;
+
+const MAX_STACK: usize = 64;
+const MAX_FORM_DEPTH: usize = 12;
+const MAX_GLYPHS: usize = 1_000_000;
+const MAX_FORM_CALLS: usize = 10_000;
+const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
+
+/// The part of a page that decides where its glyphs land: the crop box and the rotation.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PageGeometry {
+    pub(crate) crop_box: [f64; 4],
+    pub(crate) rotate: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Matrix {
+    a: f64,
+    b: f64,
+    c: f64,
+    d: f64,
+    e: f64,
+    f: f64,
+}
+
+impl Matrix {
+    const IDENTITY: Matrix = Matrix {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        e: 0.0,
+        f: 0.0,
+    };
+
+    fn translation(x: f64, y: f64) -> Matrix {
+        Matrix {
+            e: x,
+            f: y,
+            ..Matrix::IDENTITY
+        }
+    }
+
+    fn from_numbers(values: &[f64]) -> Option<Matrix> {
+        match values {
+            [a, b, c, d, e, f] => Some(Matrix {
+                a: *a,
+                b: *b,
+                c: *c,
+                d: *d,
+                e: *e,
+                f: *f,
+            }),
+            _ => None,
+        }
+    }
+
+    fn then(self, next: Matrix) -> Matrix {
+        Matrix {
+            a: self.a * next.a + self.b * next.c,
+            b: self.a * next.b + self.b * next.d,
+            c: self.c * next.a + self.d * next.c,
+            d: self.c * next.b + self.d * next.d,
+            e: self.e * next.a + self.f * next.c + next.e,
+            f: self.e * next.b + self.f * next.d + next.f,
+        }
+    }
+
+    fn apply(&self, x: f64, y: f64) -> (f64, f64) {
+        (
+            x * self.a + y * self.c + self.e,
+            x * self.b + y * self.d + self.f,
+        )
+    }
+}
+
+fn page_matrix(geometry: &PageGeometry) -> Matrix {
+    let [x0, y0, x1, y1] = geometry.crop_box;
+    let (left, right) = (x0.min(x1), x0.max(x1));
+    let (bottom, top) = (y0.min(y1), y0.max(y1));
+    let (width, height) = (right - left, top - bottom);
+    let shift = Matrix::translation(-left, -bottom);
+    let rotation = match geometry.rotate.rem_euclid(360) {
+        90 => Matrix {
+            a: 0.0,
+            b: -1.0,
+            c: 1.0,
+            d: 0.0,
+            e: 0.0,
+            f: width,
+        },
+        180 => Matrix {
+            a: -1.0,
+            b: 0.0,
+            c: 0.0,
+            d: -1.0,
+            e: width,
+            f: height,
+        },
+        270 => Matrix {
+            a: 0.0,
+            b: 1.0,
+            c: -1.0,
+            d: 0.0,
+            e: height,
+            f: 0.0,
+        },
+        _ => Matrix::IDENTITY,
+    };
+    shift.then(rotation)
+}
+
+#[derive(Clone, Debug)]
+struct GraphicsState {
+    ctm: Matrix,
+    font: Option<Arc<Font>>,
+    size: f64,
+    char_space: f64,
+    word_space: f64,
+    horizontal_scale: f64,
+    leading: f64,
+    rise: f64,
+}
+
+type LocalFonts = HashMap<Vec<u8>, Option<Arc<Font>>>;
+
+struct Interpreter<'a> {
+    resolver: &'a dyn Resolve,
+    chars: Vec<TextChar>,
+    state: GraphicsState,
+    text_matrix: Matrix,
+    line_matrix: Matrix,
+    fonts_by_reference: HashMap<ObjRef, Arc<Font>>,
+    forms_open: Vec<ObjRef>,
+    form_calls: usize,
+}
+
+fn numbers(operands: &[Object]) -> Vec<f64> {
+    operands.iter().filter_map(Object::as_number).collect()
+}
+
+fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
+    resolver.resolve(object).unwrap_or(Object::Null)
+}
+
+fn dictionary_of(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<Dictionary> {
+    resolved(resolver, dict.get(key)?).as_dictionary().cloned()
+}
+
+fn set_number(slot: &mut f64, values: &[f64]) {
+    if let [value] = values {
+        *slot = *value;
+    }
+}
+
+impl<'a> Interpreter<'a> {
+    fn new(resolver: &'a dyn Resolve, geometry: &PageGeometry) -> Self {
+        Interpreter {
+            resolver,
+            chars: Vec::new(),
+            state: GraphicsState {
+                ctm: page_matrix(geometry),
+                font: None,
+                size: 0.0,
+                char_space: 0.0,
+                word_space: 0.0,
+                horizontal_scale: 1.0,
+                leading: 0.0,
+                rise: 0.0,
+            },
+            text_matrix: Matrix::IDENTITY,
+            line_matrix: Matrix::IDENTITY,
+            fonts_by_reference: HashMap::new(),
+            forms_open: Vec::new(),
+            form_calls: 0,
+        }
+    }
+
+    fn full(&self) -> bool {
+        self.chars.len() >= MAX_GLYPHS
+    }
+
+    fn run(&mut self, content: &[u8], resources: &Dictionary, depth: usize) {
+        let mut stack: Vec<GraphicsState> = Vec::new();
+        let mut local_fonts = LocalFonts::new();
+        for operation in ContentParser::new(content) {
+            if self.full() {
+                break;
+            }
+            self.operate(&operation, resources, depth, &mut stack, &mut local_fonts);
+        }
+    }
+
+    fn operate(
+        &mut self,
+        operation: &Operation,
+        resources: &Dictionary,
+        depth: usize,
+        stack: &mut Vec<GraphicsState>,
+        local_fonts: &mut LocalFonts,
+    ) {
+        let operands = &operation.operands;
+        let values = numbers(operands);
+        match operation.operator.as_slice() {
+            b"q" => {
+                if stack.len() < MAX_STACK {
+                    stack.push(self.state.clone());
+                }
+            }
+            b"Q" => {
+                if let Some(saved) = stack.pop() {
+                    self.state = saved;
+                }
+            }
+            b"cm" => {
+                if let Some(matrix) = Matrix::from_numbers(&values) {
+                    self.state.ctm = matrix.then(self.state.ctm);
+                }
+            }
+            b"BT" => {
+                self.text_matrix = Matrix::IDENTITY;
+                self.line_matrix = Matrix::IDENTITY;
+            }
+            b"Tf" => self.select_font(operands, resources, local_fonts),
+            b"Tc" => set_number(&mut self.state.char_space, &values),
+            b"Tw" => set_number(&mut self.state.word_space, &values),
+            b"Tz" => {
+                if let [scale] = values.as_slice() {
+                    self.state.horizontal_scale = scale / 100.0;
+                }
+            }
+            b"TL" => set_number(&mut self.state.leading, &values),
+            b"Ts" => set_number(&mut self.state.rise, &values),
+            b"Td" => {
+                if let [x, y] = values.as_slice() {
+                    self.move_line(*x, *y);
+                }
+            }
+            b"TD" => {
+                if let [x, y] = values.as_slice() {
+                    self.state.leading = -y;
+                    self.move_line(*x, *y);
+                }
+            }
+            b"Tm" => {
+                if let Some(matrix) = Matrix::from_numbers(&values) {
+                    self.text_matrix = matrix;
+                    self.line_matrix = matrix;
+                }
+            }
+            b"T*" => self.next_line(),
+            b"Tj" => self.show_operand(operands.first()),
+            b"'" => {
+                self.next_line();
+                self.show_operand(operands.first());
+            }
+            b"\"" => {
+                if let [word, character, text] = operands.as_slice() {
+                    if let Some(word) = word.as_number() {
+                        self.state.word_space = word;
+                    }
+                    if let Some(character) = character.as_number() {
+                        self.state.char_space = character;
+                    }
+                    self.next_line();
+                    self.show_operand(Some(text));
+                }
+            }
+            b"TJ" => {
+                if let Some(items) = operands.first().and_then(Object::as_array) {
+                    for item in items {
+                        match item {
+                            Object::String(bytes) => self.show(bytes),
+                            other => {
+                                if let Some(shift) = other.as_number() {
+                                    self.kern(shift);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            b"Do" => {
+                if let Some(Object::Name(name)) = operands.first() {
+                    self.invoke(name.as_bytes(), resources, depth);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn select_font(
+        &mut self,
+        operands: &[Object],
+        resources: &Dictionary,
+        local_fonts: &mut LocalFonts,
+    ) {
+        let [Object::Name(name), size] = operands else {
+            return;
+        };
+        let Some(size) = size.as_number() else {
+            return;
+        };
+        let key = name.as_bytes().to_vec();
+        if !local_fonts.contains_key(&key) {
+            let font = self.load_font(&key, resources);
+            local_fonts.insert(key.clone(), font);
+        }
+        self.state.font = local_fonts.get(&key).cloned().flatten();
+        self.state.size = size;
+    }
+
+    fn load_font(&mut self, name: &[u8], resources: &Dictionary) -> Option<Arc<Font>> {
+        let fonts = dictionary_of(self.resolver, resources, "Font")?;
+        let key = String::from_utf8_lossy(name).into_owned();
+        let entry = fonts.get(&key)?;
+        let reference = entry.as_reference();
+        if let Some(font) = reference.and_then(|reference| self.fonts_by_reference.get(&reference))
+        {
+            return Some(Arc::clone(font));
+        }
+        let dict = resolved(self.resolver, entry).as_dictionary().cloned()?;
+        let font = Arc::new(Font::load(self.resolver, &dict));
+        if let Some(reference) = reference {
+            self.fonts_by_reference.insert(reference, Arc::clone(&font));
+        }
+        Some(font)
+    }
+
+    fn move_line(&mut self, x: f64, y: f64) {
+        self.line_matrix = Matrix::translation(x, y).then(self.line_matrix);
+        self.text_matrix = self.line_matrix;
+    }
+
+    fn next_line(&mut self) {
+        self.move_line(0.0, -self.state.leading);
+    }
+
+    fn kern(&mut self, shift: f64) {
+        let advance = -shift / 1000.0 * self.state.size * self.state.horizontal_scale;
+        self.text_matrix = Matrix::translation(advance, 0.0).then(self.text_matrix);
+    }
+
+    fn show_operand(&mut self, operand: Option<&Object>) {
+        if let Some(bytes) = operand.and_then(Object::as_string) {
+            self.show(bytes);
+        }
+    }
+
+    fn show(&mut self, bytes: &[u8]) {
+        let Some(font) = self.state.font.clone() else {
+            return;
+        };
+        let style = font.style();
+        let horizontal = !font.is_vertical();
+        for glyph in font.glyphs(bytes) {
+            if self.full() {
+                return;
+            }
+            let state = &self.state;
+            let size = state.size;
+            let scale = state.horizontal_scale;
+            let advance = glyph.width * size * scale;
+            if !glyph.text.is_empty() {
+                let matrix = self.text_matrix.then(state.ctm);
+                let low = font.descent() * size + state.rise;
+                let high = font.ascent() * size + state.rise;
+                let corners = [
+                    matrix.apply(0.0, low),
+                    matrix.apply(advance, low),
+                    matrix.apply(advance, high),
+                    matrix.apply(0.0, high),
+                ];
+                let (origin_x, origin_y) = matrix.apply(0.0, state.rise);
+                let (unit_x, unit_y) = matrix.apply(1.0, state.rise);
+                let angle = (unit_y - origin_y).atan2(unit_x - origin_x).to_degrees();
+                let xs = corners.map(|corner| corner.0);
+                let ys = corners.map(|corner| corner.1);
+                let finite = xs.iter().chain(ys.iter()).all(|value| value.is_finite())
+                    && origin_x.is_finite()
+                    && origin_y.is_finite();
+                let direction = Direction::nearest(angle, QUARTER_TURN_TOLERANCE_DEGREES)
+                    .filter(|_| horizontal);
+                if let Some(direction) = direction.filter(|_| finite) {
+                    self.chars.push(TextChar {
+                        text: glyph.text,
+                        x0: xs.iter().copied().fold(f64::INFINITY, f64::min),
+                        y0: ys.iter().copied().fold(f64::INFINITY, f64::min),
+                        x1: xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                        y1: ys.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                        origin_x,
+                        origin_y,
+                        size: (size * matrix.c.hypot(matrix.d)).abs(),
+                        direction,
+                        font: Arc::clone(&style),
+                    });
+                }
+            }
+            let spacing = state.char_space
+                + if glyph.is_word_space {
+                    state.word_space
+                } else {
+                    0.0
+                };
+            let step = advance + spacing * scale;
+            self.text_matrix = Matrix::translation(step, 0.0).then(self.text_matrix);
+        }
+    }
+
+    fn invoke(&mut self, name: &[u8], resources: &Dictionary, depth: usize) {
+        if depth >= MAX_FORM_DEPTH || self.form_calls >= MAX_FORM_CALLS {
+            return;
+        }
+        let Some(xobjects) = dictionary_of(self.resolver, resources, "XObject") else {
+            return;
+        };
+        let key = String::from_utf8_lossy(name).into_owned();
+        let Some(entry) = xobjects.get(&key) else {
+            return;
+        };
+        let reference = entry.as_reference();
+        if reference.is_some_and(|reference| self.forms_open.contains(&reference)) {
+            return;
+        }
+        let Object::Stream(stream) = resolved(self.resolver, entry) else {
+            return;
+        };
+        let is_form = stream
+            .dict
+            .get("Subtype")
+            .map(|subtype| resolved(self.resolver, subtype))
+            .is_some_and(|subtype| subtype.as_name().is_some_and(|name| name.is("Form")));
+        if !is_form {
+            return;
+        }
+        let Ok(content) = self.resolver.decode(&stream) else {
+            return;
+        };
+        self.form_calls += 1;
+        let matrix = self.form_matrix(&stream.dict);
+        let form_resources = dictionary_of(self.resolver, &stream.dict, "Resources")
+            .unwrap_or_else(|| resources.clone());
+        let saved_state = self.state.clone();
+        let saved_text = (self.text_matrix, self.line_matrix);
+        self.state.ctm = matrix.then(self.state.ctm);
+        self.forms_open.extend(reference);
+        self.run(&content, &form_resources, depth + 1);
+        if reference.is_some() {
+            self.forms_open.pop();
+        }
+        self.state = saved_state;
+        (self.text_matrix, self.line_matrix) = saved_text;
+    }
+
+    fn form_matrix(&self, dict: &Dictionary) -> Matrix {
+        let Some(Object::Array(items)) = dict.get("Matrix").map(|m| resolved(self.resolver, m))
+        else {
+            return Matrix::IDENTITY;
+        };
+        let values: Vec<f64> = items
+            .iter()
+            .filter_map(|item| resolved(self.resolver, item).as_number())
+            .collect();
+        Matrix::from_numbers(&values).unwrap_or(Matrix::IDENTITY)
+    }
+}
+
+/// The glyphs shown by a page's content streams, placed on the upright page.
+pub(crate) fn extract_chars(
+    resolver: &dyn Resolve,
+    contents: &[Vec<u8>],
+    resources: &Dictionary,
+    geometry: &PageGeometry,
+) -> Vec<TextChar> {
+    let joined = contents.join(&b'\n');
+    let mut interpreter = Interpreter::new(resolver, geometry);
+    interpreter.run(&joined, resources, 0);
+    interpreter.chars
+}
+
+#[cfg(test)]
+#[path = "interpreter.test.rs"]
+mod tests;

@@ -1,0 +1,301 @@
+use super::*;
+
+fn parse(source: &str) -> CMap {
+    CMap::parse(source.as_bytes()).unwrap()
+}
+
+#[test]
+fn identity_reads_two_byte_codes() {
+    let cmap = CMap::identity(false);
+    assert!(cmap.has_codespace());
+    assert!(!cmap.is_vertical());
+    assert_eq!(cmap.read_code(&[0x12, 0x34, 0x56]), (0x1234, 2));
+    assert_eq!(cmap.cid(0x1234), Some(0x1234));
+    assert_eq!(cmap.cid(0), Some(0));
+    assert_eq!(cmap.cid(0xFFFF), Some(0xFFFF));
+    assert_eq!(cmap.cid(0x10000), None);
+    assert!(CMap::identity(true).is_vertical());
+}
+
+#[test]
+fn predefined_knows_only_the_identity_maps() {
+    assert_eq!(CMap::predefined(b"Identity-H"), Some(CMap::identity(false)));
+    assert_eq!(CMap::predefined(b"Identity-V"), Some(CMap::identity(true)));
+    assert_eq!(CMap::predefined(b"UniJIS-UCS2-H"), None);
+}
+
+#[test]
+fn read_code_handles_short_and_empty_input() {
+    let cmap = CMap::identity(false);
+    assert_eq!(cmap.read_code(&[]), (0, 0));
+    assert_eq!(cmap.read_code(&[0x41]), (0x41, 1));
+    assert_eq!(CMap::default().read_code(&[0x41, 0x42]), (0x41, 1));
+}
+
+#[test]
+fn read_code_extends_until_a_codespace_matches() {
+    let cmap = parse(
+        "1 begincodespacerange <00> <7F> endcodespacerange
+         1 begincodespacerange <8140> <9FFC> endcodespacerange
+         1 begincodespacerange <A0000000> <A0FFFFFF> endcodespacerange",
+    );
+    assert_eq!(cmap.read_code(&[0x41, 0x42]), (0x41, 1));
+    assert_eq!(cmap.read_code(&[0x81, 0x40, 0x41]), (0x8140, 2));
+    assert_eq!(
+        cmap.read_code(&[0xA0, 0x01, 0x02, 0x03, 0x04]),
+        (0xA001_0203, 4)
+    );
+    assert_eq!(cmap.read_code(&[0xFE, 0x41]), (0xFE, 1));
+    assert_eq!(cmap.read_code(&[0x81]), (0x81, 1));
+}
+
+#[test]
+fn codespace_ranges_match_byte_by_byte() {
+    let cmap = parse("1 begincodespacerange <8140> <9FFC> endcodespacerange");
+    assert_eq!(cmap.read_code(&[0x82, 0x00]), (0x82, 1));
+    assert_eq!(cmap.read_code(&[0x82, 0x50]), (0x8250, 2));
+}
+
+#[test]
+fn reads_cid_ranges_and_chars() {
+    let cmap = parse(
+        "1 begincodespacerange <0000> <FFFF> endcodespacerange
+         2 begincidrange <0000> <00FF> 100 <0200> <02FF> 1000 endcidrange
+         1 begincidchar <0300> 7 endcidchar",
+    );
+    assert_eq!(cmap.cid(0), Some(100));
+    assert_eq!(cmap.cid(0x41), Some(165));
+    assert_eq!(cmap.cid(0x100), None);
+    assert_eq!(cmap.cid(0x2FF), Some(1255));
+    assert_eq!(cmap.cid(0x300), Some(7));
+}
+
+#[test]
+fn a_full_range_stays_one_entry() {
+    let cmap = parse("1 begincidrange <0000> <FFFF> 0 endcidrange");
+    assert_eq!(cmap.cids.len(), 1);
+    assert_eq!(cmap.cid(0xABCD), Some(0xABCD));
+}
+
+#[test]
+fn later_cid_definitions_win() {
+    let cmap = parse("2 begincidrange <00> <FF> 0 <10> <20> 500 endcidrange");
+    assert_eq!(cmap.cid(0x05), Some(5));
+    assert_eq!(cmap.cid(0x15), Some(505));
+    assert_eq!(cmap.cid(0x30), Some(0x30));
+}
+
+#[test]
+fn ignores_notdef_ranges() {
+    let cmap =
+        parse("1 beginnotdefrange <00> <1F> 1 endnotdefrange 1 begincidchar <41> 3 endcidchar");
+    assert_eq!(cmap.cid(0x05), None);
+    assert_eq!(cmap.cid(0x41), Some(3));
+}
+
+#[test]
+fn reads_bfchar() {
+    let cmap = parse(
+        "2 beginbfchar <0003> <0020> <0024> <00410042> endbfchar
+         1 beginbfchar <0030> <D83DDE00> endbfchar",
+    );
+    assert_eq!(cmap.unicode(3).as_deref(), Some(" "));
+    assert_eq!(cmap.unicode(0x24).as_deref(), Some("AB"));
+    assert_eq!(cmap.unicode(0x30).as_deref(), Some("\u{1F600}"));
+    assert_eq!(cmap.unicode(0x99).as_deref(), None);
+}
+
+#[test]
+fn invalid_utf16_destinations_become_replacement_characters() {
+    let cmap = parse("2 beginbfchar <01> <D800> <02> <DC00 0041> endbfchar");
+    assert_eq!(cmap.unicode(1).as_deref(), Some("\u{FFFD}"));
+    assert_eq!(cmap.unicode(2).as_deref(), Some("\u{FFFD}A"));
+}
+
+#[test]
+fn bfrange_increments_the_last_unit() {
+    let cmap = parse("1 beginbfrange <0010> <0013> <0041> endbfrange");
+    assert_eq!(cmap.unicode(0x10).as_deref(), Some("A"));
+    assert_eq!(cmap.unicode(0x13).as_deref(), Some("D"));
+    assert_eq!(cmap.unicode(0x14).as_deref(), None);
+    let cmap = parse("1 beginbfrange <00> <02> <00660069> endbfrange");
+    assert_eq!(cmap.unicode(0).as_deref(), Some("fi"));
+    assert_eq!(cmap.unicode(1).as_deref(), Some("fj"));
+    assert_eq!(cmap.unicode(2).as_deref(), Some("fk"));
+}
+
+#[test]
+fn bfrange_accepts_an_array_of_strings() {
+    let cmap = parse("1 beginbfrange <10> <12> [<0041> <00420043> <0044>] endbfrange");
+    assert_eq!(cmap.unicode(0x10).as_deref(), Some("A"));
+    assert_eq!(cmap.unicode(0x11).as_deref(), Some("BC"));
+    assert_eq!(cmap.unicode(0x12).as_deref(), Some("D"));
+}
+
+#[test]
+fn bfrange_array_longer_than_the_range_is_cut() {
+    let cmap = parse("1 beginbfrange <10> <11> [<0041> <0042> <0043>] endbfrange");
+    assert_eq!(cmap.unicode(0x11).as_deref(), Some("B"));
+    assert_eq!(cmap.unicode(0x12).as_deref(), None);
+}
+
+#[test]
+fn bfrange_accepts_a_glyph_name() {
+    let cmap = parse("1 beginbfrange <01> <01> /fi endbfrange");
+    assert_eq!(cmap.unicode(1).as_deref(), Some("\u{FB01}"));
+}
+
+#[test]
+fn bfrange_with_a_high_code_below_the_low_is_skipped() {
+    let cmap = parse("2 beginbfrange <10> <05> <0041> <20> <20> <0042> endbfrange");
+    assert_eq!(cmap.unicode(0x10).as_deref(), None);
+    assert_eq!(cmap.unicode(0x20).as_deref(), Some("B"));
+}
+
+#[test]
+fn a_bfrange_over_every_four_byte_code_stays_one_entry() {
+    let cmap = parse("1 beginbfrange <00000000> <FFFFFFFF> <0041> endbfrange");
+    assert_eq!(cmap.unicode(0).as_deref(), Some("A"));
+    assert_eq!(cmap.unicode(1).as_deref(), Some("B"));
+}
+
+#[test]
+fn a_bfchar_after_a_bfrange_overrides_one_code_of_it() {
+    let cmap = parse(
+        "1 beginbfrange <0000> <00FF> <0000> endbfrange 1 beginbfchar <0041> <0078> endbfchar",
+    );
+    assert_eq!(cmap.unicode(0x40).as_deref(), Some("@"));
+    assert_eq!(cmap.unicode(0x41).as_deref(), Some("x"));
+    assert_eq!(cmap.unicode(0x42).as_deref(), Some("B"));
+}
+
+#[test]
+fn a_parent_fills_the_codes_its_child_leaves_out() {
+    let mut child = parse("1 beginbfchar <01> <0061> endbfchar");
+    let parent = parse("1 beginbfrange <00> <05> <0041> endbfrange");
+    child.merge_parent(&parent);
+    assert_eq!(child.unicode(0).as_deref(), Some("A"));
+    assert_eq!(child.unicode(1).as_deref(), Some("a"));
+    assert_eq!(child.unicode(2).as_deref(), Some("C"));
+}
+
+#[test]
+fn a_two_byte_bfrange_maps_every_code() {
+    let cmap = parse("1 beginbfrange <0000> <FFFF> <0000> endbfrange");
+    assert_eq!(cmap.unicode(0x4E2D).as_deref(), Some("\u{4E2D}"));
+    assert_eq!(cmap.unicode(0xFFFF).as_deref(), Some("\u{FFFF}"));
+}
+
+#[test]
+fn many_small_entries_hit_the_entry_cap() {
+    let mut source = String::new();
+    for section in 0..17 {
+        source.push_str("65536 begincidchar\n");
+        for index in 0..65536u32 {
+            source.push_str(&format!("<{:08X}> {}\n", section * 65536 + index, index));
+        }
+        source.push_str("endcidchar\n");
+    }
+    assert!(CMap::parse(source.as_bytes()).is_err());
+}
+
+#[test]
+fn skips_malformed_entries_and_keeps_going() {
+    let cmap = parse(
+        "5 beginbfchar <01> <0041> <> <0042> <0003> 7 <03> <0043> <0000000041> <0044> endbfchar
+         beginbfchar <04> <0045> endbfchar",
+    );
+    assert_eq!(cmap.unicode(1).as_deref(), Some("A"));
+    assert_eq!(cmap.unicode(4).as_deref(), Some("E"));
+    assert_eq!(cmap.unicode(3).as_deref(), Some("C"));
+    assert_eq!(cmap.unicode(0x41).as_deref(), None);
+}
+
+#[test]
+fn mismatched_code_lengths_are_skipped() {
+    let cmap = parse(
+        "1 begincidrange <00> <FFFF> 0 endcidrange 1 begincodespacerange <00> <FFFF> endcodespacerange",
+    );
+    assert_eq!(cmap.cid(5), None);
+    assert!(!cmap.has_codespace());
+}
+
+#[test]
+fn garbage_and_truncated_input_do_not_panic() {
+    for source in [
+        "",
+        "begincodespacerange",
+        "begincodespacerange <00",
+        "beginbfrange <00> <01> [ <0041>",
+        "beginbfrange <00> <01>",
+        "begincidrange <00> <01> -5 endcidrange",
+        "/WMode",
+        "usecmap",
+        "\u{FF}\u{FE} beginbfchar ) ( << >> endbfchar",
+    ] {
+        assert!(CMap::parse(source.as_bytes()).is_ok(), "{source}");
+    }
+}
+
+#[test]
+fn reads_wmode_and_usecmap() {
+    let cmap = parse("/Parent usecmap /WMode 1 def");
+    assert_eq!(cmap.use_cmap(), Some(&b"Parent"[..]));
+    assert!(cmap.is_vertical());
+    let horizontal = parse("/WMode 0 def");
+    assert!(!horizontal.is_vertical());
+    assert_eq!(horizontal.use_cmap(), None);
+}
+
+#[test]
+fn merge_parent_fills_gaps_and_keeps_own_entries() {
+    let parent = parse(
+        "1 begincodespacerange <00> <FF> endcodespacerange
+         1 begincidrange <00> <FF> 0 endcidrange
+         2 beginbfchar <01> <0041> <02> <0042> endbfchar",
+    );
+    let mut child = parse(
+        "/Parent usecmap
+         1 begincodespacerange <0000> <FFFF> endcodespacerange
+         1 begincidchar <05> 900 endcidchar
+         1 beginbfchar <02> <0058> endbfchar",
+    );
+    child.merge_parent(&parent);
+    assert_eq!(child.cid(5), Some(900));
+    assert_eq!(child.cid(6), Some(6));
+    assert_eq!(child.unicode(1).as_deref(), Some("A"));
+    assert_eq!(child.unicode(2).as_deref(), Some("X"));
+    assert!(child.has_codespace());
+    assert_eq!(child.read_code(&[0x41, 0x42]), (0x41, 1));
+    assert_eq!(child.use_cmap(), Some(&b"Parent"[..]));
+}
+
+#[test]
+fn merging_into_an_empty_cmap_copies_the_parent() {
+    let mut cmap = CMap::default();
+    cmap.merge_parent(&CMap::identity(false));
+    assert_eq!(cmap.cid(0x55), Some(0x55));
+    assert!(cmap.has_codespace());
+}
+
+#[test]
+fn reads_a_realistic_to_unicode_stream() {
+    let cmap = parse(
+        "/CIDInit /ProcSet findresource begin
+         12 dict begin
+         begincmap
+         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+         /CMapName /Adobe-Identity-UCS def
+         /CMapType 2 def
+         1 begincodespacerange <0000> <FFFF> endcodespacerange
+         2 beginbfchar <0003> <0020> <0005> <0066006C> endbfchar
+         1 beginbfrange <0011> <0013> <0030> endbfrange
+         endcmap
+         CMapName currentdict /CMap defineresource pop
+         end end",
+    );
+    assert_eq!(cmap.unicode(3).as_deref(), Some(" "));
+    assert_eq!(cmap.unicode(5).as_deref(), Some("fl"));
+    assert_eq!(cmap.unicode(0x12).as_deref(), Some("1"));
+    assert_eq!(cmap.read_code(&[0, 5]), (5, 2));
+}

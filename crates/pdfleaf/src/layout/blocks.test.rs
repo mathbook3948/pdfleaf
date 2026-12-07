@@ -1,0 +1,129 @@
+use super::*;
+use crate::text::FontStyle;
+use std::sync::Arc;
+
+fn line(text: &str, x0: f64, x1: f64, baseline: f64, size: f64) -> Line {
+    Line {
+        text: text.to_string(),
+        rect: Rect {
+            x0,
+            y0: baseline - size * 0.2,
+            x1,
+            y1: baseline + size * 0.8,
+        },
+        baseline,
+        size,
+        font: Arc::new(FontStyle::default()),
+    }
+}
+
+fn texts(blocks: &[Block]) -> Vec<Vec<&str>> {
+    blocks
+        .iter()
+        .map(|block| block.lines.iter().map(|line| line.text.as_str()).collect())
+        .collect()
+}
+
+#[test]
+fn lines_close_in_baseline_and_overlapping_become_one_block() {
+    let blocks = build(vec![
+        line("one", 0.0, 100.0, 100.0, 10.0),
+        line("two", 0.0, 100.0, 88.0, 10.0),
+        line("three", 0.0, 100.0, 76.0, 10.0),
+    ]);
+    assert_eq!(texts(&blocks), vec![vec!["one", "two", "three"]]);
+}
+
+#[test]
+fn the_lines_of_a_block_come_top_down_whatever_the_input_order() {
+    let blocks = build(vec![
+        line("three", 0.0, 100.0, 76.0, 10.0),
+        line("one", 0.0, 100.0, 100.0, 10.0),
+        line("two", 0.0, 100.0, 88.0, 10.0),
+    ]);
+    assert_eq!(texts(&blocks), vec![vec!["one", "two", "three"]]);
+}
+
+#[test]
+fn the_rect_of_a_block_is_the_union_of_its_lines() {
+    let blocks = build(vec![
+        line("one", 0.0, 100.0, 100.0, 10.0),
+        line("two", 5.0, 120.0, 88.0, 10.0),
+    ]);
+    assert_eq!(blocks[0].rect.x0, 0.0);
+    assert_eq!(blocks[0].rect.x1, 120.0);
+    assert_eq!(blocks[0].rect.y1, 108.0);
+    assert_eq!(blocks[0].rect.y0, 86.0);
+}
+
+#[test]
+fn a_line_far_below_starts_a_new_block() {
+    let blocks = build(vec![
+        line("above", 0.0, 100.0, 100.0, 10.0),
+        line("below", 0.0, 100.0, 60.0, 10.0),
+    ]);
+    assert_eq!(texts(&blocks), vec![vec!["above"], vec!["below"]]);
+}
+
+#[test]
+fn a_line_of_a_clearly_different_size_starts_a_new_block() {
+    let blocks = build(vec![
+        line("Heading", 0.0, 100.0, 100.0, 18.0),
+        line("body text", 0.0, 100.0, 84.0, 10.0),
+    ]);
+    assert_eq!(texts(&blocks), vec![vec!["Heading"], vec!["body text"]]);
+}
+
+#[test]
+fn lines_in_two_columns_do_not_join_each_other() {
+    let blocks = build(vec![
+        line("left one", 0.0, 100.0, 100.0, 10.0),
+        line("right one", 200.0, 300.0, 100.0, 10.0),
+        line("left two", 0.0, 100.0, 88.0, 10.0),
+        line("right two", 200.0, 300.0, 88.0, 10.0),
+    ]);
+    assert_eq!(
+        texts(&blocks),
+        vec![vec!["left one", "left two"], vec!["right one", "right two"]]
+    );
+}
+
+#[test]
+fn a_short_last_line_followed_by_an_indented_line_starts_a_new_paragraph() {
+    let blocks = build(vec![
+        line("first line of text", 0.0, 100.0, 100.0, 10.0),
+        line("second line of text", 0.0, 100.0, 88.0, 10.0),
+        line("end.", 0.0, 40.0, 76.0, 10.0),
+        line("Indented start", 20.0, 100.0, 64.0, 10.0),
+    ]);
+    assert_eq!(
+        texts(&blocks),
+        vec![
+            vec!["first line of text", "second line of text", "end."],
+            vec!["Indented start"]
+        ]
+    );
+}
+
+#[test]
+fn a_short_last_line_followed_by_a_flush_line_keeps_the_block() {
+    let blocks = build(vec![
+        line("first line of text", 0.0, 100.0, 100.0, 10.0),
+        line("second line of text", 0.0, 100.0, 88.0, 10.0),
+        line("end.", 0.0, 40.0, 76.0, 10.0),
+        line("Flush start", 0.0, 100.0, 64.0, 10.0),
+    ]);
+    assert_eq!(blocks.len(), 1);
+}
+
+#[test]
+fn a_single_line_becomes_a_single_block() {
+    let blocks = build(vec![line("alone", 10.0, 50.0, 100.0, 10.0)]);
+    assert_eq!(texts(&blocks), vec![vec!["alone"]]);
+    assert_eq!(blocks[0].rect, blocks[0].lines[0].rect);
+}
+
+#[test]
+fn an_empty_input_gives_no_blocks() {
+    assert!(build(Vec::new()).is_empty());
+}
