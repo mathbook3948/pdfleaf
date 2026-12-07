@@ -7,11 +7,18 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+fn page_markdown(document: &pdfleaf::Document, index: usize) -> String {
+    let markdown = document.markdown(index..=index).unwrap();
+    let marker = format!("<!-- page {} -->\n", index + 1);
+    let body = markdown.strip_prefix(&marker).unwrap();
+    body.strip_prefix('\n').unwrap_or(body).to_string()
+}
+
 #[test]
 fn a_report_keeps_its_headings_lists_and_reading_order() {
     let document = pdfleaf::Document::open(fixture("report.pdf")).unwrap();
     assert_eq!(document.page_count(), 2);
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert!(markdown.starts_with("# Quarterly Report\n"), "{markdown}");
     assert!(markdown.contains("## Findings\n"), "{markdown}");
     assert!(
@@ -23,11 +30,7 @@ fn a_report_keeps_its_headings_lists_and_reading_order() {
         "{markdown}"
     );
     assert!(
-        document
-            .page(1)
-            .unwrap()
-            .markdown()
-            .contains("Page two starts here"),
+        page_markdown(&document, 1).contains("Page two starts here"),
         "second page"
     );
 }
@@ -35,7 +38,7 @@ fn a_report_keeps_its_headings_lists_and_reading_order() {
 #[test]
 fn two_columns_read_down_each_column() {
     let document = pdfleaf::Document::open(fixture("two-columns.pdf")).unwrap();
-    let text = document.page(0).unwrap().text();
+    let text = page_markdown(&document, 0);
     let left = text.find("Left column first paragraph").unwrap();
     let left_last = text.find("Left column last paragraph").unwrap();
     let right = text.find("Right column first paragraph").unwrap();
@@ -53,7 +56,7 @@ fn a_whole_document_is_one_markdown_string_with_page_markers() {
 #[test]
 fn every_heading_of_the_report_is_marked_up() {
     let document = pdfleaf::Document::open(fixture("report.pdf")).unwrap();
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert!(markdown.contains("Numbered steps"), "{markdown}");
     let heading = markdown
         .lines()
@@ -65,7 +68,7 @@ fn every_heading_of_the_report_is_marked_up() {
 #[test]
 fn wrapped_bullets_and_numbers_keep_their_markers() {
     let document = pdfleaf::Document::open(fixture("bullet-and-numbered-lists.pdf")).unwrap();
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert!(
         markdown.contains("- Bullet one. This item is deliberately long"),
         "{markdown}"
@@ -79,7 +82,7 @@ fn wrapped_bullets_and_numbers_keep_their_markers() {
 #[test]
 fn a_ruled_table_comes_out_as_a_github_table_after_its_paragraph() {
     let document = pdfleaf::Document::open(fixture("two-row-table.pdf")).unwrap();
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert_eq!(
         markdown,
         "Table below.\n\n| Alpha | Beta | Gamma |\n| --- | --- | --- |\n| Delta | Epsilon | Zeta |\n"
@@ -87,33 +90,10 @@ fn a_ruled_table_comes_out_as_a_github_table_after_its_paragraph() {
 }
 
 #[test]
-fn a_table_is_plain_text_one_row_per_line_with_tabs_between_cells() {
-    let document = pdfleaf::Document::open(fixture("two-row-table.pdf")).unwrap();
-    let page = document.page(0).unwrap();
-    assert_eq!(
-        page.text(),
-        "Table below.\n\nAlpha\tBeta\tGamma\nDelta\tEpsilon\tZeta"
-    );
-    let lines: Vec<String> = page.lines().map(|line| line.text().to_string()).collect();
-    assert_eq!(
-        lines,
-        vec![
-            "Table below.",
-            "Alpha",
-            "Beta",
-            "Gamma",
-            "Delta",
-            "Epsilon",
-            "Zeta"
-        ]
-    );
-}
-
-#[test]
 fn a_bordered_table_with_a_spanning_header_keeps_the_text_around_it() {
     let document =
         pdfleaf::Document::open(fixture("bordered-table-with-colspan-header.pdf")).unwrap();
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert_eq!(
         markdown,
         "Before the table.\n\n| Fruit prices | | Unit |\n| --- | --- | --- |\n| Apple | 1.20 | kg |\n| Pear | 2.50 | kg |\n\nAfter the table.\n"
@@ -124,7 +104,7 @@ fn a_bordered_table_with_a_spanning_header_keeps_the_text_around_it() {
 fn table_cells_of_two_lines_are_joined_with_a_space() {
     let document =
         pdfleaf::Document::open(fixture("bordered-table-with-two-line-cells.pdf")).unwrap();
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert_eq!(
         markdown,
         "| Name | Address |\n| --- | --- |\n| Alice | 12 Oak Street Springfield |\n| Bob | 7 Pine Road Shelbyville |\n"
@@ -134,7 +114,7 @@ fn table_cells_of_two_lines_are_joined_with_a_space() {
 #[test]
 fn a_landscape_page_keeps_its_text() {
     let document = pdfleaf::Document::open(fixture("landscape-page.pdf")).unwrap();
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert!(markdown.contains("Landscape"), "{markdown}");
     assert!(
         markdown.contains("plenty of text on a wide line to check the geometry handling."),
@@ -145,7 +125,7 @@ fn a_landscape_page_keeps_its_text() {
 #[test]
 fn a_page_with_rotate_keeps_its_text() {
     let document = pdfleaf::Document::open(fixture("rotated-90-page.pdf")).unwrap();
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert!(markdown.contains("Bold Heading Here"), "{markdown}");
     assert!(
         markdown.contains("Body text follows the heading"),
@@ -187,21 +167,35 @@ fn a_chapter_heading_at_the_top_of_every_page_is_not_a_running_header() {
 }
 
 #[test]
-fn a_page_past_the_end_is_out_of_range() {
+fn a_range_past_the_end_is_out_of_range() {
     let document = pdfleaf::Document::open(fixture("five-pages.pdf")).unwrap();
-    let error = document.page(99).unwrap_err();
-    assert_eq!(error.kind(), pdfleaf::ErrorKind::PageOutOfRange);
-    assert!(document.page(4).is_ok());
+    for error in [
+        document.markdown(99..).unwrap_err(),
+        document.markdown(5..6).unwrap_err(),
+        document.markdown(0..=5).unwrap_err(),
+        document.markdown(..6).unwrap_err(),
+    ] {
+        assert_eq!(error.kind(), pdfleaf::ErrorKind::PageOutOfRange);
+    }
+    assert!(document.markdown(4..5).is_ok());
+    assert!(document.markdown(4..).is_ok());
+    assert_eq!(document.markdown(5..).unwrap(), "");
+    assert_eq!(document.markdown(2..2).unwrap(), "");
+}
+
+#[test]
+fn a_whole_range_equals_every_page_in_turn() {
+    let document = pdfleaf::Document::open(fixture("five-pages.pdf")).unwrap();
     assert_eq!(
-        document.page(5).unwrap_err().kind(),
-        pdfleaf::ErrorKind::PageOutOfRange
+        document.markdown(..).unwrap(),
+        document.markdown(0..document.page_count()).unwrap()
     );
 }
 
 #[test]
 fn korean_accents_and_ligature_words_come_back_exactly() {
     let document = pdfleaf::Document::open(fixture("korean-accents-ligatures.pdf")).unwrap();
-    let text = document.page(0).unwrap().text();
+    let text = page_markdown(&document, 0);
     for expected in [
         "한국어 문장입니다. 안녕하세요.",
         "Café naïve résumé Zürich",
@@ -217,7 +211,7 @@ fn korean_accents_and_ligature_words_come_back_exactly() {
 #[test]
 fn a_bold_heading_is_marked_up_and_the_body_is_not() {
     let document = pdfleaf::Document::open(fixture("bold-heading-and-body.pdf")).unwrap();
-    let markdown = document.page(0).unwrap().markdown();
+    let markdown = page_markdown(&document, 0);
     assert!(markdown.starts_with("# Bold Heading Here\n"), "{markdown}");
     let body = markdown
         .lines()
@@ -269,20 +263,7 @@ fn a_paragraph_across_a_page_break_is_not_interrupted_by_furniture() {
 #[test]
 fn a_page_alone_drops_its_number_but_keeps_its_header() {
     let document = pdfleaf::Document::open(fixture("running-header-and-page-numbers.pdf")).unwrap();
-    let page = document.page(1).unwrap();
-    let markdown = page.markdown();
+    let markdown = page_markdown(&document, 1);
     assert!(markdown.starts_with("Quarterly Report\n"), "{markdown}");
     assert!(!markdown.trim_end().ends_with('2'), "{markdown}");
-    let text = page.text();
-    assert!(text.starts_with("Quarterly Report\n"), "{text}");
-    assert!(text.trim_end().ends_with("\n\n2"), "{text}");
-    let mut lines = page.lines();
-    assert_eq!(
-        lines.next().map(|line| line.text().to_string()).as_deref(),
-        Some("Quarterly Report")
-    );
-    assert_eq!(
-        lines.last().map(|line| line.text().to_string()).as_deref(),
-        Some("2")
-    );
 }

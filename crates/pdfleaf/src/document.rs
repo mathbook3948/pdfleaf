@@ -58,7 +58,7 @@ struct PageNode {
 /// A PDF file opened for reading.
 ///
 /// Opening reads the cross-reference index and the document catalog. Each call to
-/// [`Document::page`] reads only the objects that page needs.
+/// [`Document::markdown`] reads only the objects the pages in its range need.
 pub struct Document {
     store: Store,
     root_pages: Object,
@@ -112,8 +112,7 @@ impl Document {
         self.page_count
     }
 
-    /// Reads the page at `index`, counted from 0, and lays out its text.
-    pub fn page(&self, index: usize) -> Result<Page> {
+    pub(crate) fn page(&self, index: usize) -> Result<Page> {
         if index >= self.page_count {
             return Err(Error::new(
                 ErrorKind::PageOutOfRange,
@@ -130,14 +129,16 @@ impl Document {
                     Error::damaged(format!("page {index} is missing from the tree"))
                 })?,
             };
-        self.read_page(index, &node)
+        self.read_page(&node)
     }
 
-    /// Lays out the pages in `range` as one Markdown document, each page after a
-    /// `<!-- page N -->` marker that counts pages from 1.
+    /// Lays out the pages in `range`, counted from 0, as one Markdown document, each page after
+    /// a `<!-- page N -->` marker that counts pages from 1.
     ///
-    /// A page that cannot be read appears as its marker alone; the first error is returned
-    /// only when no page in the range could be read.
+    /// Page numbers and running headers and footers that repeat across the range are left out.
+    /// A page that cannot be read appears as its marker alone, and the first error is returned
+    /// only when no page in the range could be read. A bound that names a page past the end
+    /// gives [`ErrorKind::PageOutOfRange`], and an unbounded end means the last page.
     pub fn markdown(&self, range: impl RangeBounds<usize>) -> Result<String> {
         let start = match range.start_bound() {
             Bound::Included(start) => *start,
@@ -148,8 +149,16 @@ impl Document {
             Bound::Included(end) => end.saturating_add(1),
             Bound::Excluded(end) => *end,
             Bound::Unbounded => self.page_count,
+        };
+        if start > self.page_count || end > self.page_count {
+            return Err(Error::new(
+                ErrorKind::PageOutOfRange,
+                format!(
+                    "pages {start} up to {end} reach past the last page, {}",
+                    self.page_count.saturating_sub(1)
+                ),
+            ));
         }
-        .min(self.page_count);
         let mut first_error = None;
         let mut pages = Vec::new();
         for index in start..end {
@@ -286,7 +295,7 @@ impl Document {
         }
     }
 
-    fn read_page(&self, index: usize, node: &PageNode) -> Result<Page> {
+    fn read_page(&self, node: &PageNode) -> Result<Page> {
         let resources = node
             .inherited
             .resources
@@ -314,7 +323,7 @@ impl Document {
         let content = extract_page(&reader, &contents, &resources, &geometry)?;
         let blocks = layout::lay_out(content.chars, &content.rulings);
         let displayed = furniture::displayed_box(crop_box, rotate);
-        Ok(Page::new(index, blocks, displayed))
+        Ok(Page::new(blocks, displayed))
     }
 
     fn rectangle(&self, value: Option<&Object>) -> Option<[f64; 4]> {

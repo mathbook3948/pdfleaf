@@ -14,8 +14,7 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - Such a block is a running header or footer when the same text, with every run of digits read as one placeholder, lies at the same edge within a few points of the same height on at least half of the pages read together and on at least three of them.
 - A block set larger than its page's body size, as a heading is, is never a running header or footer, so a chapter title that sits at the same height on every page stays.
 - `Document::markdown` decides running headers and footers over the pages of its range, so one call sees the repetition across them.
-- `Page::markdown` drops page numbers, since one page cannot show what repeats.
-- Furniture is dropped from Markdown, and `Page::text` and `Page::lines` keep every line, for a host that wants all of it.
+- `Document::markdown` drops page numbers and running headers and footers, and there is no per-page API.
 
 ## Open
 

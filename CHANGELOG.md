@@ -7,7 +7,12 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Added
 
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
-- Page numbers are left out of Markdown, and `Document::markdown` also leaves out running headers and footers that repeat across the pages it reads, while `Page::text` and `Page::lines` keep every line.
+- Page numbers are left out of Markdown, and `Document::markdown` also leaves out running headers and footers that repeat across the pages it reads.
+
+### Changed
+
+- The public API is now `Document` with `open`, `from_bytes`, `page_count`, and `markdown`, plus `Error`, `ErrorKind`, and `Result`. `Page`, `TextLine`, and `Document::page` are no longer public.
+- `Document::markdown` returns `ErrorKind::PageOutOfRange` when a bound of its range names a page past the end, instead of cutting the range to the pages that exist.
 
 ## 0.0.1
 
