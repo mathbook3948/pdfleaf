@@ -12,6 +12,7 @@ const PRESENT_SHARE: f64 = 0.5;
 const MIN_ROWS: usize = 2;
 const MIN_COLUMNS: usize = 2;
 const MIN_TEXT_CELLS: usize = 2;
+const MIN_SPLIT_ROWS: usize = 2;
 const MAX_CELL_LINES: usize = 12;
 const MAX_GRID_CELLS: usize = 10_000;
 const MAX_CLAIM_TESTS: usize = 2_000_000;
@@ -275,6 +276,14 @@ fn grid_of(horizontals: &[Segment], verticals: &[Segment]) -> Option<Grid> {
         }
     }
     let regions = rectangular_regions(&mut sets, rows, cols)?;
+    let split_rows = regions
+        .1
+        .chunks(cols)
+        .filter(|row| row.iter().any(|owner| *owner != row[0]))
+        .count();
+    if split_rows < MIN_SPLIT_ROWS {
+        return None;
+    }
     Some(Grid {
         xs,
         ys,

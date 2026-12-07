@@ -378,3 +378,21 @@ fn a_grid_whose_missing_rulings_merge_cells_into_an_l_shape_is_not_a_table() {
     assert!(tables.is_empty());
     assert_eq!(rest, chars);
 }
+
+#[test]
+fn a_frame_with_one_band_over_two_columns_is_not_a_table() {
+    let rulings = vec![
+        hline(400.0, 0.0, 600.0),
+        hline(350.0, 0.0, 600.0),
+        hline(0.0, 0.0, 600.0),
+        vline(0.0, 0.0, 400.0),
+        vline(300.0, 0.0, 350.0),
+        vline(600.0, 0.0, 400.0),
+    ];
+    let mut chars = word("Overview", 10.0, 370.0);
+    chars.extend(word("Left", 10.0, 300.0));
+    chars.extend(word("Right", 310.0, 300.0));
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), "OverviewLeftRight".len());
+}

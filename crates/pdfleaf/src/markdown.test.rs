@@ -420,3 +420,13 @@ fn a_table_does_not_decide_the_body_size_or_the_headings() {
     let rendered = render(&[heading, body(), table_of(&slices)]);
     assert!(rendered.starts_with("# Heading\n"), "{rendered}");
 }
+
+#[test]
+fn a_title_over_a_table_is_a_heading_since_table_text_is_body_text() {
+    let rendered = render(&[
+        text_block("Quarterly Results", 18.0),
+        table_of(&[&["Region", "Revenue"], &["North", "120"], &["South", "95"]]),
+        text_block("3", 10.0),
+    ]);
+    assert!(rendered.starts_with("# Quarterly Results\n"), "{rendered}");
+}

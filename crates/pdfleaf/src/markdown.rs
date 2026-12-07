@@ -63,11 +63,7 @@ pub(crate) fn render(blocks: &[Block]) -> String {
 
 fn body_size(blocks: &[Block]) -> f64 {
     let mut weights: Vec<(f64, usize)> = Vec::new();
-    for line in blocks
-        .iter()
-        .filter_map(Block::as_text)
-        .flat_map(|block| &block.lines)
-    {
+    for line in blocks.iter().flat_map(Block::lines) {
         let size = (line.size * 2.0).round() / 2.0;
         let weight = line.text.chars().count();
         match weights.iter_mut().find(|(seen, _)| *seen == size) {
