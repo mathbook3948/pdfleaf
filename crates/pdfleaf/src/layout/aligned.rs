@@ -8,7 +8,8 @@ const MAX_ROW_PITCH: f64 = 2.5;
 const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_SIZE_RATIO: f64 = 1.08;
 const CHANNEL: f64 = 1.0;
-const FULL_CELL: f64 = 0.25;
+const SPACE: f64 = 0.25;
+const SAME_EDGE: f64 = 0.1;
 const MIN_ROWS: usize = 3;
 const MIN_COLUMNS: usize = 2;
 const MAX_WORDS_PER_CELL: f64 = 4.0;
@@ -89,6 +90,7 @@ fn is_number(text: &str) -> bool {
 
 struct Grid {
     rows: usize,
+    aligned: usize,
     cols: usize,
     cells: Vec<Vec<Vec<usize>>>,
 }
@@ -106,51 +108,126 @@ impl Run {
 
     fn grid(&self, lines: &[Line]) -> Grid {
         let cols = self.settled.len();
+        let edges = Edges::of(self, lines);
         let mut cells: Vec<Vec<Vec<usize>>> = Vec::with_capacity(self.rows);
-        for entry in &self.entries[..=self.last_row] {
+        let mut row_of_cells: Vec<usize> = Vec::with_capacity(self.rows);
+        let mut row = 0;
+        for (at, entry) in self.entries.iter().enumerate() {
             if entry.is_row {
                 cells.push(vec![Vec::new(); cols]);
-            }
-            for index in &entry.members {
-                if let (Some(row), Some(col)) =
-                    (cells.last_mut(), band_of(&self.settled, &lines[*index]))
-                {
-                    row[col].push(*index);
+                row_of_cells.push(row);
+                row += 1;
+                for index in &entry.members {
+                    if let (Some(cell), Some(col)) =
+                        (cells.last_mut(), band_of(&self.settled, &lines[*index]))
+                    {
+                        cell[col].push(*index);
+                    }
                 }
+                continue;
             }
-        }
-        if let Some(last) = cells.last_mut() {
-            self.wrap_last_row(last, lines);
+            let [index] = entry.members.as_slice() else {
+                break;
+            };
+            let Some(col) = band_of(&self.settled, &lines[*index]) else {
+                break;
+            };
+            let wraps = cells
+                .last()
+                .zip(row_of_cells.last())
+                .is_some_and(|(cell, row)| {
+                    edges.wraps(*row, col, &cell[col], &lines[*index], lines)
+                });
+            if let (true, Some(cell)) = (wraps, cells.last_mut()) {
+                cell[col].push(*index);
+            } else if at < self.last_row {
+                let mut sparse = vec![Vec::new(); cols];
+                sparse[col].push(*index);
+                cells.push(sparse);
+                row_of_cells.push(usize::MAX);
+            } else {
+                break;
+            }
         }
         Grid {
-            rows: self.rows,
+            rows: cells.len(),
+            aligned: self.rows,
             cols,
             cells,
         }
     }
+}
 
-    fn wrap_last_row(&self, last: &mut [Vec<usize>], lines: &[Line]) {
-        for entry in &self.entries[self.last_row + 1..] {
-            let [index] = entry.members.as_slice() else {
-                return;
-            };
-            let Some(col) = band_of(&self.settled, &lines[*index]) else {
-                return;
-            };
-            let Some(above) = last[col].last().map(|above| &lines[*above]) else {
-                return;
-            };
-            if above.rect.x1 < self.settled[col].x1 - FULL_CELL * above.size {
-                return;
+#[derive(Clone, Copy, Default)]
+struct Edge {
+    widest: f64,
+    row: usize,
+    second: f64,
+}
+
+struct Edges(Vec<Option<Edge>>);
+
+impl Edges {
+    fn of(run: &Run, lines: &[Line]) -> Self {
+        let mut edges: Vec<Option<Edge>> = vec![None; run.settled.len()];
+        let rows = run.entries.iter().filter(|entry| entry.is_row);
+        for (row, entry) in rows.enumerate() {
+            for index in &entry.members {
+                let line = &lines[*index];
+                let Some(col) = band_of(&run.settled, line) else {
+                    continue;
+                };
+                let x1 = line.rect.x1;
+                let edge = edges[col].get_or_insert(Edge {
+                    widest: f64::NEG_INFINITY,
+                    row,
+                    second: f64::NEG_INFINITY,
+                });
+                if x1 > edge.widest {
+                    if edge.row != row {
+                        edge.second = edge.widest;
+                    }
+                    edge.widest = x1;
+                    edge.row = row;
+                } else if edge.row != row {
+                    edge.second = edge.second.max(x1);
+                }
             }
-            last[col].push(*index);
         }
+        Edges(edges)
     }
+
+    fn wraps(&self, row: usize, col: usize, cell: &[usize], next: &Line, lines: &[Line]) -> bool {
+        let (Some(edge), Some(above)) = (self.0[col], cell.last().map(|index| &lines[*index]))
+        else {
+            return false;
+        };
+        let others = if edge.row == row {
+            edge.second
+        } else {
+            edge.widest
+        };
+        let reach = others + SAME_EDGE * above.size;
+        if above.rect.x1 > reach || next.rect.x1 > reach {
+            return false;
+        }
+        above.rect.x1 + SPACE * above.size + first_word_width(next) > others
+    }
+}
+
+fn first_word_width(line: &Line) -> f64 {
+    let total = line.text.chars().count().max(1);
+    let word = line
+        .text
+        .split(' ')
+        .next()
+        .map_or(0, |word| word.chars().count());
+    line.rect.width() * word as f64 / total as f64
 }
 
 impl Grid {
     fn is_table(&self, lines: &[Line]) -> bool {
-        if self.rows < MIN_ROWS || self.cols < MIN_COLUMNS {
+        if self.aligned < MIN_ROWS || self.cols < MIN_COLUMNS {
             return false;
         }
         let text = |cell: &Vec<usize>| {

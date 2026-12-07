@@ -98,7 +98,7 @@ fn a_cell_wrapped_onto_a_second_line_joins_the_cell_above() {
     let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
     lines.extend(row(&["Widget", "North and", "1,200"], &XS, 680.0));
     lines.push(line("South", 200.0, 670.0));
-    lines.extend(row(&["Gadget", "South", "950"], &XS, 650.0));
+    lines.extend(row(&["Gadget", "Southwest", "950"], &XS, 650.0));
     lines.extend(row(&["Gizmo", "East", "40"], &XS, 630.0));
     let (tables, rest) = detect(lines);
     assert!(rest.is_empty());
@@ -108,6 +108,19 @@ fn a_cell_wrapped_onto_a_second_line_joins_the_cell_above() {
         tables[0].rows()[1],
         vec!["Widget", "North and South", "1,200"]
     );
+}
+
+#[test]
+fn a_line_that_would_have_fit_above_is_a_row_of_its_own() {
+    let mut lines = row(&["Product line", "Region", "Sales"], &XS, 700.0);
+    lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
+    lines.push(line("EU", 72.0, 670.0));
+    lines.extend(row(&["Gadget", "South", "950"], &XS, 650.0));
+    lines.extend(row(&["Gizmo", "East", "40"], &XS, 630.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty());
+    assert_eq!(tables[0].rows, 5);
+    assert_eq!(tables[0].rows()[2], vec!["EU", "", ""]);
 }
 
 #[test]
@@ -121,27 +134,49 @@ fn a_source_line_below_the_table_stays_text() {
     assert_eq!(rest[0].text, "Source: OECD");
 }
 
+fn countries(last: &str, next: &str, widest: &str) -> (Vec<Table>, Vec<Line>) {
+    let mut lines = row(&["Country", "GDP", "Growth"], &XS, 700.0);
+    lines.extend(row(&[widest, "27.4", "2.5%"], &XS, 688.0));
+    lines.extend(row(&["Japan", "4.2", "1.0%"], &XS, 676.0));
+    lines.extend(row(&[last, "1.7", "2.1%"], &XS, 664.0));
+    lines.push(line(next, 72.0, 652.0));
+    detect(lines)
+}
+
+#[test]
+fn a_ragged_last_row_cell_keeps_the_word_that_did_not_fit() {
+    let (tables, rest) = countries("Republic of", "Korea", "United States");
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(
+        tables[0].rows()[3],
+        vec!["Republic of Korea", "1.7", "2.1%"]
+    );
+}
+
 #[test]
 fn a_last_row_cell_that_fills_its_column_keeps_its_wrapped_line() {
-    let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
-    lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
-    lines.extend(row(&["Gadget", "South", "950"], &XS, 660.0));
-    lines.extend(row(&["Gizmo", "East and", "40"], &XS, 640.0));
-    lines.push(line("West", 200.0, 630.0));
-    let (tables, rest) = detect(lines);
+    let (tables, rest) = countries("Korea and Some", "More Text", "United Kingdom");
     assert!(rest.is_empty(), "{rest:?}");
-    assert_eq!(tables[0].rows()[3], vec!["Gizmo", "East and West", "40"]);
+    assert_eq!(
+        tables[0].rows()[3],
+        vec!["Korea and Some More Text", "1.7", "2.1%"]
+    );
 }
 
 #[test]
 fn a_line_under_a_short_last_row_cell_stays_text() {
-    let mut lines = sales();
-    lines.push(line("and West", 200.0, 630.0));
-    let (tables, rest) = detect(lines);
-    assert_eq!(tables.len(), 1);
-    assert_eq!(tables[0].rows()[3], vec!["Gizmo", "East", "40"]);
+    let (tables, rest) = countries("France", "Source: OECD", "Korea");
+    assert_eq!(tables[0].rows()[3], vec!["France", "1.7", "2.1%"]);
     assert_eq!(rest.len(), 1);
-    assert_eq!(rest[0].text, "and West");
+    assert_eq!(rest[0].text, "Source: OECD");
+}
+
+#[test]
+fn a_line_under_the_widest_cell_of_its_column_stays_text() {
+    let (tables, rest) = countries("United Kingdom", "Source: OECD", "Korea");
+    assert_eq!(tables[0].rows()[3], vec!["United Kingdom", "1.7", "2.1%"]);
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0].text, "Source: OECD");
 }
 
 #[test]
