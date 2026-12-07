@@ -4,6 +4,8 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+## 0.0.1
+
 ### Added
 
 - `Document` opens a PDF from a path or from bytes, reads its cross-reference index, and rebuilds one by scanning when the file's own index does not hold up.
