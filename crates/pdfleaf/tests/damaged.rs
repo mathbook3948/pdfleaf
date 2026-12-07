@@ -120,6 +120,20 @@ fn survives(bytes: Vec<u8>) -> Outcome {
     outcome
 }
 
+fn first_page_refusal(bytes: Vec<u8>) -> Option<ErrorKind> {
+    let started = Instant::now();
+    let refusal = Document::from_bytes(bytes)
+        .and_then(|document| document.page(0))
+        .err()
+        .map(|error| error.kind());
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "took {:?}",
+        started.elapsed()
+    );
+    refusal
+}
+
 fn recovers(bytes: Vec<u8>) {
     match survives(bytes) {
         Outcome::Read(text) => assert!(text.contains(GREETING), "{text}"),
@@ -564,14 +578,36 @@ fn a_file_of_nested_strings_without_an_xref_is_scanned_quickly() {
 }
 
 #[test]
-fn one_form_drawn_many_times_is_decoded_once() {
+fn one_form_drawn_many_times_is_read() {
+    let bytes = with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /F 5 0 R >> >> >>".to_vec();
+        objects[3] = stream_object("", &"/F Do\n".repeat(40));
+        objects[4] = blank_stream_object("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", 1 << 20);
+    });
+
+    assert_eq!(first_page_refusal(bytes), None);
+}
+
+#[test]
+fn one_form_drawn_until_the_page_runs_too_much_content_is_refused() {
     let bytes = with_objects(|objects| {
         objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /F 5 0 R >> >> >>".to_vec();
         objects[3] = stream_object("", &"/F Do\n".repeat(40));
         objects[4] = blank_stream_object("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", 20 << 20);
     });
 
-    assert!(matches!(survives(bytes), Outcome::Read(_)));
+    assert_eq!(first_page_refusal(bytes), Some(ErrorKind::LimitExceeded));
+}
+
+#[test]
+fn a_page_with_more_content_than_pdfleaf_runs_is_refused_rather_than_blank() {
+    let bytes = with_objects(|objects| {
+        objects[2] =
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>".to_vec();
+        objects[3] = blank_stream_object("", 100 << 20);
+    });
+
+    assert_eq!(first_page_refusal(bytes), Some(ErrorKind::LimitExceeded));
 }
 
 #[test]
@@ -581,8 +617,5 @@ fn a_page_whose_contents_repeat_one_huge_stream_is_bounded() {
         objects[3] = blank_stream_object("", 100 << 20);
     });
 
-    assert!(matches!(
-        survives(bytes),
-        Outcome::Read(_) | Outcome::Refused(ErrorKind::LimitExceeded)
-    ));
+    assert_eq!(first_page_refusal(bytes), Some(ErrorKind::LimitExceeded));
 }

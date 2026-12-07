@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::error::Error;
+use crate::error::ErrorKind;
+use crate::error::Result;
 use crate::font::load::Font;
 use crate::syntax::content::ContentParser;
 use crate::syntax::content::Operation;
@@ -146,6 +149,7 @@ struct Interpreter<'a> {
     forms_open: Vec<ObjRef>,
     form_calls: usize,
     content_read: usize,
+    stopped: Option<Error>,
 }
 
 fn numbers(operands: &[Object]) -> Vec<f64> {
@@ -187,11 +191,12 @@ impl<'a> Interpreter<'a> {
             forms_open: Vec::new(),
             form_calls: 0,
             content_read: 0,
+            stopped: None,
         }
     }
 
-    fn full(&self) -> bool {
-        self.chars.len() >= MAX_GLYPHS
+    fn stop(&mut self, error: Error) {
+        self.stopped.get_or_insert(error);
     }
 
     fn run(&mut self, content: &[u8], resources: &Dictionary, depth: usize) {
@@ -205,11 +210,14 @@ impl<'a> Interpreter<'a> {
         for chunk in chunks {
             self.content_read += chunk.len();
             if self.content_read > MAX_CONTENT_BYTES {
+                self.stop(Error::limit(
+                    "the page runs more content than pdfleaf allows",
+                ));
                 return;
             }
             let mut parser = ContentParser::resuming(chunk, std::mem::take(&mut pending));
             loop {
-                if self.full() {
+                if self.stopped.is_some() {
                     return;
                 }
                 let Some(operation) = parser.next() else {
@@ -384,7 +392,10 @@ impl<'a> Interpreter<'a> {
         let style = font.style();
         let horizontal = !font.is_vertical();
         for glyph in font.glyphs(bytes) {
-            if self.full() {
+            if self.chars.len() >= MAX_GLYPHS {
+                self.stop(Error::limit(
+                    "the page shows more glyphs than pdfleaf allows",
+                ));
                 return;
             }
             let state = &self.state;
@@ -438,7 +449,13 @@ impl<'a> Interpreter<'a> {
     }
 
     fn invoke(&mut self, name: &[u8], resources: &Dictionary, depth: usize) {
-        if depth >= MAX_FORM_DEPTH || self.form_calls >= MAX_FORM_CALLS {
+        if depth >= MAX_FORM_DEPTH {
+            return;
+        }
+        if self.form_calls >= MAX_FORM_CALLS {
+            self.stop(Error::limit(
+                "the page draws more forms than pdfleaf allows",
+            ));
             return;
         }
         let Some(xobjects) = dictionary_of(self.resolver, resources, "XObject") else {
@@ -467,8 +484,13 @@ impl<'a> Interpreter<'a> {
             Some(_) => self.resolver.decode_shared(entry),
             None => self.resolver.decode(&stream).map(Arc::from),
         };
-        let Ok(content) = content else {
-            return;
+        let content = match content {
+            Ok(content) => content,
+            Err(error) if error.kind() == ErrorKind::LimitExceeded => {
+                self.stop(error);
+                return;
+            }
+            Err(_) => return,
         };
         self.form_calls += 1;
         let matrix = self.form_matrix(&stream.dict);
@@ -500,16 +522,23 @@ impl<'a> Interpreter<'a> {
 }
 
 /// The glyphs shown by a page's content streams, placed on the upright page.
+///
+/// Damaged pieces, such as a missing font or a form that draws itself, are skipped. A page
+/// that needs more work than pdfleaf allows is refused with `LimitExceeded` instead of
+/// being returned with part of its text missing.
 pub(crate) fn extract_chars(
     resolver: &dyn Resolve,
     contents: &[Arc<[u8]>],
     resources: &Dictionary,
     geometry: &PageGeometry,
-) -> Vec<TextChar> {
+) -> Result<Vec<TextChar>> {
     let chunks: Vec<&[u8]> = contents.iter().map(|content| &content[..]).collect();
     let mut interpreter = Interpreter::new(resolver, geometry);
     interpreter.run_chunks(&chunks, resources, 0);
-    interpreter.chars
+    match interpreter.stopped {
+        Some(error) => Err(error),
+        None => Ok(interpreter.chars),
+    }
 }
 
 #[cfg(test)]

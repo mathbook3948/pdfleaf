@@ -445,19 +445,61 @@ fn a_file_of_nested_strings_is_scanned_without_parsing_their_bodies() {
 }
 
 #[test]
-fn a_scan_classifies_an_object_whose_dictionary_is_longer_than_the_window() {
+fn a_scan_reads_a_dictionary_however_long_it_is() {
     let filler = "/K ".repeat(40_000);
     let mut bytes = b"%PDF-1.7\n".to_vec();
     bytes.extend_from_slice(format!("1 0 obj\n<< {filler} /Type /Catalog >>\nendobj\n").as_bytes());
-    bytes.extend_from_slice(b"2 0 obj\n<< /Type /Catalog >>\nendobj\n");
 
     let scanned = Xref::rebuild(&bytes).unwrap();
 
-    assert_eq!(
-        scanned.trailer().get("Root").and_then(Object::as_reference),
-        Some(ObjRef {
-            number: 2,
-            generation: 0
-        })
-    );
+    assert_eq!(root(&scanned), Some(1));
+}
+
+#[test]
+fn trailer_words_inside_an_unclosed_string_scan_quickly() {
+    let mut bytes = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
+    for _ in 0..50_000 {
+        bytes.extend_from_slice(b"trailer << (");
+    }
+    let started = std::time::Instant::now();
+
+    let scanned = Xref::rebuild(&bytes).unwrap();
+
+    assert_eq!(root(&scanned), Some(1));
+    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+}
+
+fn many_objects_then(last: impl FnOnce(&mut Builder, u32)) -> Vec<u8> {
+    let count = 5_000;
+    let mut builder = Builder::new();
+    for number in 1..count {
+        builder.object(number, "<< /Type /Annot /Subtype /Text /Contents (note) >>");
+    }
+    last(&mut builder, count);
+    builder.buf
+}
+
+#[test]
+fn a_scan_finds_a_catalog_numbered_after_thousands_of_objects() {
+    let bytes = many_objects_then(|builder, number| builder.object(number, CATALOG));
+
+    let scanned = Xref::rebuild(&bytes).unwrap();
+
+    assert_eq!(root(&scanned), Some(5_000));
+}
+
+#[test]
+fn a_scan_finds_an_object_stream_numbered_after_thousands_of_objects() {
+    let bytes = many_objects_then(|builder, number| {
+        let (data, first) = object_stream_data(&[(9_000, "<< /Type /Catalog >>")]);
+        builder.stream(
+            number,
+            &format!("/Type /ObjStm /N 1 /First {first} /Filter /FlateDecode"),
+            &flate(&data),
+        );
+    });
+
+    let scanned = Xref::rebuild(&bytes).unwrap();
+
+    assert_eq!(root(&scanned), Some(9_000));
 }

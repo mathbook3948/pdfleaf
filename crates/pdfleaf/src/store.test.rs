@@ -293,45 +293,69 @@ fn with_blank_stream(length: usize) -> Store {
     open(builder.finish(start)).unwrap()
 }
 
+fn blank_stream(store: &Store) -> Stream {
+    let Object::Stream(stream) = store.object(reference(3)).unwrap() else {
+        panic!("object 3 is not a stream");
+    };
+    stream
+}
+
 #[test]
 fn a_stream_decoded_through_its_reference_is_kept_for_the_next_reader() {
     let store = with_blank_stream(8);
     let object = Object::Reference(reference(3));
 
-    let first = store.decode_shared(&object).unwrap();
-    let again = store.decode_shared(&object).unwrap();
+    let first = store.page_reader().decode_shared(&object).unwrap();
+    let again = store.page_reader().decode_shared(&object).unwrap();
 
     assert_eq!(first.len(), 8);
     assert!(Arc::ptr_eq(&first, &again));
 }
 
 #[test]
-fn decoding_more_than_a_page_may_is_refused() {
-    let length = 32 << 20;
-    let store = with_blank_stream(length);
-    let Object::Stream(stream) = store.object(reference(3)).unwrap() else {
-        panic!("object 3 is not a stream");
-    };
+fn a_cached_stream_costs_the_page_nothing() {
+    let store = with_blank_stream(8);
+    let object = Object::Reference(reference(3));
+    let reader = store.reader_with_budget(8);
 
-    let mut spent = 0;
-    let refusal = loop {
-        match store.decode(&stream) {
-            Ok(data) => spent += data.len(),
-            Err(error) => break error,
-        }
-        assert!(spent <= MAX_PAGE_DECODE, "spent {spent}");
-    };
+    reader.decode_shared(&object).unwrap();
+
+    assert_eq!(reader.decode_shared(&object).unwrap().len(), 8);
+}
+
+#[test]
+fn decoding_more_than_a_page_may_is_refused() {
+    let store = with_blank_stream(8);
+    let stream = blank_stream(&store);
+    let reader = store.reader_with_budget(20);
+
+    reader.decode(&stream).unwrap();
+    reader.decode(&stream).unwrap();
+    let refusal = reader.decode(&stream).unwrap_err();
 
     assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
 }
 
 #[test]
-fn a_new_page_gets_its_own_decoding_budget() {
+fn a_page_read_in_between_neither_refills_nor_spends_another_pages_budget() {
     let store = with_blank_stream(8);
-    let object = Object::Reference(reference(3));
+    let stream = blank_stream(&store);
+    let first = store.reader_with_budget(12);
+    first.decode(&stream).unwrap();
 
-    store.decode_shared(&object).unwrap();
-    store.start_page();
+    let second = store.reader_with_budget(12);
+    second.decode(&stream).unwrap();
 
-    assert_eq!(store.decode_shared(&object).unwrap().len(), 8);
+    assert_eq!(
+        first.decode(&stream).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+    assert_eq!(
+        second.decode(&stream).unwrap_err().kind(),
+        ErrorKind::LimitExceeded
+    );
+    assert_eq!(
+        store.reader_with_budget(12).decode(&stream).unwrap().len(),
+        8
+    );
 }

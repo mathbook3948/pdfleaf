@@ -1,10 +1,9 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -88,7 +87,6 @@ pub(crate) struct Store {
     cache: Mutex<HashMap<u32, Object>>,
     streams: Mutex<HashMap<u32, Arc<ObjectStream>>>,
     decoded: Mutex<DecodedStreams>,
-    remaining: AtomicUsize,
     rebuilt: OnceLock<Option<Xref>>,
 }
 
@@ -115,34 +113,34 @@ impl Store {
             cache: Mutex::new(HashMap::new()),
             streams: Mutex::new(HashMap::new()),
             decoded: Mutex::new(DecodedStreams::default()),
-            remaining: AtomicUsize::new(MAX_PAGE_DECODE),
             rebuilt: OnceLock::new(),
         })
     }
 
-    /// Gives the next page its own decoding budget, so one page cannot spend another's.
-    pub(crate) fn start_page(&self) {
-        self.remaining.store(MAX_PAGE_DECODE, Ordering::Relaxed);
+    /// A reader for one page, with a decoding budget of its own that no other reader shares.
+    pub(crate) fn page_reader(&self) -> PageReader<'_> {
+        self.reader_with_budget(MAX_PAGE_DECODE)
     }
 
-    fn spend(&self, bytes: usize) -> Result<()> {
-        let mut remaining = self.remaining.load(Ordering::Relaxed);
-        loop {
-            if bytes > remaining {
-                return Err(Error::limit(
-                    "the page decodes more stream data than pdfleaf allows",
-                ));
-            }
-            match self.remaining.compare_exchange_weak(
-                remaining,
-                remaining - bytes,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => return Ok(()),
-                Err(current) => remaining = current,
-            }
+    fn reader_with_budget(&self, budget: usize) -> PageReader<'_> {
+        PageReader {
+            store: self,
+            remaining: Cell::new(budget),
         }
+    }
+
+    fn held(&self, number: u32) -> Option<Arc<[u8]>> {
+        self.decoded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take(number)
+    }
+
+    fn hold(&self, number: u32, data: &Arc<[u8]>) {
+        self.decoded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keep(number, data);
     }
 
     /// The merged trailer dictionary.
@@ -294,32 +292,6 @@ impl Resolve for Store {
         }
     }
 
-    fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {
-        let Some(reference) = object.as_reference() else {
-            return match self.resolve(object)? {
-                Object::Stream(stream) => self.decode(&stream).map(Arc::from),
-                _ => Ok(Arc::from(Vec::new())),
-            };
-        };
-        if let Some(held) = self
-            .decoded
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take(reference.number)
-        {
-            return Ok(held);
-        }
-        let Object::Stream(stream) = self.resolve(object)? else {
-            return Ok(Arc::from(Vec::new()));
-        };
-        let data: Arc<[u8]> = Arc::from(self.decode(&stream)?);
-        self.decoded
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keep(reference.number, &data);
-        Ok(data)
-    }
-
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
         let mut dict = Dictionary::new();
         for (key, value) in stream.dict.iter() {
@@ -330,8 +302,57 @@ impl Resolve for Store {
             };
             dict.insert(key.clone(), value);
         }
-        let data = filter::decode(&stream.raw, &dict, MAX_DECODED_STREAM)?;
+        filter::decode(&stream.raw, &dict, MAX_DECODED_STREAM)
+    }
+}
+
+/// Reads the objects of one page, spending that page's decoding budget.
+///
+/// A stream that is still cached from an earlier read costs nothing, so a form drawn many
+/// times is paid for once.
+#[derive(Debug)]
+pub(crate) struct PageReader<'a> {
+    store: &'a Store,
+    remaining: Cell<usize>,
+}
+
+impl PageReader<'_> {
+    fn spend(&self, bytes: usize) -> Result<()> {
+        let remaining =
+            self.remaining.get().checked_sub(bytes).ok_or_else(|| {
+                Error::limit("the page decodes more stream data than pdfleaf allows")
+            })?;
+        self.remaining.set(remaining);
+        Ok(())
+    }
+}
+
+impl Resolve for PageReader<'_> {
+    fn resolve(&self, object: &Object) -> Result<Object> {
+        self.store.resolve(object)
+    }
+
+    fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
+        let data = self.store.decode(stream)?;
         self.spend(data.len())?;
+        Ok(data)
+    }
+
+    fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {
+        let Some(reference) = object.as_reference() else {
+            return match self.resolve(object)? {
+                Object::Stream(stream) => self.decode(&stream).map(Arc::from),
+                _ => Ok(Arc::from(Vec::new())),
+            };
+        };
+        if let Some(held) = self.store.held(reference.number) {
+            return Ok(held);
+        }
+        let Object::Stream(stream) = self.resolve(object)? else {
+            return Ok(Arc::from(Vec::new()));
+        };
+        let data: Arc<[u8]> = Arc::from(self.decode(&stream)?);
+        self.store.hold(reference.number, &data);
         Ok(data)
     }
 }

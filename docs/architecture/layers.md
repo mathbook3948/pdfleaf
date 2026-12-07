@@ -21,9 +21,12 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - Every layer tolerates damage: it returns what it could read, or an error, and never panics.
 - A limit guards every allocation that a file's own numbers decide.
 - `store` keeps the decoded data of a stream under its object number while it is worth keeping, so a form drawn many times on one page decodes once.
-- Each page gets a budget of decoded stream bytes and a budget of content bytes to run, so one page's work is bounded whatever the file claims.
+- Each read of a page gets its own budget of decoded stream bytes, held by the reader for that page and shared with no other read, so pages read at once on different threads cannot spend or refill each other's budget.
+- A page also has caps on the content bytes it runs, the glyphs it shows, and the forms it draws.
+- A page past any cap or past its decoding budget is refused with `LimitExceeded`, never returned with part of its text missing.
+- Damage is skipped, not refused: a missing font, a form that draws itself, or nesting deeper than the interpreter follows leaves the rest of the page as it reads.
 - The content streams of a page are run one after another without being copied together, and an operand of the stream before it carries over.
-- The recovery scan records where each object starts and reads no object body, and it looks at a bounded window of a dictionary to find the catalog.
+- The recovery scan records where each object starts, then reads each object's or trailer's dictionary only up to where the next one starts, so the scan reads every byte of the file at most twice however many objects it holds.
 
 ## Open
 

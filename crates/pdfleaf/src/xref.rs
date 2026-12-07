@@ -22,8 +22,6 @@ const MAX_SECTIONS: usize = 1024;
 const MAX_FIELD_WIDTH: usize = 8;
 const SCAN_STREAM_BUDGET: usize = 1 << 30;
 const MEMBER_WINDOW: usize = 8 << 10;
-const CLASSIFY_WINDOW: usize = 64 << 10;
-const CLASSIFY_BUDGET: usize = 64 << 20;
 const STARTXREF: &[u8] = b"startxref";
 const NOT_TRAILER_KEYS: [&str; 8] = [
     "Length",
@@ -388,19 +386,13 @@ fn field(row: &[u8], offset: usize, width: usize) -> u64 {
         .fold(0u64, |value, byte| (value << 8) | u64::from(*byte))
 }
 
-fn dictionary_at(bytes: &[u8], body: usize, budget: &mut usize) -> Option<Dictionary> {
-    let rest = bytes.get(body..)?;
+fn dictionary_at(bytes: &[u8], body: usize, end: usize) -> Option<Dictionary> {
+    let rest = bytes.get(body..end)?;
     let opens = rest.iter().take_while(|byte| is_whitespace(**byte)).count();
     if rest.get(opens..opens + 2)? != b"<<" {
         return None;
     }
-    let window = CLASSIFY_WINDOW.min(*budget).min(rest.len() - opens);
-    if window < 4 {
-        return None;
-    }
-    *budget -= window;
-    let peek = rest.get(opens..opens + window)?;
-    match parse_object(&mut Lexer::new(peek, 0)) {
+    match parse_object(&mut Lexer::new(rest, opens)) {
         Ok(Object::Dictionary(dict)) => Some(dict),
         _ => None,
     }
@@ -410,6 +402,8 @@ fn dictionary_at(bytes: &[u8], body: usize, budget: &mut usize) -> Option<Dictio
 struct Scan {
     located: HashMap<u32, (Entry, usize)>,
     bodies: HashMap<u32, usize>,
+    boundaries: Vec<usize>,
+    trailer_bodies: Vec<usize>,
     trailers: Vec<Dictionary>,
     catalogs: HashMap<u32, usize>,
     object_streams: Vec<(u32, usize)>,
@@ -430,10 +424,8 @@ impl Scan {
                         && ends_word(bytes, at + 7)
                         && starts_word(bytes, at) =>
                 {
-                    let mut lexer = Lexer::new(bytes, at + 7);
-                    if let Ok(Object::Dictionary(dict)) = parse_object(&mut lexer) {
-                        self.trailers.push(dict);
-                    }
+                    self.boundaries.push(at);
+                    self.trailer_bodies.push(at + 7);
                 }
                 _ => {}
             }
@@ -456,19 +448,33 @@ impl Scan {
             ),
         );
         self.bodies.insert(reference.number, body);
+        self.boundaries.push(start);
         Ok(())
     }
 
+    fn window_end(&self, body: usize, length: usize) -> usize {
+        let next = self
+            .boundaries
+            .partition_point(|boundary| *boundary <= body);
+        self.boundaries.get(next).copied().unwrap_or(length)
+    }
+
     fn classify_objects(&mut self, bytes: &[u8]) {
+        self.boundaries.sort_unstable();
+        for body in std::mem::take(&mut self.trailer_bodies) {
+            if let Some(dict) = dictionary_at(bytes, body, self.window_end(body, bytes.len())) {
+                self.trailers.push(dict);
+            }
+        }
         let mut bodies: Vec<(u32, usize)> = std::mem::take(&mut self.bodies).into_iter().collect();
         bodies.sort_by_key(|(number, _)| *number);
-        let mut budget = CLASSIFY_BUDGET;
         for (number, body) in bodies {
             let Some((Entry::InFile { offset, .. }, start)) = self.located.get(&number).copied()
             else {
                 continue;
             };
-            let Some(dict) = dictionary_at(bytes, body, &mut budget) else {
+            let end = self.window_end(body, bytes.len());
+            let Some(dict) = dictionary_at(bytes, body, end) else {
                 continue;
             };
             match dict.get("Type").and_then(Object::as_name) {

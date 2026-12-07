@@ -12,5 +12,6 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Flate, LZW, ASCIIHex, ASCII85, and RunLength stream filters, with the TIFF and PNG predictors.
 - Simple and composite fonts, the built-in and named encodings, `/Differences`, embedded and predefined CMaps, and `/ToUnicode`.
 - Reading order by a recursive XY cut, with each quarter turn of text laid out in its own frame.
-- The decoded data of a stream is kept under its object number, so a form drawn many times on one page decodes once, and each page has a budget of decoded bytes and of content bytes to run.
-- The recovery scan reads no object body, so a file of deeply nested strings no longer takes time that grows with the square of its size.
+- The decoded data of a stream is kept under its object number, so a form drawn many times on one page decodes once.
+- Each read of a page has its own budget of decoded bytes and caps on the content it runs, and a page past them is refused with `LimitExceeded` rather than returned blank.
+- The recovery scan reads each object's dictionary only up to the next object, so its time grows with the size of the file, whatever the file holds.

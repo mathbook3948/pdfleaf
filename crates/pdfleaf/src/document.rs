@@ -11,6 +11,7 @@ use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::layout;
 use crate::page::Page;
+use crate::store::PageReader;
 use crate::store::Store;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
@@ -291,26 +292,11 @@ impl Document {
             .and_then(|rotate| rotate.as_integer())
             .unwrap_or(0);
         let geometry = PageGeometry { crop_box, rotate };
-        self.store.start_page();
-        let contents = self.contents(node.dict.get("Contents"))?;
-        let chars = extract_chars(&self.store, &contents, &resources, &geometry);
+        let reader = self.store.page_reader();
+        let contents = contents(&reader, node.dict.get("Contents"))?;
+        let chars = extract_chars(&reader, &contents, &resources, &geometry)?;
         let blocks = layout::lay_out(chars);
         Ok(Page::new(index, blocks))
-    }
-
-    fn contents(&self, contents: Option<&Object>) -> Result<Vec<Arc<[u8]>>> {
-        let Some(contents) = contents else {
-            return Ok(Vec::new());
-        };
-        let streams = match self.store.resolve(contents)? {
-            Object::Array(items) => items,
-            _ => vec![contents.clone()],
-        };
-        let mut decoded = Vec::new();
-        for stream in &streams {
-            decoded.push(self.store.decode_shared(stream)?);
-        }
-        Ok(decoded)
     }
 
     fn rectangle(&self, value: Option<&Object>) -> Option<[f64; 4]> {
@@ -327,6 +313,20 @@ impl Document {
         let finite = rectangle.iter().all(|value| value.is_finite());
         (finite && rectangle[2] > rectangle[0] && rectangle[3] > rectangle[1]).then_some(rectangle)
     }
+}
+
+fn contents(reader: &PageReader<'_>, contents: Option<&Object>) -> Result<Vec<Arc<[u8]>>> {
+    let Some(contents) = contents else {
+        return Ok(Vec::new());
+    };
+    let streams = match reader.resolve(contents)? {
+        Object::Array(items) => items,
+        _ => vec![contents.clone()],
+    };
+    streams
+        .iter()
+        .map(|stream| reader.decode_shared(stream))
+        .collect()
 }
 
 fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {

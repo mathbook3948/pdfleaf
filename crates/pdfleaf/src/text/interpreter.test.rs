@@ -91,6 +91,7 @@ fn run_with(
         resources,
         geometry,
     )
+    .unwrap()
 }
 
 fn run(content: &str) -> Vec<TextChar> {
@@ -307,7 +308,8 @@ fn content_streams_are_joined_with_whitespace() {
         ],
         &resources(&[]),
         &page(10.0, 10.0),
-    );
+    )
+    .unwrap();
     assert!(chars.is_empty());
     let chars = extract_chars(
         &Objects(HashMap::new()),
@@ -317,6 +319,7 @@ fn content_streams_are_joined_with_whitespace() {
         ],
         &resources(&[]),
         &page(10.0, 10.0),
-    );
+    )
+    .unwrap();
     assert_eq!(text_of(&chars), "A");
 }
