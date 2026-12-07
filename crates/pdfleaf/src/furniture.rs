@@ -10,8 +10,23 @@ const EDGE_FRACTION: f64 = 0.1;
 const HEIGHT_TOLERANCE: f64 = 3.0;
 const MIN_PAGES: usize = 3;
 const MAX_DIGITS: usize = 5;
+const MIN_SEQUENCE: usize = 2;
 
 type Member = (f64, usize, usize);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum NumberStyle {
+    Arabic,
+    LowerRoman,
+    UpperRoman,
+}
+
+/// The value and style of a block whose whole text is a page number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PageNumber {
+    pub(crate) value: i64,
+    pub(crate) style: NumberStyle,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Edge {
@@ -27,7 +42,7 @@ pub(crate) struct Candidate {
     pub(crate) edge: Edge,
     pub(crate) key: String,
     pub(crate) y: f64,
-    pub(crate) page_number: bool,
+    pub(crate) page_number: Option<PageNumber>,
     pub(crate) heading: bool,
 }
 
@@ -88,7 +103,7 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
             edge,
             key: digits_as_placeholder(&joined),
             y: rect.y0,
-            page_number: is_page_number(&joined),
+            page_number: parse_page_number(&joined),
             heading: text
                 .lines
                 .iter()
@@ -98,24 +113,55 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
     found
 }
 
-/// The blocks among `candidates` whose whole text is a page number.
-pub(crate) fn page_numbers(candidates: &[Candidate]) -> HashSet<usize> {
-    candidates
-        .iter()
-        .filter(|candidate| candidate.page_number)
-        .map(|candidate| candidate.block)
-        .collect()
+/// For each page, the blocks that are page numbers of the pages read together.
+///
+/// `indices` holds each page's index in the whole document. A candidate is a page number when at
+/// least two pages hold one at the same edge, in the same style, whose value minus its page index
+/// is the same.
+pub(crate) fn page_numbers(pages: &[Vec<Candidate>], indices: &[usize]) -> Vec<HashSet<usize>> {
+    let mut groups: HashMap<(Edge, NumberStyle, i64), Vec<(usize, usize)>> = HashMap::new();
+    for (page, candidates) in pages.iter().enumerate() {
+        let index = indices.get(page).copied().unwrap_or(page) as i64;
+        for candidate in candidates {
+            if let Some(number) = candidate.page_number {
+                groups
+                    .entry((candidate.edge, number.style, number.value - index))
+                    .or_default()
+                    .push((page, candidate.block));
+            }
+        }
+    }
+    let mut dropped = vec![HashSet::new(); pages.len()];
+    for members in groups.into_values() {
+        let distinct: HashSet<usize> = members.iter().map(|member| member.0).collect();
+        if distinct.len() >= MIN_SEQUENCE {
+            for (page, block) in members {
+                dropped[page].insert(block);
+            }
+        }
+    }
+    dropped
 }
 
-/// For each page, the blocks that are running headers or footers of the pages read together.
+/// For each page, the blocks that are running headers or footers of the pages read together,
+/// apart from the first copy.
 ///
 /// A block is one when its key, edge, and height, within a few points, repeat on at least half
-/// of the pages and on at least three of them.
-pub(crate) fn running(pages: &[Vec<Candidate>]) -> Vec<HashSet<usize>> {
+/// of the pages and on at least three of them. Blocks in `numbered` are page numbers and take no
+/// part. The copies on the first page of a group are kept.
+pub(crate) fn running(
+    pages: &[Vec<Candidate>],
+    numbered: &[HashSet<usize>],
+) -> Vec<HashSet<usize>> {
     let needed = MIN_PAGES.max(pages.len().div_ceil(2));
     let mut groups: HashMap<(Edge, &str), Vec<Member>> = HashMap::new();
     for (page, candidates) in pages.iter().enumerate() {
-        for candidate in candidates.iter().filter(|candidate| !candidate.heading) {
+        for candidate in candidates.iter().filter(|candidate| {
+            !candidate.heading
+                && !numbered
+                    .get(page)
+                    .is_some_and(|blocks| blocks.contains(&candidate.block))
+        }) {
             groups
                 .entry((candidate.edge, candidate.key.as_str()))
                 .or_default()
@@ -138,7 +184,8 @@ pub(crate) fn running(pages: &[Vec<Candidate>]) -> Vec<HashSet<usize>> {
             let cluster = &members[start..end];
             let distinct: HashSet<usize> = cluster.iter().map(|member| member.1).collect();
             if distinct.len() >= needed {
-                for (_, page, block) in cluster {
+                let first = distinct.iter().copied().min().unwrap_or(0);
+                for (_, page, block) in cluster.iter().filter(|member| member.1 != first) {
                     dropped[*page].insert(*block);
                 }
             }
@@ -165,9 +212,10 @@ fn digits_as_placeholder(text: &str) -> String {
     key
 }
 
-/// Whether the whole text is a page number: a number or a Roman numeral, with the word Page or
-/// a slash or "of" and a total, optionally between dashes or brackets.
-pub(crate) fn is_page_number(text: &str) -> bool {
+/// The value and style of the text when the whole text is a page number: a number or a Roman
+/// numeral, with the word Page or a slash or "of" and a total, optionally between dashes or
+/// brackets.
+pub(crate) fn parse_page_number(text: &str) -> Option<PageNumber> {
     let inner = unwrapped(text.trim());
     let spaced = inner.replace('/', " / ");
     let tokens: Vec<&str> = spaced.split_whitespace().collect();
@@ -176,13 +224,13 @@ pub(crate) fn is_page_number(text: &str) -> bool {
         _ => tokens.as_slice(),
     };
     match rest {
-        [number] => is_number(number),
+        [number] => read_number(number),
         [number, separator, total] => {
-            is_number(number)
-                && (*separator == "/" || separator.eq_ignore_ascii_case("of"))
-                && is_number(total)
+            let number = read_number(number)?;
+            read_number(total)?;
+            (*separator == "/" || separator.eq_ignore_ascii_case("of")).then_some(number)
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -198,18 +246,30 @@ fn unwrapped(text: &str) -> &str {
     text
 }
 
-fn is_number(token: &str) -> bool {
-    let digits = !token.is_empty()
-        && token.len() <= MAX_DIGITS
-        && token.chars().all(|char| char.is_ascii_digit());
-    digits || is_roman(token)
+fn read_number(token: &str) -> Option<PageNumber> {
+    if !token.is_empty() && token.len() <= MAX_DIGITS && token.chars().all(|c| c.is_ascii_digit()) {
+        return Some(PageNumber {
+            value: token.parse().ok()?,
+            style: NumberStyle::Arabic,
+        });
+    }
+    let value = roman_value(token)?;
+    let style = if token.chars().all(|char| char.is_ascii_uppercase()) {
+        NumberStyle::UpperRoman
+    } else {
+        NumberStyle::LowerRoman
+    };
+    Some(PageNumber {
+        value: i64::from(value),
+        style,
+    })
 }
 
-fn is_roman(token: &str) -> bool {
+fn roman_value(token: &str) -> Option<u32> {
     let upper = token.chars().all(|char| char.is_ascii_uppercase());
     let lower = token.chars().all(|char| char.is_ascii_lowercase());
     if token.is_empty() || !(upper || lower) {
-        return false;
+        return None;
     }
     let upper_token = token.to_ascii_uppercase();
     let mut total = 0u32;
@@ -223,7 +283,7 @@ fn is_roman(token: &str) -> bool {
             'C' => 100,
             'D' => 500,
             'M' => 1000,
-            _ => return false,
+            _ => return None,
         };
         if value < previous {
             total = total.saturating_sub(value);
@@ -232,7 +292,7 @@ fn is_roman(token: &str) -> bool {
         }
         previous = value;
     }
-    total > 0 && total < 4000 && to_roman(total) == upper_token
+    (total > 0 && total < 4000 && to_roman(total) == upper_token).then_some(total)
 }
 
 fn to_roman(mut value: u32) -> String {

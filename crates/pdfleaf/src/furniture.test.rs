@@ -57,7 +57,7 @@ fn plain_numbers_and_romans_are_page_numbers() {
     for text in [
         "7", "12", " 12 ", "iv", "i", "XIV", "xiv", "ix", "MCMXC", "mix",
     ] {
-        assert!(is_page_number(text), "{text}");
+        assert!(parse_page_number(text).is_some(), "{text}");
     }
 }
 
@@ -75,7 +75,7 @@ fn page_words_slashes_and_totals_are_page_numbers() {
         "Page iv",
         "iv of xii",
     ] {
-        assert!(is_page_number(text), "{text}");
+        assert!(parse_page_number(text).is_some(), "{text}");
     }
 }
 
@@ -90,7 +90,7 @@ fn dashes_and_brackets_around_a_page_number_are_kept_out() {
         "- Page 3 -",
         "(3 of 12)",
     ] {
-        assert!(is_page_number(text), "{text}");
+        assert!(parse_page_number(text).is_some(), "{text}");
     }
 }
 
@@ -120,7 +120,7 @@ fn anything_else_is_not_a_page_number() {
         "Page 3 of 12 pages",
         "- 7",
     ] {
-        assert!(!is_page_number(text), "{text}");
+        assert!(parse_page_number(text).is_none(), "{text}");
     }
 }
 
@@ -146,7 +146,7 @@ fn a_block_in_the_bottom_tenth_is_a_candidate() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].block, 1);
     assert_eq!(found[0].edge, Edge::Bottom);
-    assert!(found[0].page_number);
+    assert!(found[0].page_number.is_some());
     assert_eq!(found[0].key, "Page #");
 }
 
@@ -205,9 +205,14 @@ fn a_block_off_the_page_is_not_a_candidate() {
 }
 
 #[test]
-fn page_numbers_are_the_candidates_that_read_as_one() {
+fn a_page_number_block_reads_its_value_and_style() {
+    let number = |text: &str| parse_page_number(text).map(|found| (found.value, found.style));
+    assert_eq!(number("Page 4 of 12"), Some((4, NumberStyle::Arabic)));
+    assert_eq!(number("- iv -"), Some((4, NumberStyle::LowerRoman)));
+    assert_eq!(number("XIV"), Some((14, NumberStyle::UpperRoman)));
     let found = candidates_of(&[footer("Title", 740.0), body(), footer("- 4 -", 40.0)]);
-    assert_eq!(page_numbers(&found), HashSet::from([2]));
+    assert_eq!(found[1].page_number.map(|found| found.value), Some(4));
+    assert!(found[0].page_number.is_none());
 }
 
 #[test]
@@ -219,6 +224,10 @@ fn the_displayed_box_turns_with_the_rotation() {
     assert_eq!((turned.x1, turned.y1), (300.0, 100.0));
     assert_eq!(displayed_box(crop, -90), turned);
     assert_eq!(displayed_box(crop, 180), upright);
+}
+
+fn running_of(pages: &[Vec<Candidate>]) -> Vec<HashSet<usize>> {
+    running(pages, &vec![HashSet::new(); pages.len()])
 }
 
 fn pages_with_footer(texts: &[Option<&str>]) -> Vec<Vec<Candidate>> {
@@ -240,8 +249,9 @@ fn a_footer_whose_number_changes_is_running_on_most_pages() {
         Some("Annual Report 10"),
         None,
     ]);
-    let dropped = running(&pages);
-    assert_eq!(dropped[0], HashSet::from([1]));
+    let dropped = running_of(&pages);
+    assert!(dropped[0].is_empty());
+    assert_eq!(dropped[1], HashSet::from([1]));
     assert_eq!(dropped[3], HashSet::from([1]));
     assert!(dropped[4].is_empty());
 }
@@ -255,13 +265,13 @@ fn a_footer_on_fewer_than_half_the_pages_is_kept() {
         None,
         None,
     ]);
-    assert!(running(&pages).iter().all(HashSet::is_empty));
+    assert!(running_of(&pages).iter().all(HashSet::is_empty));
 }
 
 #[test]
 fn a_footer_on_both_of_two_pages_is_kept() {
     let pages = pages_with_footer(&[Some("Annual Report"), Some("Annual Report")]);
-    assert!(running(&pages).iter().all(HashSet::is_empty));
+    assert!(running_of(&pages).iter().all(HashSet::is_empty));
 }
 
 #[test]
@@ -273,8 +283,9 @@ fn a_footer_on_exactly_three_of_five_pages_is_dropped() {
         None,
         Some("Annual Report"),
     ]);
-    let dropped = running(&pages);
-    assert_eq!(dropped.iter().filter(|set| !set.is_empty()).count(), 3);
+    let dropped = running_of(&pages);
+    assert!(dropped[0].is_empty());
+    assert_eq!(dropped.iter().filter(|set| !set.is_empty()).count(), 2);
 }
 
 #[test]
@@ -283,7 +294,7 @@ fn heights_further_apart_than_the_tolerance_do_not_repeat() {
         .iter()
         .map(|y| page_of(vec![body(), footer("Annual Report", *y)]))
         .collect();
-    assert!(running(&pages).iter().all(HashSet::is_empty));
+    assert!(running_of(&pages).iter().all(HashSet::is_empty));
 }
 
 #[test]
@@ -292,7 +303,9 @@ fn heights_within_the_tolerance_repeat() {
         .iter()
         .map(|y| page_of(vec![body(), footer("Annual Report", *y)]))
         .collect();
-    assert!(running(&pages).iter().all(|set| set.len() == 1));
+    let dropped = running_of(&pages);
+    assert!(dropped[0].is_empty());
+    assert!(dropped[1..].iter().all(|set| set.len() == 1));
 }
 
 #[test]
@@ -304,12 +317,12 @@ fn the_same_text_at_the_other_edge_does_not_repeat() {
         page_of(vec![footer("Annual Report", 740.0), body()]),
         page_of(vec![body()]),
     ];
-    assert!(running(&pages).iter().all(HashSet::is_empty));
+    assert!(running_of(&pages).iter().all(HashSet::is_empty));
 }
 
 #[test]
 fn a_page_with_no_candidates_reads_to_nothing() {
-    assert!(running(&[]).is_empty());
+    assert!(running_of(&[]).is_empty());
 }
 
 #[test]
@@ -327,6 +340,127 @@ fn a_heading_that_repeats_at_the_top_of_every_page_is_not_running() {
             page_of(vec![heading(number), long_body])
         })
         .collect();
-    let dropped = running(&pages);
+    let dropped = running_of(&pages);
     assert!(dropped.iter().all(HashSet::is_empty), "{dropped:?}");
+}
+
+fn numbers_dropped(texts: &[Option<&str>], first_index: usize) -> Vec<HashSet<usize>> {
+    let indices: Vec<usize> = (first_index..first_index + texts.len()).collect();
+    page_numbers(&pages_with_footer(texts), &indices)
+}
+
+fn dropped_pages(dropped: &[HashSet<usize>]) -> Vec<bool> {
+    dropped.iter().map(|set| !set.is_empty()).collect()
+}
+
+#[test]
+fn a_repeated_top_block_stays_on_the_first_page_only() {
+    let pages: Vec<Vec<Candidate>> = (0..5)
+        .map(|_| {
+            page_of(vec![
+                footer("Note: all figures are in thousands.", 740.0),
+                body(),
+            ])
+        })
+        .collect();
+    let dropped = running_of(&pages);
+    assert!(dropped[0].is_empty());
+    for page in &dropped[1..] {
+        assert_eq!(*page, HashSet::from([0]));
+    }
+}
+
+#[test]
+fn the_first_copy_is_the_lowest_page_even_when_the_group_skips_pages() {
+    let pages = pages_with_footer(&[
+        None,
+        Some("Annual Report"),
+        Some("Annual Report"),
+        None,
+        Some("Annual Report"),
+    ]);
+    let dropped = running_of(&pages);
+    assert_eq!(dropped_pages(&dropped), [false, false, true, false, true]);
+}
+
+#[test]
+fn a_page_number_sequence_at_the_bottom_is_dropped() {
+    let texts = ["1", "2", "3", "4", "5"].map(Some);
+    let dropped = numbers_dropped(&texts, 0);
+    assert!(dropped.iter().all(|set| *set == HashSet::from([1])));
+}
+
+#[test]
+fn a_sequence_starting_at_an_offset_is_dropped() {
+    let texts = ["1", "2", "3", "4", "5"].map(Some);
+    let dropped = numbers_dropped(&texts, 3);
+    assert!(dropped.iter().all(|set| *set == HashSet::from([1])));
+}
+
+#[test]
+fn a_lone_year_in_a_one_page_range_is_kept() {
+    assert!(numbers_dropped(&[Some("2024")], 0)[0].is_empty());
+}
+
+#[test]
+fn a_year_that_breaks_the_offset_is_kept_and_the_numbers_are_dropped() {
+    let texts = [Some("2024"), Some("2"), Some("3"), Some("4"), Some("5")];
+    let dropped = numbers_dropped(&texts, 0);
+    assert_eq!(dropped_pages(&dropped), [false, true, true, true, true]);
+}
+
+#[test]
+fn a_word_that_reads_as_a_numeral_alone_among_numbered_pages_is_kept() {
+    for word in ["mix", "CV", "MD", "DC"] {
+        let texts = [Some("1"), Some("2"), Some(word), Some("4"), Some("5")];
+        let dropped = numbers_dropped(&texts, 0);
+        assert_eq!(
+            dropped_pages(&dropped),
+            [true, true, false, true, true],
+            "{word}"
+        );
+    }
+}
+
+#[test]
+fn a_roman_sequence_is_dropped() {
+    let texts = ["i", "ii", "iii", "iv"].map(Some);
+    let dropped = numbers_dropped(&texts, 0);
+    assert!(dropped.iter().all(|set| *set == HashSet::from([1])));
+}
+
+#[test]
+fn styles_and_edges_do_not_combine() {
+    let texts = [Some("1"), Some("ii"), Some("III"), Some("4")];
+    let dropped = numbers_dropped(&texts, 0);
+    assert_eq!(dropped_pages(&dropped), [true, false, false, true]);
+    let pages = vec![
+        page_of(vec![body(), footer("1", 40.0)]),
+        page_of(vec![footer("2", 740.0), body()]),
+    ];
+    let dropped = page_numbers(&pages, &[0, 1]);
+    assert!(dropped.iter().all(HashSet::is_empty));
+}
+
+#[test]
+fn two_agreeing_pages_are_enough() {
+    let dropped = numbers_dropped(&[Some("1"), Some("2")], 0);
+    assert_eq!(dropped_pages(&dropped), [true, true]);
+}
+
+#[test]
+fn page_numbers_do_not_count_toward_a_running_group() {
+    let pages = pages_with_footer(&[Some("1"), Some("2"), Some("3"), Some("4")]);
+    let numbered = page_numbers(&pages, &[0, 1, 2, 3]);
+    let dropped = running(&pages, &numbered);
+    assert!(dropped.iter().all(HashSet::is_empty));
+}
+
+#[test]
+fn a_page_number_that_is_no_sequence_still_counts_toward_a_running_group() {
+    let pages = pages_with_footer(&[Some("7"), Some("7"), Some("7"), Some("7")]);
+    let numbered = page_numbers(&pages, &[0, 1, 2, 3]);
+    assert!(numbered.iter().all(HashSet::is_empty));
+    let dropped = running(&pages, &numbered);
+    assert_eq!(dropped_pages(&dropped), [false, true, true, true]);
 }

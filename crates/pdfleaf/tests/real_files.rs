@@ -236,7 +236,13 @@ fn a_document_leaves_out_its_running_header_and_page_numbers() {
     let document = pdfleaf::Document::open(fixture("running-header-and-page-numbers.pdf")).unwrap();
     assert_eq!(document.page_count(), 4);
     let markdown = document.markdown(..).unwrap();
-    assert!(!markdown.contains("Quarterly Report"), "{markdown}");
+    assert_eq!(
+        markdown.matches("Quarterly Report").count(),
+        1,
+        "{markdown}"
+    );
+    let first_page = markdown.split("<!-- page 2 -->").next().unwrap();
+    assert!(first_page.contains("Quarterly Report"), "{markdown}");
     let bare_numbers = markdown
         .lines()
         .filter(|line| line.trim().parse::<usize>().is_ok())
@@ -261,9 +267,168 @@ fn a_paragraph_across_a_page_break_is_not_interrupted_by_furniture() {
 }
 
 #[test]
-fn a_page_alone_drops_its_number_but_keeps_its_header() {
+fn a_page_alone_keeps_its_number_and_its_header() {
     let document = pdfleaf::Document::open(fixture("running-header-and-page-numbers.pdf")).unwrap();
     let markdown = page_markdown(&document, 1);
     assert!(markdown.starts_with("Quarterly Report\n"), "{markdown}");
-    assert!(!markdown.trim_end().ends_with('2'), "{markdown}");
+    assert!(markdown.trim_end().ends_with('2'), "{markdown}");
+}
+
+#[test]
+fn a_range_keeps_the_header_on_its_own_first_page_and_drops_the_numbers() {
+    let document = pdfleaf::Document::open(fixture("running-header-and-page-numbers.pdf")).unwrap();
+    let markdown = document.markdown(1..).unwrap();
+    assert_eq!(
+        markdown.matches("Quarterly Report").count(),
+        1,
+        "{markdown}"
+    );
+    assert!(
+        markdown.starts_with("<!-- page 2 -->\n\nQuarterly Report"),
+        "{markdown}"
+    );
+    assert!(!markdown.trim_end().ends_with('4'), "{markdown}");
+}
+
+#[test]
+fn a_cover_year_at_the_bottom_stays() {
+    let document = pdfleaf::Document::open(fixture("cover-with-year-at-bottom.pdf")).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    assert!(markdown.contains("2024"), "{markdown}");
+}
+
+#[test]
+fn words_that_read_as_numerals_at_page_bottoms_stay() {
+    let document = pdfleaf::Document::open(fixture("numeral-words-at-page-bottoms.pdf")).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    for word in ["mix", "CV", "MD", "DC"] {
+        assert!(
+            markdown.lines().any(|line| line == word),
+            "{word}\n{markdown}"
+        );
+    }
+}
+
+#[test]
+fn a_note_repeated_at_the_top_of_every_page_appears_once_on_the_first() {
+    let document =
+        pdfleaf::Document::open(fixture("note-repeated-at-top-of-every-page.pdf")).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    let note = "Note: all figures are in thousands of dollars.";
+    assert_eq!(markdown.matches(note).count(), 1, "{markdown}");
+    let first_page = markdown.split("<!-- page 2 -->").next().unwrap();
+    assert!(first_page.contains(note), "{markdown}");
+}
+
+fn text_at(x: u32, y: u32, text: &str) -> String {
+    format!("BT /F1 10 Tf {x} {y} Td ({text}) Tj ET\n")
+}
+
+fn inline_pdf(pages: &[String]) -> Vec<u8> {
+    let mut objects = vec![
+        String::from("<< /Type /Catalog /Pages 2 0 R >>"),
+        String::new(),
+        String::from("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
+    ];
+    let mut kids = Vec::new();
+    for content in pages {
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
+        let contents = objects.len();
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {contents} 0 R /Resources << /Font << /F1 3 0 R >> >> >>"
+        ));
+        kids.push(format!("{} 0 R", objects.len()));
+    }
+    objects[1] = format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        kids.join(" "),
+        kids.len()
+    );
+    let mut file = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(file.len());
+        file.push_str(&format!("{} 0 obj\n{body}\nendobj\n", index + 1));
+    }
+    let xref_at = file.len();
+    file.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
+    for offset in offsets {
+        file.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    file.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    file.into_bytes()
+}
+
+fn numbered_pages(count: usize, number: impl Fn(usize) -> String) -> Vec<String> {
+    (0..count)
+        .map(|page| {
+            let mut content = text_at(72, 600, &format!("Body text of page {page}."));
+            content.push_str(&text_at(300, 50, &number(page)));
+            content
+        })
+        .collect()
+}
+
+#[test]
+fn a_table_header_repeated_on_every_page_stays_on_the_first() {
+    let pages: Vec<String> = (0..5)
+        .map(|page| {
+            let mut content = text_at(72, 760, "Name");
+            content.push_str(&text_at(250, 760, "Date"));
+            content.push_str(&text_at(400, 760, "Amount"));
+            for row in 0..4 {
+                let y = 736 - row * 20;
+                content.push_str(&text_at(72, y, &format!("Person {}", page * 4 + row)));
+                content.push_str(&text_at(250, y, "2024-01-01"));
+                content.push_str(&text_at(400, y, &format!("{}", (page * 4 + row) * 13)));
+            }
+            content
+        })
+        .collect();
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(markdown.matches("Amount").count(), 1, "{markdown}");
+    let first_page = markdown.split("<!-- page 2 -->").next().unwrap();
+    assert!(first_page.contains("Amount"), "{markdown}");
+    assert!(markdown.contains("Person 19"), "{markdown}");
+}
+
+#[test]
+fn printed_numbers_that_start_past_the_first_page_are_all_dropped() {
+    let pages = numbered_pages(7, |page| (page.saturating_sub(2)).to_string());
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();
+    let markdown = document.markdown(2..7).unwrap();
+    let lines: Vec<&str> = markdown.lines().collect();
+    assert!(
+        lines.iter().all(|line| line.parse::<usize>().is_err()),
+        "{markdown}"
+    );
+    assert!(markdown.contains("Body text of page 6."), "{markdown}");
+}
+
+#[test]
+fn a_year_among_numbered_pages_stays_and_the_numbers_go() {
+    let pages = numbered_pages(5, |page| {
+        if page == 0 {
+            "2024".into()
+        } else {
+            (page + 1).to_string()
+        }
+    });
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    let lines: Vec<&str> = markdown.lines().collect();
+    assert!(lines.contains(&"2024"), "{markdown}");
+    for number in ["2", "3", "4", "5"] {
+        assert!(!lines.contains(&number), "{number}\n{markdown}");
+    }
 }

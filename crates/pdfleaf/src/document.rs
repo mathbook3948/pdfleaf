@@ -170,21 +170,19 @@ impl Document {
                 }
             }
         }
-        let candidates: Vec<Vec<furniture::Candidate>> = pages
+        let (indices, candidates): (Vec<usize>, Vec<Vec<furniture::Candidate>>) = pages
             .iter()
-            .filter_map(|(_, page)| page.as_ref())
-            .map(Page::furniture_candidates)
-            .collect();
-        let mut running = furniture::running(&candidates).into_iter();
-        let mut candidates = candidates.into_iter();
+            .filter_map(|(index, page)| Some((*index, page.as_ref()?.furniture_candidates())))
+            .unzip();
+        let numbered = furniture::page_numbers(&candidates, &indices);
+        let mut running = furniture::running(&candidates, &numbered).into_iter();
+        let mut numbered = numbered.into_iter();
         let mut sections = Vec::with_capacity(pages.len());
         for (index, page) in &pages {
             let body = match page {
                 Some(page) => {
                     let mut dropped = running.next().unwrap_or_default();
-                    dropped.extend(furniture::page_numbers(
-                        &candidates.next().unwrap_or_default(),
-                    ));
+                    dropped.extend(numbered.next().unwrap_or_default());
                     page.markdown_without(&dropped)
                 }
                 None => String::new(),
