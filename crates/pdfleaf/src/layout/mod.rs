@@ -1,19 +1,28 @@
 use crate::text::Direction;
+use crate::text::Ruling;
 use crate::text::TextChar;
 
 mod blocks;
 mod lines;
 mod order;
+mod tables;
 
 pub(crate) use blocks::Block;
+pub(crate) use blocks::TextBlock;
 pub(crate) use lines::Line;
+pub(crate) use lines::join_lines;
+#[cfg(test)]
+pub(crate) use tables::Cell;
+pub(crate) use tables::Table;
 
-/// Groups the glyphs of a page into lines and blocks and puts the blocks in reading order.
+/// Groups the glyphs of a page into lines and blocks, finds its tables, and puts the blocks
+/// and tables in reading order.
 ///
 /// Glyphs that run one way are laid out together, in the frame where that way reads left to
 /// right, and the largest such group comes first, so a sideways caption or a rotated page
-/// reads as its own text rather than breaking up the page.
-pub(crate) fn lay_out(chars: Vec<TextChar>) -> Vec<Block> {
+/// reads as its own text rather than breaking up the page. Only glyphs that read left to
+/// right are put in tables.
+pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
     let mut groups: Vec<(Direction, Vec<TextChar>)> = Vec::new();
     for mut char in chars {
         let direction = char.direction;
@@ -34,7 +43,18 @@ pub(crate) fn lay_out(chars: Vec<TextChar>) -> Vec<Block> {
     groups.sort_by_key(|(_, group)| std::cmp::Reverse(group.len()));
     groups
         .into_iter()
-        .flat_map(|(_, group)| order::reading_order(blocks::build(lines::build(group))))
+        .flat_map(|(direction, group)| {
+            let (tables, group) = match direction {
+                Direction::Rightward => tables::detect(rulings, group),
+                _ => (Vec::new(), group),
+            };
+            let text = blocks::build(lines::build(group));
+            let items = text
+                .into_iter()
+                .map(Block::Text)
+                .chain(tables.into_iter().map(Block::Table));
+            order::reading_order(items.collect())
+        })
         .collect()
 }
 

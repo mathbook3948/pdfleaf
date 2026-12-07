@@ -1,5 +1,6 @@
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::Table;
 
 const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_SIZE_RATIO: f64 = 1.08;
@@ -9,14 +10,47 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 
 /// Lines that read as one unit, such as a paragraph, a heading, or a list.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Block {
+pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
     pub(crate) rect: Rect,
 }
 
+/// One unit of reading order: a block of text or a table.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Block {
+    Text(TextBlock),
+    Table(Table),
+}
+
 impl Block {
-    fn new(line: Line) -> Block {
-        Block {
+    /// The box the block takes on the page.
+    pub(crate) fn rect(&self) -> Rect {
+        match self {
+            Block::Text(block) => block.rect,
+            Block::Table(table) => table.rect,
+        }
+    }
+
+    /// The text of the block, if it is not a table.
+    pub(crate) fn as_text(&self) -> Option<&TextBlock> {
+        match self {
+            Block::Text(block) => Some(block),
+            Block::Table(_) => None,
+        }
+    }
+
+    /// Every line of the block, a table's cells in row-major order.
+    pub(crate) fn lines(&self) -> Vec<&Line> {
+        match self {
+            Block::Text(block) => block.lines.iter().collect(),
+            Block::Table(table) => table.cells.iter().flat_map(|cell| &cell.lines).collect(),
+        }
+    }
+}
+
+impl TextBlock {
+    fn new(line: Line) -> TextBlock {
+        TextBlock {
             rect: line.rect,
             lines: vec![line],
         }
@@ -49,13 +83,13 @@ impl Block {
 }
 
 /// Stacks lines into blocks, each line joining the nearest block it continues directly below.
-pub(crate) fn build(mut lines: Vec<Line>) -> Vec<Block> {
+pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
     lines.sort_by(|a, b| {
         b.baseline
             .total_cmp(&a.baseline)
             .then(a.rect.x0.total_cmp(&b.rect.x0))
     });
-    let mut blocks: Vec<Block> = Vec::new();
+    let mut blocks: Vec<TextBlock> = Vec::new();
     for line in lines {
         let target = blocks
             .iter_mut()
@@ -65,13 +99,13 @@ pub(crate) fn build(mut lines: Vec<Line>) -> Vec<Block> {
             .min_by(|a, b| distance(a, &line).total_cmp(&distance(b, &line)));
         match target {
             Some(block) => block.push(line),
-            None => blocks.push(Block::new(line)),
+            None => blocks.push(TextBlock::new(line)),
         }
     }
     blocks
 }
 
-fn distance(block: &Block, line: &Line) -> f64 {
+fn distance(block: &TextBlock, line: &Line) -> f64 {
     block
         .lines
         .last()

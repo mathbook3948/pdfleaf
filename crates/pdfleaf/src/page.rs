@@ -1,5 +1,6 @@
 use crate::layout::Block;
 use crate::layout::Line;
+use crate::layout::Table;
 use crate::markdown;
 
 /// One line of text on a page, with where it sits and how it looks.
@@ -80,32 +81,43 @@ impl Page {
         self.index
     }
 
-    /// The page as Markdown: headings, paragraphs, and lists in reading order.
+    /// The page as Markdown: headings, paragraphs, lists, and tables in reading order.
     pub fn markdown(&self) -> String {
         markdown::render(&self.blocks)
     }
 
-    /// The plain text of the page in reading order, one blank line between blocks.
+    /// The plain text of the page in reading order, one blank line between blocks, a table one
+    /// row per line with its cells separated by tabs.
     pub fn text(&self) -> String {
         self.blocks
             .iter()
-            .map(|block| {
-                block
+            .map(|block| match block {
+                Block::Text(block) => block
                     .lines
                     .iter()
                     .map(|line| line.text.as_str())
                     .collect::<Vec<_>>()
-                    .join("\n")
+                    .join("\n"),
+                Block::Table(table) => table_text(table),
             })
             .collect::<Vec<_>>()
             .join("\n\n")
     }
 
-    /// The lines of the page in reading order.
+    /// The lines of the page in reading order, a table's cells in row-major order.
     pub fn lines(&self) -> impl Iterator<Item = TextLine<'_>> {
         self.blocks
             .iter()
-            .flat_map(|block| block.lines.iter())
+            .flat_map(Block::lines)
             .map(|line| TextLine { line })
     }
+}
+
+fn table_text(table: &Table) -> String {
+    table
+        .rows()
+        .iter()
+        .map(|row| row.join("\t"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }

@@ -12,7 +12,10 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
+use crate::text::PageContent;
 use crate::text::TextChar;
+use crate::text::path::Path;
+use crate::text::path::Rulings;
 
 const MAX_STACK: usize = 64;
 const MAX_FORM_DEPTH: usize = 12;
@@ -142,6 +145,8 @@ type LocalFonts = HashMap<Vec<u8>, Option<Arc<Font>>>;
 struct Interpreter<'a> {
     resolver: &'a dyn Resolve,
     chars: Vec<TextChar>,
+    path: Path,
+    rulings: Rulings,
     state: GraphicsState,
     text_matrix: Matrix,
     line_matrix: Matrix,
@@ -175,6 +180,8 @@ impl<'a> Interpreter<'a> {
         Interpreter {
             resolver,
             chars: Vec::new(),
+            path: Path::default(),
+            rulings: Rulings::default(),
             state: GraphicsState {
                 ctm: page_matrix(geometry),
                 font: None,
@@ -323,6 +330,40 @@ impl<'a> Interpreter<'a> {
                     self.invoke(name.as_bytes(), resources, depth);
                 }
             }
+            operator => self.path_operator(operator, &values),
+        }
+    }
+
+    fn path_operator(&mut self, operator: &[u8], values: &[f64]) {
+        if self.rulings.is_overflowed() {
+            return;
+        }
+        let ctm = self.state.ctm;
+        match (operator, values) {
+            (b"m", [x, y]) => self.path.move_to(ctm.apply(*x, *y)),
+            (b"l", [x, y]) => self.path.line_to(ctm.apply(*x, *y)),
+            (b"c", [_, _, _, _, x, y]) | (b"v" | b"y", [_, _, x, y]) => {
+                self.path.curve_to(ctm.apply(*x, *y));
+            }
+            (b"h", _) => self.path.close(),
+            (b"re", [x, y, width, height]) => self.path.rectangle([
+                ctm.apply(*x, *y),
+                ctm.apply(x + width, *y),
+                ctm.apply(x + width, y + height),
+                ctm.apply(*x, y + height),
+            ]),
+            (b"S", _) => self.path.paint(true, false, &mut self.rulings),
+            (b"s", _) => {
+                self.path.close();
+                self.path.paint(true, false, &mut self.rulings);
+            }
+            (b"f" | b"F" | b"f*", _) => self.path.paint(false, true, &mut self.rulings),
+            (b"B" | b"B*", _) => self.path.paint(true, true, &mut self.rulings),
+            (b"b" | b"b*", _) => {
+                self.path.close();
+                self.path.paint(true, true, &mut self.rulings);
+            }
+            (b"n", _) => self.path.discard(),
             _ => {}
         }
     }
@@ -498,6 +539,7 @@ impl<'a> Interpreter<'a> {
             .unwrap_or_else(|| resources.clone());
         let saved_state = self.state.clone();
         let saved_text = (self.text_matrix, self.line_matrix);
+        let saved_path = std::mem::take(&mut self.path);
         self.state.ctm = matrix.then(self.state.ctm);
         self.forms_open.extend(reference);
         self.run(&content, &form_resources, depth + 1);
@@ -505,6 +547,7 @@ impl<'a> Interpreter<'a> {
             self.forms_open.pop();
         }
         self.state = saved_state;
+        self.path = saved_path;
         (self.text_matrix, self.line_matrix) = saved_text;
     }
 
@@ -521,23 +564,27 @@ impl<'a> Interpreter<'a> {
     }
 }
 
-/// The glyphs shown by a page's content streams, placed on the upright page.
+/// The glyphs and rulings shown by a page's content streams, placed on the upright page.
 ///
 /// Damaged pieces, such as a missing font or a form that draws itself, are skipped. A page
 /// that needs more work than pdfleaf allows is refused with `LimitExceeded` instead of
-/// being returned with part of its text missing.
-pub(crate) fn extract_chars(
+/// being returned with part of its text missing. A page that draws more line segments than
+/// pdfleaf collects is returned with no rulings and all its text.
+pub(crate) fn extract_page(
     resolver: &dyn Resolve,
     contents: &[Arc<[u8]>],
     resources: &Dictionary,
     geometry: &PageGeometry,
-) -> Result<Vec<TextChar>> {
+) -> Result<PageContent> {
     let chunks: Vec<&[u8]> = contents.iter().map(|content| &content[..]).collect();
     let mut interpreter = Interpreter::new(resolver, geometry);
     interpreter.run_chunks(&chunks, resources, 0);
     match interpreter.stopped {
         Some(error) => Err(error),
-        None => Ok(interpreter.chars),
+        None => Ok(PageContent {
+            chars: interpreter.chars,
+            rulings: interpreter.rulings.into_found(),
+        }),
     }
 }
 

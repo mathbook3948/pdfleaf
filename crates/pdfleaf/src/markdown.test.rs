@@ -1,5 +1,8 @@
 use super::*;
+use crate::layout::Cell;
 use crate::layout::Rect;
+use crate::layout::Table;
+use crate::layout::TextBlock;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -30,7 +33,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         .map(|line| line.rect)
         .reduce(Rect::union)
         .unwrap_or_default();
-    Block { lines, rect }
+    Block::Text(TextBlock { lines, rect })
 }
 
 fn text_block(text: &str, size: f64) -> Block {
@@ -336,4 +339,84 @@ fn a_bullet_list_and_a_numbered_list_are_kept_apart() {
 #[test]
 fn a_year_at_the_start_of_a_paragraph_is_escaped() {
     assert_eq!(escape_line_start("2024. A year"), "2024\\. A year");
+}
+
+fn table_of(rows: &[&[&str]]) -> Block {
+    let mut cells = Vec::new();
+    for (row, texts) in rows.iter().enumerate() {
+        for (col, text) in texts.iter().enumerate() {
+            let lines = text.lines().map(|text| styled(text, 10.0, false)).collect();
+            cells.push(Cell {
+                row,
+                col,
+                row_span: 1,
+                col_span: 1,
+                lines,
+            });
+        }
+    }
+    Block::Table(Table {
+        rect: Rect::default(),
+        rows: rows.len(),
+        cols: rows[0].len(),
+        cells,
+    })
+}
+
+#[test]
+fn a_table_renders_as_a_github_table_with_its_first_row_as_the_header() {
+    let rendered = page(vec![table_of(&[&["Alpha", "Beta"], &["Delta", "Epsilon"]])]);
+    assert_eq!(
+        rendered,
+        "| Alpha | Beta |\n| --- | --- |\n| Delta | Epsilon |\n"
+    );
+}
+
+#[test]
+fn a_table_is_set_apart_from_the_paragraphs_around_it() {
+    let rendered = render(&[
+        text_block("Before.", 10.0),
+        table_of(&[&["a", "b"], &["c", "d"]]),
+        text_block("After.", 10.0),
+    ]);
+    assert_eq!(
+        rendered,
+        "Before.\n\n| a | b |\n| --- | --- |\n| c | d |\n\nAfter.\n"
+    );
+}
+
+#[test]
+fn a_pipe_and_other_markup_in_a_cell_is_escaped() {
+    let rendered = page(vec![table_of(&[&["a|b", "*c*"], &["[d]", "e"]])]);
+    assert_eq!(
+        rendered,
+        "| a\\|b | \\*c\\* |\n| --- | --- |\n| \\[d\\] | e |\n"
+    );
+}
+
+#[test]
+fn the_lines_of_a_cell_are_joined_with_a_space_and_a_hyphen_between_them_is_dropped() {
+    let rendered = page(vec![table_of(&[
+        &["two\nlines", "inter-\nnational"],
+        &["x", "y"],
+    ])]);
+    assert!(
+        rendered.starts_with("| two lines | international |\n"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn an_empty_cell_leaves_the_row_in_shape() {
+    let rendered = page(vec![table_of(&[&["Title", ""], &["", "d"]])]);
+    assert_eq!(rendered, "| Title | |\n| --- | --- |\n| | d |\n");
+}
+
+#[test]
+fn a_table_does_not_decide_the_body_size_or_the_headings() {
+    let heading = text_block("Heading", 14.0);
+    let rows: Vec<Vec<&str>> = vec![vec!["a very long cell of text"; 2]; 30];
+    let slices: Vec<&[&str]> = rows.iter().map(Vec::as_slice).collect();
+    let rendered = render(&[heading, body(), table_of(&slices)]);
+    assert!(rendered.starts_with("# Heading\n"), "{rendered}");
 }

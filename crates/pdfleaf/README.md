@@ -21,7 +21,7 @@ A page's Markdown carries its headings and lists, and its blocks come out in the
 
 A damaged file yields what can be read, or an error. Reading never panics, and every allocation a file's own numbers decide is bounded.
 
-pdfleaf is in early development and its API will change. Tables, encrypted files, and text inside annotations are not read yet.
+pdfleaf is in early development and its API will change. Tables without ruling lines, encrypted files, and text inside annotations are not read yet.
 
 ## License
 

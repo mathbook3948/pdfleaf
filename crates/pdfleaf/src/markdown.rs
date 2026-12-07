@@ -1,5 +1,8 @@
 use crate::layout::Block;
 use crate::layout::Line;
+use crate::layout::Table;
+use crate::layout::TextBlock;
+use crate::layout::join_lines;
 
 const HEADING_RATIO: f64 = 1.1;
 const MAX_HEADING_LEVEL: usize = 6;
@@ -15,6 +18,7 @@ enum Markup {
     Heading(usize, String),
     Paragraph(String),
     Bullet(String, String),
+    Table(Vec<Vec<String>>),
 }
 
 /// Renders blocks, already in reading order, as Markdown.
@@ -47,6 +51,7 @@ pub(crate) fn render(blocks: &[Block]) -> String {
                 out.push(' ');
                 out.push_str(&escape_inline(text));
             }
+            Markup::Table(rows) => out.push_str(&render_table(rows)),
         }
         previous = Some(item);
     }
@@ -58,7 +63,11 @@ pub(crate) fn render(blocks: &[Block]) -> String {
 
 fn body_size(blocks: &[Block]) -> f64 {
     let mut weights: Vec<(f64, usize)> = Vec::new();
-    for line in blocks.iter().flat_map(|block| &block.lines) {
+    for line in blocks
+        .iter()
+        .filter_map(Block::as_text)
+        .flat_map(|block| &block.lines)
+    {
         let size = (line.size * 2.0).round() / 2.0;
         let weight = line.text.chars().count();
         match weights.iter_mut().find(|(seen, _)| *seen == size) {
@@ -73,7 +82,47 @@ fn body_size(blocks: &[Block]) -> f64 {
         .unwrap_or(0.0)
 }
 
+fn render_table(rows: &[Vec<String>]) -> String {
+    let columns = rows.first().map_or(0, Vec::len);
+    let row = |cells: &mut dyn Iterator<Item = String>| {
+        let cells: Vec<String> = cells
+            .map(|cell| {
+                if cell.is_empty() {
+                    " ".to_string()
+                } else {
+                    format!(" {cell} ")
+                }
+            })
+            .collect();
+        format!("|{}|", cells.join("|"))
+    };
+    let mut lines: Vec<String> = Vec::with_capacity(rows.len() + 1);
+    for (index, cells) in rows.iter().enumerate() {
+        let escaped = cells.iter().map(|cell| escape_cell(cell));
+        lines.push(row(&mut escaped.into_iter()));
+        if index == 0 {
+            lines.push(row(&mut (0..columns).map(|_| "---".to_string())));
+        }
+    }
+    lines.join("\n")
+}
+
+fn escape_cell(text: &str) -> String {
+    escape_inline(text).replace('|', "\\|")
+}
+
 fn block_markup(block: &Block, levels: &HeadingLevels) -> Vec<Markup> {
+    match block {
+        Block::Text(block) => text_markup(block, levels),
+        Block::Table(table) => table_markup(table),
+    }
+}
+
+fn table_markup(table: &Table) -> Vec<Markup> {
+    vec![Markup::Table(table.rows())]
+}
+
+fn text_markup(block: &TextBlock, levels: &HeadingLevels) -> Vec<Markup> {
     if let Some(level) = levels.level_of(block) {
         return vec![Markup::Heading(level, join_lines(&block.lines))];
     }
@@ -114,7 +163,7 @@ struct HeadingLevels {
 }
 
 impl HeadingLevels {
-    fn level_of(&self, block: &Block) -> Option<usize> {
+    fn level_of(&self, block: &TextBlock) -> Option<usize> {
         let shape = heading_shape_against(block, self.body)?;
         match shape {
             HeadingShape::Larger(size) => {
@@ -139,7 +188,7 @@ fn heading_levels(blocks: &[Block]) -> HeadingLevels {
     }
     let mut by_size: Vec<f64> = Vec::new();
     let mut has_bold = false;
-    for block in blocks {
+    for block in blocks.iter().filter_map(Block::as_text) {
         match heading_shape_against(block, body) {
             Some(HeadingShape::Larger(size)) => {
                 if !by_size.contains(&size) {
@@ -159,12 +208,12 @@ fn heading_levels(blocks: &[Block]) -> HeadingLevels {
     }
 }
 
-fn rounded_size(block: &Block) -> f64 {
+fn rounded_size(block: &TextBlock) -> f64 {
     let size = crate::layout::median(block.lines.iter().map(|line| line.size));
     (size * 2.0).round() / 2.0
 }
 
-fn heading_shape_against(block: &Block, body: f64) -> Option<HeadingShape> {
+fn heading_shape_against(block: &TextBlock, body: f64) -> Option<HeadingShape> {
     let text_len: usize = block
         .lines
         .iter()
@@ -218,27 +267,6 @@ fn starts_like_a_numbered_item(text: &str) -> bool {
         return false;
     };
     !number.is_empty() && number.chars().all(|char| char.is_ascii_digit())
-}
-
-fn join_lines<'a>(lines: impl IntoIterator<Item = &'a Line>) -> String {
-    let mut text = String::new();
-    for line in lines {
-        let next = line.text.as_str();
-        let hyphenated = text.ends_with('-')
-            && text
-                .chars()
-                .rev()
-                .nth(1)
-                .is_some_and(|char| char.is_alphabetic())
-            && next.chars().next().is_some_and(|char| char.is_lowercase());
-        if hyphenated {
-            text.pop();
-        } else if !text.is_empty() {
-            text.push(' ');
-        }
-        text.push_str(next);
-    }
-    text
 }
 
 fn escape_inline(text: &str) -> String {

@@ -619,3 +619,13 @@ fn a_page_whose_contents_repeat_one_huge_stream_is_bounded() {
 
     assert_eq!(first_page_refusal(bytes), Some(ErrorKind::LimitExceeded));
 }
+
+#[test]
+fn a_page_drawing_a_hundred_thousand_tiny_rectangles_keeps_its_text() {
+    let mut drawing = String::from("BT /F1 12 Tf 72 700 Td (Hello damaged world) Tj ET\n");
+    for index in 0..100_000 {
+        drawing.push_str(&format!("{} 10 1 1 re f\n", index % 500));
+    }
+    let bytes = with_objects(|objects| objects[3] = stream_object("", &drawing));
+    recovers(bytes);
+}

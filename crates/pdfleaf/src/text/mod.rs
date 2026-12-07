@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 pub(crate) mod interpreter;
+mod path;
 
 /// How a font looks, as far as layout cares: its name and style.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -70,4 +71,30 @@ pub(crate) struct TextChar {
     pub(crate) size: f64,
     pub(crate) direction: Direction,
     pub(crate) font: Arc<FontStyle>,
+}
+
+/// Which way a ruling runs on the displayed page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Orientation {
+    Horizontal,
+    Vertical,
+}
+
+/// A straight horizontal or vertical line the page draws, such as a table border.
+///
+/// `at` is the y of a horizontal ruling or the x of a vertical one, and `from` and `to` bound
+/// it along its length, with `from` at most `to`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Ruling {
+    pub(crate) orientation: Orientation,
+    pub(crate) at: f64,
+    pub(crate) from: f64,
+    pub(crate) to: f64,
+}
+
+/// What a page's content streams show: its glyphs and its rulings.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PageContent {
+    pub(crate) chars: Vec<TextChar>,
+    pub(crate) rulings: Vec<Ruling>,
 }

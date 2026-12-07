@@ -3,6 +3,8 @@ use crate::error::Result;
 use crate::syntax::object::Name;
 use crate::syntax::object::Stream;
 use crate::text::Direction;
+use crate::text::Orientation;
+use crate::text::Ruling;
 
 struct Objects(HashMap<u32, Object>);
 
@@ -79,19 +81,38 @@ fn page(width: f64, height: f64) -> PageGeometry {
     }
 }
 
-fn run_with(
+fn page_with(
     objects: HashMap<u32, Object>,
     content: &str,
     resources: &Dictionary,
     geometry: &PageGeometry,
-) -> Vec<TextChar> {
-    extract_chars(
+) -> PageContent {
+    extract_page(
         &Objects(objects),
         &[std::sync::Arc::from(content.as_bytes().to_vec())],
         resources,
         geometry,
     )
     .unwrap()
+}
+
+fn run_with(
+    objects: HashMap<u32, Object>,
+    content: &str,
+    resources: &Dictionary,
+    geometry: &PageGeometry,
+) -> Vec<TextChar> {
+    page_with(objects, content, resources, geometry).chars
+}
+
+fn rulings_of(content: &str) -> Vec<Ruling> {
+    page_with(
+        HashMap::new(),
+        content,
+        &resources(&[]),
+        &page(200.0, 100.0),
+    )
+    .rulings
 }
 
 fn run(content: &str) -> Vec<TextChar> {
@@ -300,7 +321,7 @@ fn many_unclosed_saves_stay_bounded() {
 
 #[test]
 fn content_streams_are_joined_with_whitespace() {
-    let chars = extract_chars(
+    let chars = extract_page(
         &Objects(HashMap::new()),
         &[
             std::sync::Arc::from(b"BT /F1 10 Tf (A) T".to_vec()),
@@ -309,9 +330,10 @@ fn content_streams_are_joined_with_whitespace() {
         &resources(&[]),
         &page(10.0, 10.0),
     )
-    .unwrap();
+    .unwrap()
+    .chars;
     assert!(chars.is_empty());
-    let chars = extract_chars(
+    let chars = extract_page(
         &Objects(HashMap::new()),
         &[
             std::sync::Arc::from(b"BT /F1 10 Tf (A)".to_vec()),
@@ -320,6 +342,183 @@ fn content_streams_are_joined_with_whitespace() {
         &resources(&[]),
         &page(10.0, 10.0),
     )
-    .unwrap();
+    .unwrap()
+    .chars;
     assert_eq!(text_of(&chars), "A");
+}
+
+fn horizontal(at: f64, from: f64, to: f64) -> Ruling {
+    Ruling {
+        orientation: Orientation::Horizontal,
+        at,
+        from,
+        to,
+    }
+}
+
+fn vertical(at: f64, from: f64, to: f64) -> Ruling {
+    Ruling {
+        orientation: Orientation::Vertical,
+        at,
+        from,
+        to,
+    }
+}
+
+#[test]
+fn a_thin_filled_rectangle_is_one_ruling_along_its_long_axis() {
+    assert_eq!(
+        rulings_of("10 50 100 1 re f"),
+        vec![horizontal(50.5, 10.0, 110.0)]
+    );
+    assert_eq!(
+        rulings_of("10 20 2 60 re f"),
+        vec![vertical(11.0, 20.0, 80.0)]
+    );
+}
+
+#[test]
+fn a_filled_rectangle_that_is_not_thin_is_not_a_ruling() {
+    assert!(rulings_of("10 10 50 20 re f").is_empty());
+    assert!(rulings_of("10 10 50 4 re f").is_empty());
+}
+
+#[test]
+fn a_stroked_rectangle_is_four_rulings() {
+    let rulings = rulings_of("10 10 50 20 re S");
+    assert_eq!(rulings.len(), 4);
+    assert!(rulings.contains(&horizontal(10.0, 10.0, 60.0)));
+    assert!(rulings.contains(&horizontal(30.0, 10.0, 60.0)));
+    assert!(rulings.contains(&vertical(10.0, 10.0, 30.0)));
+    assert!(rulings.contains(&vertical(60.0, 10.0, 30.0)));
+}
+
+#[test]
+fn stroked_straight_segments_are_rulings_and_short_or_slanted_ones_are_not() {
+    assert_eq!(
+        rulings_of("10 20 m 90 20 l 90 60 l S"),
+        vec![horizontal(20.0, 10.0, 90.0), vertical(90.0, 20.0, 60.0)]
+    );
+    assert!(rulings_of("10 20 m 11 20 l S").is_empty());
+    assert!(rulings_of("10 20 m 90 60 l S").is_empty());
+    assert_eq!(
+        rulings_of("10 20 m 90 20.8 l S"),
+        vec![horizontal(20.4, 10.0, 90.0)]
+    );
+}
+
+#[test]
+fn a_closed_path_strokes_its_closing_segment() {
+    let rulings = rulings_of("10 10 m 50 10 l 50 40 l 10 40 l s");
+    assert_eq!(rulings.len(), 4);
+}
+
+#[test]
+fn a_subpath_with_a_curve_draws_no_ruling_but_other_subpaths_do() {
+    assert!(rulings_of("10 20 m 90 20 l 95 30 100 40 110 50 c S").is_empty());
+    assert!(rulings_of("10 20 m 20 30 25 40 v 90 40 l S").is_empty());
+    assert_eq!(
+        rulings_of("10 20 m 30 20 l 40 30 50 40 60 50 c S 10 70 m 90 70 l S"),
+        vec![horizontal(70.0, 10.0, 90.0)]
+    );
+}
+
+#[test]
+fn a_path_that_is_not_painted_draws_nothing() {
+    assert!(rulings_of("10 10 50 20 re n").is_empty());
+    assert!(rulings_of("10 10 100 1 re W n").is_empty());
+    assert!(rulings_of("10 10 100 1 re").is_empty());
+    assert!(rulings_of("10 20 m 90 20 l n S").is_empty());
+}
+
+#[test]
+fn a_clip_before_a_paint_does_not_stop_the_paint() {
+    assert_eq!(
+        rulings_of("10 50 100 1 re W f"),
+        vec![horizontal(50.5, 10.0, 110.0)]
+    );
+}
+
+#[test]
+fn every_painting_operator_paints() {
+    for paint in ["S", "s", "f", "F", "f*", "B", "B*", "b", "b*"] {
+        let content = format!("10 50 100 1 re {paint}");
+        assert!(!rulings_of(&content).is_empty(), "{paint}");
+    }
+}
+
+#[test]
+fn rulings_are_placed_by_the_current_transformation_matrix() {
+    assert_eq!(
+        rulings_of("q 1 0 0 1 30 5 cm 10 20 m 60 20 l S Q 10 20 m 60 20 l S"),
+        vec![horizontal(25.0, 40.0, 90.0), horizontal(20.0, 10.0, 60.0)]
+    );
+    assert_eq!(
+        rulings_of("0 1 -1 0 100 0 cm 10 20 m 60 20 l S"),
+        vec![vertical(80.0, 10.0, 60.0)]
+    );
+}
+
+#[test]
+fn a_rotated_page_places_rulings_as_displayed() {
+    let geometry = PageGeometry {
+        crop_box: [0.0, 0.0, 200.0, 100.0],
+        rotate: 90,
+    };
+    let content = page_with(
+        HashMap::new(),
+        "10 20 m 60 20 l S",
+        &resources(&[]),
+        &geometry,
+    );
+    assert_eq!(content.rulings, vec![vertical(20.0, 140.0, 190.0)]);
+}
+
+#[test]
+fn a_form_draws_rulings_through_the_same_interpreter() {
+    let mut objects = HashMap::new();
+    objects.insert(7, form("0 0 m 50 0 l S", &[]));
+    let resources = resources(&[("Fm1", reference(7))]);
+    let content = page_with(
+        objects,
+        "q 1 0 0 1 20 30 cm /Fm1 Do Q",
+        &resources,
+        &page(200.0, 100.0),
+    );
+    assert_eq!(content.rulings, vec![horizontal(30.0, 20.0, 70.0)]);
+}
+
+#[test]
+fn a_page_with_too_many_segments_has_no_rulings_but_keeps_its_text() {
+    let mut content = String::from("BT /F1 10 Tf 20 30 Td (Hello) Tj ET\n");
+    for index in 0..4_001 {
+        content.push_str(&format!("{index} 5 20 1 re f\n"));
+    }
+    let page = page_with(
+        HashMap::new(),
+        &content,
+        &resources(&[]),
+        &page(200.0, 100.0),
+    );
+    assert!(page.rulings.is_empty());
+    assert_eq!(text_of(&page.chars), "Hello");
+}
+
+#[test]
+fn a_page_at_the_segment_cap_keeps_its_rulings() {
+    let mut content = String::new();
+    for index in 0..4_000 {
+        content.push_str(&format!("{index} 5 20 1 re f\n"));
+    }
+    assert_eq!(rulings_of(&content).len(), 4_000);
+}
+
+#[test]
+fn a_single_path_with_too_many_segments_has_no_rulings() {
+    let mut content = String::from("0 0 m ");
+    for index in 0..9_000 {
+        content.push_str(&format!("{} 0 l ", 3 * index));
+    }
+    content.push('S');
+    assert!(rulings_of(&content).is_empty());
 }
