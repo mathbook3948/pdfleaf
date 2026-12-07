@@ -58,6 +58,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - run: cargo publish --dry-run --package pdfleaf --locked
       - run: |
+          cargo package --package pdfleaf --locked --no-verify
           tar -xzf target/package/pdfleaf-[0-9]*.crate -C "$RUNNER_TEMP"
           cargo test --manifest-path "$RUNNER_TEMP"/pdfleaf-[0-9]*/Cargo.toml --doc
         env:
