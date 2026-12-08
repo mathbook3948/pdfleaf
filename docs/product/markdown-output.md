@@ -9,10 +9,25 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 ## Decisions
 
 - A page renders as Markdown blocks separated by a blank line, and the text ends with one newline.
-- The size that covers the most characters of a page is its body size, and a block larger than that by a tenth is a heading.
-- Heading levels follow the distinct heading sizes of the page, largest first, and stay contiguous from `#`, so a page's own sizes decide its levels.
-- A bold single line at body size that does not end a sentence is a heading one level below every size-based heading.
-- A block that ends with a sentence is never a heading.
+- The size that covers the most characters of a page is its body size, and so is a slightly larger size that covers nearly as many.
+- A page with little text takes the body size that most full pages of the document share.
+- A block larger than the body size by a tenth is a heading.
+- Heading levels follow the distinct heading sizes of all pages of the document, largest first, with sizes close to each other sharing a level, so one style has one level on every page.
+- Levels stay contiguous from `#`, so the sizes of the document decide its levels.
+- A bold block of at most two lines at body size that does not end a statement is a heading one level below every size-based heading.
+- A block is bold only when all its text is bold, so bold text followed by regular text in the same line is a run-in label and stays a paragraph, rendered with its bold words inline.
+- The depth of a leading section number, such as `2.1` or `B.1`, ranks headings of one style, and a heading with no number ranks with the shallowest depth.
+- A section number set on the same line as its title, apart from it, joins the title when the two read as a heading together.
+- A block that ends as a statement, with a full stop, a comma, or a semicolon, ASCII or fullwidth, or an ideographic stop or enumeration comma, is never a heading, except a single short sentence set clearly larger than the body, and a title may end in a question mark or a colon.
+- Whether text ends a sentence or a statement is decided by one function for Latin, Chinese, and Japanese stops, shared by every part of the crate that reads sentence ends.
+- A figure or table caption, a block of numbers, a block with hardly any letters, and a line that starts with a bullet are never headings.
+- Lines of one size and one boldness set directly under one another, larger than the body or bold, are a paragraph and not headings.
+- Bold lines set directly under one another are a paragraph, and so are bold blocks that share a line with several other blocks, as the cells of a row do, unless the block is set far apart from them, with a gap more than four times the widest gap between them, as a column heading beside a table in the next column is.
+- A font is bold when its descriptor or its name says so, and the name check includes the demi weight and `Medi`, the bold face of the URW Nimbus fonts, such as `NimbusRomNo9L-Medi`, which carry no weight in their descriptor and stand for Times Bold.
+- A medium weight under any other name is not bold.
+- The first call of `Document::markdown` lays out the pages one at a time to rank the headings of the whole document, keeping only the body size of each page and the heading styles it holds, and every later call reads only its own range, so a page has the same heading levels whatever range it is read in.
+- That first pass decides page numbers and running headers over the whole document and leaves them out before any heading is decided, and a page that cannot be read adds nothing to it, as it adds only its marker to a range.
+- Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.
 - A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
 - A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
 - A numbered item renders as `N.` and counts within its list level, starting at the first item's own number for digits, and for a letter or roman numeral that reads only one way.
@@ -86,5 +101,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 
 ## Open
 
+- A heading that differs from body text only by capitals or by the space around it is not found.
 - A list of letters or roman numerals whose items are each one full line without closing punctuation reads as one paragraph, because a sibling letter cannot be told from the initials of two names.
 - Whether to mark a heading that a tagged PDF names as one.
+- A short label set larger or bold inside a drawn diagram can still read as a heading, because the text layer does not say which text lies in a drawn shape.
