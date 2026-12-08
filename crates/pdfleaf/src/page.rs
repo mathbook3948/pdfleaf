@@ -4,7 +4,6 @@ use crate::furniture;
 use crate::furniture::Candidate;
 use crate::layout::Block;
 use crate::layout::Rect;
-use crate::markdown;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Page {
@@ -21,21 +20,16 @@ impl Page {
         furniture::candidates(&self.blocks, self.displayed)
     }
 
-    pub(crate) fn markdown_without(
-        &self,
-        dropped: &HashSet<usize>,
-        first_label: usize,
-    ) -> (String, usize) {
+    /// The blocks that are not in `dropped`, taken out of the page.
+    pub(crate) fn into_kept(self, dropped: &HashSet<usize>) -> Vec<Block> {
         if dropped.is_empty() {
-            return markdown::render_from(&self.blocks, first_label);
+            return self.blocks;
         }
-        let kept: Vec<Block> = self
-            .blocks
-            .iter()
+        self.blocks
+            .into_iter()
             .enumerate()
             .filter(|(index, _)| !dropped.contains(index))
-            .map(|(_, block)| block.clone())
-            .collect();
-        markdown::render_from(&kept, first_label)
+            .map(|(_, block)| block)
+            .collect()
     }
 }

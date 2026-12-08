@@ -10,7 +10,10 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::furniture;
+use crate::heading::HeadingModel;
 use crate::layout;
+use crate::layout::Block;
+use crate::markdown;
 use crate::page::Page;
 use crate::store::PageReader;
 use crate::store::Store;
@@ -174,7 +177,8 @@ impl Document {
     /// Lays out the pages in `range`, counted from 0, as one Markdown document, each page after
     /// a `<!-- page N -->` marker that counts pages from 1.
     ///
-    /// Page numbers and running headers and footers that repeat across the range are left out.
+    /// Page numbers and running headers and footers that repeat across the range are left out, and
+    /// heading levels are ranked across all pages of the range.
     /// A page that cannot be read appears as its marker alone, and the first error is returned
     /// only when no page in the range could be read. A bound that names a page past the end
     /// gives [`ErrorKind::PageOutOfRange`], and an unbounded end means the last page.
@@ -216,14 +220,25 @@ impl Document {
         let numbered = furniture::page_numbers(&candidates, &indices);
         let mut running = furniture::running(&candidates, &numbered).into_iter();
         let mut numbered = numbered.into_iter();
-        let mut sections = Vec::with_capacity(pages.len());
+        let order: Vec<(usize, bool)> = pages
+            .iter()
+            .map(|(index, page)| (*index, page.is_some()))
+            .collect();
+        let mut kept: Vec<Vec<Block>> = Vec::new();
+        for page in pages.into_iter().filter_map(|(_, page)| page) {
+            let mut dropped = running.next().unwrap_or_default();
+            dropped.extend(numbered.next().unwrap_or_default());
+            kept.push(page.into_kept(&dropped));
+        }
+        let model = HeadingModel::build(&mut kept);
+        let mut readable = kept.iter().enumerate();
+        let mut sections = Vec::with_capacity(order.len());
         let mut next_label = 1;
-        for (index, page) in &pages {
-            let body = match page {
-                Some(page) => {
-                    let mut dropped = running.next().unwrap_or_default();
-                    dropped.extend(numbered.next().unwrap_or_default());
-                    let (body, next) = page.markdown_without(&dropped, next_label);
+        for (index, is_read) in &order {
+            let body = match (*is_read).then(|| readable.next()).flatten() {
+                Some((place, blocks)) => {
+                    let levels = model.levels(place, blocks);
+                    let (body, next) = markdown::render_page(blocks, &levels, next_label);
                     next_label = next;
                     body
                 }
@@ -232,7 +247,7 @@ impl Document {
             sections.push(page_section(*index, &body));
         }
         match first_error {
-            Some(error) if pages.iter().all(|(_, page)| page.is_none()) => Err(error),
+            Some(error) if order.iter().all(|(_, is_read)| !is_read) => Err(error),
             _ => Ok(sections.join("\n")),
         }
     }

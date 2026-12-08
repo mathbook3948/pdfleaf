@@ -188,6 +188,19 @@ fn many_vertical_columns_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_heading_candidates_cost_in_step_with_their_number() {
+    assert_scales("headings", 500, hostile::many_headings);
+}
+
+#[test]
+fn heading_candidates_are_ranked_into_levels() {
+    let document = Document::from_bytes(hostile::many_headings(40)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert!(text.contains("\n# 38.2 Heading\n"), "{text}");
+    assert!(text.contains("\n## 37.1 Heading\n"), "{text}");
+}
+
+#[test]
 fn vertical_columns_are_read_for_their_text() {
     let document = Document::from_bytes(hostile::many_vertical_columns(3)).unwrap();
     let text = document.markdown(..).unwrap();

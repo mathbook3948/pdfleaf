@@ -197,11 +197,12 @@ fn a_bold_line_ending_like_a_sentence_is_a_paragraph() {
 
 #[test]
 fn a_bold_block_of_several_lines_is_a_paragraph() {
-    let two = block_of(vec![
+    let three = block_of(vec![
         styled("Bold one", 10.0, true),
         styled("Bold two", 10.0, true),
+        styled("Bold three", 10.0, true),
     ]);
-    let rendered = render(&[body(), two]);
+    let rendered = render(&[body(), three]);
     assert!(!rendered.contains('#'));
 }
 
@@ -367,7 +368,7 @@ fn bullet_text_is_escaped() {
 
 #[test]
 fn a_larger_line_that_ends_a_sentence_stays_a_paragraph() {
-    let rendered = render(&[text_block("Table below.", 14.0), body()]);
+    let rendered = render(&[text_block("Table below.", 11.5), body()]);
     assert!(rendered.starts_with("Table below.\n"), "{rendered}");
 }
 

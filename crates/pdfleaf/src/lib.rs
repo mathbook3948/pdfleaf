@@ -25,6 +25,7 @@ mod error;
 mod filter;
 mod font;
 mod furniture;
+mod heading;
 mod layout;
 mod list;
 mod markdown;

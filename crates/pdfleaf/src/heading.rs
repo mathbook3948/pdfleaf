@@ -1,0 +1,436 @@
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+
+use crate::layout::Block;
+use crate::layout::TextBlock;
+use crate::list::Kind;
+use crate::list::Marker;
+use crate::work;
+
+/// How much larger than the body size a block must be to read as a heading.
+pub(crate) const HEADING_RATIO: f64 = 1.1;
+const STRONG_RATIO: f64 = 1.25;
+const SAME_LEVEL_RATIO: f64 = 1.05;
+const BODY_JOIN_RATIO: f64 = 1.15;
+const BODY_JOIN_SHARE: f64 = 0.4;
+const MIN_PAGE_GLYPHS: usize = 200;
+const MAX_HEADING_LEVEL: usize = 6;
+const MAX_HEADING_LINES: usize = 3;
+const MAX_BOLD_LINES: usize = 2;
+const MAX_HEADING_CHARS: usize = 200;
+const MAX_BOLD_HEADING_CHARS: usize = 80;
+const MAX_SENTENCE_WORDS: usize = 16;
+const MIN_LETTERS: usize = 3;
+const MAX_NUMBER_CHARS: usize = 8;
+const SAME_BASELINE: f64 = 0.3;
+const ROW_NEIGHBORS: usize = 8;
+const ROW_MATES: usize = 2;
+const NUMBER_GAP: f64 = 4.0;
+const STACK_GAP: f64 = 0.6;
+const CAPTION_LABELS: [&str; 10] = [
+    "figure", "fig", "table", "chart", "diagram", "exhibit", "plate", "listing", "graph", "map",
+];
+
+/// How many characters each font size of some text covers, in steps of half a point.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Mass {
+    by_size: BTreeMap<i64, usize>,
+}
+
+impl Mass {
+    pub(crate) fn of(blocks: &[Block]) -> Mass {
+        let mut mass = Mass::default();
+        for line in blocks.iter().flat_map(Block::lines) {
+            mass.add(line.size, line.text.chars().count());
+        }
+        mass
+    }
+
+    fn add(&mut self, size: f64, glyphs: usize) {
+        if size.is_finite() {
+            *self.by_size.entry((size * 2.0).round() as i64).or_default() += glyphs;
+        }
+    }
+
+    fn merge(&mut self, other: &Mass) {
+        for (size, glyphs) in &other.by_size {
+            *self.by_size.entry(*size).or_default() += glyphs;
+        }
+    }
+
+    fn glyphs(&self) -> usize {
+        self.by_size.values().sum()
+    }
+
+    /// The size that covers the most characters, or a slightly larger one that covers nearly as
+    /// many, since a page of small print and text a little larger has no heading in the larger.
+    pub(crate) fn body(&self) -> f64 {
+        let Some((&dominant, &most)) = self
+            .by_size
+            .iter()
+            .max_by_key(|(size, glyphs)| (**glyphs, std::cmp::Reverse(**size)))
+        else {
+            return 0.0;
+        };
+        let joined = self
+            .by_size
+            .iter()
+            .rev()
+            .find(|(size, glyphs)| {
+                **size > dominant
+                    && **size as f64 <= dominant as f64 * BODY_JOIN_RATIO
+                    && **glyphs as f64 >= most as f64 * BODY_JOIN_SHARE
+            })
+            .map_or(dominant, |(size, _)| *size);
+        joined as f64 / 2.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Style {
+    Larger(f64),
+    Bold,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    style: Style,
+    depth: usize,
+}
+
+/// What the whole document says about its headings: the body size of each page, and the level
+/// of every style a heading is set in.
+#[derive(Debug, Default)]
+pub(crate) struct HeadingModel {
+    bodies: Vec<f64>,
+    sizes: Vec<f64>,
+    levels: BTreeMap<(usize, usize), usize>,
+}
+
+impl HeadingModel {
+    /// Reads the pages, which are in order, joins section numbers to their titles, and ranks
+    /// the heading styles of all pages together.
+    pub(crate) fn build(pages: &mut [Vec<Block>]) -> HeadingModel {
+        let masses: Vec<Mass> = pages.iter().map(|blocks| Mass::of(blocks)).collect();
+        let own: Vec<Option<f64>> = masses
+            .iter()
+            .map(|mass| (mass.glyphs() >= MIN_PAGE_GLYPHS).then(|| mass.body()))
+            .collect();
+        let document_body = document_body(&masses, &own);
+        let bodies: Vec<f64> = own.iter().map(|own| own.unwrap_or(document_body)).collect();
+        let mut seen: BTreeSet<(i64, usize)> = BTreeSet::new();
+        let mut bold_depths: BTreeSet<usize> = BTreeSet::new();
+        let mut larger: Vec<(f64, usize)> = Vec::new();
+        for (blocks, body) in pages.iter_mut().zip(&bodies) {
+            join_section_numbers(blocks, *body);
+            let in_row = in_row(blocks);
+            for index in 0..blocks.len() {
+                let Some(shape) = shape_at(blocks, &in_row, index, *body) else {
+                    continue;
+                };
+                match shape.style {
+                    Style::Larger(size) => {
+                        if seen.insert(((size * 2.0) as i64, shape.depth)) {
+                            larger.push((size, shape.depth));
+                        }
+                    }
+                    Style::Bold => {
+                        bold_depths.insert(shape.depth);
+                    }
+                }
+            }
+        }
+        let sizes = cluster_sizes(larger.iter().map(|(size, _)| *size));
+        let mut classes: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for (size, depth) in &larger {
+            classes
+                .entry(class_of(&sizes, *size))
+                .or_default()
+                .insert(*depth);
+        }
+        if !bold_depths.is_empty() {
+            classes.insert(sizes.len(), bold_depths);
+        }
+        let mut levels = BTreeMap::new();
+        for (class, depths) in classes {
+            for depth in depths {
+                let level = levels.len() + 1;
+                levels.insert((class, depth), level.min(MAX_HEADING_LEVEL));
+            }
+        }
+        HeadingModel {
+            bodies,
+            sizes,
+            levels,
+        }
+    }
+
+    /// The heading level of each block of the page at `page`, or none for a block that is not
+    /// a heading.
+    pub(crate) fn levels(&self, page: usize, blocks: &[Block]) -> Vec<Option<usize>> {
+        let body = self.bodies.get(page).copied().unwrap_or(0.0);
+        work::add(blocks.len());
+        let in_row = in_row(blocks);
+        (0..blocks.len())
+            .map(|index| {
+                let shape = shape_at(blocks, &in_row, index, body)?;
+                let class = match shape.style {
+                    Style::Larger(size) => class_of(&self.sizes, size),
+                    Style::Bold => self.sizes.len(),
+                };
+                self.levels.get(&(class, shape.depth)).copied()
+            })
+            .collect()
+    }
+}
+
+fn document_body(masses: &[Mass], own: &[Option<f64>]) -> f64 {
+    let mut votes: BTreeMap<i64, usize> = BTreeMap::new();
+    for body in own.iter().flatten() {
+        *votes.entry((body * 2.0).round() as i64).or_default() += 1;
+    }
+    if let Some((size, _)) = votes
+        .iter()
+        .max_by_key(|(size, votes)| (**votes, std::cmp::Reverse(**size)))
+    {
+        return *size as f64 / 2.0;
+    }
+    let mut document = Mass::default();
+    for mass in masses {
+        document.merge(mass);
+    }
+    document.body()
+}
+
+fn cluster_sizes(sizes: impl Iterator<Item = f64>) -> Vec<f64> {
+    let mut sorted: Vec<f64> = sizes.collect();
+    sorted.sort_by(|a, b| b.total_cmp(a));
+    sorted.dedup();
+    let mut starts: Vec<f64> = Vec::new();
+    for size in sorted {
+        match starts.last() {
+            Some(start) if *start / size < SAME_LEVEL_RATIO => {}
+            _ => starts.push(size),
+        }
+    }
+    starts
+}
+
+fn class_of(starts: &[f64], size: f64) -> usize {
+    starts
+        .iter()
+        .position(|start| *start / size < SAME_LEVEL_RATIO)
+        .unwrap_or(starts.len().saturating_sub(1))
+}
+
+fn rounded(size: f64) -> f64 {
+    (size * 2.0).round() / 2.0
+}
+
+fn block_size(block: &TextBlock) -> f64 {
+    rounded(
+        block
+            .lines
+            .iter()
+            .map(|line| line.size)
+            .filter(|size| size.is_finite())
+            .fold(0.0, f64::max),
+    )
+}
+
+fn text_of(block: &TextBlock) -> String {
+    let mut text = String::new();
+    for line in &block.lines {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&line.text);
+    }
+    text
+}
+
+fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Option<Shape> {
+    let block = blocks.get(index)?.as_text()?;
+    if body <= 0.0 || block.lines.is_empty() || block.lines.len() > MAX_HEADING_LINES {
+        return None;
+    }
+    let text = text_of(block);
+    let chars = text.chars().count();
+    if chars > MAX_HEADING_CHARS
+        || text.chars().filter(|char| char.is_alphabetic()).count() < MIN_LETTERS
+        || is_caption(&text)
+        || Marker::parse(&text).is_some_and(|marker| marker.kind() == Kind::Bullet)
+    {
+        return None;
+    }
+    let size = block_size(block);
+    let ends_a_sentence = text.ends_with(['.', ',', ';']);
+    let depth = numbering_depth(&text);
+    if size / body >= HEADING_RATIO {
+        let short_sentence = size / body >= STRONG_RATIO && one_sentence(&text);
+        if ends_a_sentence && !short_sentence {
+            return None;
+        }
+        return Some(Shape {
+            style: Style::Larger(size),
+            depth,
+        });
+    }
+    let bold = block.lines.iter().all(|line| line.font.bold);
+    (bold
+        && !ends_a_sentence
+        && block.lines.len() <= MAX_BOLD_LINES
+        && chars <= MAX_BOLD_HEADING_CHARS
+        && size >= body
+        && !in_row.get(index).copied().unwrap_or(false)
+        && !is_stacked(blocks, index, size))
+    .then_some(Shape {
+        style: Style::Bold,
+        depth,
+    })
+}
+
+fn in_row(blocks: &[Block]) -> Vec<bool> {
+    work::add(blocks.len());
+    let mut places: Vec<(f64, f64, f64, usize)> = blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(index, block)| {
+            let line = block.as_text()?.lines.first()?;
+            Some((line.baseline, line.rect.x0, line.rect.x1, index))
+        })
+        .collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut result = vec![false; blocks.len()];
+    for (at, (baseline, x0, x1, index)) in places.iter().enumerate() {
+        let size = blocks[*index].as_text().map_or(0.0, block_size);
+        let before = places[at.saturating_sub(ROW_NEIGHBORS)..at].iter();
+        let after =
+            places[(at + 1).min(places.len())..(at + 1 + ROW_NEIGHBORS).min(places.len())].iter();
+        result[*index] = before
+            .chain(after)
+            .filter(|other| {
+                (other.0 - baseline).abs() <= SAME_BASELINE * size
+                    && (other.2 <= *x0 || other.1 >= *x1)
+            })
+            .count()
+            >= ROW_MATES;
+    }
+    result
+}
+
+fn is_caption(text: &str) -> bool {
+    let mut words = text.split_whitespace();
+    let Some(label) = words.next() else {
+        return false;
+    };
+    let label = label.trim_end_matches(['.', ':']).to_lowercase();
+    CAPTION_LABELS.contains(&label.as_str())
+        && words
+            .next()
+            .is_some_and(|next| next.starts_with(|char: char| char.is_ascii_digit()))
+}
+
+fn one_sentence(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let ends = |word: &str| word.ends_with(['.', '?', '!']);
+    let inner_end =
+        |word: &&str| ends(word) && word.chars().filter(|char| char.is_alphabetic()).count() >= 2;
+    words.len() <= MAX_SENTENCE_WORDS
+        && !words[..words.len().saturating_sub(1)].iter().any(inner_end)
+}
+
+fn is_stacked(blocks: &[Block], index: usize, size: f64) -> bool {
+    let Some(block) = blocks[index].as_text() else {
+        return false;
+    };
+    let near = |other: Option<&Block>| {
+        other.and_then(Block::as_text).is_some_and(|other| {
+            let gap = (other.rect.y0.max(block.rect.y0)) - (other.rect.y1.min(block.rect.y1));
+            block_size(other) == size
+                && other.lines.iter().all(|line| line.font.bold)
+                && other.rect.horizontal_overlap(&block.rect) > 0.0
+                && gap <= STACK_GAP * size
+        })
+    };
+    near(index.checked_sub(1).and_then(|before| blocks.get(before))) || near(blocks.get(index + 1))
+}
+
+fn numbering_depth(text: &str) -> usize {
+    let Some(token) = text.split_whitespace().next() else {
+        return 1;
+    };
+    let token = token.trim_end_matches('.');
+    let mut parts = token.split('.');
+    let first = parts.next().unwrap_or("");
+    let lead = first.chars().all(|char| char.is_ascii_digit())
+        || (first.chars().count() == 1
+            && first.starts_with(|char: char| char.is_ascii_uppercase()));
+    let rest: Vec<&str> = parts.collect();
+    let numbered = !first.is_empty()
+        && lead
+        && rest
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|char| char.is_ascii_digit()));
+    match numbered {
+        true => 1 + rest.len(),
+        false => 1,
+    }
+}
+
+fn is_section_number(text: &str) -> bool {
+    let token = text.trim_end_matches('.');
+    let arabic = !token.is_empty()
+        && token
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(|char| char.is_ascii_digit()));
+    let roman = text.ends_with('.')
+        && !token.is_empty()
+        && token.chars().all(|char| "IVXLC".contains(char));
+    text.chars().count() <= MAX_NUMBER_CHARS && (arabic || roman)
+}
+
+fn join_section_numbers(blocks: &mut Vec<Block>, body: f64) {
+    work::add(blocks.len());
+    let old = std::mem::take(blocks);
+    let mut rest = old.into_iter().peekable();
+    while let Some(block) = rest.next() {
+        let joined = rest
+            .peek()
+            .and_then(|next| joined_pair(&block, next))
+            .map(Block::Text)
+            .filter(|joined| shape_at(std::slice::from_ref(joined), &[false], 0, body).is_some());
+        match joined {
+            Some(joined) => {
+                rest.next();
+                blocks.push(joined);
+            }
+            None => blocks.push(block),
+        }
+    }
+}
+
+fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
+    let (number, title) = (number.as_text()?, title.as_text()?);
+    let [only] = number.lines.as_slice() else {
+        return None;
+    };
+    let first = title.lines.first()?;
+    let size = only.size.max(first.size);
+    let gap = first.rect.x0 - only.rect.x1;
+    let aligned = (only.baseline - first.baseline).abs() <= SAME_BASELINE * size
+        && (-SAME_BASELINE * size..=NUMBER_GAP * size).contains(&gap);
+    if !is_section_number(&only.text) || !aligned {
+        return None;
+    }
+    let mut lines = number.lines.clone();
+    lines.extend(title.lines.iter().cloned());
+    Some(TextBlock {
+        lines,
+        rect: number.rect.union(title.rect),
+    })
+}
+
+#[cfg(test)]
+#[path = "heading.test.rs"]
+mod tests;

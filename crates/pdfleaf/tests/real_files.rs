@@ -714,3 +714,79 @@ fn vertical_columns_read_top_to_bottom_and_right_to_left() {
         "古池や蛙飛びこむ水の音\n\n春の海終日のたりのたりかな\n\nVertical text sample\n"
     );
 }
+
+#[test]
+fn heading_levels_are_the_same_on_every_page_of_a_document() {
+    let document = pdfleaf::Document::open(fixture("headings-across-pages.pdf")).unwrap();
+    assert_eq!(document.page_count(), 3);
+    let markdown = document.markdown(..).unwrap();
+    let headings: Vec<&str> = markdown
+        .lines()
+        .filter(|line| line.starts_with('#') || line.starts_with("<!--"))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "<!-- page 1 -->",
+            "# Annual Field Report",
+            "## Northern District",
+            "### Methods",
+            "<!-- page 2 -->",
+            "## Southern District",
+            "### Findings",
+            "<!-- page 3 -->",
+            "### Appendix Notes",
+        ],
+        "{markdown}"
+    );
+}
+
+#[test]
+fn the_pages_of_a_range_alone_decide_the_heading_levels() {
+    let document = pdfleaf::Document::open(fixture("headings-across-pages.pdf")).unwrap();
+    let markdown = page_markdown(&document, 2);
+    assert!(markdown.starts_with("# Appendix Notes\n"), "{markdown}");
+}
+
+#[test]
+fn a_section_number_set_apart_from_its_title_is_one_heading() {
+    let document = pdfleaf::Document::open(fixture("section-numbers-set-apart.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    for heading in [
+        "# 1 Introduction\n",
+        "# 2 Materials and Methods\n",
+        "## 2.1 Sampling Design\n",
+        "### 2.1.1 Site Selection\n",
+        "# 3 Results\n",
+    ] {
+        assert!(markdown.contains(heading), "{heading} in {markdown}");
+    }
+}
+
+#[test]
+fn bold_headings_at_the_body_size_rank_by_the_depth_of_their_numbers() {
+    let document = pdfleaf::Document::open(fixture("numbered-bold-headings.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    for heading in [
+        "# 1 Introduction\n",
+        "## 2.1 Sampling Design\n",
+        "### 2.1.1 Site Selection\n",
+    ] {
+        assert!(markdown.contains(heading), "{heading} in {markdown}");
+    }
+}
+
+#[test]
+fn bold_captions_table_headers_and_numbers_are_not_headings() {
+    let document = pdfleaf::Document::open(fixture("bold-captions-and-labels.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let headings: Vec<&str> = markdown
+        .lines()
+        .filter(|line| line.starts_with('#'))
+        .collect();
+    assert_eq!(headings, ["# Results Overview"], "{markdown}");
+    assert!(
+        markdown.contains("Figure 1: Rainfall by district"),
+        "{markdown}"
+    );
+}
