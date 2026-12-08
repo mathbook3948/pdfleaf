@@ -16,12 +16,13 @@ use crate::text::PageContent;
 use crate::text::TextChar;
 use crate::text::path::Path;
 use crate::text::path::Rulings;
+use crate::work;
 
 const MAX_STACK: usize = 64;
 const MAX_FORM_DEPTH: usize = 12;
 const MAX_GLYPHS: usize = 1_000_000;
 const MAX_FORM_CALLS: usize = 10_000;
-const MAX_CONTENT_BYTES: usize = 64 << 20;
+pub(crate) const MAX_CONTENT_BYTES: usize = 64 << 20;
 const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
 
 /// The part of a page that decides where its glyphs land: the crop box and the rotation.
@@ -140,7 +141,12 @@ struct GraphicsState {
     rise: f64,
 }
 
-type LocalFonts = HashMap<Vec<u8>, Option<Arc<Font>>>;
+#[derive(Default)]
+struct Scope {
+    fonts: Option<Option<Dictionary>>,
+    xobjects: Option<Option<Dictionary>>,
+    loaded: HashMap<Vec<u8>, Option<Arc<Font>>>,
+}
 
 struct Interpreter<'a> {
     resolver: &'a dyn Resolve,
@@ -162,7 +168,9 @@ fn numbers(operands: &[Object]) -> Vec<f64> {
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
-    resolver.resolve(object).unwrap_or(Object::Null)
+    let value = resolver.resolve(object).unwrap_or(Object::Null);
+    work::add_with(|| value.weight());
+    value
 }
 
 fn dictionary_of(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<Dictionary> {
@@ -212,7 +220,7 @@ impl<'a> Interpreter<'a> {
 
     fn run_chunks(&mut self, chunks: &[&[u8]], resources: &Dictionary, depth: usize) {
         let mut stack: Vec<GraphicsState> = Vec::new();
-        let mut local_fonts = LocalFonts::new();
+        let mut scope = Scope::default();
         let mut pending = Vec::new();
         for chunk in chunks {
             self.content_read += chunk.len();
@@ -222,6 +230,7 @@ impl<'a> Interpreter<'a> {
                 ));
                 return;
             }
+            work::add(chunk.len());
             let mut parser = ContentParser::resuming(chunk, std::mem::take(&mut pending));
             loop {
                 if self.stopped.is_some() {
@@ -230,7 +239,7 @@ impl<'a> Interpreter<'a> {
                 let Some(operation) = parser.next() else {
                     break;
                 };
-                self.operate(&operation, resources, depth, &mut stack, &mut local_fonts);
+                self.operate(&operation, resources, depth, &mut stack, &mut scope);
             }
             pending = parser.pending();
         }
@@ -242,9 +251,10 @@ impl<'a> Interpreter<'a> {
         resources: &Dictionary,
         depth: usize,
         stack: &mut Vec<GraphicsState>,
-        local_fonts: &mut LocalFonts,
+        scope: &mut Scope,
     ) {
         let operands = &operation.operands;
+        work::add(1 + operands.len());
         let values = numbers(operands);
         match operation.operator.as_slice() {
             b"q" => {
@@ -266,7 +276,7 @@ impl<'a> Interpreter<'a> {
                 self.text_matrix = Matrix::IDENTITY;
                 self.line_matrix = Matrix::IDENTITY;
             }
-            b"Tf" => self.select_font(operands, resources, local_fonts),
+            b"Tf" => self.select_font(operands, resources, scope),
             b"Tc" => set_number(&mut self.state.char_space, &values),
             b"Tw" => set_number(&mut self.state.word_space, &values),
             b"Tz" => {
@@ -313,6 +323,7 @@ impl<'a> Interpreter<'a> {
             }
             b"TJ" => {
                 if let Some(items) = operands.first().and_then(Object::as_array) {
+                    work::add(items.len());
                     for item in items {
                         match item {
                             Object::String(bytes) => self.show(bytes),
@@ -327,7 +338,7 @@ impl<'a> Interpreter<'a> {
             }
             b"Do" => {
                 if let Some(Object::Name(name)) = operands.first() {
-                    self.invoke(name.as_bytes(), resources, depth);
+                    self.invoke(name.as_bytes(), resources, depth, scope);
                 }
             }
             operator => self.path_operator(operator, &values),
@@ -368,12 +379,7 @@ impl<'a> Interpreter<'a> {
         }
     }
 
-    fn select_font(
-        &mut self,
-        operands: &[Object],
-        resources: &Dictionary,
-        local_fonts: &mut LocalFonts,
-    ) {
+    fn select_font(&mut self, operands: &[Object], resources: &Dictionary, scope: &mut Scope) {
         let [Object::Name(name), size] = operands else {
             return;
         };
@@ -381,16 +387,18 @@ impl<'a> Interpreter<'a> {
             return;
         };
         let key = name.as_bytes().to_vec();
-        if !local_fonts.contains_key(&key) {
-            let font = self.load_font(&key, resources);
-            local_fonts.insert(key.clone(), font);
+        if !scope.loaded.contains_key(&key) {
+            let fonts = scope
+                .fonts
+                .get_or_insert_with(|| dictionary_of(self.resolver, resources, "Font"));
+            let font = fonts.as_ref().and_then(|fonts| self.load_font(&key, fonts));
+            scope.loaded.insert(key.clone(), font);
         }
-        self.state.font = local_fonts.get(&key).cloned().flatten();
+        self.state.font = scope.loaded.get(&key).cloned().flatten();
         self.state.size = size;
     }
 
-    fn load_font(&mut self, name: &[u8], resources: &Dictionary) -> Option<Arc<Font>> {
-        let fonts = dictionary_of(self.resolver, resources, "Font")?;
+    fn load_font(&mut self, name: &[u8], fonts: &Dictionary) -> Option<Arc<Font>> {
         let key = String::from_utf8_lossy(name).into_owned();
         let entry = fonts.get(&key)?;
         let reference = entry.as_reference();
@@ -433,6 +441,7 @@ impl<'a> Interpreter<'a> {
         let style = font.style();
         let horizontal = !font.is_vertical();
         for glyph in font.glyphs(bytes) {
+            work::add(1);
             if self.chars.len() >= MAX_GLYPHS {
                 self.stop(Error::limit(
                     "the page shows more glyphs than pdfleaf allows",
@@ -489,7 +498,7 @@ impl<'a> Interpreter<'a> {
         }
     }
 
-    fn invoke(&mut self, name: &[u8], resources: &Dictionary, depth: usize) {
+    fn invoke(&mut self, name: &[u8], resources: &Dictionary, depth: usize, scope: &mut Scope) {
         if depth >= MAX_FORM_DEPTH {
             return;
         }
@@ -499,13 +508,18 @@ impl<'a> Interpreter<'a> {
             ));
             return;
         }
-        let Some(xobjects) = dictionary_of(self.resolver, resources, "XObject") else {
-            return;
-        };
+        let xobjects = scope
+            .xobjects
+            .get_or_insert_with(|| dictionary_of(self.resolver, resources, "XObject"));
         let key = String::from_utf8_lossy(name).into_owned();
-        let Some(entry) = xobjects.get(&key) else {
+        let Some(entry) = xobjects
+            .as_ref()
+            .and_then(|xobjects| xobjects.get(&key))
+            .cloned()
+        else {
             return;
         };
+        let entry = &entry;
         let reference = entry.as_reference();
         if reference.is_some_and(|reference| self.forms_open.contains(&reference)) {
             return;
@@ -534,15 +548,16 @@ impl<'a> Interpreter<'a> {
             Err(_) => return,
         };
         self.form_calls += 1;
+        work::add(content.len());
         let matrix = self.form_matrix(&stream.dict);
-        let form_resources = dictionary_of(self.resolver, &stream.dict, "Resources")
-            .unwrap_or_else(|| resources.clone());
+        let own_resources = dictionary_of(self.resolver, &stream.dict, "Resources");
+        let form_resources = own_resources.as_ref().unwrap_or(resources);
         let saved_state = self.state.clone();
         let saved_text = (self.text_matrix, self.line_matrix);
         let saved_path = std::mem::take(&mut self.path);
         self.state.ctm = matrix.then(self.state.ctm);
         self.forms_open.extend(reference);
-        self.run(&content, &form_resources, depth + 1);
+        self.run(&content, form_resources, depth + 1);
         if reference.is_some() {
             self.forms_open.pop();
         }

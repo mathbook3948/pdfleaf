@@ -17,8 +17,10 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
+use crate::text::interpreter::MAX_CONTENT_BYTES;
 use crate::text::interpreter::PageGeometry;
 use crate::text::interpreter::extract_page;
+use crate::work;
 
 const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
@@ -213,7 +215,7 @@ impl Document {
             .unwrap_or(0);
         let geometry = PageGeometry { crop_box, rotate };
         let reader = self.store.page_reader();
-        let contents = contents(&reader, page.get("Contents"))?;
+        let contents = contents(&reader, page.get("Contents"), MAX_CONTENT_BYTES)?;
         let content = extract_page(&reader, &contents, &resources, &geometry)?;
         let blocks = layout::lay_out(content.chars, &content.rulings);
         let displayed = furniture::displayed_box(crop_box, rotate);
@@ -244,6 +246,7 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn visit(&mut self, node: &Object, inherited: &Arc<Inherited>, depth: usize) {
+        work::add(1);
         if depth > MAX_TREE_DEPTH || self.pages.len() >= MAX_PAGES {
             return;
         }
@@ -293,6 +296,7 @@ fn tree_names_no_pages(store: &Store, root: &Object) -> bool {
 }
 
 fn scanned_pages(store: &Store) -> Vec<PageEntry> {
+    work::add(1);
     store
         .page_dictionaries(MAX_PAGES)
         .into_iter()
@@ -308,6 +312,7 @@ fn inherited_through_parents(store: &Store, page: &Dictionary) -> Arc<Inherited>
     let mut visited = HashSet::new();
     let mut next = page.get("Parent").cloned();
     while let Some(parent) = next.take() {
+        work::add(1);
         if ancestors.len() >= MAX_TREE_DEPTH
             || parent
                 .as_reference()
@@ -328,7 +333,11 @@ fn inherited_through_parents(store: &Store, page: &Dictionary) -> Arc<Inherited>
     Inherited::with(&inherited, page)
 }
 
-fn contents(reader: &PageReader<'_>, contents: Option<&Object>) -> Result<Vec<Arc<[u8]>>> {
+fn contents(
+    reader: &PageReader<'_>,
+    contents: Option<&Object>,
+    allowed: usize,
+) -> Result<Vec<Arc<[u8]>>> {
     let Some(contents) = contents else {
         return Ok(Vec::new());
     };
@@ -338,8 +347,12 @@ fn contents(reader: &PageReader<'_>, contents: Option<&Object>) -> Result<Vec<Ar
         None => Vec::new(),
     };
     let mut decoded = Vec::with_capacity(streams.len());
+    let mut left = allowed;
     for stream in &streams {
-        decoded.extend(skip_damage(reader.decode_shared(stream))?);
+        if let Some(data) = skip_damage(reader.decode_shared_within(stream, left))? {
+            left = left.saturating_sub(data.len());
+            decoded.push(data);
+        }
     }
     Ok(decoded)
 }

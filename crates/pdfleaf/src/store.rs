@@ -19,6 +19,7 @@ use crate::syntax::parser::object_stream_offsets;
 use crate::syntax::parser::parse_indirect_object;
 use crate::syntax::parser::parse_object;
 use crate::syntax::resolve::Resolve;
+use crate::work;
 use crate::xref::Entry;
 use crate::xref::Xref;
 
@@ -54,6 +55,7 @@ impl DecodedStreams {
             return;
         }
         self.uses += 1;
+        work::add(self.held.len());
         if let Some((old, _)) = self.held.insert(number, (Arc::clone(data), self.uses)) {
             self.bytes -= old.len();
         }
@@ -90,8 +92,6 @@ pub(crate) struct Store {
     decoded: Mutex<DecodedStreams>,
     rebuilt: OnceLock<Option<Xref>>,
     security: Option<(Security, u32)>,
-    #[cfg(test)]
-    object_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl Store {
@@ -128,8 +128,6 @@ impl Store {
             decoded: Mutex::new(DecodedStreams::default()),
             rebuilt: OnceLock::new(),
             security: None,
-            #[cfg(test)]
-            object_reads: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -202,11 +200,6 @@ impl Store {
             .keep(number, data);
     }
 
-    #[cfg(test)]
-    pub(crate) fn object_reads(&self) -> usize {
-        self.object_reads.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
     /// The merged trailer dictionary.
     pub(crate) fn trailer(&self) -> &Dictionary {
         self.xref.trailer()
@@ -214,9 +207,12 @@ impl Store {
 
     /// The object a reference names, exactly as stored, or `Null` for a free or missing one.
     pub(crate) fn object(&self, reference: ObjRef) -> Result<Object> {
-        #[cfg(test)]
-        self.object_reads
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let object = self.object_unweighed(reference)?;
+        work::add_with(|| object.weight().saturating_add(1));
+        Ok(object)
+    }
+
+    fn object_unweighed(&self, reference: ObjRef) -> Result<Object> {
         let number = reference.number;
         let cached = self
             .cache
@@ -451,6 +447,12 @@ impl Resolve for Store {
     }
 
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
+        self.decode_within(stream, MAX_DECODED_STREAM)
+    }
+}
+
+impl Store {
+    fn decode_within(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
         let mut dict = Dictionary::new();
         for (key, value) in stream.dict.iter() {
             let value = if key.is("Filter") || key.is("DecodeParms") {
@@ -460,7 +462,7 @@ impl Resolve for Store {
             };
             dict.insert(key.clone(), value);
         }
-        filter::decode(&stream.raw, &dict, MAX_DECODED_STREAM)
+        filter::decode(&stream.raw, &dict, limit.min(MAX_DECODED_STREAM))
     }
 }
 
@@ -483,6 +485,49 @@ impl PageReader<'_> {
         self.remaining.set(remaining);
         Ok(())
     }
+
+    fn decode_within(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
+        let data = self
+            .store
+            .decode_within(stream, limit.min(self.remaining.get()))?;
+        self.spend(data.len())?;
+        Ok(data)
+    }
+
+    /// Decodes the stream an object names, keeping a copy for the next read, within `limit`
+    /// bytes. A copy kept from an earlier read is refused when it is longer than `limit`.
+    pub(crate) fn decode_shared_within(&self, object: &Object, limit: usize) -> Result<Arc<[u8]>> {
+        let Some(reference) = object.as_reference() else {
+            return match self.resolve(object)? {
+                Object::Stream(stream) => self.decode_within(&stream, limit).map(Arc::from),
+                _ => Ok(Arc::from(Vec::new())),
+            };
+        };
+        if let Some(held) = self.store.held(reference.number) {
+            return if held.len() > limit {
+                Err(Self::over(limit))
+            } else {
+                Ok(held)
+            };
+        }
+        let Object::Stream(stream) = self.resolve(object)? else {
+            return Ok(Arc::from(Vec::new()));
+        };
+        let data: Arc<[u8]> = Arc::from(self.decode_within(&stream, limit)?);
+        self.store.hold(reference.number, &data);
+        Ok(data)
+    }
+
+    fn over(limit: usize) -> Error {
+        Error::limit(format!(
+            "a stream decodes to more than the {limit} bytes allowed"
+        ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn spent(&self, budget: usize) -> usize {
+        budget - self.remaining.get()
+    }
 }
 
 impl Resolve for PageReader<'_> {
@@ -491,27 +536,11 @@ impl Resolve for PageReader<'_> {
     }
 
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
-        let data = self.store.decode(stream)?;
-        self.spend(data.len())?;
-        Ok(data)
+        self.decode_within(stream, usize::MAX)
     }
 
     fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {
-        let Some(reference) = object.as_reference() else {
-            return match self.resolve(object)? {
-                Object::Stream(stream) => self.decode(&stream).map(Arc::from),
-                _ => Ok(Arc::from(Vec::new())),
-            };
-        };
-        if let Some(held) = self.store.held(reference.number) {
-            return Ok(held);
-        }
-        let Object::Stream(stream) = self.resolve(object)? else {
-            return Ok(Arc::from(Vec::new()));
-        };
-        let data: Arc<[u8]> = Arc::from(self.decode(&stream)?);
-        self.store.hold(reference.number, &data);
-        Ok(data)
+        self.decode_shared_within(object, usize::MAX)
     }
 }
 
