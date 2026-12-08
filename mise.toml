@@ -41,6 +41,10 @@ description = "Fetch the corpus, read every PDF in it, and compare the outcomes 
 depends = ["corpus-fetch"]
 run = "cargo run --quiet --release --package xtask -- corpus"
 
+[tasks.bench-test]
+description = "Unit tests of the benchmark metrics, which need the bench/.venv that bench/run.py creates and are not part of check"
+run = "bench/test.sh"
+
 [tasks.bench]
 description = "Run the benchmark against other PDF tools and write bench/results.md, which takes an hour or more and is not part of check"
 run = "python3 bench/run.py"

@@ -278,20 +278,22 @@ def odb_markdown(odb, tool_names):
         "## Quality on opendataloader-bench",
         "",
         f"{odb['documents']} PDFs, {odb['pages']} pages. Scores are in [0, 1], higher is better. "
-        "Overall is the mean of NID, TEDS, and MHS. Seconds per page is in-process time over the whole set.",
+        "Overall is the mean of NID, TEDS, and MHS, with NID on whitespace collapsed to single spaces. "
+        "NID tight ignores all whitespace. Seconds per page is in-process time over the whole set.",
         "",
-        "| Tool | Overall | NID | NID-S | TEDS | MHS | Heading F1 | List F1 | Failed | Seconds per page |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Tool | Overall | NID | NID tight | NID-S | TEDS | Table cell F1 | MHS | Heading F1 | List F1 | Failed | Seconds per page |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for name in tool_names:
         entry = odb["tools"][name]
         if "summary" not in entry:
-            lines.append(f"| {name} | failed: {entry['error']} | | | | | | | | |")
+            lines.append(f"| {name} | failed: {entry['error']} | | | | | | | | | | |")
             continue
         s = entry["summary"]
         lines.append(
-            f"| {name} | {fmt_score(s['overall'])} | {fmt_score(s['nid'])} | {fmt_score(s['nid_s'])} | "
-            f"{fmt_score(s['teds'])} | {fmt_score(s['mhs'])} | {fmt_score(s['heading_f1'])} | "
+            f"| {name} | {fmt_score(s['overall'])} | {fmt_score(s['nid'])} | {fmt_score(s['nid_tight'])} | "
+            f"{fmt_score(s['nid_s'])} | {fmt_score(s['teds'])} | {fmt_score(s['cell_f1'])} | "
+            f"{fmt_score(s['mhs'])} | {fmt_score(s['heading_f1'])} | "
             f"{fmt_score(s['list_f1'])} | {entry['failed']} | {entry['seconds_per_page']:.3f} |"
         )
     lines.append("")
@@ -304,17 +306,17 @@ def synthetic_markdown(synthetic, tool_names):
         "",
         f"{synthetic['documents']} PDFs rendered by Chromium and LibreOffice from sources with known structure.",
         "",
-        "| Tool | NID | NID-S | Heading F1 | Heading level F1 | List F1 | Table TEDS | Table cell F1 | Failed |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Tool | NID | NID tight | NID-S | Heading F1 | Heading level F1 | List F1 | Table TEDS | Table cell F1 | Failed |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for name in tool_names:
         entry = synthetic["tools"][name]
         if "summary" not in entry:
-            lines.append(f"| {name} | failed: {entry['error']} | | | | | | | |")
+            lines.append(f"| {name} | failed: {entry['error']} | | | | | | | | |")
             continue
         s = entry["summary"]
         lines.append(
-            f"| {name} | {fmt_score(s['nid'])} | {fmt_score(s['nid_s'])} | {fmt_score(s['heading_f1'])} | "
+            f"| {name} | {fmt_score(s['nid'])} | {fmt_score(s['nid_tight'])} | {fmt_score(s['nid_s'])} | {fmt_score(s['heading_f1'])} | "
             f"{fmt_score(s['heading_level_f1'])} | {fmt_score(s['list_f1'])} | {fmt_score(s['teds'])} | "
             f"{fmt_score(s['cell_f1'])} | {entry['failed']} |"
         )
@@ -350,16 +352,17 @@ def calibration_markdown(calibration):
         "## Metric calibration",
         "",
         "The metrics here are rebuilt from the written description of opendataloader-bench. "
-        "To check them, they score the predictions that project published for four engines, "
-        "next to the numbers it published for the same predictions.",
+        "To check them, they score the predictions that project published for its engines, "
+        "next to the numbers it published for the same predictions. NID rebuilt collapses whitespace, "
+        "NID tight removes it.",
         "",
-        "| Engine | NID published | NID rebuilt | TEDS published | TEDS rebuilt | MHS published | MHS rebuilt |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Engine | NID published | NID rebuilt | NID tight rebuilt | TEDS published | TEDS rebuilt | MHS published | MHS rebuilt |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for engine, row in calibration.items():
         p, r = row["published"], row["rebuilt"]
         lines.append(
-            f"| {engine} | {fmt_score(p['nid'])} | {fmt_score(r['nid'])} | {fmt_score(p['teds'])} | "
+            f"| {engine} | {fmt_score(p['nid'])} | {fmt_score(r['nid'])} | {fmt_score(r['nid_tight'])} | {fmt_score(p['teds'])} | "
             f"{fmt_score(r['teds'])} | {fmt_score(p['mhs'])} | {fmt_score(r['mhs'])} |"
         )
     lines.append("")
@@ -389,6 +392,7 @@ def main():
     parser.add_argument("--only", choices=["speed", "quality"])
     parser.add_argument("--docling", action="store_true", help="also install and run docling")
     parser.add_argument("--odb-limit", type=int, help="score only the first N opendataloader-bench documents")
+    parser.add_argument("--note", help="a line written at the top of results.md, such as a provisional marker")
     parser.add_argument("--skip-synthetic", action="store_true")
     parser.add_argument("--quick", action="store_true", help="three speed files per group at most, for development")
     arguments = parser.parse_args()
@@ -396,8 +400,18 @@ def main():
     checkout, synthetic = prepare(arguments.skip_synthetic)
     tool_list = toolbox.registry(arguments.docling)
     info = machine()
+    if arguments.note:
+        info["note"] = arguments.note
     versions_by_tool = versions(tool_list)
     speed = odb = synthetic_result = calibration = None
+    if arguments.only == "quality" and RESULTS_JSON.exists():
+        previous = json.loads(RESULTS_JSON.read_text())
+        speed = previous.get("speed")
+        if speed:
+            info["speed_tables"] = (
+                f"carried over from the run of {previous['machine']['date']} with pdfleaf {previous['versions']['pdfleaf']}, "
+                "not measured again"
+            )
     if arguments.only != "quality":
         inputs = speed_inputs(CORPUS, synthetic)
         if arguments.quick:

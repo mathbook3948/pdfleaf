@@ -25,6 +25,7 @@ SYNTHETIC_CATEGORIES = {
 }
 METRIC_KEYS = [
     "nid",
+    "nid_tight",
     "nid_s",
     "teds",
     "cell_f1",
@@ -161,6 +162,6 @@ def calibration(checkout, engines):
                 "teds": published.get("teds_mean"),
                 "mhs": published.get("mhs_mean"),
             },
-            "rebuilt": {"nid": mine["nid"], "teds": mine["teds"], "mhs": mine["mhs"]},
+            "rebuilt": {"nid": mine["nid"], "nid_tight": mine["nid_tight"], "teds": mine["teds"], "mhs": mine["mhs"]},
         }
     return rows

@@ -10,13 +10,15 @@
 - python: 3.13.18
 - java: openjdk version "21.0.13.1" 2026-11-17
 - chrome: Google Chrome for Testing 158.0.8127.88
-- load_average: 0.48 0.53 1.00
+- load_average: 2.26 1.50 1.18
+- note: provisional: quality rerun with the revised metrics before the open pull request stack merges into main, final numbers follow after the merge
+- speed_tables: carried over from the run of 2026-12-08 with pdfleaf 0.0.1 (a7062cf), not measured again
 
 ## Tools
 
 | Tool | Version | License | How it is run |
 | --- | --- | --- | --- |
-| pdfleaf | 0.0.1 (a7062cf) | MIT OR Apache-2.0 | Document::markdown over all pages |
+| pdfleaf | 0.0.1 (4534e5e) | MIT OR Apache-2.0 | Document::markdown over all pages |
 | pdf.js | 6.5.438 | Apache-2.0 | pdfjs-dist legacy build, getTextContent items joined, one process, no worker thread |
 | pdfminer.six | 20260107 | MIT | high_level.extract_text |
 | pdfplumber | 0.11.11 | MIT | extract_text per page |
@@ -127,52 +129,52 @@
 
 ## Quality on opendataloader-bench
 
-200 PDFs, 200 pages. Scores are in [0, 1], higher is better. Overall is the mean of NID, TEDS, and MHS. Seconds per page is in-process time over the whole set.
+200 PDFs, 200 pages. Scores are in [0, 1], higher is better. Overall is the mean of NID, TEDS, and MHS, with NID on whitespace collapsed to single spaces. NID tight ignores all whitespace. Seconds per page is in-process time over the whole set.
 
-| Tool | Overall | NID | NID-S | TEDS | MHS | Heading F1 | List F1 | Failed | Seconds per page |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| pdfleaf | 0.677 | 0.923 | 0.868 | 0.519 | 0.590 | 0.649 | 0.414 | 0 | 0.002 |
-| pdf.js | 0.305 | 0.914 | 0.859 | 0.000 | 0.000 | 0.000 | 0.000 | 0 | 0.012 |
-| pdfminer.six | 0.303 | 0.908 | 0.863 | 0.000 | 0.000 | 0.000 | 0.000 | 0 | 0.041 |
-| pdfplumber | 0.293 | 0.880 | 0.830 | 0.000 | 0.000 | 0.000 | 0.000 | 0 | 0.065 |
-| markitdown | 0.392 | 0.894 | 0.843 | 0.281 | 0.000 | 0.000 | 0.552 | 0 | 0.102 |
-| pymupdf4llm | 0.862 | 0.945 | 0.902 | 0.780 | 0.862 | 0.896 | 0.321 | 0 | 0.162 |
-| opendataloader-pdf | 0.716 | 0.944 | 0.927 | 0.444 | 0.761 | 0.799 | 0.371 | 0 | 0.020 |
+| Tool | Overall | NID | NID tight | NID-S | TEDS | Table cell F1 | MHS | Heading F1 | List F1 | Failed | Seconds per page |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| pdfleaf | 0.676 | 0.925 | 0.926 | 0.871 | 0.519 | 0.302 | 0.585 | 0.643 | 0.550 | 0 | 0.003 |
+| pdf.js | 0.304 | 0.913 | 0.914 | 0.858 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 | 0.013 |
+| pdfminer.six | 0.302 | 0.906 | 0.908 | 0.862 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 | 0.040 |
+| pdfplumber | 0.292 | 0.876 | 0.880 | 0.825 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 | 0.069 |
+| markitdown | 0.334 | 0.874 | 0.878 | 0.761 | 0.127 | 0.026 | 0.000 | 0.000 | 0.323 | 0 | 0.119 |
+| pymupdf4llm | 0.859 | 0.944 | 0.946 | 0.902 | 0.779 | 0.697 | 0.854 | 0.888 | 0.608 | 0 | 0.284 |
+| opendataloader-pdf | 0.713 | 0.943 | 0.944 | 0.927 | 0.444 | 0.423 | 0.754 | 0.791 | 0.642 | 0 | 0.024 |
 
 ## Quality on generated documents
 
 18 PDFs rendered by Chromium and LibreOffice from sources with known structure.
 
-| Tool | NID | NID-S | Heading F1 | Heading level F1 | List F1 | Table TEDS | Table cell F1 | Failed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| pdfleaf | 0.955 | 0.926 | 0.934 | 0.790 | 0.445 | 0.679 | 0.521 | 0 |
-| pdf.js | 0.985 | 0.894 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 |
-| pdfminer.six | 0.976 | 0.890 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 |
-| pdfplumber | 0.944 | 0.853 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 |
-| markitdown | 0.995 | 0.943 | 0.000 | 0.000 | 0.307 | 0.648 | 0.565 | 0 |
-| pymupdf4llm | 0.994 | 0.981 | 0.996 | 0.996 | 0.899 | 0.622 | 0.604 | 0 |
-| opendataloader-pdf | 0.998 | 0.953 | 0.987 | 0.987 | 0.608 | 0.528 | 0.521 | 0 |
+| Tool | NID | NID tight | NID-S | Heading F1 | Heading level F1 | List F1 | Table TEDS | Table cell F1 | Failed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| pdfleaf | 0.951 | 0.956 | 0.920 | 0.934 | 0.790 | 0.445 | 0.679 | 0.499 | 0 |
+| pdf.js | 0.979 | 0.985 | 0.884 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 |
+| pdfminer.six | 0.970 | 0.976 | 0.880 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 |
+| pdfplumber | 0.943 | 0.944 | 0.847 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 0 |
+| markitdown | 0.987 | 0.989 | 0.850 | 0.000 | 0.000 | 0.307 | 0.397 | 0.365 | 0 |
+| pymupdf4llm | 0.980 | 0.994 | 0.965 | 0.996 | 0.996 | 0.899 | 0.621 | 0.577 | 0 |
+| opendataloader-pdf | 0.998 | 0.999 | 0.951 | 0.987 | 0.987 | 0.608 | 0.528 | 0.499 | 0 |
 
 ### flowing text
 
 | Tool | NID | Heading F1 | List F1 | Table TEDS | Table cell F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| pdfleaf | 0.998 | 1.000 | 1.000 | n/a | n/a |
+| pdfleaf | 1.000 | 1.000 | 1.000 | n/a | n/a |
 | pdf.js | 0.998 | 0.000 | 0.000 | n/a | n/a |
 | pdfminer.six | 0.998 | 0.000 | 0.000 | n/a | n/a |
 | pdfplumber | 0.998 | 0.000 | 0.000 | n/a | n/a |
 | markitdown | 1.000 | 0.000 | 1.000 | n/a | n/a |
 | pymupdf4llm | 1.000 | 1.000 | 1.000 | n/a | n/a |
-| opendataloader-pdf | 0.998 | 1.000 | 1.000 | n/a | n/a |
+| opendataloader-pdf | 1.000 | 1.000 | 1.000 | n/a | n/a |
 
 ### multi-column
 
 | Tool | NID | Heading F1 | List F1 | Table TEDS | Table cell F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| pdfleaf | 0.831 | 0.788 | 0.000 | 1.000 | 1.000 |
+| pdfleaf | 0.835 | 0.788 | 0.000 | 1.000 | 1.000 |
 | pdf.js | 1.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 | pdfminer.six | 0.998 | 0.000 | 0.000 | 0.000 | 0.000 |
-| pdfplumber | 0.691 | 0.000 | 0.000 | 0.000 | 0.000 |
+| pdfplumber | 0.697 | 0.000 | 0.000 | 0.000 | 0.000 |
 | markitdown | 0.998 | 0.000 | 0.000 | 0.000 | 0.000 |
 | pymupdf4llm | 0.972 | 0.978 | 1.000 | 1.000 | 1.000 |
 | opendataloader-pdf | 1.000 | 1.000 | 0.000 | 1.000 | 1.000 |
@@ -182,36 +184,36 @@
 | Tool | NID | Heading F1 | List F1 | Table TEDS | Table cell F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | pdfleaf | 1.000 | 1.000 | 0.821 | n/a | n/a |
-| pdf.js | 0.994 | 0.000 | 0.000 | n/a | n/a |
-| pdfminer.six | 0.977 | 0.000 | 0.000 | n/a | n/a |
-| pdfplumber | 0.994 | 0.000 | 0.000 | n/a | n/a |
+| pdf.js | 0.991 | 0.000 | 0.000 | n/a | n/a |
+| pdfminer.six | 0.975 | 0.000 | 0.000 | n/a | n/a |
+| pdfplumber | 0.991 | 0.000 | 0.000 | n/a | n/a |
 | markitdown | 0.982 | 0.000 | 0.688 | n/a | n/a |
 | pymupdf4llm | 1.000 | 1.000 | 0.929 | n/a | n/a |
-| opendataloader-pdf | 0.995 | 1.000 | 0.845 | n/a | n/a |
+| opendataloader-pdf | 1.000 | 1.000 | 0.845 | n/a | n/a |
 
 ### tables
 
 | Tool | NID | Heading F1 | List F1 | Table TEDS | Table cell F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | pdfleaf | 0.984 | 0.727 | n/a | 0.535 | 0.345 |
-| pdf.js | 0.992 | 0.000 | n/a | 0.000 | 0.000 |
+| pdf.js | 0.991 | 0.000 | n/a | 0.000 | 0.000 |
 | pdfminer.six | 0.988 | 0.000 | n/a | 0.000 | 0.000 |
-| pdfplumber | 0.992 | 0.000 | n/a | 0.000 | 0.000 |
-| markitdown | 0.992 | 0.000 | n/a | 0.295 | 0.211 |
-| pymupdf4llm | 0.992 | 1.000 | n/a | 0.814 | 0.719 |
+| pdfplumber | 0.991 | 0.000 | n/a | 0.000 | 0.000 |
+| markitdown | 0.966 | 0.000 | n/a | 0.027 | 0.022 |
+| pymupdf4llm | 0.990 | 1.000 | n/a | 0.808 | 0.698 |
 | opendataloader-pdf | 0.994 | 0.955 | n/a | 0.390 | 0.344 |
 
 ### CJK
 
 | Tool | NID | Heading F1 | List F1 | Table TEDS | Table cell F1 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| pdfleaf | 0.957 | 1.000 | 0.208 | 0.674 | 0.500 |
-| pdf.js | 0.962 | 0.000 | 0.000 | 0.000 | 0.000 |
-| pdfminer.six | 0.943 | 0.000 | 0.000 | 0.000 | 0.000 |
-| pdfplumber | 0.995 | 0.000 | 0.000 | 0.000 | 0.000 |
-| markitdown | 0.996 | 0.000 | 0.000 | 0.874 | 0.778 |
-| pymupdf4llm | 0.999 | 1.000 | 0.839 | 0.496 | 0.500 |
-| opendataloader-pdf | 1.000 | 0.976 | 0.500 | 0.496 | 0.500 |
+| pdfleaf | 0.940 | 1.000 | 0.208 | 0.674 | 0.467 |
+| pdf.js | 0.946 | 0.000 | 0.000 | 0.000 | 0.000 |
+| pdfminer.six | 0.926 | 0.000 | 0.000 | 0.000 | 0.000 |
+| pdfplumber | 0.988 | 0.000 | 0.000 | 0.000 | 0.000 |
+| markitdown | 0.980 | 0.000 | 0.000 | 0.587 | 0.540 |
+| pymupdf4llm | 0.959 | 1.000 | 0.839 | 0.496 | 0.467 |
+| opendataloader-pdf | 0.997 | 0.976 | 0.500 | 0.496 | 0.467 |
 
 ### running header and footer
 
@@ -229,34 +231,34 @@
 
 | Document | pdfleaf | pdf.js | pdfminer.six | pdfplumber | markitdown | pymupdf4llm | opendataloader-pdf |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| article.chrome | 0.997 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
-| article.lo | 0.997 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| article.chrome | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| article.lo | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
 | book.chrome | 1.000 | 0.996 | 0.996 | 0.996 | 0.996 | 0.996 | 1.000 |
-| cjk-chinese.chrome | 1.000 | 1.000 | 0.963 | 0.981 | 0.987 | 1.000 | 1.000 |
-| cjk-chinese.lo | 0.769 | 0.802 | 0.744 | 0.995 | 0.995 | 0.997 | 1.000 |
-| cjk-japanese.chrome | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
-| cjk-japanese.lo | 1.000 | 0.996 | 0.996 | 0.996 | 0.996 | 1.000 | 1.000 |
-| cjk-korean.chrome | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
-| cjk-korean.lo | 0.975 | 0.975 | 0.958 | 0.996 | 0.996 | 0.999 | 1.000 |
-| endnotes.chrome | 1.000 | 0.997 | 0.997 | 0.997 | 1.000 | 1.000 | 0.997 |
-| endnotes.lo | 1.000 | 0.997 | 0.997 | 0.997 | 1.000 | 1.000 | 0.997 |
-| lists.chrome | 1.000 | 0.995 | 0.995 | 0.995 | 1.000 | 1.000 | 0.995 |
-| lists.lo | 1.000 | 0.992 | 0.959 | 0.992 | 0.964 | 1.000 | 0.994 |
-| sidebar.chrome | 1.000 | 1.000 | 0.998 | 1.000 | 0.998 | 1.000 | 1.000 |
-| tables.chrome | 0.989 | 0.989 | 0.985 | 0.989 | 0.989 | 0.989 | 0.989 |
-| tables.lo | 0.979 | 0.995 | 0.991 | 0.995 | 0.995 | 0.995 | 1.000 |
-| three-column.chrome | 0.492 | 1.000 | 1.000 | 0.478 | 1.000 | 1.000 | 1.000 |
-| two-column.chrome | 1.000 | 1.000 | 0.997 | 0.594 | 0.997 | 0.915 | 1.000 |
+| cjk-chinese.chrome | 0.996 | 0.996 | 0.954 | 0.966 | 0.947 | 0.895 | 0.996 |
+| cjk-chinese.lo | 0.696 | 0.735 | 0.673 | 0.987 | 0.987 | 0.991 | 0.996 |
+| cjk-japanese.chrome | 0.996 | 0.996 | 0.996 | 0.996 | 0.996 | 0.996 | 0.996 |
+| cjk-japanese.lo | 0.996 | 0.989 | 0.989 | 0.989 | 0.989 | 0.992 | 0.996 |
+| cjk-korean.chrome | 0.998 | 0.998 | 0.998 | 0.998 | 0.970 | 0.980 | 0.998 |
+| cjk-korean.lo | 0.960 | 0.961 | 0.944 | 0.993 | 0.993 | 0.901 | 0.999 |
+| endnotes.chrome | 1.000 | 0.996 | 0.996 | 0.996 | 1.000 | 1.000 | 1.000 |
+| endnotes.lo | 1.000 | 0.996 | 0.996 | 0.996 | 1.000 | 1.000 | 1.000 |
+| lists.chrome | 1.000 | 0.994 | 0.994 | 0.994 | 1.000 | 1.000 | 1.000 |
+| lists.lo | 1.000 | 0.989 | 0.956 | 0.989 | 0.963 | 1.000 | 1.000 |
+| sidebar.chrome | 1.000 | 1.000 | 0.997 | 1.000 | 0.997 | 1.000 | 1.000 |
+| tables.chrome | 0.988 | 0.988 | 0.984 | 0.988 | 0.967 | 0.988 | 0.988 |
+| tables.lo | 0.980 | 0.995 | 0.991 | 0.995 | 0.966 | 0.992 | 1.000 |
+| three-column.chrome | 0.506 | 1.000 | 1.000 | 0.494 | 1.000 | 1.000 | 1.000 |
+| two-column.chrome | 1.000 | 1.000 | 0.997 | 0.597 | 0.997 | 0.915 | 1.000 |
 
 ## Metric calibration
 
-The metrics here are rebuilt from the written description of opendataloader-bench. To check them, they score the predictions that project published for four engines, next to the numbers it published for the same predictions.
+The metrics here are rebuilt from the written description of opendataloader-bench. To check them, they score the predictions that project published for its engines, next to the numbers it published for the same predictions. NID rebuilt collapses whitespace, NID tight removes it.
 
-| Engine | NID published | NID rebuilt | TEDS published | TEDS rebuilt | MHS published | MHS rebuilt |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| markitdown | 0.844 | 0.894 | 0.273 | 0.281 | 0.000 | 0.000 |
-| pymupdf4llm | 0.885 | 0.922 | 0.401 | 0.403 | 0.412 | 0.455 |
-| opendataloader | 0.902 | 0.933 | 0.489 | 0.502 | 0.739 | 0.741 |
-| docling | 0.898 | 0.921 | 0.887 | 0.879 | 0.824 | 0.899 |
-| edgeparse | 0.894 | 0.907 | 0.717 | 0.699 | 0.706 | 0.727 |
+| Engine | NID published | NID rebuilt | NID tight rebuilt | TEDS published | TEDS rebuilt | MHS published | MHS rebuilt |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| markitdown | 0.844 | 0.874 | 0.878 | 0.273 | 0.127 | 0.000 | 0.000 |
+| pymupdf4llm | 0.885 | 0.920 | 0.922 | 0.401 | 0.403 | 0.412 | 0.451 |
+| opendataloader | 0.902 | 0.932 | 0.933 | 0.489 | 0.502 | 0.739 | 0.735 |
+| docling | 0.898 | 0.921 | 0.921 | 0.887 | 0.879 | 0.824 | 0.890 |
+| edgeparse | 0.894 | 0.907 | 0.907 | 0.717 | 0.699 | 0.706 | 0.720 |
 

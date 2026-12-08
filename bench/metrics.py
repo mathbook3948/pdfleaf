@@ -4,11 +4,11 @@ import unicodedata
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
+from markdown_it import MarkdownIt
 from rapidfuzz.distance import Indel, Levenshtein
 
 MATCH_THRESHOLD = 0.7
 LIST_MATCH_THRESHOLD = 0.8
-TEDS_NODE_LIMIT = 1500
 
 
 @dataclass
@@ -36,6 +36,9 @@ def squash_tight(text):
 
 
 class TableParser(HTMLParser):
+    """Reads the cells of the outermost tables of an HTML chunk. Cell text is HTML text, so entities
+    are decoded, tags are dropped, and a line break tag counts as a space."""
+
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.tables = []
@@ -63,7 +66,7 @@ class TableParser(HTMLParser):
         if tag == "table":
             self.depth -= 1
         elif self.depth == 1 and tag in ("td", "th") and self.cell is not None:
-            self.cell.text = squash(inline_text("".join(self.cell_text)))
+            self.cell.text = squash("".join(self.cell_text))
             if self.row is not None:
                 self.row.append(self.cell)
             self.cell = None
@@ -82,31 +85,32 @@ def spans(value):
         return 1
 
 
-def inline_text(text):
-    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"<br\s*/?>", " ", text, flags=re.I)
-    text = re.sub(r"</?[a-zA-Z][^>]*>", "", text)
-    text = re.sub(r"(\*\*|__|~~|`)", "", text)
-    text = re.sub(r"(?<![\w*])\*(?=\S)([^*]*?)(?<=\S)\*(?![\w*])", r"\1", text)
-    text = re.sub(r"(?<![\w_])_(?=\S)([^_]*?)(?<=\S)_(?![\w_])", r"\1", text)
-    text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!|<>])", r"\1", text)
-    return html.unescape(text)
-
-
-HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$")
-LIST_ITEM = re.compile(r"^\s*([-*+]|\d{1,3}[.)])\s+(.*)$")
-PIPE_ROW = re.compile(r"^\s*\|.*\|\s*$")
-PIPE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+READER = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 TABLE_HTML = re.compile(r"<table\b.*?</table>", re.S | re.I)
+TABLE_MARKER = re.compile(r"<!--@@TABLE(\d+)@@-->")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
+LINE_BREAK_TAG = re.compile(r"<br\s*/?>", re.I)
+TAG = re.compile(r"</?[a-zA-Z][^>]*>")
 
 
-def pipe_cells(line):
-    inner = line.strip()
-    inner = inner[1:] if inner.startswith("|") else inner
-    inner = inner[:-1] if inner.endswith("|") else inner
-    return [squash(inline_text(cell)) for cell in re.split(r"(?<!\\)\|", inner)]
+def inline_text(token):
+    """The text of an inline token from the token tree. Emphasis, links, and code lose their markers,
+    escapes and entities are decoded by the reader, images are dropped, and raw HTML tags are dropped
+    except that a line break tag is a space."""
+    parts = []
+    for child in token.children or []:
+        if child.type in ("text", "text_special", "code_inline"):
+            parts.append(child.content)
+        elif child.type in ("softbreak", "hardbreak"):
+            parts.append(" ")
+        elif child.type == "html_inline" and LINE_BREAK_TAG.fullmatch(child.content):
+            parts.append(" ")
+    return squash("".join(parts))
+
+
+def html_block_text(content):
+    content = LINE_BREAK_TAG.sub(" ", COMMENT.sub("", content))
+    return squash(html.unescape(TAG.sub("", content)))
 
 
 def html_tables(chunk):
@@ -116,60 +120,63 @@ def html_tables(chunk):
 
 
 def parse_markdown(text):
-    text = COMMENT.sub("", text.replace("\r\n", "\n"))
-    blocks = []
-    pending = []
-
-    def flush():
-        if pending:
-            joined = squash(inline_text(" ".join(pending)))
-            if joined:
-                blocks.append(Block("paragraph", joined))
-            pending.clear()
-
-    html_chunks = []
+    """Turns Markdown into blocks with markdown-it-py (CommonMark plus GFM tables and strikethrough).
+    HTML tables are set aside before reading, since a blank line ends an HTML block in CommonMark,
+    and read with an HTML parser."""
+    chunks = []
 
     def stash(match):
-        html_chunks.append(match.group(0))
-        return f"\n@@TABLE{len(html_chunks) - 1}@@\n"
+        chunks.append(match.group(0))
+        return f"\n\n<!--@@TABLE{len(chunks) - 1}@@-->\n\n"
 
-    lines = TABLE_HTML.sub(stash, text).split("\n")
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        marker = re.fullmatch(r"\s*@@TABLE(\d+)@@\s*", line)
-        if marker:
-            flush()
-            for rows in html_tables(html_chunks[int(marker.group(1))]):
-                blocks.append(Block("table", rows=rows))
-        elif PIPE_ROW.match(line):
-            flush()
+    tokens = READER.parse(TABLE_HTML.sub(stash, text.replace("\r\n", "\n")))
+    blocks, lists, rows, row = [], [], [], None
+    item = None
+    for index, token in enumerate(tokens):
+        kind = token.type
+        if kind in ("bullet_list_open", "ordered_list_open"):
+            lists.append(kind == "ordered_list_open")
+        elif kind in ("bullet_list_close", "ordered_list_close"):
+            lists.pop()
+        elif kind == "list_item_open":
+            item = Block("list_item", ordered=lists[-1])
+            blocks.append(item)
+        elif kind == "list_item_close":
+            item = None
+        elif kind == "table_open":
             rows = []
-            while index < len(lines) and PIPE_ROW.match(lines[index]):
-                if not PIPE_RULE.match(lines[index]):
-                    rows.append([Cell(cell) for cell in pipe_cells(lines[index])])
-                index += 1
-            blocks.append(Block("table", rows=rows))
-            continue
-        elif HEADING.match(line):
-            flush()
-            found = HEADING.match(line)
-            heading = squash(inline_text(found.group(2)))
-            if heading:
-                blocks.append(Block("heading", heading, level=len(found.group(1))))
-        elif LIST_ITEM.match(line) and not re.match(r"^\s*([-*_])\s*(\1\s*){2,}$", line):
-            flush()
-            found = LIST_ITEM.match(line)
-            item = squash(inline_text(found.group(2)))
-            if item:
-                blocks.append(Block("list_item", item, ordered=found.group(1)[0].isdigit()))
-        elif not line.strip():
-            flush()
-        else:
-            pending.append(line)
-        index += 1
-    flush()
-    return blocks
+        elif kind == "tr_open":
+            row = []
+        elif kind == "tr_close":
+            rows.append(row)
+        elif kind == "table_close":
+            blocks.append(Block("table", rows=[r for r in rows if r]))
+        elif kind == "inline":
+            opener = tokens[index - 1]
+            content = inline_text(token)
+            if opener.type in ("th_open", "td_open"):
+                row.append(Cell(content))
+            elif opener.type == "heading_open":
+                if content:
+                    blocks.append(Block("heading", content, level=int(opener.tag[1:])))
+            elif item is not None and not item.text:
+                item.text = content
+            elif content:
+                blocks.append(Block("paragraph", content))
+        elif kind in ("fence", "code_block"):
+            content = squash(token.content)
+            if content:
+                blocks.append(Block("paragraph", content))
+        elif kind == "html_block":
+            marker = TABLE_MARKER.fullmatch(token.content.strip())
+            if marker:
+                for table in html_tables(chunks[int(marker.group(1))]):
+                    blocks.append(Block("table", rows=table))
+            else:
+                content = html_block_text(token.content)
+                if content:
+                    blocks.append(Block("paragraph", content))
+    return [block for block in blocks if block.kind != "list_item" or block.text]
 
 
 def parse_plain(text):
@@ -189,13 +196,14 @@ def block_text(block, include_tables=True):
     return block.text
 
 
-def full_text(blocks, include_tables=True):
-    return squash_tight(" ".join(block_text(block, include_tables) for block in blocks))
+def full_text(blocks, include_tables=True, tight=False):
+    joined = " ".join(block_text(block, include_tables) for block in blocks)
+    return squash_tight(joined) if tight else squash(joined)
 
 
-def nid(truth, predicted, include_tables=True):
-    expected = full_text(truth, include_tables)
-    actual = full_text(predicted, include_tables)
+def nid(truth, predicted, include_tables=True, tight=False):
+    expected = full_text(truth, include_tables, tight)
+    actual = full_text(predicted, include_tables, tight)
     if not expected and not actual:
         return None
     return Indel.normalized_similarity(expected, actual)
@@ -369,10 +377,6 @@ def tree_edit_distance(first, second):
 
 def teds(truth_rows, predicted_rows):
     first, second = table_tree(truth_rows), table_tree(predicted_rows)
-    count_a = 1 + sum(1 + len(row.children) for row in first.children)
-    count_b = 1 + sum(1 + len(row.children) for row in second.children)
-    if max(count_a, count_b) > TEDS_NODE_LIMIT:
-        return None
     cost, size_a, size_b = tree_edit_distance(first, second)
     return 1 - cost / max(size_a, size_b)
 
@@ -388,7 +392,7 @@ def grid(rows):
             for dr in range(cell.rowspan):
                 for dc in range(cell.colspan):
                     occupied.add((r + dr, c + dc))
-            cells[(r, c)] = squash_tight(cell.text)
+            cells[(r, c)] = cell.text
             c += cell.colspan
     return cells
 
@@ -410,8 +414,6 @@ def table_scores(truth, predicted):
         best, best_index, best_grid = 0.0, None, 0.0
         for index in free:
             score = teds(table.rows, actual[index].rows)
-            if score is None:
-                score = cell_f1(table.rows, actual[index].rows)
             if score > best or best_index is None:
                 best, best_index = score, index
                 best_grid = cell_f1(table.rows, actual[index].rows)
@@ -429,6 +431,7 @@ def score_document(truth, predicted):
     result = {
         "nid": nid(truth, predicted),
         "nid_s": nid(truth, predicted, include_tables=False),
+        "nid_tight": nid(truth, predicted, tight=True),
     }
     for scores in (heading_scores(truth, predicted), list_scores(truth, predicted), table_scores(truth, predicted)):
         if scores:
