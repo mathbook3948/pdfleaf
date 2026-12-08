@@ -344,8 +344,8 @@ fn a_box_reaching_several_bands_is_found_from_every_one() {
 
 #[test]
 fn boxes_past_the_cap_on_bucket_entries_are_left_out() {
-    let every_band = MAX_BUCKET_ENTRIES / BANDS;
-    let mut areas: Vec<LinkArea> = (0..every_band + 10)
+    let crowd = MAX_BUCKET_ENTRIES.isqrt() + 50;
+    let mut areas: Vec<LinkArea> = (0..crowd)
         .map(|_| area(0.0, 0.0, 10.0, 640.0, "https://wide.test"))
         .collect();
     areas.push(area(20.0, 0.0, 30.0, 640.0, "https://late.test"));

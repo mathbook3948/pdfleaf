@@ -16,6 +16,7 @@ use crate::syntax::object::Object;
 use crate::syntax::parser::object_stream_offsets;
 use crate::syntax::parser::parse_indirect_object;
 use crate::syntax::parser::parse_object;
+use crate::work;
 
 const MAX_ENTRIES: usize = 8_000_000;
 const MAX_SECTIONS: usize = 1024;
@@ -84,6 +85,14 @@ impl Xref {
         self.entries.get(&number).copied()
     }
 
+    /// The object numbers the index lists, from the lowest.
+    pub(crate) fn numbers(&self) -> Vec<u32> {
+        work::add(self.entries.len());
+        let mut numbers: Vec<u32> = self.entries.keys().copied().collect();
+        numbers.sort_unstable();
+        numbers
+    }
+
     /// The trailer, merged over every section with newer keys winning.
     pub(crate) fn trailer(&self) -> &Dictionary {
         &self.trailer
@@ -127,6 +136,7 @@ impl Xref {
                     }
                 }
             }
+            work::add(local.len());
             for (number, entry) in local {
                 if !entries.contains_key(&number) {
                     if entries.len() >= MAX_ENTRIES {
@@ -274,6 +284,7 @@ fn parse_stream_section(bytes: &[u8], offset: usize) -> Result<Section> {
         return Err(Error::damaged("stream is not an xref stream"));
     }
     let data = filter::decode(&stream.raw, dict, MAX_DECODED_STREAM)?;
+    work::add(data.len());
     let widths = field_widths(dict)?;
     let row = widths.iter().sum::<usize>();
     if row == 0 {
@@ -388,11 +399,14 @@ fn field(row: &[u8], offset: usize, width: usize) -> u64 {
 
 fn dictionary_at(bytes: &[u8], body: usize, end: usize) -> Option<Dictionary> {
     let rest = bytes.get(body..end)?;
-    let opens = rest.iter().take_while(|byte| is_whitespace(**byte)).count();
+    work::add(rest.len());
+    let mut lexer = Lexer::new(rest, 0);
+    lexer.skip_whitespace_and_comments();
+    let opens = lexer.position();
     if rest.get(opens..opens + 2)? != b"<<" {
         return None;
     }
-    match parse_object(&mut Lexer::new(rest, opens)) {
+    match parse_object(&mut lexer) {
         Ok(Object::Dictionary(dict)) => Some(dict),
         _ => None,
     }
@@ -406,11 +420,13 @@ struct Scan {
     trailer_bodies: Vec<usize>,
     trailers: Vec<Dictionary>,
     catalogs: HashMap<u32, usize>,
+    holds_page: bool,
     object_streams: Vec<(u32, usize)>,
 }
 
 impl Scan {
     fn find_objects(&mut self, bytes: &[u8]) -> Result<()> {
+        work::add(bytes.len());
         for at in 0..bytes.len() {
             let rest = bytes.get(at..).unwrap_or_default();
             match bytes.get(at) {
@@ -467,6 +483,7 @@ impl Scan {
             }
         }
         let mut bodies: Vec<(u32, usize)> = std::mem::take(&mut self.bodies).into_iter().collect();
+        work::add(bodies.len() + self.boundaries.len());
         bodies.sort_by_key(|(number, _)| *number);
         for (number, body) in bodies {
             let Some((Entry::InFile { offset, .. }, start)) = self.located.get(&number).copied()
@@ -481,6 +498,7 @@ impl Scan {
                 Some(name) if name.is("Catalog") => {
                     self.catalogs.insert(number, start);
                 }
+                Some(name) if name.is("Page") => self.holds_page = true,
                 Some(name) if name.is("XRef") => self.trailers.push(dict),
                 Some(name) if name.is("ObjStm") => self.object_streams.push((number, offset)),
                 _ => {}
@@ -505,6 +523,7 @@ impl Scan {
                 continue;
             };
             budget = budget.saturating_sub(data.len());
+            work::add(offsets.len());
             for (index, (member, position)) in offsets.into_iter().enumerate() {
                 if member == number {
                     continue;
@@ -589,25 +608,34 @@ impl Scan {
             .rev()
             .filter_map(|dict| dict.get("Root").and_then(Object::as_reference))
             .find(|root| self.catalogs.contains_key(&root.number));
-        let root = match named {
-            Some(root) => root,
-            None => {
-                let (number, _) = self
-                    .catalogs
-                    .iter()
-                    .max_by_key(|(number, position)| (**position, **number))
-                    .ok_or_else(|| Error::damaged("no catalog found"))?;
+        let direct_root = self
+            .trailers
+            .iter()
+            .rev()
+            .any(|dict| matches!(dict.get("Root"), Some(Object::Dictionary(_))));
+        let catalog = self
+            .catalogs
+            .iter()
+            .max_by_key(|(number, position)| (**position, **number));
+        let root = match (named, catalog) {
+            (Some(root), _) => Some(root),
+            (None, _) if direct_root => None,
+            (None, Some((number, _))) => {
                 let generation = match self.located.get(number) {
                     Some((Entry::InFile { generation, .. }, _)) => *generation,
                     _ => 0,
                 };
-                ObjRef {
+                Some(ObjRef {
                     number: *number,
                     generation,
-                }
+                })
             }
+            (None, None) if self.holds_page => None,
+            (None, None) => return Err(Error::damaged("no catalog found")),
         };
-        trailer.insert(Name(b"Root".to_vec()), Object::Reference(root));
+        if let Some(root) = root {
+            trailer.insert(Name(b"Root".to_vec()), Object::Reference(root));
+        }
         let entries = self
             .located
             .into_iter()
@@ -658,6 +686,7 @@ fn back_over(bytes: &[u8], end: usize, test: fn(u8) -> bool) -> usize {
             break;
         }
     }
+    work::add(end - start);
     start
 }
 

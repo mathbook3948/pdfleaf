@@ -15,10 +15,17 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A block that ends with a sentence is never a heading.
 - A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
 - A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
-- A numbered item renders as `N.` and counts within its list level, starting at the first item's own number for digits and at 1 for letters and roman numerals.
+- A numbered item renders as `N.` and counts within its list level, starting at the first item's own number for digits, and for a letter or roman numeral that reads only one way.
+- A first marker that reads two ways, such as `i`, `c`, or `d`, starts its list at 1.
 - A long number, such as a year, is never a marker.
 - A letter, a roman numeral, or a single digit with a bracket is an item only when another marker of the same style one step away sits beside it, so a sentence that starts with an initial stays a paragraph.
-- The lines that wrap under a list item join that item, and a line that starts at or left of the item's marker ends the list.
+- A line indented past a list item's marker joins that item.
+- A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
+- A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
+- A line that starts at the item's marker after a line it would have fitted on ends the list, and so does a line clearly left of the marker.
+- A line is never a marker when it carries on the line above, meaning the line above was full and does not end a sentence, so initials and numbers inside wrapped prose stay text.
+- A numbered marker that sits at the open item's marker, has its style, and carries the next number starts the next item even after a full line, so items that are each one full line stay a list.
+- A marker is backed by looking up its two neighbours in an index of its stretch of blocks, so the cost grows with the number of markers.
 - An item whose marker sits clearly right of the item before it opens a deeper level, and an item whose marker sits left of it returns to the level it matches, or the nearest shallower one.
 - A deeper item is indented by the width of its parent's marker and the space after it, and numbered and bulleted lists nest in each other.
 - Nesting is bounded, and an item past the bound stays at the deepest level.
@@ -60,4 +67,5 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 
 ## Open
 
+- A list of letters or roman numerals whose items are each one full line without closing punctuation reads as one paragraph, because a sibling letter cannot be told from the initials of two names.
 - Whether to mark a heading that a tagged PDF names as one.

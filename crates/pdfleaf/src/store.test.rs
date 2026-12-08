@@ -245,7 +245,7 @@ fn a_free_or_missing_object_is_null() {
 }
 
 #[test]
-fn an_encrypted_trailer_is_refused() {
+fn an_encrypt_dictionary_with_no_known_handler_is_refused() {
     let mut builder = Builder::new();
     builder.object(1, CATALOG);
     builder.object(2, "<< /Filter /Standard >>");
@@ -337,6 +337,48 @@ fn decoding_more_than_a_page_may_is_refused() {
 }
 
 #[test]
+fn a_stream_longer_than_the_allowance_is_refused_before_any_of_it_is_decoded() {
+    let store = with_blank_stream(4096);
+    let object = Object::Reference(reference(3));
+    let reader = store.reader_with_budget(10_000);
+
+    let (refusal, produced) =
+        crate::work::measure(|| reader.decode_shared_within(&object, 4095).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert!(produced < 512, "{produced}");
+    assert_eq!(reader.spent(10_000), 0);
+}
+
+#[test]
+fn a_stream_cached_by_an_earlier_read_is_refused_when_it_exceeds_the_allowance() {
+    let store = with_blank_stream(4096);
+    let object = Object::Reference(reference(3));
+    store.page_reader().decode_shared(&object).unwrap();
+    let reader = store.reader_with_budget(10_000);
+
+    let (refusal, produced) =
+        crate::work::measure(|| reader.decode_shared_within(&object, 4095).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert!(produced < 512, "{produced}");
+    assert_eq!(reader.spent(10_000), 0);
+}
+
+#[test]
+fn a_stream_is_decoded_no_further_than_what_is_left_of_the_page_budget() {
+    let store = with_blank_stream(4096);
+    let stream = blank_stream(&store);
+    let reader = store.reader_with_budget(2560);
+
+    let (refusal, produced) = crate::work::measure(|| reader.decode(&stream).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert!(produced < 512, "{produced}");
+    assert_eq!(reader.spent(2560), 0);
+}
+
+#[test]
 fn a_page_read_in_between_neither_refills_nor_spends_another_pages_budget() {
     let store = with_blank_stream(8);
     let stream = blank_stream(&store);
@@ -357,5 +399,24 @@ fn a_page_read_in_between_neither_refills_nor_spends_another_pages_budget() {
     assert_eq!(
         store.reader_with_budget(12).decode(&stream).unwrap().len(),
         8
+    );
+}
+
+#[test]
+fn a_stream_names_its_own_crypt_filter_from_its_decode_parameters() {
+    let parse = |text: &str| match parse_object(&mut Lexer::new(text.as_bytes(), 0)).unwrap() {
+        Object::Dictionary(dict) => dict,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(own_crypt_filter(&parse("<< /Filter /FlateDecode >>")), None);
+    assert_eq!(
+        own_crypt_filter(&parse("<< /Filter /Crypt >>")),
+        Some(b"Identity".to_vec())
+    );
+    assert_eq!(
+        own_crypt_filter(&parse(
+            "<< /Filter [/Crypt /FlateDecode] /DecodeParms [<< /Name /Mine >> null] >>"
+        )),
+        Some(b"Mine".to_vec())
     );
 }

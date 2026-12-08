@@ -257,21 +257,38 @@ fn numbers_count_within_a_level_from_the_first_value() {
 }
 
 #[test]
-fn letters_and_roman_numerals_count_from_one() {
+fn a_marker_that_reads_one_way_starts_the_count_at_its_value() {
     let mut nesting = Nesting::default();
     assert_eq!(
-        shape(&numbered_at(&mut nesting, "c. a", 10.0)),
-        (0, "1. ", false)
+        shape(&numbered_at(&mut nesting, "b. a", 10.0)),
+        (0, "2. ", false)
     );
     assert_eq!(
-        shape(&numbered_at(&mut nesting, "d. a", 10.0)),
-        (0, "2. ", true)
+        shape(&numbered_at(&mut nesting, "c. a", 10.0)),
+        (0, "3. ", true)
     );
     nesting.end();
     assert_eq!(
         shape(&numbered_at(&mut nesting, "(iii) a", 10.0)),
-        (0, "1. ", false)
+        (0, "3. ", false)
     );
+    nesting.end();
+    assert_eq!(
+        shape(&numbered_at(&mut nesting, "E) a", 10.0)),
+        (0, "5. ", false)
+    );
+}
+
+#[test]
+fn a_marker_that_reads_two_ways_starts_the_count_at_one() {
+    for text in ["i. a", "v) a", "X. a", "(l) a", "c. a", "D. a", "m) a"] {
+        let mut nesting = Nesting::default();
+        assert_eq!(
+            shape(&numbered_at(&mut nesting, text, 10.0)),
+            (0, "1. ", false),
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -308,4 +325,144 @@ fn depth_is_bounded_and_deeper_items_stay_at_the_deepest_level() {
     assert_eq!(last.indent, 2 * (MAX_DEPTH - 1));
     assert_eq!(nesting.levels.len(), MAX_DEPTH);
     assert_eq!(shape(&bullet_at(&mut nesting, 10.0)), (0, "- ", true));
+}
+
+fn run_of(size: usize) -> Vec<(usize, Marker)> {
+    (0..size).map(|_| (0, marker("a) x"))).collect()
+}
+
+#[test]
+fn backing_costs_a_fixed_number_of_lookups_per_marker() {
+    let (keep, lookups) = confirm(&run_of(1000));
+    assert!(keep.iter().all(|kept| !kept));
+    assert_eq!(lookups, 2 * 1000);
+    let (_, doubled) = confirm(&run_of(2000));
+    assert_eq!(doubled, 2 * lookups);
+}
+
+#[test]
+fn a_two_way_marker_looks_up_each_reading_once_per_neighbour() {
+    let (keep, lookups) = confirm(&[(0, marker("i) x")), (0, marker("ii) y"))]);
+    assert_eq!(keep, [true, true]);
+    assert!(lookups <= 2 * 4 + 2 * 2);
+}
+
+#[test]
+fn a_run_is_indexed_apart_from_the_runs_around_it() {
+    assert_eq!(
+        confirmed(&[(0, marker("a. x")), (5, marker("b. y"))]),
+        [false, false]
+    );
+}
+
+fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
+    use crate::layout::Rect;
+    Line {
+        text: text.to_string(),
+        runs: Vec::new(),
+        rect: Rect {
+            x0,
+            y0: 0.0,
+            x1: x0 + width,
+            y1: 10.0,
+        },
+        baseline: 0.0,
+        size: 10.0,
+        font: Default::default(),
+        first_word,
+    }
+}
+
+#[test]
+fn a_narrow_line_that_left_no_room_for_the_next_word_is_run_on() {
+    let above = row("1. sub one", 36.0, 50.0, 10.0);
+    let next = row("word", 36.0, 20.0, 20.0);
+    assert!(runs_on(&above, &next, 90.0));
+    assert!(!runs_on(&above, &next, 200.0));
+}
+
+#[test]
+fn a_wide_line_that_left_no_room_for_the_next_word_is_run_on() {
+    let above = row("a full line of text", 36.0, 500.0, 10.0);
+    let next = row("word", 36.0, 20.0, 20.0);
+    assert!(runs_on(&above, &next, 540.0));
+    assert!(!runs_on(&above, &next, 600.0));
+}
+
+#[test]
+fn a_line_with_room_left_or_one_left_of_the_line_above_is_not_run_on() {
+    let next = row("word", 36.0, 20.0, 20.0);
+    assert!(!runs_on(&row("short", 36.0, 100.0, 10.0), &next, 200.0));
+    let above = row("a full line of text", 60.0, 480.0, 10.0);
+    assert!(!runs_on(&above, &next, 540.0));
+}
+
+#[test]
+fn a_line_after_a_bare_marker_is_not_run_on() {
+    let next = row("word", 36.0, 20.0, 20.0);
+    assert!(!runs_on(&row("1.", 36.0, 500.0, 10.0), &next, 540.0));
+    assert!(!runs_on(&row("\u{2022}", 36.0, 500.0, 10.0), &next, 540.0));
+}
+
+#[test]
+fn a_sentence_end_frees_the_next_line_to_start_an_item() {
+    let next = row("3. The", 36.0, 30.0, 10.0);
+    let open = row("a full line of text that goes on and on", 36.0, 500.0, 10.0);
+    assert!(continues_sentence(&open, &next, 540.0));
+    for ended in ["the end.", "the end;", "the end:", "the end?"] {
+        let above = row(ended, 36.0, 500.0, 10.0);
+        assert!(runs_on(&above, &next, 540.0));
+        assert!(!continues_sentence(&above, &next, 540.0), "{ended}");
+    }
+}
+
+#[test]
+fn an_item_takes_a_flush_line_only_when_the_line_above_was_full() {
+    let first = row("1. a full line of text", 36.0, 500.0, 10.0);
+    let flush = row("word", 36.0, 20.0, 20.0);
+    assert!(joins_item(&first, &first, &flush, 540.0, false));
+    assert!(!joins_item(&first, &first, &flush, 600.0, false));
+    let left = row("word", 10.0, 20.0, 20.0);
+    assert!(!joins_item(&first, &first, &left, 540.0, false));
+    let indented = row("word", 60.0, 20.0, 20.0);
+    assert!(joins_item(&first, &first, &indented, 600.0, false));
+}
+
+#[test]
+fn an_item_after_a_single_full_line_item_takes_only_an_indented_line() {
+    let first = row("1. a full line of text", 36.0, 500.0, 10.0);
+    let flush = row("word", 36.0, 20.0, 20.0);
+    assert!(!joins_item(&first, &first, &flush, 540.0, true));
+    let indented = row("word", 60.0, 20.0, 20.0);
+    assert!(joins_item(&first, &first, &indented, 540.0, true));
+}
+
+fn sibling(open: &str, open_x: f64, next: &str, next_x: f64) -> bool {
+    follows(&marker(open), open_x, &marker(next), next_x, 10.0)
+}
+
+#[test]
+fn the_next_number_at_the_same_position_is_a_sibling() {
+    assert!(sibling("1. a", 36.0, "2. b", 36.0));
+    assert!(sibling("1. a", 36.0, "2. b", 38.0));
+    assert!(sibling("9) a", 36.0, "10) b", 36.0));
+    assert!(sibling("(1) a", 36.0, "(2) b", 36.0));
+}
+
+#[test]
+fn a_number_that_is_not_the_next_one_in_the_same_style_and_place_is_no_sibling() {
+    assert!(!sibling("1. a", 36.0, "3. b", 36.0));
+    assert!(!sibling("2. a", 36.0, "1. b", 36.0));
+    assert!(!sibling("1. a", 36.0, "2) b", 36.0));
+    assert!(!sibling("1. a", 36.0, "(2) b", 36.0));
+    assert!(!sibling("1. a", 36.0, "2. b", 50.0));
+}
+
+#[test]
+fn letters_and_bullets_are_never_siblings() {
+    assert!(!sibling("A. Smith", 36.0, "B. Jones", 36.0));
+    assert!(!sibling("a) x", 36.0, "b) y", 36.0));
+    assert!(!sibling("i. x", 36.0, "ii. y", 36.0));
+    assert!(!sibling("- x", 36.0, "- y", 36.0));
+    assert!(!sibling("1. x", 36.0, "- y", 36.0));
 }

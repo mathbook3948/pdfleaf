@@ -15,6 +15,7 @@ use crate::layout::join_inline;
 use crate::list::Kind;
 use crate::list::Marker;
 use crate::list::Nesting;
+use crate::work;
 
 /// How much larger than the body size a block must be to read as a heading.
 pub(crate) const HEADING_RATIO: f64 = 1.1;
@@ -206,8 +207,22 @@ fn list_markers(blocks: &[Block], levels: &HeadingLevels) -> Vec<Vec<Option<Mark
         else {
             continue;
         };
+        work::add(text.lines.len());
+        let edge = |line: &Line| text.rect.x1.max(line.rect.x1);
+        let mut open: Option<(Marker, f64)> = None;
         for (line_at, line) in text.lines.iter().enumerate() {
             if let Some(marker) = Marker::parse(&line.text) {
+                let sibling = open.is_some_and(|(open, x)| {
+                    crate::list::follows(&open, x, &marker, line.rect.x0, line.size)
+                });
+                let mid_sentence = marker.kind() != Kind::Bullet
+                    && !sibling
+                    && line_at > 0
+                    && crate::list::continues_sentence(&text.lines[line_at - 1], line, edge(line));
+                if mid_sentence {
+                    continue;
+                }
+                open = Some((marker, line.rect.x0));
                 places.push((at, line_at));
                 candidates.push((at, marker));
             }
@@ -232,30 +247,41 @@ fn text_markup(
     }
     let mut items = Vec::new();
     let mut pending: Vec<&Line> = Vec::new();
-    let mut open: Option<(Marker, &Line)> = None;
+    work::add(block.lines.len());
+    let mut open: Option<(Marker, &Line, bool)> = None;
+    let mut above: Option<&Line> = None;
     for (line, marker) in block.lines.iter().zip(markers) {
         if let Some(marker) = marker {
+            let alone = open.is_some()
+                && pending.len() == 1
+                && above.is_some_and(|above| {
+                    above.is_full_before(line, block.rect.x1.max(line.rect.x1))
+                });
             flush(&mut items, &mut pending, open.take());
-            open = Some((*marker, line));
-        } else if let Some((_, first)) = open
-            && !crate::list::wraps_under(first.rect.x0, first.size, line.rect.x0)
+            open = Some((*marker, line, alone));
+        } else if let Some((_, first, alone)) = open
+            && !above.is_some_and(|above| {
+                let edge = block.rect.x1.max(line.rect.x1);
+                crate::list::joins_item(first, above, line, edge, alone)
+            })
         {
             flush(&mut items, &mut pending, open.take());
         }
         pending.push(line);
+        above = Some(line);
     }
     flush(&mut items, &mut pending, open);
     items
 }
 
-fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker, &Line)>) {
+fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker, &Line, bool)>) {
     if pending.is_empty() {
         return;
     }
     let text = join_inline(pending.iter().copied());
     pending.clear();
     match open {
-        Some((marker, first)) => items.push(Markup::Item(Item {
+        Some((marker, first, _)) => items.push(Markup::Item(Item {
             kind: marker.kind(),
             x: first.rect.x0,
             size: first.size,
@@ -503,6 +529,7 @@ impl Links {
 }
 
 fn render_inline(inline: &Inline, emphasis: bool, links: &mut Links) -> String {
+    work::add(inline.runs.len() + inline.text.len());
     let mut merged = Inline::default();
     merged.append(&inline.text, &settled(inline, emphasis));
     let mut tokens = Vec::new();

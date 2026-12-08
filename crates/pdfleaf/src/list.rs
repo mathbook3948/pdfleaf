@@ -1,3 +1,10 @@
+use std::collections::HashSet;
+
+use crate::layout::Line;
+use crate::work;
+
+const ROMAN_LETTERS: &str = "ivxlcdm";
+const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
 const MAX_DEPTH: usize = 8;
 const INDENT_STEP: f64 = 0.5;
 const MAX_ROMAN: u32 = 39;
@@ -7,7 +14,7 @@ const BULLETS: [char; 17] = [
     '\u{2023}', '\u{2043}', '\u{2219}', '\u{00B7}', '\u{F0B7}', '\u{F0A7}', '\u{2013}', '-', '*',
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Delimiter {
     Dot,
     Paren,
@@ -32,18 +39,46 @@ impl Ordinal {
         }
     }
 
-    fn follows(&self, other: &Ordinal) -> bool {
-        let next =
-            |a: Option<u32>, b: Option<u32>| matches!((a, b), (Some(a), Some(b)) if a + 1 == b);
-        self.delimiter == other.delimiter
-            && self.upper == other.upper
-            && (next(self.number, other.number)
-                || next(self.letter, other.letter)
-                || next(self.roman, other.roman))
+    fn first_value(&self) -> u32 {
+        match (self.number, self.letter, self.roman) {
+            (Some(number), _, _) => number,
+            (None, Some(letter), None) if !is_roman_letter(letter) => letter,
+            (None, None, Some(roman)) => roman,
+            _ => 1,
+        }
     }
 
-    fn first_value(&self) -> u32 {
-        self.number.unwrap_or(1)
+    fn keys(&self) -> impl Iterator<Item = (Axis, u32)> + use<> {
+        [
+            (Axis::Number, self.number),
+            (Axis::Letter, self.letter),
+            (Axis::Roman, self.roman),
+        ]
+        .into_iter()
+        .filter_map(|(axis, value)| Some((axis, value?)))
+    }
+
+    fn style(&self) -> (Delimiter, bool) {
+        (self.delimiter, self.upper)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Axis {
+    Number,
+    Letter,
+    Roman,
+}
+
+fn is_roman_letter(letter: u32) -> bool {
+    char::from_u32(u32::from('a') + letter - 1).is_some_and(|char| ROMAN_LETTERS.contains(char))
+}
+
+fn is_bare_marker(text: &str) -> bool {
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(only), None) => BULLETS.contains(&only),
+        _ => !text.contains(' ') && ordinal(text).is_some(),
     }
 }
 
@@ -145,12 +180,11 @@ fn roman_numeral(mut value: u32) -> String {
     out
 }
 
-/// Says which markers are real list items. A candidate is its marker with the index of the
-/// block it sits in. A marker that could start a sentence, such as a letter, a roman numeral, or
-/// a single digit and a bracket, counts only when another such marker of the same style, one
-/// step away, sits in the same stretch of neighbouring blocks.
-pub(crate) fn confirmed(candidates: &[(usize, Marker)]) -> Vec<bool> {
+type Seen = HashSet<((Delimiter, bool), Axis, u32)>;
+
+fn confirm(candidates: &[(usize, Marker)]) -> (Vec<bool>, usize) {
     let mut start = 0;
+    let mut lookups = 0;
     let mut keep = Vec::with_capacity(candidates.len());
     while start < candidates.len() {
         let mut end = start + 1;
@@ -158,28 +192,99 @@ pub(crate) fn confirmed(candidates: &[(usize, Marker)]) -> Vec<bool> {
             end += 1;
         }
         let run = &candidates[start..end];
-        for (index, (_, marker)) in run.iter().enumerate() {
-            let backed = match marker.kind {
-                Kind::Ordered(this) if marker.is_weak() => {
-                    run.iter().enumerate().any(|(other, (_, found))| {
-                        other != index
-                            && found.is_weak()
-                            && matches!(found.kind, Kind::Ordered(that)
-                                if this.follows(&that) || that.follows(&this))
-                    })
-                }
+        let seen: Seen = run
+            .iter()
+            .filter_map(|(_, marker)| match marker.kind {
+                Kind::Ordered(ordinal) if marker.is_weak() => Some(ordinal),
+                _ => None,
+            })
+            .flat_map(|ordinal| {
+                ordinal
+                    .keys()
+                    .map(move |(axis, value)| (ordinal.style(), axis, value))
+            })
+            .collect();
+        for (_, marker) in run {
+            keep.push(match marker.kind {
+                Kind::Ordered(this) if marker.is_weak() => this.keys().any(|(axis, value)| {
+                    [value.checked_sub(1), value.checked_add(1)]
+                        .into_iter()
+                        .flatten()
+                        .any(|near| {
+                            lookups += 1;
+                            seen.contains(&(this.style(), axis, near))
+                        })
+                }),
                 _ => true,
-            };
-            keep.push(backed);
+            });
         }
         start = end;
     }
-    keep
+    work::add(candidates.len() + lookups);
+    (keep, lookups)
 }
 
-/// Whether a line that carries no marker wraps under the item whose first line starts at
-/// `marker_x`, so that it belongs to the item and does not end the list.
-pub(crate) fn wraps_under(marker_x: f64, size: f64, x: f64) -> bool {
+/// Says which markers are real list items. A candidate is its marker with the index of the
+/// block it sits in. A marker that could start a sentence, such as a letter, a roman numeral, or
+/// a single digit and a bracket, counts only when another such marker of the same style, one
+/// step away, sits in the same stretch of neighbouring blocks. Each stretch is indexed once, and
+/// a marker looks up only its two neighbours.
+pub(crate) fn confirmed(candidates: &[(usize, Marker)]) -> Vec<bool> {
+    confirm(candidates).0
+}
+
+/// Whether `line` carries on the line above, because that line was full, so that the first word of `line` would not have fit after it within `edge`. A
+/// line that starts left of the one above by a wrap's margin, or that follows a marker with
+/// nothing after it, starts something new.
+pub(crate) fn runs_on(above: &Line, line: &Line, edge: f64) -> bool {
+    above.is_full_before(line, edge)
+        && line.rect.x0 >= above.rect.x0 - INDENT_STEP * line.size
+        && !is_bare_marker(above.text.trim())
+}
+
+/// Whether the numbered marker `next`, at `next_x`, is the sibling of the numbered marker `open`
+/// that sits at `open_x`: the same position within a wrap's margin, the same style, and the
+/// number after it. Only a number can say so, because a letter or a roman numeral would also
+/// match the initials of two names.
+pub(crate) fn follows(open: &Marker, open_x: f64, next: &Marker, next_x: f64, size: f64) -> bool {
+    match (open.kind, next.kind) {
+        (Kind::Ordered(open), Kind::Ordered(next)) => {
+            open.style() == next.style()
+                && open
+                    .number
+                    .is_some_and(|value| next.number == value.checked_add(1))
+                && (next_x - open_x).abs() <= INDENT_STEP * size
+        }
+        _ => false,
+    }
+}
+
+/// Whether `line` is the middle of a sentence that began above, so that a marker at its start
+/// is not the start of an item. A line above that ends a sentence leaves `line` free to start
+/// one.
+pub(crate) fn continues_sentence(above: &Line, line: &Line, edge: f64) -> bool {
+    runs_on(above, line, edge) && !above.text.trim_end().ends_with(SENTENCE_ENDS)
+}
+
+/// Whether a line that carries no marker belongs to the item that opens with the `first` line,
+/// so that it does not end the list. A line indented past the marker wraps under it. A line at
+/// the marker's own position, with no hanging indent, belongs to it only when the line above
+/// was full, and never when the item before it was a single full line, since a list of such items
+/// does not wrap flush. A line clearly left of the marker never joins.
+pub(crate) fn joins_item(
+    first: &Line,
+    above: &Line,
+    line: &Line,
+    edge: f64,
+    after_single_line: bool,
+) -> bool {
+    wraps_under(first.rect.x0, first.size, line.rect.x0)
+        || (!after_single_line
+            && line.rect.x0 >= first.rect.x0 - INDENT_STEP * first.size
+            && runs_on(above, line, edge))
+}
+
+fn wraps_under(marker_x: f64, size: f64, x: f64) -> bool {
     x > marker_x + INDENT_STEP * size
 }
 
@@ -216,6 +321,7 @@ impl Nesting {
     /// Puts the next item of the run, whose marker sits at `x` in text of size `size`, at the
     /// level that its position names.
     pub(crate) fn place(&mut self, kind: Kind, x: f64, size: f64) -> Placed {
+        work::add(1);
         let margin = INDENT_STEP * size;
         let first = self.levels.is_empty();
         if first {
@@ -235,6 +341,7 @@ impl Nesting {
             while self.levels.len() > 1 && self.levels.last().is_some_and(|top| x < top.x - margin)
             {
                 self.levels.pop();
+                work::add(1);
             }
         }
         let depth = self.levels.len() - 1;

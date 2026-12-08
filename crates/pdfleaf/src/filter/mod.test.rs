@@ -263,7 +263,7 @@ fn identity_crypt_passes_through() {
 }
 
 #[test]
-fn another_crypt_filter_is_unsupported() {
+fn a_named_crypt_filter_passes_through_since_the_store_already_decrypted() {
     let stream = dict(vec![
         ("Filter", name_object("Crypt")),
         (
@@ -271,10 +271,7 @@ fn another_crypt_filter_is_unsupported() {
             Object::Dictionary(dict(vec![("Name", name_object("StdCF"))])),
         ),
     ]);
-    assert_eq!(
-        decode(b"abc", &stream, 10).unwrap_err().kind(),
-        ErrorKind::Unsupported
-    );
+    assert_eq!(decode(b"abc", &stream, 10).unwrap(), b"abc");
 }
 
 #[test]

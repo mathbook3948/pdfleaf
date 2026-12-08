@@ -3,6 +3,7 @@ use crate::layout::Rect;
 use crate::layout::median;
 use crate::layout::tables::Cell;
 use crate::layout::tables::Table;
+use crate::work;
 
 const SAME_BASELINE: f64 = 0.4;
 const MAX_ROW_PITCH: f64 = 2.5;
@@ -42,6 +43,7 @@ fn widen(bands: &[Band], lines: &[&Line]) -> Option<Vec<Band>> {
     let mut bands = bands.to_vec();
     let mut last: Option<usize> = None;
     for line in lines {
+        work::add(bands.len() + 1);
         let gap = CHANNEL * line.size;
         let (x0, x1) = (line.rect.x0, line.rect.x1);
         let near: Vec<usize> = bands
@@ -98,6 +100,7 @@ struct Grid {
 
 impl Run {
     fn push(&mut self, entry: Entry, bands: Vec<Band>) {
+        work::add(bands.len() + 1);
         self.bands = bands;
         if entry.is_row {
             self.rows += 1;
@@ -312,6 +315,7 @@ fn entry_of(group: Vec<usize>, lines: &[Line], is_row: bool) -> Entry {
 }
 
 fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
+    work::add(1);
     let last = run.entries.last()?;
     let size = last.size.max(entry.size);
     let pitch = last.baseline - entry.baseline;
@@ -331,6 +335,7 @@ fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
     }
     let line = members[0];
     let column = band_of(&bands, line)?;
+    work::add_product(run.entries[run.last_row].members.len(), bands.len());
     let above = run.entries[run.last_row]
         .members
         .iter()

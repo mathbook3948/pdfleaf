@@ -323,6 +323,14 @@ fn a_file_with_no_xref_rebuilds_by_finding_the_catalog() {
 }
 
 #[test]
+fn comments_after_obj_and_inside_a_dictionary_do_not_hide_the_catalog() {
+    let bytes = b"%PDF-1.7\n1 0 obj  % entry point\n<< % open\n/Type % kind\n/Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n";
+    let xref = Xref::read(bytes).unwrap();
+    assert!(xref.is_scanned());
+    assert_eq!(root(&xref), Some(1));
+}
+
+#[test]
 fn rebuild_prefers_the_newest_trailer_root_that_is_a_catalog() {
     let mut builder = Builder::new();
     builder.object(1, CATALOG);
@@ -433,15 +441,18 @@ fn a_file_of_nested_strings_is_scanned_without_parsing_their_bodies() {
         bytes.extend_from_slice(b"1 0 obj (");
     }
     bytes.extend(std::iter::repeat_n(b')', depth));
-    let started = std::time::Instant::now();
 
-    let scanned = Xref::rebuild(&bytes);
+    let (scanned, counted) = crate::work::measure(|| Xref::rebuild(&bytes));
 
     assert_eq!(
         scanned.unwrap_err().kind(),
         crate::error::ErrorKind::Damaged
     );
-    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    assert!(
+        counted <= 4 * bytes.len() as u64,
+        "{counted} of {}",
+        bytes.len()
+    );
 }
 
 #[test]
@@ -461,12 +472,15 @@ fn trailer_words_inside_an_unclosed_string_scan_quickly() {
     for _ in 0..50_000 {
         bytes.extend_from_slice(b"trailer << (");
     }
-    let started = std::time::Instant::now();
 
-    let scanned = Xref::rebuild(&bytes).unwrap();
+    let (scanned, counted) = crate::work::measure(|| Xref::rebuild(&bytes).unwrap());
 
     assert_eq!(root(&scanned), Some(1));
-    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    assert!(
+        counted <= 4 * bytes.len() as u64,
+        "{counted} of {}",
+        bytes.len()
+    );
 }
 
 fn many_objects_then(last: impl FnOnce(&mut Builder, u32)) -> Vec<u8> {

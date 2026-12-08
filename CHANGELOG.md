@@ -9,9 +9,22 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Markdown keeps footnotes as `[^n]` references with `[^n]: text` definitions at the end of each page, and raised and lowered text as `<sup>` and `<sub>`.
 - Markdown keeps the nesting of lists, and reads bullets, `1.`, `1)`, `(1)`, lettered, and roman numeral markers, rendering ordered items as numbers.
 - Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, falling back to `<strong>` and `<em>` where CommonMark would not read the markers, and keeps web, mail, and FTP link annotations as `[text][n]` with each page's `[n]: address` definitions after its content.
+- Files encrypted with the Standard security handler open when the empty user password opens them, with RC4 or AES keys of 40 to 256 bits.
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
+
+### Fixed
+
+- A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
+- A dictionary with many keys, a page that names many fonts or forms, and a line set in many fonts no longer cost time that grows with the square of their number.
+- Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.
+- A content stream that cannot be decoded, such as one with an image-only filter, is skipped and the other streams of the page still run.
+- A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.
+- The recovery scan treats a comment after `obj`, after `trailer`, or inside a dictionary as white space, so a file with comments there is read through its catalog and page tree instead of its page objects alone.
+- With keys shorter than 128 bits, the empty owner password hashes the full digest 50 times as the standard says, and an owner entry made from the shortened digest, as qpdf writes it, still opens.
+- Matching link annotations to glyphs, and setting emphasis and links in a line, cost work in step with the number of links and runs on a page, where many links down a page used to cost time that grows with the square of their number.
+- Reading every page of a document no longer takes time quadratic in the page count. The page tree is walked once when the file opens, where each page used to walk it again from the root, so a flat tree of 6400 pages reads in a fraction of a second instead of seconds. A document whose `/Count` disagrees with the pages the tree holds now reports the pages the tree holds.
 
 ### Changed
 

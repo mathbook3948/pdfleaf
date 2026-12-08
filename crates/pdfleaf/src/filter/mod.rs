@@ -11,6 +11,7 @@ use crate::error::Result;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Name;
 use crate::syntax::object::Object;
+use crate::work;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Filter {
@@ -72,16 +73,17 @@ pub(crate) fn decode(raw: &[u8], dict: &Dictionary, limit: usize) -> Result<Vec<
             Filter::AsciiHex => ascii_hex::decode(input, limit)?,
             Filter::Ascii85 => ascii85::decode(input, limit)?,
             Filter::RunLength => run_length::decode(input, limit)?,
-            Filter::Crypt => {
-                check_identity_crypt(stage_parms)?;
-                continue;
-            }
+            Filter::Crypt => continue,
         };
+        work::add(output.len());
         decoded = Some(output);
     }
     match decoded {
         Some(bytes) => Ok(bytes),
-        None if raw.len() <= limit => Ok(raw.to_vec()),
+        None if raw.len() <= limit => {
+            work::add(raw.len());
+            Ok(raw.to_vec())
+        }
         None => Err(output::limit_error()),
     }
 }
@@ -135,16 +137,6 @@ fn parm_integer(parms: Option<&Dictionary>, key: &str, default: i64) -> Result<i
         Some(value) => value
             .as_integer()
             .ok_or_else(|| Error::damaged(format!("/{key} is not an integer"))),
-    }
-}
-
-fn check_identity_crypt(parms: Option<&Dictionary>) -> Result<()> {
-    match parms.and_then(|dict| dict.get("Name")) {
-        None | Some(Object::Null) => Ok(()),
-        Some(Object::Name(name)) if name.is("Identity") => Ok(()),
-        Some(_) => Err(Error::unsupported(
-            "only the Identity crypt filter is supported",
-        )),
     }
 }
 

@@ -617,3 +617,142 @@ fn raised_text_with_no_footnote_on_its_page_renders_as_sup() {
         "<!-- page 1 -->\n\nE equals mc<sup>2</sup> in the famous formula.\n"
     );
 }
+
+const LOREM: &str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
+
+fn flush_wrapped_items(name: &str) {
+    let document = pdfleaf::Document::open(fixture(name)).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let lines: Vec<&str> = markdown.lines().collect();
+    assert_eq!(lines.len(), 5, "{markdown}");
+    for (index, line) in lines[..3].iter().enumerate() {
+        assert!(
+            line.starts_with(&format!("{}. {LOREM}", index + 1)),
+            "{markdown}"
+        );
+        assert!(
+            line.contains(" ut labore et dolore magna aliqua "),
+            "{markdown}"
+        );
+    }
+    assert_eq!(lines[3], "");
+    assert_eq!(
+        lines[4],
+        "After the list comes a closing paragraph that is plain."
+    );
+}
+
+#[test]
+fn numbered_items_wrapped_flush_with_their_marker_stay_one_list() {
+    flush_wrapped_items("numbered-items-wrapped-flush-with-marker.pdf");
+}
+
+#[test]
+fn lettered_items_wrapped_flush_with_their_marker_stay_one_list() {
+    flush_wrapped_items("lettered-items-wrapped-flush-with-marker.pdf");
+}
+
+#[test]
+fn numbered_items_that_are_each_one_full_line_stay_a_list() {
+    let document =
+        pdfleaf::Document::open(fixture("numbered-items-each-one-full-line.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let lines: Vec<&str> = markdown.lines().collect();
+    assert_eq!(lines.len(), 6, "{markdown}");
+    for (index, line) in lines[..4].iter().enumerate() {
+        assert_eq!(
+            *line,
+            format!("{}. {LOREM} incididun", index + 1),
+            "{markdown}"
+        );
+    }
+    assert_eq!(lines[4], "");
+    assert_eq!(
+        lines[5],
+        "After the list comes a closing paragraph that is plain."
+    );
+}
+
+#[test]
+fn prose_lines_that_start_with_initials_stay_a_paragraph() {
+    let document =
+        pdfleaf::Document::open(fixture("prose-lines-starting-with-initials.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "A. Smith wrote the first draft of this report in the spring of that year and B. Jones \
+         replied with a long list of questions about the method used.\n"
+    );
+}
+
+#[test]
+fn a_wrapped_line_that_starts_with_a_number_stays_in_its_paragraph() {
+    let document = pdfleaf::Document::open(fixture("prose-wrapped-before-a-number.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "The committee met on several occasions and the vote was finally recorded on page 3. \
+         The result was then published for everyone to read in the annual bulletin.\n"
+    );
+}
+
+#[test]
+fn files_locked_only_by_an_owner_password_read_like_the_plain_file() {
+    let plain = pdfleaf::Document::open(fixture("bold-heading-and-body.pdf"))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    for name in [
+        "encrypted-rc4-40.pdf",
+        "encrypted-rc4-128.pdf",
+        "encrypted-aes-128.pdf",
+        "encrypted-aes-256.pdf",
+    ] {
+        let document = pdfleaf::Document::open(fixture(name)).unwrap();
+        assert_eq!(document.markdown(..).unwrap(), plain, "{name}");
+    }
+}
+
+#[test]
+fn files_with_a_user_password_and_an_empty_owner_password_read_like_the_plain_file() {
+    let plain = pdfleaf::Document::open(fixture("bold-heading-and-body.pdf"))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    for name in [
+        "encrypted-empty-owner-password-rc4-40.pdf",
+        "encrypted-empty-owner-password-rc4-r3-40.pdf",
+        "encrypted-empty-owner-password-rc4-128.pdf",
+        "encrypted-empty-owner-password-aes-128.pdf",
+        "encrypted-empty-owner-password-aes-256.pdf",
+    ] {
+        let document = pdfleaf::Document::open(fixture(name)).unwrap();
+        assert_eq!(document.markdown(..).unwrap(), plain, "{name}");
+    }
+}
+
+#[test]
+fn an_encrypted_file_with_object_streams_reads_like_the_plain_file() {
+    let plain = pdfleaf::Document::open(fixture("two-columns.pdf"))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    let document =
+        pdfleaf::Document::open(fixture("encrypted-aes-256-object-streams.pdf")).unwrap();
+    assert_eq!(document.markdown(..).unwrap(), plain);
+}
+
+#[test]
+fn a_file_that_needs_a_user_password_is_refused_as_encrypted() {
+    let error = pdfleaf::Document::open(fixture("encrypted-with-user-password.pdf")).unwrap_err();
+    assert_eq!(error.kind(), pdfleaf::ErrorKind::Encrypted);
+}
+
+#[test]
+fn a_stream_with_its_own_crypt_filter_reads_like_the_plain_file() {
+    let plain = pdfleaf::Document::open(fixture("bold-heading-and-body.pdf"))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    let document =
+        pdfleaf::Document::open(fixture("encrypted-stream-with-its-own-crypt-filter.pdf")).unwrap();
+    assert_eq!(document.markdown(..).unwrap(), plain);
+}

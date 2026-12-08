@@ -9,6 +9,7 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
+use crate::work;
 
 /// The deepest nesting of arrays and dictionaries the parser accepts.
 pub(crate) const MAX_NESTING: usize = 64;
@@ -246,6 +247,7 @@ fn stream_end(bytes: &[u8], start: usize, length: Option<usize>) -> Result<usize
         return Ok(end);
     }
     let tail = bytes.get(start..).unwrap_or_default();
+    work::add(tail.len());
     let found = tail
         .windows(END_STREAM.len())
         .position(|window| window == END_STREAM)

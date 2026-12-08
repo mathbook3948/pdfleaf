@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::sync::Arc;
+
+use crate::work;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct ObjRef {
@@ -19,9 +22,12 @@ impl Name {
     }
 }
 
+const INDEXED_FROM: usize = 16;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Dictionary {
     entries: Vec<(Name, Object)>,
+    slots: HashMap<Vec<u8>, usize>,
 }
 
 impl Dictionary {
@@ -29,22 +35,49 @@ impl Dictionary {
         Self::default()
     }
 
+    fn position(&self, key: &[u8]) -> Option<usize> {
+        if self.slots.is_empty() {
+            work::add(self.entries.len());
+            self.entries
+                .iter()
+                .position(|(name, _)| name.as_bytes() == key)
+        } else {
+            work::add(1);
+            self.slots.get(key).copied()
+        }
+    }
+
     pub(crate) fn insert(&mut self, key: Name, value: Object) {
-        match self
-            .entries
-            .iter_mut()
-            .find(|(existing, _)| *existing == key)
-        {
-            Some((_, slot)) => *slot = value,
-            None => self.entries.push((key, value)),
+        if let Some(at) = self.position(key.as_bytes()) {
+            self.entries[at].1 = value;
+            return;
+        }
+        let at = self.entries.len();
+        if !self.slots.is_empty() {
+            self.slots.insert(key.0.clone(), at);
+        }
+        self.entries.push((key, value));
+        if self.slots.is_empty() && self.entries.len() >= INDEXED_FROM {
+            self.slots = self
+                .entries
+                .iter()
+                .enumerate()
+                .map(|(at, (name, _))| (name.0.clone(), at))
+                .collect();
         }
     }
 
     pub(crate) fn get(&self, key: &str) -> Option<&Object> {
+        let at = self.position(key.as_bytes())?;
+        self.entries.get(at).map(|(_, value)| value)
+    }
+
+    pub(crate) fn weight(&self) -> usize {
         self.entries
             .iter()
-            .find(|(name, _)| name.is(key))
-            .map(|(_, value)| value)
+            .fold(self.entries.len(), |sum, (_, value)| {
+                sum.saturating_add(value.weight())
+            })
     }
 
     #[cfg(test)]
@@ -54,6 +87,17 @@ impl Dictionary {
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Name, &Object)> {
         self.entries.iter().map(|(name, value)| (name, value))
+    }
+
+    pub(crate) fn map_values(self, mut change: impl FnMut(Object) -> Object) -> Dictionary {
+        Dictionary {
+            entries: self
+                .entries
+                .into_iter()
+                .map(|(name, value)| (name, change(value)))
+                .collect(),
+            slots: self.slots,
+        }
     }
 }
 
@@ -78,6 +122,18 @@ pub(crate) enum Object {
 }
 
 impl Object {
+    pub(crate) fn weight(&self) -> usize {
+        match self {
+            Object::Array(items) => items
+                .iter()
+                .fold(items.len(), |sum, item| sum.saturating_add(item.weight())),
+            Object::Dictionary(dict) => dict.weight(),
+            Object::Stream(stream) => stream.dict.weight(),
+            Object::String(bytes) => bytes.len(),
+            _ => 0,
+        }
+    }
+
     pub(crate) fn as_integer(&self) -> Option<i64> {
         match self {
             Object::Integer(value) => Some(*value),
@@ -130,3 +186,7 @@ impl Object {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "object.test.rs"]
+mod tests;

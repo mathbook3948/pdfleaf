@@ -1,4 +1,7 @@
 mod commits;
+mod corpus;
+mod corpus_fetch;
+mod corpus_run;
 mod docs;
 mod forbidden_chars;
 mod hooks;
@@ -9,9 +12,10 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut args = std::env::args().skip(1);
-    let guard = args.next().unwrap_or_default();
-    let argument = args.next();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let guard = args.first().cloned().unwrap_or_default();
+    let argument = args.get(1).cloned();
+    let rest = args.get(1..).unwrap_or_default();
 
     let violations = match guard.as_str() {
         "commit-msg" => commits::check_message(&workspace_root, argument.as_deref()),
@@ -21,9 +25,11 @@ fn main() -> ExitCode {
         "docs-write" => docs::write(&workspace_root),
         "hooks" => hooks::check(&workspace_root),
         "readme" => readme::check(&workspace_root),
+        "corpus" => corpus::run(&workspace_root, rest),
+        "corpus-fetch" => corpus::fetch(&workspace_root, rest),
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch>"
             );
             return ExitCode::from(2);
         }

@@ -5,7 +5,7 @@ pub(crate) mod links;
 mod path;
 
 /// How a font looks, as far as layout cares: its name and style.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct FontStyle {
     pub(crate) name: String,
     pub(crate) bold: bool,

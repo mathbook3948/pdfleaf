@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
 
+use crate::crypt::security::Security;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::error::Result;
@@ -18,6 +19,7 @@ use crate::syntax::parser::object_stream_offsets;
 use crate::syntax::parser::parse_indirect_object;
 use crate::syntax::parser::parse_object;
 use crate::syntax::resolve::Resolve;
+use crate::work;
 use crate::xref::Entry;
 use crate::xref::Xref;
 
@@ -53,6 +55,7 @@ impl DecodedStreams {
             return;
         }
         self.uses += 1;
+        work::add(self.held.len());
         if let Some((old, _)) = self.held.insert(number, (Arc::clone(data), self.uses)) {
             self.bytes -= old.len();
         }
@@ -88,10 +91,12 @@ pub(crate) struct Store {
     streams: Mutex<HashMap<u32, Arc<ObjectStream>>>,
     decoded: Mutex<DecodedStreams>,
     rebuilt: OnceLock<Option<Xref>>,
+    security: Option<(Security, u32)>,
 }
 
 impl Store {
-    /// Checks the header, reads the cross-reference index, and refuses encrypted files.
+    /// Checks the header, reads the cross-reference index, and opens an encrypted file when the
+    /// empty user password does.
     pub(crate) fn open(bytes: Arc<[u8]>) -> Result<Store> {
         let window = bytes.get(..HEADER_WINDOW).unwrap_or(&bytes);
         if !window.windows(5).any(|candidate| candidate == b"%PDF-") {
@@ -101,19 +106,71 @@ impl Store {
             ));
         }
         let xref = Xref::read(&bytes)?;
-        if xref.trailer().get("Encrypt").is_some() {
-            return Err(Error::new(
-                ErrorKind::Encrypted,
-                "encrypted files are not supported yet",
-            ));
-        }
+        let encrypt = xref.trailer().get("Encrypt").cloned();
+        let plain = Store::plain(bytes, xref);
+        let Some(encrypt) = encrypt else {
+            return Ok(plain);
+        };
+        let security = plain.security_of(&encrypt)?;
+        let Store { bytes, xref, .. } = plain;
         Ok(Store {
+            security: Some(security),
+            ..Store::plain(bytes, xref)
+        })
+    }
+
+    fn plain(bytes: Arc<[u8]>, xref: Xref) -> Store {
+        Store {
             bytes,
             xref,
             cache: Mutex::new(HashMap::new()),
             streams: Mutex::new(HashMap::new()),
             decoded: Mutex::new(DecodedStreams::default()),
             rebuilt: OnceLock::new(),
+            security: None,
+        }
+    }
+
+    fn security_of(&self, encrypt: &Object) -> Result<(Security, u32)> {
+        let number = match encrypt {
+            Object::Reference(reference) => reference.number,
+            _ => 0,
+        };
+        let Object::Dictionary(dict) = self.resolve(encrypt)? else {
+            return Err(Error::new(
+                ErrorKind::Encrypted,
+                "the file's /Encrypt entry is not a dictionary",
+            ));
+        };
+        let mut resolved = Dictionary::new();
+        for (key, value) in dict.iter() {
+            resolved.insert(key.clone(), self.resolve_deep(value)?);
+        }
+        let first_id = self
+            .trailer()
+            .get("ID")
+            .and_then(Object::as_array)
+            .and_then(|ids| ids.first())
+            .and_then(Object::as_string)
+            .unwrap_or_default()
+            .to_vec();
+        Ok((Security::open(&resolved, &first_id)?, number))
+    }
+
+    fn resolve_deep(&self, value: &Object) -> Result<Object> {
+        Ok(match self.resolve(value)? {
+            Object::Dictionary(dict) => {
+                let mut resolved = Dictionary::new();
+                for (key, value) in dict.iter() {
+                    let value = match value {
+                        Object::Dictionary(_) => self.resolve_deep(value)?,
+                        other => self.resolve(other)?,
+                    };
+                    resolved.insert(key.clone(), value);
+                }
+                Object::Dictionary(resolved)
+            }
+            other => other,
         })
     }
 
@@ -150,6 +207,12 @@ impl Store {
 
     /// The object a reference names, exactly as stored, or `Null` for a free or missing one.
     pub(crate) fn object(&self, reference: ObjRef) -> Result<Object> {
+        let object = self.object_unweighed(reference)?;
+        work::add_with(|| object.weight().saturating_add(1));
+        Ok(object)
+    }
+
+    fn object_unweighed(&self, reference: ObjRef) -> Result<Object> {
         let number = reference.number;
         let cached = self
             .cache
@@ -166,6 +229,38 @@ impl Store {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(number, object.clone());
         Ok(object)
+    }
+
+    /// The dictionaries of the objects whose `/Type` is `/Page`, in object number order, at most
+    /// `limit` of them.
+    ///
+    /// It looks through the file's own index first, and through a rebuilt one when that holds
+    /// no page, so a file whose page tree is gone still gives the pages it holds.
+    pub(crate) fn page_dictionaries(&self, limit: usize) -> Vec<Dictionary> {
+        let found = self.pages_in(&self.xref, limit);
+        if !found.is_empty() || self.xref.is_scanned() {
+            return found;
+        }
+        match self.rebuilt.get_or_init(|| Xref::rebuild(&self.bytes).ok()) {
+            Some(rebuilt) => self.pages_in(rebuilt, limit),
+            None => Vec::new(),
+        }
+    }
+
+    fn pages_in(&self, xref: &Xref, limit: usize) -> Vec<Dictionary> {
+        xref.numbers()
+            .into_iter()
+            .filter_map(|number| match self.load_with(xref, number) {
+                Ok(Object::Dictionary(dict)) => Some(dict),
+                _ => None,
+            })
+            .filter(|dict| {
+                dict.get("Type")
+                    .and_then(Object::as_name)
+                    .is_some_and(|name| name.is("Page"))
+            })
+            .take(limit)
+            .collect()
     }
 
     fn load(&self, number: u32) -> Result<Object> {
@@ -202,7 +297,10 @@ impl Store {
         if header.number != number {
             return Err(Error::damaged("object header does not match its entry"));
         }
-        Ok(object)
+        Ok(match &self.security {
+            Some((security, encrypt)) if *encrypt != number => decrypt(security, header, object),
+            _ => object,
+        })
     }
 
     fn length_of(&self, reference: ObjRef) -> Option<usize> {
@@ -270,6 +368,62 @@ impl Store {
     }
 }
 
+fn decrypt(security: &Security, at: ObjRef, object: Object) -> Object {
+    match object {
+        Object::String(data) => {
+            Object::String(security.decrypt_string(at.number, at.generation, &data))
+        }
+        Object::Array(items) => Object::Array(
+            items
+                .into_iter()
+                .map(|item| decrypt(security, at, item))
+                .collect(),
+        ),
+        Object::Dictionary(dict) => {
+            Object::Dictionary(dict.map_values(|value| decrypt(security, at, value)))
+        }
+        Object::Stream(stream) => {
+            let kind = stream.dict.get("Type").and_then(Object::as_name);
+            let plain = kind.is_some_and(|kind| kind.is("XRef"))
+                || (kind.is_some_and(|kind| kind.is("Metadata")) && !security.encrypts_metadata());
+            let raw = if plain {
+                stream.raw
+            } else {
+                let named = own_crypt_filter(&stream.dict);
+                security
+                    .decrypt_stream(at.number, at.generation, &stream.raw, named.as_deref())
+                    .into()
+            };
+            Object::Stream(Stream {
+                dict: stream.dict.map_values(|value| decrypt(security, at, value)),
+                raw,
+            })
+        }
+        other => other,
+    }
+}
+
+fn own_crypt_filter(dict: &Dictionary) -> Option<Vec<u8>> {
+    let filters = match dict.get("Filter")? {
+        Object::Array(filters) => filters.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let index = filters
+        .iter()
+        .position(|filter| filter.as_name().is_some_and(|name| name.is("Crypt")))?;
+    let params = match dict.get("DecodeParms") {
+        Some(Object::Array(params)) => params.get(index),
+        Some(single) if index == 0 => Some(single),
+        _ => None,
+    };
+    let name = params
+        .and_then(Object::as_dictionary)
+        .and_then(|params| params.get("Name"))
+        .and_then(Object::as_name)
+        .map_or(b"Identity".as_slice(), |name| name.as_bytes());
+    Some(name.to_vec())
+}
+
 fn integer_entry(dict: &Dictionary, key: &str) -> Result<usize> {
     dict.get(key)
         .and_then(Object::as_integer)
@@ -293,6 +447,12 @@ impl Resolve for Store {
     }
 
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
+        self.decode_within(stream, MAX_DECODED_STREAM)
+    }
+}
+
+impl Store {
+    fn decode_within(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
         let mut dict = Dictionary::new();
         for (key, value) in stream.dict.iter() {
             let value = if key.is("Filter") || key.is("DecodeParms") {
@@ -302,7 +462,7 @@ impl Resolve for Store {
             };
             dict.insert(key.clone(), value);
         }
-        filter::decode(&stream.raw, &dict, MAX_DECODED_STREAM)
+        filter::decode(&stream.raw, &dict, limit.min(MAX_DECODED_STREAM))
     }
 }
 
@@ -325,6 +485,49 @@ impl PageReader<'_> {
         self.remaining.set(remaining);
         Ok(())
     }
+
+    fn decode_within(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
+        let data = self
+            .store
+            .decode_within(stream, limit.min(self.remaining.get()))?;
+        self.spend(data.len())?;
+        Ok(data)
+    }
+
+    /// Decodes the stream an object names, keeping a copy for the next read, within `limit`
+    /// bytes. A copy kept from an earlier read is refused when it is longer than `limit`.
+    pub(crate) fn decode_shared_within(&self, object: &Object, limit: usize) -> Result<Arc<[u8]>> {
+        let Some(reference) = object.as_reference() else {
+            return match self.resolve(object)? {
+                Object::Stream(stream) => self.decode_within(&stream, limit).map(Arc::from),
+                _ => Ok(Arc::from(Vec::new())),
+            };
+        };
+        if let Some(held) = self.store.held(reference.number) {
+            return if held.len() > limit {
+                Err(Self::over(limit))
+            } else {
+                Ok(held)
+            };
+        }
+        let Object::Stream(stream) = self.resolve(object)? else {
+            return Ok(Arc::from(Vec::new()));
+        };
+        let data: Arc<[u8]> = Arc::from(self.decode_within(&stream, limit)?);
+        self.store.hold(reference.number, &data);
+        Ok(data)
+    }
+
+    fn over(limit: usize) -> Error {
+        Error::limit(format!(
+            "a stream decodes to more than the {limit} bytes allowed"
+        ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn spent(&self, budget: usize) -> usize {
+        budget - self.remaining.get()
+    }
 }
 
 impl Resolve for PageReader<'_> {
@@ -333,27 +536,11 @@ impl Resolve for PageReader<'_> {
     }
 
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
-        let data = self.store.decode(stream)?;
-        self.spend(data.len())?;
-        Ok(data)
+        self.decode_within(stream, usize::MAX)
     }
 
     fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {
-        let Some(reference) = object.as_reference() else {
-            return match self.resolve(object)? {
-                Object::Stream(stream) => self.decode(&stream).map(Arc::from),
-                _ => Ok(Arc::from(Vec::new())),
-            };
-        };
-        if let Some(held) = self.store.held(reference.number) {
-            return Ok(held);
-        }
-        let Object::Stream(stream) = self.resolve(object)? else {
-            return Ok(Arc::from(Vec::new()));
-        };
-        let data: Arc<[u8]> = Arc::from(self.decode(&stream)?);
-        self.store.hold(reference.number, &data);
-        Ok(data)
+        self.decode_shared_within(object, usize::MAX)
     }
 }
 

@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+pdfleaf = { path = "../pdfleaf" }
 
 [lints]
 workspace = true

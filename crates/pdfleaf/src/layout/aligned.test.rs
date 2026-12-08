@@ -2,7 +2,6 @@ use super::*;
 use crate::layout::plain_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
-use std::time::Instant;
 
 const SIZE: f64 = 10.0;
 
@@ -244,31 +243,42 @@ fn a_far_gap_between_rows_splits_the_table() {
     assert_eq!(rest.len(), 3);
 }
 
-#[test]
-fn thousands_of_rows_finish_quickly() {
+fn rows_of_a_table(count: u32) -> Vec<Line> {
     let mut lines = Vec::new();
-    for index in 0..4_000 {
+    for index in 0..count {
         let baseline = 100_000.0 - 20.0 * f64::from(index);
         lines.extend(row(&["Name", "Date", "12"], &XS, baseline));
     }
-    let start = Instant::now();
-    let (tables, rest) = detect(lines);
-    assert!(start.elapsed().as_secs_f64() < 1.0);
-    assert_eq!(tables.len(), 1);
-    assert_eq!(tables[0].rows, 4_000);
-    assert!(rest.is_empty());
+    lines
 }
 
-#[test]
-fn thousands_of_scattered_lines_finish_quickly() {
+fn scattered_lines(count: u32) -> Vec<Line> {
     let mut lines = Vec::new();
-    for index in 0..6_000 {
+    for index in 0..count {
         let baseline = 200_000.0 - 50.0 * f64::from(index);
         lines.extend(row(&["Name", "Date"], &XS, baseline));
     }
-    let start = Instant::now();
-    let (tables, rest) = detect(lines);
-    assert!(start.elapsed().as_secs_f64() < 1.0);
-    assert!(tables.is_empty());
-    assert_eq!(rest.len(), 12_000);
+    lines
+}
+
+#[test]
+fn the_work_on_rows_grows_in_step_with_their_number() {
+    let (found, small) = crate::work::measure(|| detect(rows_of_a_table(1_000)));
+    let (grown, large) = crate::work::measure(|| detect(rows_of_a_table(4_000)));
+
+    assert_eq!(found.0[0].rows, 1_000);
+    assert_eq!(grown.0.len(), 1);
+    assert_eq!(grown.0[0].rows, 4_000);
+    assert!(grown.1.is_empty());
+    assert!(large <= 4 * small + 100, "{small} then {large}");
+}
+
+#[test]
+fn the_work_on_scattered_lines_grows_in_step_with_their_number() {
+    let (_, small) = crate::work::measure(|| detect(scattered_lines(1_500)));
+    let (grown, large) = crate::work::measure(|| detect(scattered_lines(6_000)));
+
+    assert!(grown.0.is_empty());
+    assert_eq!(grown.1.len(), 12_000);
+    assert!(large <= 4 * small + 100, "{small} then {large}");
 }
