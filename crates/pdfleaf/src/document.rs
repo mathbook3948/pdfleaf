@@ -13,9 +13,7 @@ use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::furniture;
 use crate::heading::HeadingModel;
-use crate::heading::Survey;
 use crate::layout;
-use crate::markdown;
 use crate::page::Page;
 use crate::plan::Plan;
 use crate::store::PageReader;
@@ -215,81 +213,30 @@ impl Document {
     }
 
     fn markdown_within(&self, range: Range<usize>, allowance: usize) -> Result<String> {
-        let covers_all = range.start == 0 && range.end == self.pages.len();
-        if !covers_all {
-            self.headings
-                .get_or_init(|| self.survey_document(allowance));
-        }
-        let mut plan = self.scan(range, allowance);
+        let known = self.headings.get();
+        let scope = if known.is_some() {
+            range.clone()
+        } else {
+            0..self.pages.len()
+        };
+        let mut plan = Plan::scan(scope, range, known, allowance, |index| self.page(index));
         if let Some(error) = plan.unreadable() {
             return Err(error);
         }
-        let model = self.headings.get_or_init(|| self.survey(&mut plan));
+        plan.decide();
+        let model = match known {
+            Some(model) => model,
+            None => self
+                .headings
+                .get_or_init(|| plan.survey(self.pages.len(), |index| self.page(index).ok())),
+        };
         let mut out = String::new();
-        let mut next_note = 1;
-        let mut next_link = 1;
-        let mut place = 0;
-        for position in 0..plan.order().len() {
-            let (index, is_read) = plan.order()[position];
-            if position > 0 {
-                out.push('\n');
-            }
-            let taken = if is_read {
-                place += 1;
-                plan.take(place - 1, next_note, |index| self.page(index).ok())
-            } else {
-                None
-            };
-            let body = match taken {
-                Some((mut blocks, definitions)) => {
-                    next_note = definitions.last().map_or(next_note, |(label, _)| label + 1);
-                    model.join(index, &mut blocks);
-                    let levels = model.levels(index, &blocks);
-                    let (body, next) =
-                        markdown::render_page(&blocks, &levels, &definitions, next_link);
-                    next_link = next;
-                    body
-                }
-                None => String::new(),
-            };
-            push_section(&mut out, index, &body);
-        }
+        plan.write(model, &mut out, |index| self.page(index).ok());
         Ok(out)
     }
 
-    fn scan(&self, range: Range<usize>, allowance: usize) -> Plan {
-        Plan::scan(range, allowance, |index| self.page(index))
-    }
-
-    fn survey_document(&self, allowance: usize) -> HeadingModel {
-        let mut plan = self.scan(0..self.pages.len(), allowance);
-        self.survey(&mut plan)
-    }
-
-    fn survey(&self, plan: &mut Plan) -> HeadingModel {
-        let mut survey = Survey::new(self.pages.len());
-        let mut first_notes = Vec::with_capacity(plan.readable());
-        let mut next_note = 1;
-        for place in 0..plan.readable() {
-            first_notes.push(next_note);
-            let Some((mut blocks, definitions)) =
-                plan.take(place, next_note, |index| self.page(index).ok())
-            else {
-                continue;
-            };
-            next_note = definitions.last().map_or(next_note, |(label, _)| label + 1);
-            survey.add(plan.index(place), &mut blocks);
-            plan.keep(place, blocks, definitions);
-        }
-        survey.finish(|index| {
-            let place = plan.place(index)?;
-            let first_note = first_notes[place];
-            plan.copy(place, first_note, |index| self.page(index).ok())
-                .map(|(blocks, _)| blocks)
-        })
-    }
-
     fn read_page(&self, entry: &PageEntry) -> Result<Page> {
+        work::laid_out();
         let shared;
         let page: &Dictionary = match &entry.page {
             PageRef::Indirect(reference) => {
@@ -519,14 +466,6 @@ fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
         a[3].min(b[3]),
     ];
     (joined[2] > joined[0] && joined[3] > joined[1]).then_some(joined)
-}
-
-fn push_section(out: &mut String, index: usize, body: &str) {
-    out.push_str(&format!("<!-- page {} -->\n", index + 1));
-    if !body.is_empty() {
-        out.push('\n');
-        out.push_str(body);
-    }
 }
 
 #[cfg(test)]

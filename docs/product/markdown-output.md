@@ -26,9 +26,12 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A font is bold when its descriptor or its name says so, and the name check includes the demi weight and `Medi`, the bold face of the URW Nimbus fonts, such as `NimbusRomNo9L-Medi`, which carry no weight in their descriptor and stand for Times Bold.
 - A medium weight under any other name is not bold.
 - The first call of `Document::markdown` lays out the pages one at a time to rank the headings of the whole document, keeping only the body size of each page and the heading styles it holds, and every later call reads only its own range, so a page has the same heading levels whatever range it is read in.
-- A read keeps only a small summary of each page, its furniture candidates and the blocks it drops, and keeps the laid-out pages themselves only within a fixed memory allowance, so what a read holds besides the text it returns does not grow with the number of pages.
-- A page that does not fit the allowance is laid out again when it is needed, once to rank the headings of a whole read and once to render it, and the allowance never changes the text.
-- The page text is written into the returned string as each page is rendered, and not joined from a list of pages afterwards.
+- Each page is rendered to Markdown as soon as it is laid out, with its heading levels, footnote labels, and link labels left open, so a whole read lays out each page once and the first read of a range lays out each page of the document once.
+- A page keeps its text for each way that the blocks the pages seen so far did not settle can be left out, as the whole text of one way and the stretches to cut from it for the others.
+- A page that cannot be settled this way, such as one with too little text to tell its own body size, keeps its blocks within a fixed memory allowance and is laid out again when it does not fit, and the allowance never changes the text.
+- A read holds the text of the pages it will return and a small summary of every page, so what it holds besides them does not grow with the number of pages.
+- The page text is written into the returned string one page at a time, and not joined from a list of pages afterwards.
+- A read allocates and frees one large block of memory the first time it runs, which makes the glibc allocator keep the memory freed after each page for the next page and not return it to the system and map it again, as the allocator does by default once pages are freed as they are read.
 - The caches of the file's objects and decoded streams are capped in bytes and give way to the least recently used, so reading more pages does not grow them.
 - That first pass decides page numbers and running headers over the whole document and leaves them out before any heading is decided, and a page that cannot be read adds nothing to it, as it adds only its marker to a range.
 - Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.

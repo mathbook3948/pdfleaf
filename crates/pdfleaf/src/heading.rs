@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -55,13 +56,13 @@ impl Mass {
         }
     }
 
-    fn merge(&mut self, other: &Mass) {
+    pub(crate) fn merge(&mut self, other: &Mass) {
         for (size, glyphs) in &other.by_size {
             *self.by_size.entry(*size).or_default() += glyphs;
         }
     }
 
-    fn glyphs(&self) -> usize {
+    pub(crate) fn glyphs(&self) -> usize {
         self.by_size.values().sum()
     }
 
@@ -89,14 +90,17 @@ impl Mass {
     }
 }
 
+/// How a block set apart as a heading differs from the body.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Style {
+pub(crate) enum Style {
     Larger(f64),
     Bold,
 }
 
+/// The style and numbering depth of a block that reads as a heading, from which the level it
+/// takes follows once the headings of the whole document are ranked.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Shape {
+pub(crate) struct Shape {
     style: Style,
     depth: usize,
 }
@@ -109,12 +113,8 @@ struct Evidence {
 }
 
 impl Evidence {
-    fn record(&mut self, blocks: &[Block], body: f64) {
-        let in_row = in_row(blocks);
-        for index in 0..blocks.len() {
-            let Some(shape) = shape_at(blocks, &in_row, index, body) else {
-                continue;
-            };
+    fn record(&mut self, shapes: &[Shape]) {
+        for shape in shapes {
             match shape.style {
                 Style::Larger(size) => {
                     if self.seen.insert(((size * 2.0) as i64, shape.depth)) {
@@ -126,6 +126,70 @@ impl Evidence {
                 }
             }
         }
+    }
+}
+
+/// A page with its section numbers joined to their titles, and the heading shape of each block.
+#[derive(Debug)]
+pub(crate) struct Analysis<'a> {
+    pub(crate) blocks: Cow<'a, [Block]>,
+    pub(crate) shapes: Vec<Option<Shape>>,
+}
+
+impl Analysis<'_> {
+    /// The distinct shapes of the page.
+    pub(crate) fn styles(&self) -> Vec<Shape> {
+        let mut styles: Vec<Shape> = Vec::new();
+        for shape in self.shapes.iter().flatten() {
+            if !styles.contains(shape) {
+                styles.push(*shape);
+            }
+        }
+        styles
+    }
+}
+
+/// Joins the section numbers of `blocks` to their titles and finds the heading shapes, for a
+/// page with body size `body`.
+pub(crate) fn analyze(blocks: &[Block], body: f64) -> Analysis<'_> {
+    let blocks = joined(blocks, body);
+    let in_row = in_row(&blocks);
+    let shapes = (0..blocks.len())
+        .map(|index| shape_at(&blocks, &in_row, index, body))
+        .collect();
+    Analysis { blocks, shapes }
+}
+
+/// What the heading survey keeps of a page: its character mass by size, and, when it has the
+/// text to tell its body size, that size and its heading shapes.
+#[derive(Clone, Debug)]
+pub(crate) struct Stats {
+    mass: Mass,
+    own: Option<f64>,
+    shapes: Vec<Shape>,
+}
+
+impl Stats {
+    /// The statistics of a page with the blocks `blocks`, and the page read with its own body
+    /// size when it has one.
+    pub(crate) fn of(blocks: &[Block]) -> (Stats, Option<Analysis<'_>>) {
+        let mass = Mass::of(blocks);
+        let own = (mass.glyphs() >= MIN_PAGE_GLYPHS).then(|| mass.body());
+        let analysis = own.map(|body| analyze(blocks, body));
+        let shapes = analysis.as_ref().map(Analysis::styles).unwrap_or_default();
+        (Stats { mass, own, shapes }, analysis)
+    }
+
+    /// The body size of the page when it has text enough to tell it.
+    pub(crate) fn own(&self) -> Option<f64> {
+        self.own
+    }
+
+    /// About how many bytes the statistics hold.
+    pub(crate) fn weight(&self) -> usize {
+        std::mem::size_of::<Stats>()
+            + self.mass.by_size.len() * 4 * std::mem::size_of::<(i64, usize)>()
+            + self.shapes.capacity() * std::mem::size_of::<Shape>()
     }
 }
 
@@ -150,21 +214,30 @@ impl Survey {
         }
     }
 
-    /// Adds the page at index `page` of the document and joins section numbers to their titles
-    /// in `blocks`. A page with too little text to tell its body size waits for `finish`.
-    pub(crate) fn add(&mut self, page: usize, blocks: &mut Vec<Block>) {
-        let mass = Mass::of(blocks);
-        self.all.merge(&mass);
-        let glyphs = mass.glyphs();
-        if glyphs >= MIN_PAGE_GLYPHS {
-            let body = mass.body();
+    /// Adds the statistics of the page at index `page` of the document. A page with too little
+    /// text to tell its body size waits for `finish`.
+    pub(crate) fn add_stats(&mut self, page: usize, stats: &Stats) {
+        self.all.merge(&stats.mass);
+        let glyphs = stats.mass.glyphs();
+        if let Some(body) = stats.own {
             if let Some(own) = self.own.get_mut(page) {
                 *own = Some(body);
             }
-            join_section_numbers(blocks, body);
-            self.evidence.record(blocks, body);
+            self.evidence.record(&stats.shapes);
         } else if glyphs > 0 {
             self.sparse.push(page);
+        }
+    }
+
+    /// Adds the page at index `page` of the document and joins section numbers to their titles
+    /// in `blocks`.
+    #[cfg(test)]
+    pub(crate) fn add(&mut self, page: usize, blocks: &mut Vec<Block>) {
+        let (stats, analysis) = Stats::of(blocks);
+        let joined = analysis.map(|analysis| analysis.blocks.into_owned());
+        self.add_stats(page, &stats);
+        if let Some(joined) = joined {
+            *blocks = joined;
         }
     }
 
@@ -181,9 +254,9 @@ impl Survey {
             .map(|own| own.unwrap_or(document_body))
             .collect();
         for page in std::mem::take(&mut self.sparse) {
-            if let Some(mut blocks) = reread(page) {
-                join_section_numbers(&mut blocks, document_body);
-                self.evidence.record(&blocks, document_body);
+            if let Some(blocks) = reread(page) {
+                self.evidence
+                    .record(&analyze(&blocks, document_body).styles());
             }
         }
         let Evidence {
@@ -227,28 +300,28 @@ pub(crate) struct HeadingModel {
 }
 
 impl HeadingModel {
-    /// Joins the section numbers of the page at index `page` to their titles. Joining blocks
-    /// that are already joined changes nothing.
-    pub(crate) fn join(&self, page: usize, blocks: &mut Vec<Block>) {
-        let body = self.bodies.get(page).copied().unwrap_or(0.0);
-        join_section_numbers(blocks, body);
+    /// The body size of the page at index `page`.
+    pub(crate) fn body_of(&self, page: usize) -> f64 {
+        self.bodies.get(page).copied().unwrap_or(0.0)
     }
 
-    /// The heading level of each block of the page at index `page`, or none for a block that is
-    /// not a heading.
-    pub(crate) fn levels(&self, page: usize, blocks: &[Block]) -> Vec<Option<usize>> {
-        let body = self.bodies.get(page).copied().unwrap_or(0.0);
-        work::add(blocks.len());
-        let in_row = in_row(blocks);
-        (0..blocks.len())
-            .map(|index| {
-                let shape = shape_at(blocks, &in_row, index, body)?;
-                let class = match shape.style {
-                    Style::Larger(size) => class_of(&self.sizes, size),
-                    Style::Bold => self.sizes.len(),
-                };
-                self.levels.get(&(class, shape.depth)).copied()
-            })
+    /// The level a heading of this shape takes, or none when no heading of the document has it.
+    pub(crate) fn level_of(&self, shape: Shape) -> Option<usize> {
+        let class = match shape.style {
+            Style::Larger(size) => class_of(&self.sizes, size),
+            Style::Bold => self.sizes.len(),
+        };
+        self.levels.get(&(class, shape.depth)).copied()
+    }
+
+    /// The heading level of each block of `analysis`, or none for a block that is not a
+    /// heading.
+    pub(crate) fn levels(&self, analysis: &Analysis<'_>) -> Vec<Option<usize>> {
+        work::add(analysis.blocks.len());
+        analysis
+            .shapes
+            .iter()
+            .map(|shape| self.level_of((*shape)?))
             .collect()
     }
 }
@@ -491,24 +564,32 @@ fn is_section_number(text: &str) -> bool {
     text.chars().count() <= MAX_NUMBER_CHARS && (arabic || roman)
 }
 
-fn join_section_numbers(blocks: &mut Vec<Block>, body: f64) {
+fn joined(blocks: &[Block], body: f64) -> Cow<'_, [Block]> {
     work::add(blocks.len());
-    let old = std::mem::take(blocks);
-    let mut rest = old.into_iter().peekable();
-    while let Some(block) = rest.next() {
-        let joined = rest
-            .peek()
-            .and_then(|next| joined_pair(&block, next))
+    let mut result: Option<Vec<Block>> = None;
+    let mut at = 0;
+    while at < blocks.len() {
+        let pair = blocks
+            .get(at + 1)
+            .and_then(|next| joined_pair(&blocks[at], next))
             .map(Block::Text)
             .filter(|joined| shape_at(std::slice::from_ref(joined), &[false], 0, body).is_some());
-        match joined {
+        match pair {
             Some(joined) => {
-                rest.next();
-                blocks.push(joined);
+                result
+                    .get_or_insert_with(|| blocks[..at].to_vec())
+                    .push(joined);
+                at += 2;
             }
-            None => blocks.push(block),
+            None => {
+                if let Some(result) = result.as_mut() {
+                    result.push(blocks[at].clone());
+                }
+                at += 1;
+            }
         }
     }
+    result.map_or(Cow::Borrowed(blocks), Cow::Owned)
 }
 
 fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {

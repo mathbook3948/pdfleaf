@@ -5,6 +5,7 @@ use std::cell::Cell;
 thread_local! {
     static COUNTED: Cell<u64> = const { Cell::new(0) };
     static HELD_PEAK: Cell<usize> = const { Cell::new(0) };
+    static LAID_OUT: Cell<u64> = const { Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -33,6 +34,25 @@ pub(crate) fn add_product(first: usize, second: usize) {
 #[cfg(not(test))]
 #[inline(always)]
 pub(crate) fn add_product(_first: usize, _second: usize) {}
+
+/// Notes that a page was laid out.
+#[cfg(test)]
+pub(crate) fn laid_out() {
+    LAID_OUT.with(|laid| laid.set(laid.get() + 1));
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn laid_out() {}
+
+/// Runs `run` and returns its value with how many pages were laid out on the calling thread
+/// while it ran.
+#[cfg(test)]
+pub(crate) fn measure_layouts<T>(run: impl FnOnce() -> T) -> (T, u64) {
+    let before = LAID_OUT.with(Cell::get);
+    let value = run();
+    (value, LAID_OUT.with(Cell::get) - before)
+}
 
 /// Notes how many bytes a read holds at this moment.
 #[cfg(test)]
