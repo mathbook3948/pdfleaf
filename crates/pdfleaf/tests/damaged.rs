@@ -555,6 +555,13 @@ fn very_long_and_very_deep_lists_are_survived() {
 }
 
 #[test]
+fn very_many_footnote_marks_are_survived() {
+    survives(hostile::many_footnote_marks(20_000));
+    survives(hostile::many_separate_footnotes(20_000));
+    survives(hostile::many_footnotes_with_one_mark(20_000));
+}
+
+#[test]
 fn many_fonts_and_many_keys_are_survived() {
     survives(hostile::many_fonts_on_one_line(5000));
     recovers(hostile::huge_dictionary(100_000));

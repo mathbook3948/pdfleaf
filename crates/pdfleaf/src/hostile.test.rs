@@ -537,3 +537,38 @@ pub fn sawtooth_list(items: usize) -> Vec<u8> {
         )
     })
 }
+
+fn footnote_page(count: usize, spacing: usize, mark_of: impl Fn(usize) -> usize) -> Vec<u8> {
+    let half = 16usize.max(spacing) * count + 60;
+    let mut content = String::new();
+    for row in 0..count {
+        let y = 2 * half - 30 - 16 * row;
+        let mark = mark_of(row);
+        content.push_str(&format!(
+            "BT 1 0 0 1 72 {y} Tm /F1 12 Tf (A claim number {row}) Tj /F1 7 Tf 5 Ts ({mark}) Tj 0 Ts /F1 12 Tf ( and more words after it) Tj ET\n"
+        ));
+    }
+    for row in 0..count {
+        let y = 20 + spacing * (count - row);
+        content.push_str(&format!(
+            "BT 1 0 0 1 72 {y} Tm /F1 7 Tf ({} note text of the footnote) Tj ET\n",
+            mark_of(row)
+        ));
+    }
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", 2 * half).into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+pub fn many_footnote_marks(count: usize) -> Vec<u8> {
+    footnote_page(count, 9, |row| row % 900 + 1)
+}
+
+pub fn many_separate_footnotes(count: usize) -> Vec<u8> {
+    footnote_page(count, 40, |row| row % 900 + 1)
+}
+
+pub fn many_footnotes_with_one_mark(count: usize) -> Vec<u8> {
+    footnote_page(count, 40, |_| 1)
+}

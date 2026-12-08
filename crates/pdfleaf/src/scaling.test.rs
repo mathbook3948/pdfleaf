@@ -215,6 +215,28 @@ fn lists_that_deepen_and_close_cost_in_step_with_their_items() {
 }
 
 #[test]
+fn many_footnote_marks_cost_in_step_with_their_number() {
+    assert_scales("footnote marks", 200, hostile::many_footnote_marks);
+    assert_scales("separate footnotes", 200, hostile::many_separate_footnotes);
+    assert_scales(
+        "one repeated mark",
+        200,
+        hostile::many_footnotes_with_one_mark,
+    );
+}
+
+#[test]
+fn the_footnote_files_are_read_as_footnotes() {
+    for (name, file) in [
+        ("marks", hostile::many_footnote_marks(30)),
+        ("separate", hostile::many_separate_footnotes(30)),
+    ] {
+        let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
+        assert_eq!(markdown.matches("]: ").count(), 30, "{name}: {markdown}");
+    }
+}
+
+#[test]
 fn a_dictionary_with_many_keys_costs_in_step_with_its_keys() {
     assert_scales("dictionary keys", 200, hostile::huge_dictionary);
 }

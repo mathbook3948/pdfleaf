@@ -1,5 +1,7 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::VecDeque;
 
 use crate::layout::Block;
 use crate::layout::Inline;
@@ -9,14 +11,16 @@ use crate::layout::Script;
 use crate::layout::TextBlock;
 use crate::layout::join_inline;
 use crate::markdown::body_size;
+use crate::work;
 
 const MAX_MARK_DIGITS: usize = 3;
 const SYMBOLS: [char; 4] = ['*', '\u{2020}', '\u{2021}', '\u{00A7}'];
 const LOWER_PART: f64 = 0.5;
 const SMALLER_THAN_BODY: f64 = 0.93;
 const MAX_GAP: f64 = 1.0;
+const MAX_CANDIDATES_TRIED: usize = 256;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Mark {
     Number(String),
     Symbol(char),
@@ -87,6 +91,7 @@ pub(crate) fn resolve<'a>(blocks: &'a [Block], page: Rect, first_label: usize) -
             kept.push(block.clone());
         }
     }
+    work::add(blocks.len() + notes.len());
     let mut definitions = Vec::with_capacity(notes.len());
     for (offset, note) in notes.into_iter().enumerate() {
         let label = first_label + offset;
@@ -118,6 +123,7 @@ pub(crate) fn body_blocks(blocks: &[Block], page: Rect) -> HashSet<usize> {
 }
 
 fn find(blocks: &[Block], page: Rect) -> Vec<Note> {
+    work::add(blocks.len());
     let body = body_size(blocks);
     if body <= 0.0 {
         return Vec::new();
@@ -138,7 +144,17 @@ fn find(blocks: &[Block], page: Rect) -> Vec<Note> {
         return Vec::new();
     }
     let cites = cites(blocks, &starts);
-    let mut taken = vec![false; cites.len()];
+    let mut waiting = waiting(&cites);
+    let mut below: Vec<(f64, usize)> = blocks
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !starts.contains(index))
+        .filter_map(|(index, block)| Some((index, block.as_text()?)))
+        .filter(|(_, block)| small(block))
+        .map(|(index, block)| (block.rect.y1, index))
+        .collect();
+    below.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+    work::add(below.len());
     let mut used: HashSet<usize> = HashSet::new();
     let mut notes: Vec<(usize, Note)> = Vec::new();
     let mut ordered: Vec<usize> = starts.iter().copied().collect();
@@ -147,14 +163,14 @@ fn find(blocks: &[Block], page: Rect) -> Vec<Note> {
         let Some(block) = blocks[index].as_text() else {
             continue;
         };
-        let mut segments = segments(block, &cites, &mut taken);
+        let mut segments = segments(block, &mut waiting);
         let Some(last) = segments.last_mut() else {
             continue;
         };
         used.insert(index);
         last.blocks.push(index);
         let mut tail = index;
-        while let Some(next) = continuation(blocks, tail, &starts, &used, &small) {
+        while let Some(next) = continuation(blocks, tail, &below, &used) {
             used.insert(next);
             if let Some(text) = blocks[next].as_text() {
                 last.lines.extend(text.lines.iter().cloned());
@@ -183,19 +199,25 @@ struct Segment {
     lines: Vec<Line>,
 }
 
-fn segments(block: &TextBlock, cites: &[Cite], taken: &mut [bool]) -> Vec<Segment> {
+fn waiting(cites: &[Cite]) -> HashMap<Mark, VecDeque<usize>> {
+    let mut waiting: HashMap<Mark, VecDeque<usize>> = HashMap::new();
+    for (at, cite) in cites.iter().enumerate() {
+        waiting.entry(cite.mark.clone()).or_default().push_back(at);
+    }
+    work::add(cites.len());
+    waiting
+}
+
+fn segments(block: &TextBlock, waiting: &mut HashMap<Mark, VecDeque<usize>>) -> Vec<Segment> {
     let mut segments: Vec<Segment> = Vec::new();
     for line in &block.lines {
+        work::add(1);
         let starting = mark_of(line).and_then(|(mark, end)| {
-            let found = cites
-                .iter()
-                .enumerate()
-                .position(|(at, cite)| !taken[at] && cite.mark == mark)?;
+            let found = waiting.get_mut(&mark)?.pop_front()?;
             Some((found, end))
         });
         match (starting, segments.last_mut()) {
             (Some((found, end)), _) => {
-                taken[found] = true;
                 segments.push(Segment {
                     cite: found,
                     blocks: Vec::new(),
@@ -227,26 +249,32 @@ fn rest_of(line: &Line, end: usize) -> Line {
 fn continuation(
     blocks: &[Block],
     tail: usize,
-    starts: &HashSet<usize>,
+    below: &[(f64, usize)],
     used: &HashSet<usize>,
-    small: &dyn Fn(&TextBlock) -> bool,
 ) -> Option<usize> {
     let above = blocks[tail].as_text()?;
     let size = above.lines.last()?.size.max(1.0);
-    blocks
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| !starts.contains(index) && !used.contains(index))
-        .filter_map(|(index, block)| Some((index, block.as_text()?)))
-        .filter(|(_, block)| {
-            let gap = above.rect.y0 - block.rect.y1;
-            small(block)
-                && gap >= 0.0
-                && gap <= MAX_GAP * size
-                && above.rect.horizontal_overlap(&block.rect) > 0.0
-        })
-        .min_by(|a, b| (above.rect.y0 - a.1.rect.y1).total_cmp(&(above.rect.y0 - b.1.rect.y1)))
-        .map(|(index, _)| index)
+    let end = below.partition_point(|(y1, _)| *y1 <= above.rect.y0);
+    let mut tried = 0;
+    for (y1, index) in below[..end].iter().rev() {
+        tried += 1;
+        if tried > MAX_CANDIDATES_TRIED {
+            break;
+        }
+        let gap = above.rect.y0 - y1;
+        if gap > MAX_GAP * size {
+            break;
+        }
+        let Some(block) = blocks[*index].as_text() else {
+            continue;
+        };
+        if gap >= 0.0 && !used.contains(index) && above.rect.horizontal_overlap(&block.rect) > 0.0 {
+            work::add(tried);
+            return Some(*index);
+        }
+    }
+    work::add(tried);
+    None
 }
 
 fn mark_of(line: &Line) -> Option<(Mark, usize)> {
@@ -284,6 +312,7 @@ fn cites(blocks: &[Block], skipped: &HashSet<usize>) -> Vec<Cite> {
             continue;
         };
         for (line_at, line) in block.lines.iter().enumerate() {
+            work::add(line.runs.len());
             for (run_at, run) in line.runs.iter().enumerate() {
                 let after_text = line.text[..run.range.start]
                     .chars()
