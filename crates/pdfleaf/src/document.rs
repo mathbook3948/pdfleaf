@@ -20,6 +20,7 @@ use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::interpreter::PageGeometry;
 use crate::text::interpreter::extract_page;
+use crate::text::links;
 
 const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
@@ -319,7 +320,10 @@ impl Document {
         let reader = self.store.page_reader();
         let contents = contents(&reader, node.dict.get("Contents"))?;
         let content = extract_page(&reader, &contents, &resources, &geometry)?;
-        let blocks = layout::lay_out(content.chars, &content.rulings);
+        let mut chars = content.chars;
+        let areas = links::read(&reader, node.dict.get("Annots"), &geometry);
+        links::assign(&mut chars, &areas);
+        let blocks = layout::lay_out(chars, &content.rulings);
         let displayed = furniture::displayed_box(crop_box, rotate);
         Ok(Page::new(blocks, displayed))
     }

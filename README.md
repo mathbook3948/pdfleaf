@@ -17,7 +17,7 @@ println!("{}", document.markdown(..)?);
 # Ok::<(), pdfleaf::Error>(())
 ```
 
-Markdown carries the headings, lists, and tables of each page, and its blocks come out in the order a person reads them. `Document::markdown` joins a range of pages, each after a `<!-- page N -->` marker, and leaves out page numbers and running headers and footers.
+Markdown carries the headings, lists, tables, bold and italic text, and web links of each page, and its blocks come out in the order a person reads them. `Document::markdown` joins a range of pages, each after a `<!-- page N -->` marker, and leaves out page numbers and running headers and footers.
 
 A damaged file yields what can be read, or an error. Reading never panics, and every allocation a file's own numbers decide is bounded.
 

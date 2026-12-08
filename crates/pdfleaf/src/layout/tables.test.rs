@@ -14,6 +14,7 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
         size: 10.0,
         direction: crate::text::Direction::Rightward,
         font: Arc::new(FontStyle::default()),
+        link: None,
     }
 }
 
@@ -51,7 +52,11 @@ fn word(text: &str, x: f64, y: f64) -> Vec<TextChar> {
 }
 
 fn texts(table: &Table) -> Vec<Vec<String>> {
-    table.rows()
+    table
+        .rows()
+        .into_iter()
+        .map(|row| row.into_iter().map(|cell| cell.text).collect())
+        .collect()
 }
 
 fn two_by_three_chars() -> Vec<TextChar> {
@@ -159,7 +164,7 @@ fn a_ruling_covering_at_least_half_an_edge_keeps_the_cells_apart() {
     let (tables, _) = detect(&rulings, chars);
     assert_eq!(tables[0].cells.len(), 4);
     assert_eq!(
-        tables[0].rows(),
+        texts(&tables[0]),
         vec![vec!["Left", "Right"], vec!["Low", "High"]]
     );
 }
@@ -236,7 +241,7 @@ fn a_glyph_belongs_to_the_cell_holding_its_center() {
     chars.extend(word("Four", 110.0, 110.0));
     let (tables, _) = detect(&rulings, chars);
     assert_eq!(
-        tables[0].rows(),
+        texts(&tables[0]),
         vec![vec!["One", "Two"], vec!["Three", "X Four"]]
     );
 }
@@ -265,7 +270,7 @@ fn a_cell_joins_its_lines_with_a_space_and_drops_a_hyphen_between_them() {
     chars.extend(word("y", 110.0, 110.0));
     let (tables, _) = detect(&rulings, chars);
     assert_eq!(
-        tables[0].rows(),
+        texts(&tables[0]),
         vec![vec!["first second", "international"], vec!["x", "y"]]
     );
 }

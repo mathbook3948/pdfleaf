@@ -13,6 +13,7 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
         size: 10.0,
         direction,
         font: Arc::new(crate::text::FontStyle::default()),
+        link: None,
     }
 }
 

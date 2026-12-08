@@ -92,6 +92,11 @@ impl Matrix {
     }
 }
 
+/// Where the point (`x`, `y`) of default user space lands on the page as it is displayed.
+pub(crate) fn displayed_point(geometry: &PageGeometry, x: f64, y: f64) -> (f64, f64) {
+    page_matrix(geometry).apply(x, y)
+}
+
 fn page_matrix(geometry: &PageGeometry) -> Matrix {
     let [x0, y0, x1, y1] = geometry.crop_box;
     let (left, right) = (x0.min(x1), x0.max(x1));
@@ -475,6 +480,7 @@ impl<'a> Interpreter<'a> {
                         size: (size * matrix.c.hypot(matrix.d)).abs(),
                         direction,
                         font: Arc::clone(&style),
+                        link: None,
                     });
                 }
             }

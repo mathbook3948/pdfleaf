@@ -22,6 +22,7 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         size,
         direction: Direction::Rightward,
         font: font(false),
+        link: None,
     }
 }
 
@@ -222,4 +223,111 @@ fn an_explicit_space_glyph_ends_the_first_word() {
 fn a_line_of_unspaced_script_measures_its_first_character() {
     let lines = build(glyphs(&[("\u{65e5}\u{672c}\u{8a9e}", 10.0)], 0.0));
     assert!((lines[0].first_word - 10.0).abs() < 1e-9);
+}
+
+fn styled_glyph(text: &str, x: f64, bold: bool, italic: bool, link: Option<&str>) -> TextChar {
+    let mut char = glyph(text, x, 100.0, 10.0);
+    char.font = Arc::new(FontStyle {
+        bold,
+        italic,
+        ..FontStyle::default()
+    });
+    char.link = link.map(Arc::from);
+    char
+}
+
+fn run_summary(line: &Line) -> Vec<(&str, bool, bool, Option<&str>)> {
+    line.runs
+        .iter()
+        .map(|run| {
+            (
+                &line.text[run.range.clone()],
+                run.style.bold,
+                run.style.italic,
+                run.style.link.as_deref(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_line_has_one_run_per_style_covering_its_text() {
+    let chars = vec![
+        styled_glyph("a", 0.0, false, false, None),
+        styled_glyph("b", 5.0, true, false, None),
+        styled_glyph("c", 10.0, true, true, None),
+        styled_glyph("d", 15.0, false, false, Some("https://x.test/")),
+    ];
+    let lines = build(chars);
+    assert_eq!(
+        run_summary(&lines[0]),
+        vec![
+            ("a", false, false, None),
+            ("b", true, false, None),
+            ("c", true, true, None),
+            ("d", false, false, Some("https://x.test/")),
+        ]
+    );
+}
+
+#[test]
+fn an_inserted_space_belongs_to_the_run_before_it() {
+    let chars = vec![
+        styled_glyph("a", 0.0, true, false, None),
+        styled_glyph("b", 8.0, false, false, None),
+    ];
+    let lines = build(chars);
+    assert_eq!(
+        run_summary(&lines[0]),
+        vec![("a ", true, false, None), ("b", false, false, None)]
+    );
+}
+
+#[test]
+fn a_space_glyph_in_the_same_style_stays_in_the_run() {
+    let chars = vec![
+        styled_glyph("a", 0.0, false, true, None),
+        styled_glyph(" ", 5.0, false, true, None),
+        styled_glyph("b", 10.0, false, true, None),
+    ];
+    let lines = build(chars);
+    assert_eq!(run_summary(&lines[0]), vec![("a b", false, true, None)]);
+}
+
+#[test]
+fn runs_follow_the_text_after_white_space_is_trimmed() {
+    let chars = vec![
+        styled_glyph(" ", 0.0, true, false, None),
+        styled_glyph("a", 5.0, false, false, None),
+        styled_glyph(" ", 10.0, true, false, None),
+    ];
+    let lines = build(chars);
+    assert_eq!(lines[0].text, "a");
+    assert_eq!(run_summary(&lines[0]), vec![("a", false, false, None)]);
+}
+
+#[test]
+fn joined_lines_keep_styles_and_drop_a_hyphen_with_its_run() {
+    let first = build(vec![
+        styled_glyph("a", 0.0, true, false, None),
+        styled_glyph("-", 5.0, true, false, None),
+    ]);
+    let second = build(vec![
+        styled_glyph("b", 0.0, true, false, None),
+        styled_glyph("c", 5.0, false, false, None),
+    ]);
+    let joined = join_inline(first.iter().chain(second.iter()));
+    assert_eq!(joined.text, "abc");
+    assert_eq!(joined.runs.len(), 2);
+    assert_eq!(joined.runs[0].range, 0..2);
+    assert!(joined.runs[0].style.bold);
+}
+
+#[test]
+fn a_space_between_joined_lines_takes_the_style_of_the_line_before() {
+    let first = build(vec![styled_glyph("a", 0.0, false, true, None)]);
+    let second = build(vec![styled_glyph("b", 0.0, false, true, None)]);
+    let joined = join_inline(first.iter().chain(second.iter()));
+    assert_eq!(joined.text, "a b");
+    assert_eq!(joined.runs.len(), 1);
 }

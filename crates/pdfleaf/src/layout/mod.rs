@@ -4,14 +4,20 @@ use crate::text::TextChar;
 
 mod aligned;
 mod blocks;
+mod inline;
 mod lines;
 mod order;
 mod tables;
 
 pub(crate) use blocks::Block;
 pub(crate) use blocks::TextBlock;
+pub(crate) use inline::Inline;
+pub(crate) use inline::Run;
+pub(crate) use inline::Style;
+#[cfg(test)]
+pub(crate) use inline::plain_runs;
 pub(crate) use lines::Line;
-pub(crate) use lines::join_lines;
+pub(crate) use lines::join_inline;
 #[cfg(test)]
 pub(crate) use tables::Cell;
 pub(crate) use tables::Table;

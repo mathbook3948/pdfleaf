@@ -1,8 +1,12 @@
+use std::ops::Range;
+
 use crate::layout::Block;
+use crate::layout::Inline;
 use crate::layout::Line;
+use crate::layout::Run;
 use crate::layout::Table;
 use crate::layout::TextBlock;
-use crate::layout::join_lines;
+use crate::layout::join_inline;
 
 /// How much larger than the body size a block must be to read as a heading.
 pub(crate) const HEADING_RATIO: f64 = 1.1;
@@ -16,10 +20,10 @@ const BULLETS: [char; 9] = [
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Markup {
-    Heading(usize, String),
-    Paragraph(String),
-    Bullet(String, String),
-    Table(Vec<Vec<String>>),
+    Heading(usize, Inline),
+    Paragraph(Inline),
+    Bullet(String, Inline),
+    Table(Vec<Vec<Inline>>),
 }
 
 /// Renders blocks, already in reading order, as Markdown.
@@ -44,13 +48,15 @@ pub(crate) fn render(blocks: &[Block]) -> String {
             Markup::Heading(level, text) => {
                 out.push_str(&"#".repeat(*level));
                 out.push(' ');
-                out.push_str(&escape_inline(text));
+                out.push_str(&render_inline(text, false));
             }
-            Markup::Paragraph(text) => out.push_str(&escape_line_start(&escape_inline(text))),
+            Markup::Paragraph(text) => {
+                out.push_str(&escape_line_start(&render_inline(text, true)));
+            }
             Markup::Bullet(marker, text) => {
                 out.push_str(marker);
                 out.push(' ');
-                out.push_str(&escape_inline(text));
+                out.push_str(&render_inline(text, true));
             }
             Markup::Table(rows) => out.push_str(&render_table(rows)),
         }
@@ -80,7 +86,7 @@ pub(crate) fn body_size(blocks: &[Block]) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn render_table(rows: &[Vec<String>]) -> String {
+fn render_table(rows: &[Vec<Inline>]) -> String {
     let columns = rows.first().map_or(0, Vec::len);
     let row = |cells: &mut dyn Iterator<Item = String>| {
         let cells: Vec<String> = cells
@@ -96,8 +102,8 @@ fn render_table(rows: &[Vec<String>]) -> String {
     };
     let mut lines: Vec<String> = Vec::with_capacity(rows.len() + 1);
     for (index, cells) in rows.iter().enumerate() {
-        let escaped = cells.iter().map(|cell| escape_cell(cell));
-        lines.push(row(&mut escaped.into_iter()));
+        let rendered = cells.iter().map(escape_cell);
+        lines.push(row(&mut rendered.into_iter()));
         if index == 0 {
             lines.push(row(&mut (0..columns).map(|_| "---".to_string())));
         }
@@ -105,8 +111,8 @@ fn render_table(rows: &[Vec<String>]) -> String {
     lines.join("\n")
 }
 
-fn escape_cell(text: &str) -> String {
-    escape_inline(text).replace('|', "\\|")
+fn escape_cell(cell: &Inline) -> String {
+    render_inline(cell, false).replace('|', "\\|")
 }
 
 fn block_markup(block: &Block, levels: &HeadingLevels) -> Vec<Markup> {
@@ -122,7 +128,7 @@ fn table_markup(table: &Table) -> Vec<Markup> {
 
 fn text_markup(block: &TextBlock, levels: &HeadingLevels) -> Vec<Markup> {
     if let Some(level) = levels.level_of(block) {
-        return vec![Markup::Heading(level, join_lines(&block.lines))];
+        return vec![Markup::Heading(level, join_inline(&block.lines))];
     }
     let mut items = Vec::new();
     let mut pending: Vec<&Line> = Vec::new();
@@ -142,14 +148,18 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, marker: Option<Strin
     if pending.is_empty() {
         return;
     }
-    let text = join_lines(pending.iter().copied());
+    let text = join_inline(pending.iter().copied());
     pending.clear();
     match marker {
         Some(marker) => {
-            let rest = list_marker(&text).map(|(_, rest)| rest).unwrap_or_default();
-            items.push(Markup::Bullet(marker, rest));
+            let start = list_marker(&text.text)
+                .map_or(text.text.len(), |(_, rest)| text.text.len() - rest.len());
+            items.push(Markup::Bullet(
+                marker,
+                without_uniform_emphasis(&text.slice_from(start)),
+            ));
         }
-        None => items.push(Markup::Paragraph(text)),
+        None => items.push(Markup::Paragraph(without_uniform_emphasis(&text))),
     }
 }
 
@@ -265,6 +275,148 @@ fn starts_like_a_numbered_item(text: &str) -> bool {
         return false;
     };
     !number.is_empty() && number.chars().all(|char| char.is_ascii_digit())
+}
+
+fn without_uniform_emphasis(inline: &Inline) -> Inline {
+    let words: Vec<&Run> = inline
+        .runs
+        .iter()
+        .filter(|run| !inline.text[run.range.clone()].trim().is_empty())
+        .collect();
+    let all_bold = !words.is_empty() && words.iter().all(|run| run.style.bold);
+    let all_italic = !words.is_empty() && words.iter().all(|run| run.style.italic);
+    let runs: Vec<Run> = inline
+        .runs
+        .iter()
+        .map(|run| {
+            let mut run = run.clone();
+            run.style.bold &= !all_bold;
+            run.style.italic &= !all_italic;
+            run
+        })
+        .collect();
+    let mut plain = Inline::default();
+    plain.append(&inline.text, &runs);
+    plain
+}
+
+fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
+    let mut runs: Vec<Run> = inline.runs.clone();
+    for run in &mut runs {
+        if !emphasis {
+            run.style.bold = false;
+            run.style.italic = false;
+        }
+    }
+    for index in 1..runs.len().saturating_sub(1) {
+        if !inline.text[runs[index].range.clone()].trim().is_empty() {
+            continue;
+        }
+        let (before, after) = (runs[index - 1].style.clone(), runs[index + 1].style.clone());
+        let style = &mut runs[index].style;
+        if before.bold == after.bold {
+            style.bold = before.bold;
+        }
+        if before.italic == after.italic {
+            style.italic = before.italic;
+        }
+        if before.link == after.link {
+            style.link = before.link;
+        }
+    }
+    runs
+}
+
+fn render_inline(inline: &Inline, emphasis: bool) -> String {
+    let mut merged = Inline::default();
+    merged.append(&inline.text, &settled(inline, emphasis));
+    let mut out = String::with_capacity(merged.text.len());
+    let mut start = 0;
+    while start < merged.runs.len() {
+        let link = &merged.runs[start].style.link;
+        let end = merged.runs[start..]
+            .iter()
+            .position(|run| run.style.link != *link)
+            .map_or(merged.runs.len(), |length| start + length);
+        out.push_str(&render_group(&merged.text, &merged.runs[start..end]));
+        start = end;
+    }
+    out
+}
+
+fn render_group(text: &str, runs: &[Run]) -> String {
+    let (Some(first), Some(last)) = (runs.first(), runs.last()) else {
+        return String::new();
+    };
+    let Some(link) = &first.style.link else {
+        return runs
+            .iter()
+            .map(|run| render_piece(text, run, &run.range))
+            .collect();
+    };
+    let whole = &text[first.range.start..last.range.end];
+    let lead = whole.len() - whole.trim_start().len();
+    let core = whole.trim();
+    if core.is_empty() {
+        return whole.to_string();
+    }
+    let core_start = first.range.start + lead;
+    let core_end = core_start + core.len();
+    let inner: String = runs
+        .iter()
+        .filter_map(|run| {
+            let range = run.range.start.max(core_start)..run.range.end.min(core_end);
+            (range.start < range.end).then(|| render_piece(text, run, &range))
+        })
+        .collect();
+    format!(
+        "{}[{inner}]({}){}",
+        &whole[..lead],
+        destination(link),
+        &whole[lead + core.len()..]
+    )
+}
+
+fn render_piece(text: &str, run: &Run, range: &Range<usize>) -> String {
+    let piece = &text[range.clone()];
+    let core = piece.trim();
+    let marks = match (run.style.bold, run.style.italic) {
+        (true, true) => "***",
+        (true, false) => "**",
+        (false, true) => "*",
+        (false, false) => "",
+    };
+    if marks.is_empty() || !core.chars().any(char::is_alphanumeric) {
+        return escape_inline(piece);
+    }
+    let lead = piece.len() - piece.trim_start().len();
+    format!(
+        "{}{marks}{}{marks}{}",
+        &piece[..lead],
+        escape_inline(core),
+        &piece[lead + core.len()..]
+    )
+}
+
+fn destination(url: &str) -> String {
+    let mut cleaned = String::with_capacity(url.len());
+    for char in url.chars() {
+        let unsafe_char = matches!(char, '<' | '>' | '\\')
+            || (char.is_control() || char.is_whitespace()) && char != ' ';
+        if unsafe_char {
+            let mut buffer = [0; 4];
+            for byte in char.encode_utf8(&mut buffer).bytes() {
+                cleaned.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            cleaned.push(char);
+        }
+    }
+    if cleaned.contains([' ', '(', ')']) {
+        format!("<{cleaned}>")
+    } else {
+        cleaned
+    }
 }
 
 fn escape_inline(text: &str) -> String {

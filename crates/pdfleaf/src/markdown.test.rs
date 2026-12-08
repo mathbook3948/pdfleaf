@@ -1,8 +1,10 @@
 use super::*;
 use crate::layout::Cell;
 use crate::layout::Rect;
+use crate::layout::Style;
 use crate::layout::Table;
 use crate::layout::TextBlock;
+use crate::layout::plain_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -12,6 +14,7 @@ const BODY: &str =
 fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
         text: text.to_string(),
+        runs: plain_runs(text),
         rect: Rect {
             x0: 0.0,
             y0: 0.0,
@@ -26,6 +29,48 @@ fn styled(text: &str, size: f64, bold: bool) -> Line {
             ..FontStyle::default()
         }),
     }
+}
+
+type Part = (&'static str, bool, bool, Option<&'static str>);
+
+fn plain(text: &'static str) -> Part {
+    (text, false, false, None)
+}
+
+fn bold(text: &'static str) -> Part {
+    (text, true, false, None)
+}
+
+fn italic(text: &'static str) -> Part {
+    (text, false, true, None)
+}
+
+fn linked(text: &'static str, url: &'static str) -> Part {
+    (text, false, false, Some(url))
+}
+
+fn rich(parts: &[Part]) -> Line {
+    let mut inline = Inline::default();
+    for (text, bold, italic, link) in parts {
+        inline.push(
+            text,
+            &Style {
+                bold: *bold,
+                italic: *italic,
+                link: link.map(Arc::from),
+            },
+        );
+    }
+    Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    }
+}
+
+fn rich_page(lines: &[&[Part]]) -> String {
+    page(vec![block_of(
+        lines.iter().map(|parts| rich(parts)).collect(),
+    )])
 }
 
 fn block_of(lines: Vec<Line>) -> Block {
@@ -430,4 +475,215 @@ fn a_title_over_a_table_is_a_heading_since_table_text_is_body_text() {
         text_block("3", 10.0),
     ]);
     assert!(rendered.starts_with("# Quarterly Results\n"), "{rendered}");
+}
+
+#[test]
+fn bold_italic_and_both_are_marked_inside_a_paragraph() {
+    let rendered = rich_page(&[&[
+        plain("a "),
+        bold("b"),
+        plain(" c "),
+        italic("d"),
+        plain(" e "),
+        ("f", true, true, None),
+        plain(" g"),
+    ]]);
+    assert_eq!(rendered, "a **b** c *d* e ***f*** g\n");
+}
+
+#[test]
+fn spaces_at_the_edge_of_emphasis_move_outside_the_markers() {
+    let rendered = rich_page(&[&[
+        plain("a"),
+        bold(" b "),
+        plain("c"),
+        italic(" d "),
+        plain("e"),
+    ]]);
+    assert_eq!(rendered, "a **b** c *d* e\n");
+}
+
+#[test]
+fn emphasis_of_only_white_space_or_punctuation_is_dropped() {
+    let rendered = rich_page(&[&[
+        plain("a"),
+        bold(" "),
+        plain("b"),
+        italic(" - "),
+        plain("c"),
+        bold("..."),
+    ]]);
+    assert_eq!(rendered, "a b - c...\n");
+}
+
+#[test]
+fn a_space_in_another_font_between_two_bold_words_does_not_split_them() {
+    let rendered = rich_page(&[&[
+        plain("x "),
+        bold("one"),
+        plain(" "),
+        bold("two"),
+        plain(" y"),
+    ]]);
+    assert_eq!(rendered, "x **one two** y\n");
+}
+
+#[test]
+fn a_paragraph_that_is_all_bold_or_all_italic_renders_plain() {
+    assert_eq!(
+        rich_page(&[&[bold("all of it"), bold(" here")]]),
+        "all of it here\n"
+    );
+    assert_eq!(rich_page(&[&[italic("all of it")]]), "all of it\n");
+    let both = rich_page(&[&[("every word", true, true, None)]]);
+    assert_eq!(both, "every word\n");
+}
+
+#[test]
+fn a_paragraph_that_is_all_bold_but_for_a_link_keeps_the_link() {
+    let rendered = rich_page(&[&[bold("see "), ("here", true, false, Some("https://a.test/"))]]);
+    assert_eq!(rendered, "see [here](https://a.test/)\n");
+}
+
+#[test]
+fn bold_across_the_lines_of_a_paragraph_is_one_pair_of_markers() {
+    let rendered = rich_page(&[&[plain("a "), bold("b")], &[bold("c"), plain(" d")]]);
+    assert_eq!(rendered, "a **b c** d\n");
+}
+
+#[test]
+fn a_link_renders_as_text_and_address() {
+    let rendered = rich_page(&[&[
+        plain("go "),
+        linked("there", "https://a.test/x?y=1"),
+        plain(" now"),
+    ]]);
+    assert_eq!(rendered, "go [there](https://a.test/x?y=1) now\n");
+}
+
+#[test]
+fn a_link_across_two_lines_is_one_link() {
+    let rendered = rich_page(&[
+        &[plain("go "), linked("to the", "https://a.test/")],
+        &[linked("other place", "https://a.test/"), plain(" now")],
+    ]);
+    assert_eq!(rendered, "go [to the other place](https://a.test/) now\n");
+}
+
+#[test]
+fn white_space_at_the_edge_of_a_link_moves_outside_it() {
+    let rendered = rich_page(&[&[plain("a"), linked(" b ", "https://a.test/"), plain("c")]]);
+    assert_eq!(rendered, "a [b](https://a.test/) c\n");
+}
+
+#[test]
+fn emphasis_inside_a_link_stays_inside_its_text() {
+    let rendered = rich_page(&[&[
+        plain("x "),
+        linked("one ", "https://a.test/"),
+        ("two", true, false, Some("https://a.test/")),
+        plain(" y"),
+    ]]);
+    assert_eq!(rendered, "x [one **two**](https://a.test/) y\n");
+}
+
+#[test]
+fn an_address_with_spaces_or_parentheses_is_wrapped_in_angle_brackets() {
+    let spaced = rich_page(&[&[linked("a", "https://a.test/x y")]]);
+    assert_eq!(spaced, "[a](<https://a.test/x y>)\n");
+    let bracketed = rich_page(&[&[linked("b", "https://a.test/f_(g)")]]);
+    assert_eq!(bracketed, "[b](<https://a.test/f_(g)>)\n");
+}
+
+#[test]
+fn an_address_never_holds_an_angle_bracket_or_a_line_break() {
+    let rendered = rich_page(&[&[linked("a", "https://a.test/<x>\ny\\")]]);
+    assert_eq!(rendered, "[a](https://a.test/%3Cx%3E%0Ay%5C)\n");
+}
+
+#[test]
+fn text_is_escaped_inside_markers_and_link_text() {
+    let rendered = rich_page(&[&[
+        bold("a*b"),
+        plain(" "),
+        linked("[c]", "https://a.test/"),
+        plain(" d_e"),
+    ]]);
+    assert_eq!(rendered, "**a\\*b** [\\[c\\]](https://a.test/) d_e\n");
+}
+
+#[test]
+fn a_dropped_hyphen_leaves_no_stray_markers() {
+    let rendered = rich_page(&[&[plain("a "), bold("exam-")], &[bold("ple"), plain(" b")]]);
+    assert_eq!(rendered, "a **example** b\n");
+}
+
+#[test]
+fn a_hyphen_between_bold_and_plain_text_drops_cleanly() {
+    let rendered = rich_page(&[&[plain("a "), bold("exam-")], &[plain("ple b")]]);
+    assert_eq!(rendered, "a **exam**ple b\n");
+}
+
+#[test]
+fn a_list_item_renders_emphasis_and_links_after_its_marker() {
+    let marker = rich(&[
+        bold("\u{2022} "),
+        plain("Read "),
+        linked("this", "https://a.test/"),
+    ]);
+    let rendered = page(vec![block_of(vec![marker])]);
+    assert_eq!(rendered, "- Read [this](https://a.test/)\n");
+}
+
+#[test]
+fn a_list_item_that_is_all_bold_after_its_marker_renders_plain() {
+    let marker = rich(&[plain("1. "), bold("whole")]);
+    let rendered = page(vec![block_of(vec![marker])]);
+    assert_eq!(rendered, "1. whole\n");
+}
+
+#[test]
+fn a_heading_carries_links_but_no_emphasis() {
+    let title = {
+        let mut line = rich(&[bold("Big "), linked("link", "https://a.test/")]);
+        line.size = 24.0;
+        line
+    };
+    let rendered = render(&[block_of(vec![title]), body()]);
+    assert_eq!(
+        rendered,
+        format!("# Big [link](https://a.test/)\n\n{BODY}\n")
+    );
+}
+
+#[test]
+fn a_table_cell_carries_links_but_no_emphasis() {
+    let cell = |parts: &[Part]| Cell {
+        row: 0,
+        col: 0,
+        row_span: 1,
+        col_span: 1,
+        lines: vec![rich(parts)],
+    };
+    let mut first = cell(&[bold("Name")]);
+    first.col = 0;
+    let mut second = cell(&[plain("a|b "), linked("site", "https://a.test/|x")]);
+    second.col = 1;
+    let table = Table {
+        rect: Rect::default(),
+        rows: 1,
+        cols: 2,
+        cells: vec![first, second],
+    };
+    let rendered = render(&[Block::Table(table)]);
+    assert_eq!(
+        rendered,
+        "| Name | a\\|b [site](https://a.test/\\|x) |\n| --- | --- |\n"
+    );
+}
+
+#[test]
+fn text_without_styles_or_links_renders_as_it_always_did() {
+    let rendered = rich_page(&[&[plain("a * b [c] <d> `e` _f_")]]);
+    assert_eq!(rendered, "a \\* b \\[c\\] \\<d> \\`e\\` _f_\n");
 }
