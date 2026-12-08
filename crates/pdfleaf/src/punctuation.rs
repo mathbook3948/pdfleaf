@@ -1,10 +1,23 @@
 /// Whether CommonMark counts the character as Unicode punctuation, a character of the P or S general categories.
+///
+/// The tables below are generated from Unicode 15.1.0 `UnicodeData.txt` by
+/// `cargo run --package xtask -- unicode-tables <path or URL of UnicodeData.txt>`, so a new Unicode version
+/// is one run of that command.
 pub(crate) fn is_punctuation(char: char) -> bool {
     if char.is_ascii() {
         return char.is_ascii_punctuation();
     }
+    in_table(&RANGES, char)
+}
+
+/// Whether CommonMark counts the character as Unicode white space, a tab, a line feed, a form feed, a carriage return, or a character of the Zs category.
+pub(crate) fn is_space(char: char) -> bool {
+    in_table(&SPACE_RANGES, char)
+}
+
+fn in_table(table: &[(u32, u32)], char: char) -> bool {
     let code = u32::from(char);
-    RANGES
+    table
         .binary_search_by(|&(first, last)| {
             if code < first {
                 std::cmp::Ordering::Greater
@@ -17,14 +30,17 @@ pub(crate) fn is_punctuation(char: char) -> bool {
         .is_ok()
 }
 
-/// Whether CommonMark counts the character as Unicode white space, a tab, a line feed, a form feed, a carriage return, or a character of the Zs category.
-pub(crate) fn is_space(char: char) -> bool {
-    matches!(
-        char,
-        '\t' | '\n' | '\u{C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}'
-    )
-}
+const SPACE_RANGES: [(u32, u32); 9] = [
+    (0x9, 0xA),
+    (0xC, 0xD),
+    (0x20, 0x20),
+    (0xA0, 0xA0),
+    (0x1680, 0x1680),
+    (0x2000, 0x200A),
+    (0x202F, 0x202F),
+    (0x205F, 0x205F),
+    (0x3000, 0x3000),
+];
 
 const RANGES: [(u32, u32); 335] = [
     (0xA1, 0xA9),

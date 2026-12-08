@@ -6,6 +6,7 @@ mod docs;
 mod forbidden_chars;
 mod hooks;
 mod readme;
+mod unicode_tables;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -27,9 +28,10 @@ fn main() -> ExitCode {
         "readme" => readme::check(&workspace_root),
         "corpus" => corpus::run(&workspace_root, rest),
         "corpus-fetch" => corpus::fetch(&workspace_root, rest),
+        "unicode-tables" => unicode_tables::run(&workspace_root, rest),
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch|unicode-tables>"
             );
             return ExitCode::from(2);
         }

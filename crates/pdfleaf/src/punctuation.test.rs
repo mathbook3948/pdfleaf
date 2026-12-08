@@ -22,9 +22,11 @@ fn unicode_punctuation_and_symbols_count() {
 
 #[test]
 fn the_ranges_are_sorted_and_apart() {
-    for pair in RANGES.windows(2) {
-        assert!(pair[0].0 <= pair[0].1);
-        assert!(pair[0].1 + 1 < pair[1].0);
+    for table in [&RANGES[..], &SPACE_RANGES[..]] {
+        for pair in table.windows(2) {
+            assert!(pair[0].0 <= pair[0].1);
+            assert!(pair[0].1 + 1 < pair[1].0);
+        }
     }
 }
 
