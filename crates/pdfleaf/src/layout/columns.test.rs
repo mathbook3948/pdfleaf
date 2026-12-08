@@ -1,0 +1,301 @@
+use super::*;
+use crate::layout::Block;
+use crate::layout::lay_out;
+use std::sync::Arc;
+
+fn cell(text: &str, x: f64, top: f64) -> TextChar {
+    TextChar {
+        text: text.to_string(),
+        x0: x,
+        y0: top - 9.6,
+        x1: x + 10.0,
+        y1: top,
+        origin_x: x,
+        origin_y: top - 8.0,
+        size: 10.0,
+        direction: Direction::Rightward,
+        vertical: false,
+        font: Arc::new(crate::text::FontStyle::default()),
+        link: None,
+    }
+}
+
+fn mark_of(text: &str, x: f64, top: f64) -> TextChar {
+    TextChar {
+        x0: x,
+        x1: x + 10.0,
+        y0: top - 10.0,
+        origin_x: x + 5.0,
+        origin_y: top,
+        direction: Direction::Downward,
+        vertical: true,
+        ..cell(text, x, top)
+    }
+}
+
+fn stack(texts: &str, x: f64, top: f64) -> Vec<TextChar> {
+    texts
+        .chars()
+        .enumerate()
+        .map(|(row, text)| cell(&text.to_string(), x, top - 10.0 * row as f64))
+        .collect()
+}
+
+fn lines(chars: Vec<TextChar>) -> Vec<String> {
+    lay_out(chars, &[])
+        .iter()
+        .flat_map(|block| match block {
+            Block::Text(text) => text.lines.iter().map(|line| line.text.clone()).collect(),
+            Block::Table(_) => Vec::new(),
+        })
+        .collect()
+}
+
+fn marked(chars: &[TextChar]) -> Vec<bool> {
+    chars.iter().map(|char| char.vertical).collect()
+}
+
+#[test]
+fn upright_glyphs_stacked_down_a_column_read_as_one_line() {
+    assert_eq!(
+        lines(stack("古池や蛙飛び", 100.0, 200.0)),
+        vec!["古池や蛙飛び"]
+    );
+}
+
+#[test]
+fn vertical_mode_punctuation_joins_the_column_it_sits_in() {
+    let mut chars = stack("古池や", 100.0, 200.0);
+    chars.push(mark_of("、", 100.0, 170.0));
+    chars.extend(stack("蛙飛び", 100.0, 160.0));
+    chars.push(mark_of("。", 100.0, 130.0));
+
+    assert_eq!(lines(chars), vec!["古池や、蛙飛び。"]);
+}
+
+#[test]
+fn vertical_mode_glyphs_shown_later_join_the_column_in_order() {
+    let mut chars = stack("古池や蛙飛", 100.0, 200.0);
+    chars.extend(stack("びこむ水の", 100.0, 140.0));
+    chars.push(mark_of("、", 100.0, 150.0));
+
+    assert_eq!(lines(chars), vec!["古池や蛙飛、びこむ水の"]);
+}
+
+#[test]
+fn columns_read_right_to_left() {
+    let mut chars = stack("春の海日の出", 100.0, 200.0);
+    chars.extend(stack("古池や蛙飛び", 130.0, 200.0));
+
+    assert_eq!(lines(chars), vec!["古池や蛙飛び", "春の海日の出"]);
+}
+
+#[test]
+fn a_horizontal_line_of_cjk_glyphs_stays_a_line() {
+    let mut chars: Vec<TextChar> = "古池や蛙飛び"
+        .chars()
+        .enumerate()
+        .map(|(column, text)| cell(&text.to_string(), 100.0 + 10.0 * column as f64, 200.0))
+        .collect();
+    chars.extend(stack("春の海", 300.0, 180.0));
+
+    assert!(marked(&chars).iter().all(|vertical| !vertical));
+    let mut copy = chars.clone();
+    mark(&mut copy);
+    assert!(marked(&copy).iter().all(|vertical| !vertical));
+    assert_eq!(lines(chars)[0], "古池や蛙飛び");
+}
+
+#[test]
+fn a_column_of_numbers_in_a_table_stays_apart() {
+    let mut chars = Vec::new();
+    for row in 0..8 {
+        let top = 200.0 - 12.0 * row as f64;
+        let mut digit = cell("7", 100.0, top);
+        digit.x1 = digit.x0 + 5.0;
+        chars.push(digit);
+    }
+    mark(&mut chars);
+
+    assert!(marked(&chars).iter().all(|vertical| !vertical));
+}
+
+#[test]
+fn single_character_lines_in_a_list_stay_apart() {
+    let mut chars = Vec::new();
+    for (row, text) in ["一", "二", "三"].into_iter().enumerate() {
+        chars.push(cell(text, 100.0, 200.0 - 14.0 * row as f64));
+    }
+    mark(&mut chars);
+
+    assert!(marked(&chars).iter().all(|vertical| !vertical));
+}
+
+#[test]
+fn cjk_cells_with_text_beside_every_row_stay_a_table_column() {
+    let mut chars = stack("男女男女男女", 100.0, 200.0);
+    for row in 0..6 {
+        chars.extend("山川".chars().enumerate().map(|(at, text)| {
+            cell(
+                &text.to_string(),
+                115.0 + 10.0 * at as f64,
+                200.0 - 10.0 * row as f64,
+            )
+        }));
+    }
+    let before = chars.clone();
+    mark(&mut chars);
+
+    assert_eq!(chars, before);
+}
+
+#[test]
+fn a_few_glyphs_stacked_beside_nothing_else_need_a_longer_column_to_line_up_with() {
+    let mut alone = stack("一二三", 100.0, 200.0);
+    mark(&mut alone);
+    assert!(marked(&alone).iter().all(|vertical| !vertical));
+
+    let mut chars = stack("古池や蛙飛び", 130.0, 200.0);
+    chars.extend(stack("春の", 130.0, 120.0));
+    chars.extend(stack("山川", 60.0, 200.0));
+    mark(&mut chars);
+    let found = marked(&chars);
+    assert!(found[..8].iter().all(|vertical| *vertical));
+    assert!(found[8..].iter().all(|vertical| !vertical));
+}
+
+#[test]
+fn a_glyph_drawn_four_times_is_not_a_column() {
+    let mut chars = Vec::new();
+    for copy in 0..4 {
+        chars.push(cell(
+            "年",
+            100.0 + 0.2 * (copy % 2) as f64,
+            200.0 - 0.2 * copy as f64,
+        ));
+    }
+    mark(&mut chars);
+
+    assert!(marked(&chars).iter().all(|vertical| !vertical));
+}
+
+#[test]
+fn a_column_drawn_in_fake_bold_keeps_each_glyph_once() {
+    let mut chars = Vec::new();
+    for (row, text) in "古池や蛙飛び".chars().enumerate() {
+        for copy in 0..2 {
+            chars.push(cell(
+                &text.to_string(),
+                100.0 + 0.2 * copy as f64,
+                200.0 - 10.0 * row as f64,
+            ));
+        }
+    }
+
+    assert_eq!(lines(chars), vec!["古池や蛙飛び"]);
+}
+
+#[test]
+fn a_space_wide_gap_in_a_column_still_breaks_the_line() {
+    let mut chars = stack("古池や蛙", 100.0, 200.0);
+    chars.extend(stack("飛びこむ", 100.0, 140.0));
+
+    assert_eq!(lines(chars), vec!["古池や蛙", "飛びこむ"]);
+}
+
+#[test]
+fn the_neighbour_search_finds_a_point_in_a_window_and_only_there() {
+    let points = [(5.0, 5.0), (50.0, 50.0), (5.0, 50.0)];
+    let windows = [
+        Window {
+            x0: 0.0,
+            x1: 10.0,
+            y0: 0.0,
+            y1: 10.0,
+        },
+        Window {
+            x0: 20.0,
+            x1: 30.0,
+            y0: 0.0,
+            y1: 100.0,
+        },
+        Window {
+            x0: 0.0,
+            x1: 60.0,
+            y0: 40.0,
+            y1: 60.0,
+        },
+        Window {
+            x0: 6.0,
+            x1: 40.0,
+            y0: 0.0,
+            y1: 10.0,
+        },
+    ];
+
+    assert_eq!(
+        holds_a_point(&points, &windows),
+        vec![true, false, true, false]
+    );
+    assert_eq!(holds_a_point(&[], &windows), vec![false; 4]);
+}
+
+fn crowd(scale: usize) -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    for column in 0..25 * scale {
+        chars.extend(stack(
+            &"古".repeat(250),
+            100.0 + 0.01 * column as f64,
+            5000.0,
+        ));
+    }
+    for _ in 0..6_250 * scale {
+        chars.push(cell("年", 100.0, 200.0));
+    }
+    chars
+}
+
+fn work_to_order(scale: usize) -> u64 {
+    let mut chars = crowd(scale);
+    let count = chars.len();
+    let (ordered, counted) = crate::work::measure(|| {
+        mark(&mut chars);
+        in_columns(chars)
+    });
+    assert_eq!(ordered.len(), count);
+    counted
+}
+
+#[test]
+fn a_hostile_crowd_of_stacks_and_repeats_costs_in_step_with_its_size() {
+    let small = work_to_order(1);
+    let large = work_to_order(4);
+    assert!(small > 0);
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
+}
+
+#[test]
+fn glyphs_with_missing_coordinates_are_never_columns() {
+    let mut chars = stack("古池や蛙飛び", 100.0, 200.0);
+    chars[2].y1 = f64::NAN;
+    chars[3].size = f64::INFINITY;
+    mark(&mut chars);
+
+    assert!(marked(&chars).iter().all(|vertical| !vertical));
+}
+
+fn paragraphs(chars: Vec<TextChar>) -> Vec<String> {
+    lay_out(chars, &[])
+        .iter()
+        .filter_map(Block::as_text)
+        .map(|block| crate::layout::join_inline(&block.lines).text)
+        .collect()
+}
+
+#[test]
+fn a_sentence_running_into_the_next_column_joins_without_a_space() {
+    let mut chars = stack("古池や蛙飛び", 130.0, 200.0);
+    chars.extend(stack("込む水の音", 120.0, 200.0));
+
+    assert_eq!(paragraphs(chars), vec!["古池や蛙飛び込む水の音"]);
+}

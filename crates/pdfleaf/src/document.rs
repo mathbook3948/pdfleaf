@@ -13,6 +13,7 @@ use crate::furniture;
 use crate::heading::HeadingModel;
 use crate::layout;
 use crate::layout::Block;
+use crate::layout::Inline;
 use crate::markdown;
 use crate::page::Page;
 use crate::store::PageReader;
@@ -225,21 +226,27 @@ impl Document {
             .map(|(index, page)| (*index, page.is_some()))
             .collect();
         let mut kept: Vec<Vec<Block>> = Vec::new();
+        let mut notes: Vec<Vec<(usize, Inline)>> = Vec::new();
+        let mut next_note = 1;
         for page in pages.into_iter().filter_map(|(_, page)| page) {
             let mut dropped = running.next().unwrap_or_default();
             dropped.extend(numbered.next().unwrap_or_default());
-            kept.push(page.into_kept(&dropped));
+            let (blocks, definitions) = page.into_resolved(&dropped, next_note);
+            next_note = definitions.last().map_or(next_note, |(label, _)| label + 1);
+            kept.push(blocks);
+            notes.push(definitions);
         }
         let model = HeadingModel::build(&mut kept);
-        let mut readable = kept.iter().enumerate();
+        let mut readable = kept.iter().zip(&notes).enumerate();
         let mut sections = Vec::with_capacity(order.len());
-        let mut next_label = 1;
+        let mut next_link = 1;
         for (index, is_read) in &order {
             let body = match (*is_read).then(|| readable.next()).flatten() {
-                Some((place, blocks)) => {
+                Some((place, (blocks, definitions))) => {
                     let levels = model.levels(place, blocks);
-                    let (body, next) = markdown::render_page(blocks, &levels, next_label);
-                    next_label = next;
+                    let (body, next) =
+                        markdown::render_page(blocks, &levels, definitions, next_link);
+                    next_link = next;
                     body
                 }
                 None => String::new(),

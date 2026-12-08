@@ -15,11 +15,14 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `store` owns the bytes of one file and hands out objects by reference, caching what it parsed, and implements the `Resolve` trait that every layer above uses to follow references and decode streams.
 - `font` turns a font dictionary into the text and the width of each character code.
 - `text` runs a page's content streams and places each glyph and each horizontal or vertical ruling on the page as it is displayed, with the direction a glyph's baseline runs, and for a glyph of a vertical font the direction its column runs and a flag that it is vertical, with the advance down the column and the position vector applied, leaving out what the document's default configuration hides as optional content, and gives each glyph the address of the link annotation whose box holds the glyph's center.
-- `layout` groups glyphs into lines, lines into blocks, finds the tables the rulings draw and the tables that aligned text implies, and puts blocks and tables in reading order, in the frame where their direction reads left to right.
+- `layout` marks the upright glyphs that stack down a column as vertical, groups glyphs into lines, lines into blocks, finds the tables the rulings draw and the tables that aligned text implies, and puts blocks and tables in reading order, in the frame where their direction reads left to right.
 - A link annotation's box is mapped into the displayed page with the same transform as the glyphs, and a glyph in several boxes takes the smallest.
 - Link boxes are bucketed by horizontal band of the page, so a glyph only meets the boxes that reach its band.
 - Only http, https, mailto, and ftp addresses are kept, and a page keeps a bounded number of link annotations.
-- A line carries runs that cover its text, each with its bold, italic, and link, and a space inserted between words belongs to the run before it.
+- A line carries runs that cover its text, each with its bold, italic, raised or lowered place, and link, and a space inserted between words belongs to the run before it and sits on the baseline.
+- A line is built so that a smaller glyph shifted off the baseline by a fraction of the body size joins the line, and the line's baseline and size come from the body glyphs.
+- `footnote` runs on the blocks of one page, finds the footnote bodies and the references that cite them, and hands `markdown` the blocks without the bodies, each matched reference marked with its label, and the definitions.
+- `page` hides footnote bodies from the furniture candidates, so furniture and footnotes never claim the same block.
 - `markdown` turns laid-out blocks into Markdown.
 - `store` decrypts each object as it parses it from the file, so an object stream is decrypted once and the objects inside it are not decrypted again.
 - Cross-reference streams, the encryption dictionary, and metadata the file leaves in the clear are not decrypted.

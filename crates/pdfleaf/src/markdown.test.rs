@@ -60,6 +60,7 @@ fn rich(parts: &[Part]) -> Line {
                 bold: *bold,
                 italic: *italic,
                 link: link.map(Arc::from),
+                ..Style::default()
             },
         );
     }
@@ -85,7 +86,7 @@ fn block_of(lines: Vec<Line>) -> Block {
     Block::Text(TextBlock { lines, rect })
 }
 
-fn text_block(text: &str, size: f64) -> Block {
+pub(super) fn text_block(text: &str, size: f64) -> Block {
     block_of(vec![styled(text, size, false)])
 }
 
@@ -93,11 +94,15 @@ fn bold_block(text: &str, size: f64) -> Block {
     block_of(vec![styled(text, size, true)])
 }
 
-fn body() -> Block {
+pub(super) fn heading_of(text: &str) -> String {
+    render_page(&[text_block(text, 20.0)], &[Some(1)], &[], 1).0
+}
+
+pub(super) fn body() -> Block {
     text_block(BODY, 10.0)
 }
 
-fn lines_block(texts: &[&str]) -> Block {
+pub(super) fn lines_block(texts: &[&str]) -> Block {
     block_of(texts.iter().map(|text| styled(text, 10.0, false)).collect())
 }
 
@@ -342,15 +347,15 @@ fn a_paragraph_starting_like_markdown_structure_is_escaped() {
 
 #[test]
 fn a_dash_or_number_at_the_start_of_a_line_is_escaped_so_it_stays_text() {
-    assert_eq!(escape_line_start("- x"), "\\- x");
-    assert_eq!(escape_line_start("+ x"), "\\+ x");
-    assert_eq!(escape_line_start("1. x"), "1\\. x");
-    assert_eq!(escape_line_start("2) x"), "2\\) x");
+    assert_eq!(escape_line_start("- x", 3), "\\- x");
+    assert_eq!(escape_line_start("+ x", 3), "\\+ x");
+    assert_eq!(escape_line_start("1. x", 3), "1\\. x");
+    assert_eq!(escape_line_start("2) x", 3), "2\\) x");
 }
 
 #[test]
 fn plain_text_is_not_escaped() {
-    assert_eq!(escape_line_start("plain - text 1."), "plain - text 1.");
+    assert_eq!(escape_line_start("plain - text 1.", 3), "plain - text 1.");
     assert_eq!(escape_inline("plain text"), "plain text");
 }
 
@@ -391,10 +396,10 @@ fn a_bullet_list_and_a_numbered_list_are_kept_apart() {
 
 #[test]
 fn a_year_at_the_start_of_a_paragraph_is_escaped() {
-    assert_eq!(escape_line_start("2024. A year"), "2024\\. A year");
+    assert_eq!(escape_line_start("2024. A year", 3), "2024\\. A year");
 }
 
-fn table_of(rows: &[&[&str]]) -> Block {
+pub(super) fn table_of(rows: &[&[&str]]) -> Block {
     let mut cells = Vec::new();
     for (row, texts) in rows.iter().enumerate() {
         for (col, text) in texts.iter().enumerate() {
@@ -702,15 +707,15 @@ fn text_without_styles_or_links_renders_as_it_always_did() {
 }
 
 #[test]
-fn a_bold_stretch_that_ends_in_punctuation_before_a_letter_uses_html() {
+fn a_bold_stretch_that_ends_in_punctuation_before_a_letter_moves_the_punctuation_out() {
     let rendered = rich_page(&[&[plain("a "), bold("(note)"), plain("s b")]]);
-    assert_eq!(rendered, "a <strong>(note)</strong>s b\n");
+    assert_eq!(rendered, "a **(note**)s b\n");
 }
 
 #[test]
-fn a_bold_stretch_that_starts_with_punctuation_after_a_letter_uses_html() {
+fn a_bold_stretch_that_starts_with_punctuation_after_a_letter_moves_the_punctuation_out() {
     let rendered = rich_page(&[&[plain("a"), bold("(note)"), plain(" b")]]);
-    assert_eq!(rendered, "a<strong>(note)</strong> b\n");
+    assert_eq!(rendered, "a(**note)** b\n");
 }
 
 #[test]
@@ -756,9 +761,9 @@ fn emphasis_beside_a_link_edge_keeps_its_markers() {
 }
 
 #[test]
-fn emphasis_of_a_symbol_neighbor_that_cannot_be_classified_uses_html() {
-    let rendered = rich_page(&[&[plain("a "), bold("x"), plain("\u{20ac}b")]]);
-    assert_eq!(rendered, "a <strong>x</strong>\u{20ac}b\n");
+fn emphasis_next_to_a_character_of_unknown_class_uses_html() {
+    let rendered = rich_page(&[&[plain("a "), bold("x"), plain("\u{200b}b")]]);
+    assert_eq!(rendered, "a <strong>x</strong>\u{200b}b\n");
 }
 
 #[test]
@@ -803,16 +808,18 @@ fn a_link_used_twice_is_defined_once_and_labels_follow_first_use() {
 #[test]
 fn labels_continue_from_the_number_a_page_is_given() {
     let block = block_of(vec![rich(&[linked("a", "https://a.test/")])]);
-    let (rendered, next) = render_from(&[block], 5);
+    let labels = Labels { link: 5, note: 1 };
+    let (rendered, next) = render_from(&[block], Rect::default(), labels);
     assert_eq!(rendered, "[a][5]\n\n[5]: https://a.test/\n");
-    assert_eq!(next, 6);
+    assert_eq!(next, Labels { link: 6, note: 1 });
 }
 
 #[test]
 fn a_page_without_links_leaves_the_label_number_alone() {
-    let (rendered, next) = render_from(&[body()], 3);
+    let labels = Labels { link: 3, note: 2 };
+    let (rendered, next) = render_from(&[body()], Rect::default(), labels);
     assert_eq!(rendered, format!("{BODY}\n"));
-    assert_eq!(next, 3);
+    assert_eq!(next, labels);
 }
 
 #[test]
@@ -831,6 +838,107 @@ fn many_runs_of_one_link_write_its_address_once() {
         .collect();
     let rendered = rich_page(&[&parts]);
     assert_eq!(rendered.matches("https://a.test/long").count(), 1);
+}
+
+#[test]
+fn a_heading_that_ends_in_hashes_keeps_them() {
+    for (text, expected) in [
+        ("C#", "# C#\n"),
+        ("Item ##", "# Item \\##\n"),
+        ("#", "# \\#\n"),
+        ("###", "# \\###\n"),
+        ("a # b", "# a # b\n"),
+    ] {
+        assert_eq!(heading_of(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn structure_in_the_middle_of_a_line_is_left_alone() {
+    for text in [
+        "a - b",
+        "a # b",
+        "x > y",
+        "1.5 apples",
+        "a ~~~ b",
+        "v1. ok",
+        "a+ b",
+    ] {
+        assert_eq!(escape_line_start(text, 3), text);
+    }
+}
+
+#[test]
+fn every_block_start_is_escaped_so_it_stays_text() {
+    for (text, expected) in [
+        ("-", "\\-"),
+        ("+", "\\+"),
+        ("- x", "\\- x"),
+        ("-\tx", "\\-\tx"),
+        ("---", "\\---"),
+        ("- - -", "\\- - -"),
+        ("-- -", "\\-- -"),
+        ("~~~", "\\~~~"),
+        ("~~~ruby", "\\~~~ruby"),
+        ("1.", "1\\."),
+        ("12)", "12\\)"),
+        ("1.\tx", "1\\.\tx"),
+        ("=", "\\="),
+        ("#", "\\#"),
+        ("#tag", "\\#tag"),
+        (">", "\\>"),
+    ] {
+        assert_eq!(escape_line_start(text, 3), expected);
+    }
+    for text in ["-5", "--", "~~", "1.5", "1234567890. x", "a"] {
+        assert_eq!(escape_line_start(text, 3), text);
+    }
+}
+
+#[test]
+fn a_list_item_of_dashes_is_not_a_thematic_break() {
+    let rendered = page(vec![lines_block(&["\u{2022} --", "\u{2022} - -"])]);
+    assert_eq!(rendered, "- \\--\n- \\- -\n");
+}
+
+#[test]
+fn leading_white_space_never_makes_code_or_structure() {
+    assert_eq!(escape_line_start("    code", 3), "code");
+    assert_eq!(escape_line_start(" > x", 3), "\\> x");
+}
+
+#[test]
+fn a_list_item_starting_like_structure_is_escaped() {
+    let rendered = page(vec![lines_block(&["\u{2022} # title", "\u{2022} 1. one"])]);
+    assert_eq!(rendered, "- \\# title\n- 1\\. one\n");
+}
+
+#[test]
+fn a_numbered_and_a_nested_item_starting_like_structure_are_escaped() {
+    let rendered = page(vec![items_at(&[
+        ("1. # title", 10.0),
+        ("2. - x", 10.0),
+        ("3. --", 10.0),
+        ("4. ---", 10.0),
+        ("- 5. five", 20.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        "1. \\# title\n2. \\- x\n3. --\n4. \\---\n   - 5\\. five\n"
+    );
+}
+
+#[test]
+fn bold_text_between_cjk_punctuation_keeps_its_markers_and_leaves_the_brackets_out() {
+    let rendered = rich_page(&[&[
+        plain("\u{6587}"),
+        bold("\u{300c}\u{5f37}\u{8abf}\u{300d}"),
+        plain("\u{6587}"),
+    ]]);
+    assert_eq!(
+        rendered,
+        "\u{6587}\u{300c}**\u{5f37}\u{8abf}**\u{300d}\u{6587}\n"
+    );
 }
 
 fn at(text: &str, x: f64) -> Line {
@@ -910,6 +1018,34 @@ fn a_wrapped_line_indented_past_the_marker_joins_its_item() {
 }
 
 #[test]
+fn curly_quotes_and_a_no_break_space_follow_the_unicode_flanking_rules() {
+    let rendered = rich_page(&[&[plain("say\u{201c}"), bold("hi"), plain("\u{201d}now")]]);
+    assert_eq!(rendered, "say\u{201c}**hi**\u{201d}now\n");
+    let rendered = rich_page(&[&[plain("a\u{a0}"), bold("hi"), plain("\u{a0}b")]]);
+    assert_eq!(rendered, "a\u{a0}**hi**\u{a0}b\n");
+    let rendered = rich_page(&[&[plain("a"), bold("\u{201c}hi\u{201d}"), plain("b")]]);
+    assert_eq!(rendered, "a\u{201c}**hi**\u{201d}b\n");
+}
+
+#[test]
+fn punctuation_that_cannot_move_out_leaves_the_stretch_in_tags() {
+    let rendered = rich_page(&[&[plain("a"), bold("(x\u{200b}"), plain("b")]]);
+    assert_eq!(rendered, "a<strong>(x\u{200b}</strong>b\n");
+}
+
+#[test]
+fn escaped_punctuation_moves_out_whole() {
+    let rendered = rich_page(&[&[plain("a"), bold("*x*"), plain("b")]]);
+    assert_eq!(rendered, "a\\***x**\\*b\n");
+}
+
+#[test]
+fn a_neighboring_white_space_that_is_not_unicode_white_space_is_not_space() {
+    let rendered = rich_page(&[&[plain("a "), bold("x"), plain("\u{85}b")]]);
+    assert_eq!(rendered, "a <strong>x</strong>\u{85}b\n");
+}
+
+#[test]
 fn a_line_at_or_left_of_the_marker_ends_the_list() {
     let rendered = page(vec![items_at(&[
         ("- first", 10.0),
@@ -980,6 +1116,193 @@ fn a_list_item_keeps_its_inline_styles_when_nested() {
         rendered,
         "- parent\n  - **one** [two][1]\n\n[1]: https://a.test/\n"
     );
+}
+
+fn scripted(parts: &[(&str, Script)]) -> Line {
+    let mut inline = Inline::default();
+    for (text, script) in parts {
+        inline.push(
+            text,
+            &Style {
+                script: *script,
+                ..Style::default()
+            },
+        );
+    }
+    Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    }
+}
+
+fn scripted_page(parts: &[(&str, Script)]) -> String {
+    page(vec![block_of(vec![scripted(parts)])])
+}
+
+#[test]
+fn an_unmatched_superscript_renders_as_sup() {
+    let rendered = scripted_page(&[("E = mc", Script::Normal), ("2", Script::Superscript)]);
+    assert_eq!(rendered, "E = mc<sup>2</sup>\n");
+}
+
+#[test]
+fn a_subscript_renders_as_sub() {
+    let rendered = scripted_page(&[
+        ("H", Script::Normal),
+        ("2", Script::Subscript),
+        ("O", Script::Normal),
+    ]);
+    assert_eq!(rendered, "H<sub>2</sub>O\n");
+}
+
+#[test]
+fn raised_text_is_escaped_inside_its_tag() {
+    let rendered = scripted_page(&[("a", Script::Normal), ("<b>*", Script::Superscript)]);
+    assert_eq!(rendered, "a<sup>\\<b>\\*</sup>\n");
+}
+
+#[test]
+fn white_space_between_two_raised_stretches_stays_inside_one_tag() {
+    let rendered = scripted_page(&[
+        ("a", Script::Normal),
+        ("1", Script::Superscript),
+        (" ", Script::Normal),
+        ("2", Script::Superscript),
+    ]);
+    assert_eq!(rendered, "a<sup>1 2</sup>\n");
+}
+
+#[test]
+fn raised_text_takes_no_emphasis() {
+    let mut inline = Inline::default();
+    inline.push("a", &Style::default());
+    inline.push(
+        "1",
+        &Style {
+            bold: true,
+            script: Script::Superscript,
+            ..Style::default()
+        },
+    );
+    let line = Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    };
+    assert_eq!(page(vec![block_of(vec![line])]), "a<sup>1</sup>\n");
+}
+
+#[test]
+fn emphasis_next_to_a_raised_stretch_still_reads_as_emphasis() {
+    let mut inline = Inline::default();
+    inline.push("a ", &Style::default());
+    inline.push(
+        "word",
+        &Style {
+            italic: true,
+            ..Style::default()
+        },
+    );
+    inline.push(
+        "1",
+        &Style {
+            script: Script::Superscript,
+            ..Style::default()
+        },
+    );
+    inline.push(" and more text", &Style::default());
+    let line = Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    };
+    assert_eq!(
+        page(vec![block_of(vec![line])]),
+        "a *word*<sup>1</sup> and more text\n"
+    );
+}
+
+const SHEET: Rect = Rect {
+    x0: 0.0,
+    y0: 0.0,
+    x1: 600.0,
+    y1: 800.0,
+};
+
+fn citing_block(mark: &str) -> Block {
+    block_of(vec![scripted(&[
+        ("A claim", Script::Normal),
+        (mark, Script::Superscript),
+        (" with more words after it", Script::Normal),
+    ])])
+}
+
+fn note_block(mark: &str, text: &str) -> Block {
+    let mut line = scripted(&[(mark, Script::Superscript), (" ", Script::Normal)]);
+    line.text.push_str(text);
+    line.runs.push(Run {
+        range: line.text.len() - text.len()..line.text.len(),
+        style: Style::default(),
+    });
+    line.size = 7.0;
+    block_of(vec![line])
+}
+
+#[test]
+fn a_footnote_renders_as_a_reference_and_a_definition_after_the_content() {
+    let blocks = vec![body(), citing_block("1"), note_block("1", "The note.")];
+    let (rendered, next) = render_from(&blocks, SHEET, Labels::default());
+    assert_eq!(
+        rendered,
+        format!("{BODY}\n\nA claim[^1] with more words after it\n\n[^1]: The note.\n")
+    );
+    assert_eq!(next, Labels { link: 1, note: 2 });
+}
+
+#[test]
+fn footnote_definitions_come_before_link_definitions() {
+    let linked_block = block_of(vec![rich(&[
+        plain("A claim"),
+        linked(" site", "https://a.test/"),
+    ])]);
+    let mut cited = linked_block;
+    if let Block::Text(text) = &mut cited {
+        text.lines[0].text.push('1');
+        let end = text.lines[0].text.len();
+        text.lines[0].runs.push(Run {
+            range: end - 1..end,
+            style: Style {
+                script: Script::Superscript,
+                ..Style::default()
+            },
+        });
+    }
+    let blocks = vec![body(), cited, note_block("1", "Note.")];
+    let rendered = render_from(&blocks, SHEET, Labels::default()).0;
+    assert!(
+        rendered.ends_with("\n\n[^1]: Note.\n\n[1]: https://a.test/\n"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn footnote_labels_continue_from_the_number_a_page_is_given() {
+    let blocks = vec![body(), citing_block("1"), note_block("1", "The note.")];
+    let labels = Labels { link: 1, note: 4 };
+    let (rendered, next) = render_from(&blocks, SHEET, labels);
+    assert!(rendered.contains("claim[^4] with"), "{rendered}");
+    assert!(rendered.contains("\n[^4]: The note.\n"), "{rendered}");
+    assert_eq!(next.note, 5);
+}
+
+#[test]
+fn an_unmatched_mark_on_a_page_with_footnotes_stays_a_superscript() {
+    let blocks = vec![
+        body(),
+        citing_block("1"),
+        citing_block("9"),
+        note_block("1", "The note."),
+    ];
+    let rendered = render_from(&blocks, SHEET, Labels::default()).0;
+    assert!(rendered.contains("A claim<sup>9</sup> with"), "{rendered}");
 }
 
 fn set(text: &str, x: f64) -> Line {

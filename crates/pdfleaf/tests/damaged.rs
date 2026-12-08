@@ -544,6 +544,11 @@ fn many_vertical_columns_are_survived() {
 }
 
 #[test]
+fn many_stacked_columns_are_survived() {
+    survives(hostile::many_stacked_columns(3000));
+}
+
+#[test]
 fn huge_and_repeated_content_streams_are_survived() {
     survives(hostile::repeated_contents(2000));
     recovers(hostile::huge_content(200_000));
@@ -576,6 +581,13 @@ fn very_long_and_very_deep_lists_are_survived() {
     survives(hostile::long_lettered_list(20_000));
     survives(hostile::deepening_list(20_000));
     survives(hostile::sawtooth_list(20_000));
+}
+
+#[test]
+fn very_many_footnote_marks_are_survived() {
+    survives(hostile::many_footnote_marks(20_000));
+    survives(hostile::many_separate_footnotes(20_000));
+    survives(hostile::many_footnotes_with_one_mark(20_000));
 }
 
 #[test]

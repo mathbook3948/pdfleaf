@@ -509,6 +509,115 @@ That ends the plan.\n";
     assert_eq!(markdown, expected);
 }
 
+const FOOTNOTES_PAGE_ONE: &str = "<!-- page 1 -->\n\
+\n\
+# Field Notes\n\
+\n\
+The survey covered six districts[^1] and every sample was labelled on site. \
+Water was kept in sealed bottles and the reference formula was H<sub>2</sub>O throughout the trial.\n\
+\n\
+Readings were averaged over three days[^2] before they were entered in the log, \
+and the log was checked twice.\n\
+\n\
+[^1]: Districts follow the 2019 boundary map.\n\
+\n\
+[^2]: Days with heavy rain were excluded from the average.\n";
+
+const FOOTNOTES_PAGE_TWO: &str = "<!-- page 2 -->\n\
+\n\
+The second page reports the results of the follow-up visit[^3] \
+and compares them with the first round of readings.\n\
+\n\
+Differences stayed small in every district[^4] and no sample was lost.\n\
+\n\
+[^3]: The follow-up took place in the spring.\n\
+\n\
+[^4]: Small means under two percent of the first reading.\n";
+
+#[test]
+fn footnotes_become_markdown_footnotes_and_a_subscript_keeps_its_place() {
+    let document = pdfleaf::Document::open(fixture("footnotes.pdf")).unwrap();
+    assert_eq!(
+        document.markdown(..).unwrap(),
+        format!("{FOOTNOTES_PAGE_ONE}\n{FOOTNOTES_PAGE_TWO}")
+    );
+}
+
+#[test]
+fn a_page_read_alone_numbers_its_footnotes_from_one() {
+    let document = pdfleaf::Document::open(fixture("footnotes.pdf")).unwrap();
+    let second = document.markdown(1..=1).unwrap();
+    assert!(second.contains("visit[^1]"), "{second}");
+    assert!(second.contains("\n[^1]: The follow-up"), "{second}");
+}
+
+fn text_run(size: u32, rise: i32, text: &str) -> String {
+    format!("/F1 {size} Tf {rise} Ts ({text}) Tj ")
+}
+
+fn page_with_note(note: &str, footer: &str) -> String {
+    let mut content = String::from("BT 72 600 Td ");
+    content.push_str(&text_run(
+        12,
+        0,
+        "A long enough sentence sets the size of the body text on this page",
+    ));
+    content.push_str(&text_run(7, 4, "1"));
+    content.push_str(&text_run(12, 0, " and then it goes on."));
+    content.push_str("ET\n");
+    content.push_str(&format!("BT 72 50 Td /F1 8 Tf (1 {note}) Tj ET\n"));
+    if !footer.is_empty() {
+        content.push_str(&format!("BT 72 20 Td /F1 8 Tf ({footer}) Tj ET\n"));
+    }
+    content
+}
+
+#[test]
+fn a_footnote_repeated_on_every_page_is_not_taken_for_a_running_footer() {
+    let pages: Vec<String> = (0..3)
+        .map(|_| page_with_note("Source: the annual survey.", ""))
+        .collect();
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    for label in 1..=3 {
+        let definition = format!("[^{label}]: Source: the annual survey.\n");
+        assert_eq!(markdown.matches(&definition).count(), 1, "{markdown}");
+    }
+}
+
+#[test]
+fn a_running_footer_set_small_is_still_dropped_beside_a_footnote() {
+    let pages: Vec<String> = (0..3)
+        .map(|page| page_with_note(&format!("Note of page {page}."), "Confidential report"))
+        .collect();
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(
+        markdown.matches("Confidential report").count(),
+        1,
+        "{markdown}"
+    );
+    for page in 0..3 {
+        let note = format!("[^{}]: Note of page {page}.\n", page + 1);
+        assert!(markdown.contains(&note), "{markdown}");
+    }
+}
+
+#[test]
+fn raised_text_with_no_footnote_on_its_page_renders_as_sup() {
+    let content = format!(
+        "BT 72 600 Td {}{}{}ET\n",
+        text_run(12, 0, "E equals mc"),
+        text_run(7, 4, "2"),
+        text_run(12, 0, " in the famous formula.")
+    );
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&[content])).unwrap();
+    assert_eq!(
+        document.markdown(..).unwrap(),
+        "<!-- page 1 -->\n\nE equals mc<sup>2</sup> in the famous formula.\n"
+    );
+}
+
 const LOREM: &str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
 
 fn flush_wrapped_items(name: &str) {
@@ -712,6 +821,15 @@ fn vertical_columns_read_top_to_bottom_and_right_to_left() {
     assert_eq!(
         page_markdown(&document, 0),
         "古池や蛙飛びこむ水の音\n\n春の海終日のたりのたりかな\n\nVertical text sample\n"
+    );
+}
+
+#[test]
+fn vertical_text_set_glyph_by_glyph_in_a_horizontal_font_reads_as_columns() {
+    let document = pdfleaf::Document::open(fixture("vertical-set-glyph-by-glyph.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "古池や、蛙飛びこむ。\n\n春の海、終日のたりのたりかな。\n\n横書きの行\n\nVertical text sample\n"
     );
 }
 

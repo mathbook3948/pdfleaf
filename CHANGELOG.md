@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Markdown keeps footnotes as `[^n]` references with `[^n]: text` definitions at the end of each page, and raised and lowered text as `<sup>` and `<sub>`.
 - Markdown finds headings by the evidence of the whole document: heading levels are ranked across all pages, sparse pages take the body size most full pages share, bold headings at body size rank by the depth of their section numbers, a section number set apart from its title joins it, and captions, numbers, bullet lines, bold lines set under one another, and bold table cells are no longer headings.
 - Markdown keeps the nesting of lists, and reads bullets, `1.`, `1)`, `(1)`, lettered, and roman numeral markers, rendering ordered items as numbers.
 - Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, falling back to `<strong>` and `<em>` where CommonMark would not read the markers, and keeps web, mail, and FTP link annotations as `[text][n]` with each page's `[n]: address` definitions after its content.
@@ -22,9 +23,11 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - The predefined legacy CMaps of ISO 32000-1 Table 118, such as `GBK-EUC-H`, `B5pc-H`, `ETen-B5-H`, `90ms-RKSJ-H`, `EUC-H`, `KSCms-UHC-H`, and their `-V` forms, read their multibyte codes, and the `UniGB`, `UniCNS`, `UniJIS`, and `UniKS` `UTF16` CMaps give text.
 - A CIDFont of the Adobe GB1, CNS1, Japan1, or Korea1 collection with no `/ToUnicode` map reads its text through the collection's CID to Unicode table, with `Identity-H` or any legacy CMap.
 - Text in vertical writing mode, such as `Identity-V` or `UniJIS-UCS2-V` fonts, reads as one line per column from top to bottom with the columns right to left, using the `/DW2` and `/W2` vertical metrics and position vectors.
+- Vertical text set one upright glyph at a time down a column, with a vertical font only for its punctuation and brackets, reads as one line per column, decided from where the glyphs sit and not from the writing mode of their font.
 
 ### Fixed
 
+- Markdown escapes text that CommonMark would read as structure or lose, so headings keep a closing `#` such as `C#`, list items and lone markers such as `-`, `+`, `1.`, `---`, and `~~~` stay text, and emphasis next to Unicode punctuation, such as CJK brackets, curly quotes, and no-break spaces, gets `*` markers where they parse and moves edge punctuation outside them instead of falling back to tags.
 - A page tree no longer keeps a copy of each page dictionary while the document is open, so a file whose page tree names one page many times, or a tree of many pages, opens in memory that grows with the page count and not with the size of the page dictionaries.
 - A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
 - A page with a crowd of glyphs under many nested ruled grids no longer reads the crowd once per grid, so ruled tables are still found on such a page instead of detection stopping at its budget.
@@ -34,9 +37,11 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.
 - The recovery scan treats a comment after `obj`, after `trailer`, or inside a dictionary as white space, so a file with comments there is read through its catalog and page tree instead of its page objects alone.
 - With keys shorter than 128 bits, the empty owner password hashes the full digest 50 times as the standard says, and an owner entry made from the shortened digest, as qpdf writes it, still opens.
+- Matching footnote references to their bodies costs work in step with the number of footnotes on a page, where many footnotes used to cost time that grows with the square of their number.
 - Matching link annotations to glyphs, and setting emphasis and links in a line, cost work in step with the number of links and runs on a page, where many links down a page used to cost time that grows with the square of their number.
 - Glyph names such as `a73` in a dvips Type3 font read as their character code rather than as ZapfDingbats symbols, while ZapfDingbats names still resolve in dingbat fonts under any name, such as `Dingbats` or `D050000L`.
 - A font shared by many pages is loaded once per file, and a font file or CMap stream shared by fonts written directly on each page is read once per file, and the work of reading a font's `cmap` backwards is bounded by the size of the table, so a small font file no longer costs time on every page.
+- Lines of a paragraph in Japanese or Chinese, including the columns of vertical text, join without a space where a sentence runs on from one line to the next, instead of reading as "並び に".
 - Reading every page of a document no longer takes time quadratic in the page count. The page tree is walked once when the file opens, where each page used to walk it again from the root, so a flat tree of 6400 pages reads in a fraction of a second instead of seconds. A document whose `/Count` disagrees with the pages the tree holds now reports the pages the tree holds.
 
 ### Changed
