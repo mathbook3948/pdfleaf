@@ -692,3 +692,125 @@ fn to_unicode_wins_over_the_collection() {
     let font = load(&font_entries);
     assert_eq!(texts(&font, &[0x82, 0xA0]), ["X"]);
 }
+
+fn japan_font(file: &str, program: Option<Vec<u8>>, map: Option<Vec<u8>>, encoding: &str) -> Font {
+    let info = Object::Dictionary(dict(&[
+        ("Registry", Object::String(b"Adobe".to_vec())),
+        ("Ordering", Object::String(b"Japan1".to_vec())),
+    ]));
+    let mut descendant = vec![("CIDSystemInfo", info)];
+    let mut objects = HashMap::new();
+    if let Some(program) = program {
+        objects.insert(7, Object::Dictionary(dict(&[(file, reference(8))])));
+        objects.insert(8, raw_stream(program));
+        descendant.push(("FontDescriptor", reference(7)));
+    }
+    if let Some(map) = map {
+        objects.insert(9, raw_stream(map));
+        descendant.push(("CIDToGIDMap", reference(9)));
+    }
+    objects.insert(5, Object::Dictionary(dict(&descendant)));
+    load_with(
+        &Objects(objects),
+        &[
+            ("Subtype", name("Type0")),
+            ("Encoding", name(encoding)),
+            ("DescendantFonts", Object::Array(vec![reference(5)])),
+        ],
+    )
+}
+
+fn identity_to_glyph_34() -> Vec<u8> {
+    let mut map = vec![0u8; 70];
+    map[69] = 34;
+    map
+}
+
+fn x_at_glyph_34() -> Vec<u8> {
+    use crate::font::test_fonts::format4;
+    truetype_bytes(&[(3, 1, format4(&[(0x58, 0x58, 34)]))], None)
+}
+
+#[test]
+fn a_collection_keyed_cff_keeps_the_collection_for_identity_encoded_identifiers() {
+    use crate::font::test_fonts::cid_keyed_cff;
+    let program = cid_keyed_cff("Adobe", "Japan1", &[34]);
+    let font = japan_font("FontFile3", Some(program), None, "Identity-H");
+    assert_eq!(texts(&font, &[0, 34]), ["A"]);
+}
+
+#[test]
+fn a_cff_keyed_by_another_collection_hands_the_text_to_the_font_program() {
+    use crate::font::test_fonts::cid_keyed_cff;
+    for ordering in ["Identity", "GB1"] {
+        let program = cid_keyed_cff("Adobe", ordering, &[34]);
+        let font = japan_font("FontFile3", Some(program), None, "Identity-H");
+        assert_eq!(texts(&font, &[0, 34]), [""], "{ordering}");
+    }
+    let program = cid_keyed_cff("Other", "Japan1", &[34]);
+    let font = japan_font("FontFile3", Some(program), None, "Identity-H");
+    assert_eq!(texts(&font, &[0, 34]), [""]);
+}
+
+#[test]
+fn a_name_keyed_cff_hands_the_text_to_the_font_program() {
+    use crate::font::test_fonts::CffSpec;
+    use crate::font::test_fonts::cff;
+    let names: Vec<String> = (0..40).map(|index| format!("g{index}")).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut data = refs.clone();
+    data[33] = "uni0416";
+    let program = cff(&CffSpec {
+        glyph_names: &data,
+        encoding: &[],
+    });
+    let font = japan_font("FontFile3", Some(program), None, "Identity-H");
+    assert_eq!(texts(&font, &[0, 34]), ["\u{416}"]);
+}
+
+#[test]
+fn a_truetype_with_the_identity_map_keeps_the_collection() {
+    let font = japan_font("FontFile2", Some(x_at_glyph_34()), None, "Identity-H");
+    assert_eq!(texts(&font, &[0, 34]), ["A"]);
+}
+
+#[test]
+fn a_cid_to_gid_stream_lets_the_font_program_speak_before_the_collection() {
+    let font = japan_font(
+        "FontFile2",
+        Some(x_at_glyph_34()),
+        Some(identity_to_glyph_34()),
+        "Identity-H",
+    );
+    assert_eq!(texts(&font, &[0, 34]), ["X"]);
+}
+
+#[test]
+fn a_cid_to_gid_stream_falls_back_to_the_collection_when_the_program_has_no_text() {
+    use crate::font::test_fonts::format4;
+    let program = truetype_bytes(&[(3, 1, format4(&[(0x58, 0x58, 35)]))], None);
+    let font = japan_font(
+        "FontFile2",
+        Some(program),
+        Some(identity_to_glyph_34()),
+        "Identity-H",
+    );
+    assert_eq!(texts(&font, &[0, 34]), ["A"]);
+}
+
+#[test]
+fn a_predefined_cmap_keeps_the_collection_ahead_of_the_font_program() {
+    let font = japan_font(
+        "FontFile2",
+        Some(x_at_glyph_34()),
+        Some(identity_to_glyph_34()),
+        "90ms-RKSJ-H",
+    );
+    assert_eq!(texts(&font, &[0x82, 0xA0]), ["\u{3042}"]);
+}
+
+#[test]
+fn a_font_without_a_program_keeps_the_collection_even_with_a_cid_to_gid_stream() {
+    let font = japan_font("FontFile2", None, None, "Identity-H");
+    assert_eq!(texts(&font, &[0, 34]), ["A"]);
+}

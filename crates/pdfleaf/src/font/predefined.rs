@@ -1,5 +1,6 @@
-use crate::font::cid_unicode_data::CID_UNICODE;
-use crate::font::cmap_data::LEGACY_CMAPS;
+use crate::font::cmap_tables::LegacyCMap;
+use crate::font::cmap_tables::cid_unicode;
+use crate::font::cmap_tables::legacy_cmaps;
 
 const MAX_PARENT_DEPTH: usize = 4;
 
@@ -10,23 +11,6 @@ pub(crate) enum Collection {
     Cns1,
     Japan1,
     Korea1,
-}
-
-#[derive(Debug)]
-pub(super) struct LegacyCMap {
-    pub(super) name: &'static str,
-    pub(super) parent: Option<&'static str>,
-    pub(super) collection: Collection,
-    pub(super) vertical: bool,
-    pub(super) codespaces: &'static [(u8, u32, u32)],
-    pub(super) ranges: &'static [u32],
-}
-
-#[derive(Debug)]
-pub(super) struct CidUnicode {
-    pub(super) collection: Collection,
-    pub(super) table: &'static str,
-    pub(super) texts: &'static [(u32, &'static str)],
 }
 
 /// A predefined multibyte CMap and the CMaps it builds on, nearest first.
@@ -56,21 +40,28 @@ impl Collection {
         }
     }
 
+    /// The `/Ordering` string of the collection.
+    pub(crate) fn ordering(self) -> &'static str {
+        match self {
+            Collection::Gb1 => "GB1",
+            Collection::Cns1 => "CNS1",
+            Collection::Japan1 => "Japan1",
+            Collection::Korea1 => "Korea1",
+        }
+    }
+
     /// The Unicode text of a character identifier of this collection.
     pub(crate) fn unicode(self, cid: u32) -> Option<String> {
-        let table = CID_UNICODE.iter().find(|table| table.collection == self)?;
-        let start = usize::try_from(cid).ok()?.checked_mul(4)?;
-        let digits = table.table.get(start..start.checked_add(4)?);
-        if let Some(code) = digits.and_then(|digits| u32::from_str_radix(digits, 16).ok())
-            && code != 0
-        {
-            return char::from_u32(code).map(String::from);
+        let table = cid_unicode(self)?;
+        let code = table.table.get(usize::try_from(cid).ok()?).copied();
+        if let Some(code) = code.filter(|code| *code != 0) {
+            return char::from_u32(u32::from(code)).map(String::from);
         }
         let index = table
             .texts
             .binary_search_by_key(&cid, |(key, _)| *key)
             .ok()?;
-        table.texts.get(index).map(|(_, text)| (*text).to_owned())
+        table.texts.get(index).map(|(_, text)| text.clone())
     }
 }
 
@@ -83,12 +74,13 @@ impl LegacyChain {
             if members.len() >= MAX_PARENT_DEPTH {
                 break;
             }
-            let index = LEGACY_CMAPS
-                .binary_search_by(|cmap| cmap.name.cmp(name))
+            let cmaps = legacy_cmaps();
+            let index = cmaps
+                .binary_search_by(|cmap| cmap.name.as_str().cmp(name))
                 .ok()?;
-            let cmap = LEGACY_CMAPS.get(index)?;
+            let cmap = cmaps.get(index)?;
             members.push(cmap);
-            next = cmap.parent;
+            next = cmap.parent.as_deref();
         }
         Some(LegacyChain { members })
     }
@@ -109,7 +101,10 @@ impl LegacyChain {
     }
 
     pub(crate) fn layers(&self) -> Vec<&'static [u32]> {
-        self.members.iter().map(|cmap| cmap.ranges).collect()
+        self.members
+            .iter()
+            .map(|cmap| cmap.ranges.as_slice())
+            .collect()
     }
 }
 

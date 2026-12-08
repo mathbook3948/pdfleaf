@@ -48,6 +48,7 @@ struct Composite {
     encoding: Arc<CMap>,
     to_unicode: Option<Arc<CMap>>,
     collection: Option<Collection>,
+    program_first: bool,
     program: Option<Arc<Program>>,
     cid_to_glyph: Option<Vec<u8>>,
     single_widths: HashMap<u32, f64>,
@@ -94,8 +95,13 @@ impl Composite {
                 let text = clean_text(&self.encoding.coded_unicode(code)?);
                 Some(text).filter(|text| !text.is_empty())
             })
-            .or_else(|| self.collection_text(cid))
-            .or_else(|| self.program_text(cid))
+            .or_else(|| {
+                if self.program_first {
+                    self.program_text(cid).or_else(|| self.collection_text(cid))
+                } else {
+                    self.collection_text(cid).or_else(|| self.program_text(cid))
+                }
+            })
             .unwrap_or_default();
         Glyph {
             code,
@@ -234,19 +240,29 @@ fn read_encoding_cmap(resolver: &dyn Resolve, dict: &Dictionary) -> Shared<CMap>
     Shared::private(cmap, 0)
 }
 
+fn has_cid_to_gid_stream(resolver: &dyn Resolve, descendant: &Dictionary) -> bool {
+    matches!(
+        entry(resolver, descendant, "CIDToGIDMap"),
+        Some(Object::Stream(_))
+    )
+}
+
 fn read_collection(
     resolver: &dyn Resolve,
     descendant: &Dictionary,
     encoding: &CMap,
+    program: Option<&Program>,
 ) -> Option<Collection> {
-    let info = dictionary_entry(resolver, descendant, "CIDSystemInfo");
-    let named = info.and_then(|info| {
-        let registry = entry(resolver, &info, "Registry")?;
-        let ordering = entry(resolver, &info, "Ordering")?;
-        (registry.as_string()? == b"Adobe").then_some(())?;
-        Collection::from_ordering(ordering.as_string()?)
-    });
-    named.or_else(|| encoding.collection())
+    if let Some(collection) = encoding.collection() {
+        return Some(collection);
+    }
+    let info = dictionary_entry(resolver, descendant, "CIDSystemInfo")?;
+    let registry = entry(resolver, &info, "Registry")?;
+    let ordering = entry(resolver, &info, "Ordering")?;
+    (registry.as_string()? == b"Adobe").then_some(())?;
+    let collection = Collection::from_ordering(ordering.as_string()?)?;
+    let foreign = program.is_some_and(|program| !program.follows_collection(collection.ordering()));
+    (!foreign).then_some(collection)
 }
 
 fn read_cid_to_glyph(resolver: &dyn Resolve, descendant: &Dictionary) -> Option<Vec<u8>> {
@@ -587,7 +603,6 @@ impl Font {
             .or_else(|| dictionary_entry(resolver, dict, "FontDescriptor"));
         let encoding = read_encoding_cmap(resolver, dict);
         let vertical = encoding.value.is_vertical();
-        let collection = read_collection(resolver, &descendant, &encoding.value);
         let widths = read_composite_widths(resolver, &descendant);
         let default_width = number_entry(resolver, &descendant, "DW")
             .map_or(DEFAULT_COMPOSITE_WIDTH, |width| width / 1000.0);
@@ -595,6 +610,14 @@ impl Font {
         let program = descriptor
             .as_ref()
             .and_then(|descriptor| Program::load(resolver, descriptor));
+        let collection = read_collection(
+            resolver,
+            &descendant,
+            &encoding.value,
+            program.as_ref().map(|shared| &*shared.value),
+        );
+        let program_first =
+            encoding.value.collection().is_none() && has_cid_to_gid_stream(resolver, &descendant);
         let to_unicode = read_to_unicode(resolver, dict);
         let retained_bytes = FONT_OVERHEAD_BYTES
             + encoding.private_bytes
@@ -605,6 +628,7 @@ impl Font {
                 encoding: encoding.value,
                 to_unicode: to_unicode.map(|shared| shared.value),
                 collection,
+                program_first,
                 program: program.map(|shared| shared.value),
                 cid_to_glyph: read_cid_to_glyph(resolver, &descendant),
                 single_widths: widths.singles,

@@ -121,6 +121,19 @@ impl Program {
         }
     }
 
+    /// Whether the character identifiers of a composite font reach this program's glyphs by the
+    /// numbering of an Adobe character collection.
+    ///
+    /// A CFF program says so itself through its `ROS` operator. A TrueType program does not number
+    /// glyphs by collection, so it is taken at the word of the font's `/CIDSystemInfo`.
+    pub(crate) fn follows_collection(&self, ordering: &str) -> bool {
+        match (&self.cff, &self.sfnt) {
+            (Some(cff), _) => cff.is_keyed_by("Adobe", ordering),
+            (None, Some(_)) => true,
+            _ => false,
+        }
+    }
+
     /// The text of a glyph, from the Unicode `cmap` or else the glyph's name.
     pub(crate) fn text_for_glyph(&self, glyph: u32) -> Option<String> {
         if let Some(c) = self

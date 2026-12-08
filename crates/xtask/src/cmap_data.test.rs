@@ -45,9 +45,40 @@ fn a_unicode_map_drops_variation_selectors_and_the_replacement_character() {
     assert_eq!(map.get(&1).map(String::as_str), Some("0"));
     assert_eq!(map.get(&2).map(String::as_str), Some("(("));
     assert_eq!(map.get(&0x12).map(String::as_str), Some("\u{3043}"));
-    let (digits, texts) = dense_table(&map);
-    assert_eq!(digits.len(), 4 * 0x13);
-    assert_eq!(digits.get(4..8), Some("0030"));
-    assert_eq!(digits.get(0x12 * 4..), Some("3043"));
+    let (units, texts) = dense_table(&map);
+    assert_eq!(units.len(), 0x13);
+    assert_eq!(units.get(1), Some(&0x30));
+    assert_eq!(units.get(0x12), Some(&0x3043));
     assert_eq!(texts, vec![(2, "((".to_string())]);
+}
+
+#[test]
+fn numbers_are_written_as_varints_and_zigzag() {
+    let mut out = Vec::new();
+    for value in [127, 128, 624_485] {
+        put_varint(&mut out, value);
+    }
+    put_zigzag(&mut out, -2);
+    put_zigzag(&mut out, 2);
+    assert_eq!(out, [0x7F, 0x80, 0x01, 0xE5, 0x8E, 0x26, 3, 4]);
+}
+
+#[test]
+fn runs_are_written_as_gaps_spans_and_identifier_steps() {
+    let mut out = Vec::new();
+    encode_runs(
+        &mut out,
+        &[(0x20, 0x7E, 1), (0x7F, 0x7F, 16), (0x90, 0xA0, 18)],
+    );
+    assert_eq!(
+        out,
+        [3, 0x20, 0x5E, 2, 0x00, 0x00, 0x9F, 0x01, 0x10, 0x10, 2]
+    );
+}
+
+#[test]
+fn a_unicode_table_is_written_as_two_byte_planes_and_a_text_list() {
+    let mut out = Vec::new();
+    encode_unicode_table(&mut out, &[0, 0x3042, 0x41], &[(2, "ab".to_string())]).unwrap();
+    assert_eq!(out, [3, 0, 0x30, 0, 0, 0x42, 0x41, 1, 2, 2, b'a', b'b']);
 }
