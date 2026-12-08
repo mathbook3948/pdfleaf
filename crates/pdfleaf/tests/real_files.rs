@@ -557,3 +557,19 @@ fn a_cff_font_without_an_encoding_entry_reads_through_its_own_encoding() {
         "\u{416}\u{443}\u{440}\u{43D}\u{430}\u{43B}"
     );
 }
+
+#[test]
+fn text_in_a_layer_the_file_hides_by_default_is_left_out() {
+    let document = pdfleaf::Document::open(fixture("optional-content-hidden-layer.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(
+        markdown.contains("The visible layer says the report is final."),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("A second visible paragraph follows the hidden one."),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("hidden layer"), "{markdown}");
+    assert!(!markdown.contains("confidential"), "{markdown}");
+}

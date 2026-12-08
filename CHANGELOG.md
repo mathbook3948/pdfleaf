@@ -15,10 +15,12 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - A simple font reads codes its encoding does not name from the embedded font file, and a simple font with no named base encoding starts from the built-in encoding of its Type 1 or CFF file.
 - Predefined Unicode-coded CMaps such as `UniJIS-UCS2-H` give the text of non-embedded Japanese, Chinese, and Korean fonts.
 - An encoding CMap that writes character identifiers with `bfchar` entries finds its glyphs.
+- Text and lines in optional content that the document's default configuration hides, through `/OC` marked content, form XObjects, and membership dictionaries with policies and visibility expressions (groups whose intent does not match the configuration's have no effect), are left out of the Markdown.
 
 ### Fixed
 
 - A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
+- A page with a crowd of glyphs under many nested ruled grids no longer reads the crowd once per grid, so ruled tables are still found on such a page instead of detection stopping at its budget.
 - A dictionary with many keys, a page that names many fonts or forms, and a line set in many fonts no longer cost time that grows with the square of their number.
 - Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.
 - A content stream that cannot be decoded, such as one with an image-only filter, is skipped and the other streams of the page still run.
