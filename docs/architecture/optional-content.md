@@ -11,6 +11,7 @@ A PDF can put content in optional content groups, called layers, and a viewer sh
 - Only the default configuration `/D` of `/OCProperties` decides, and `/Usage`, `/AS`, and the print and view events are not consulted.
 - A group is hidden when the base state is `OFF` and `/ON` does not name it, or when the base state is `ON` or `Unchanged` and `/OFF` names it.
 - A group that both `/ON` and `/OFF` name is shown.
+- A group whose `/Intent`, `View` when absent or malformed, shares no name with the configuration's `/Intent`, `View` when absent or malformed, has no effect and is shown, and `All` on either side matches every intent.
 - A membership dictionary combines the states of its groups with `/P`, which is `AnyOn` when absent.
 - A visibility expression `/VE` overrides `/OCGs` and `/P`.
 - Whatever cannot be decided counts as shown, so text is never dropped on doubt.

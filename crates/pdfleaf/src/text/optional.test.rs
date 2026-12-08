@@ -270,3 +270,110 @@ fn a_membership_listing_a_membership_is_shown() {
     objects.push((3, membership(None, &[1])));
     assert!(!hidden(&optional, objects, membership(None, &[3])));
 }
+
+fn intent_group(intent: Object) -> Object {
+    dict(&[("Type", name("OCG")), ("Intent", intent)])
+}
+
+fn setup_intent(intent: Option<Object>, off: &[u32]) -> OptionalContent {
+    let Object::Dictionary(mut catalog) = dict(&[]) else {
+        unreachable!()
+    };
+    let mut entries = vec![("OFF", array(off.iter().map(|n| reference(*n)).collect()))];
+    if let Some(intent) = intent {
+        entries.push(("Intent", intent));
+    }
+    let properties = dict(&[("D", dict(&entries))]);
+    catalog.insert(Name(b"OCProperties".to_vec()), properties);
+    OptionalContent::read(&Objects(HashMap::new()), &catalog)
+}
+
+#[test]
+fn a_design_only_group_is_shown_while_a_view_group_is_hidden() {
+    let optional = setup_intent(None, &[1, 2, 3]);
+    let objects = vec![
+        (1, intent_group(name("Design"))),
+        (2, intent_group(name("View"))),
+        (3, group()),
+    ];
+    assert!(!hidden(&optional, objects.clone(), reference(1)));
+    assert!(hidden(&optional, objects.clone(), reference(2)));
+    assert!(hidden(&optional, objects, reference(3)));
+}
+
+#[test]
+fn array_intents_match_when_they_share_a_name() {
+    let optional = setup_intent(None, &[1, 2, 3]);
+    let objects = vec![
+        (1, intent_group(array(vec![name("Design"), name("View")]))),
+        (2, intent_group(array(vec![name("Design")]))),
+        (3, intent_group(array(vec![]))),
+    ];
+    assert!(hidden(&optional, objects.clone(), reference(1)));
+    assert!(!hidden(&optional, objects.clone(), reference(2)));
+    assert!(hidden(&optional, objects, reference(3)));
+}
+
+#[test]
+fn a_malformed_group_intent_falls_back_to_view() {
+    let optional = setup_intent(None, &[1]);
+    let objects = vec![(1, intent_group(Object::Null))];
+    assert!(hidden(&optional, objects, reference(1)));
+}
+
+#[test]
+fn a_configuration_intent_all_counts_every_group() {
+    let optional = setup_intent(Some(name("All")), &[1]);
+    assert!(hidden(
+        &optional,
+        vec![(1, intent_group(name("Design")))],
+        reference(1)
+    ));
+    let optional = setup_intent(Some(array(vec![name("Design"), name("All")])), &[1]);
+    assert!(hidden(
+        &optional,
+        vec![(1, intent_group(name("Other")))],
+        reference(1)
+    ));
+}
+
+#[test]
+fn a_group_intent_all_counts_under_any_configuration() {
+    let optional = setup_intent(Some(name("Design")), &[1]);
+    assert!(hidden(
+        &optional,
+        vec![(1, intent_group(name("All")))],
+        reference(1)
+    ));
+}
+
+#[test]
+fn a_design_configuration_ignores_view_groups() {
+    let optional = setup_intent(Some(name("Design")), &[1, 2]);
+    let objects = vec![(1, group()), (2, intent_group(name("Design")))];
+    assert!(!hidden(&optional, objects.clone(), reference(1)));
+    assert!(hidden(&optional, objects, reference(2)));
+}
+
+#[test]
+fn a_malformed_configuration_intent_falls_back_to_view() {
+    let optional = setup_intent(Some(Object::Integer(3)), &[1, 2]);
+    let objects = vec![(1, group()), (2, intent_group(name("Design")))];
+    assert!(hidden(&optional, objects.clone(), reference(1)));
+    assert!(!hidden(&optional, objects, reference(2)));
+}
+
+#[test]
+fn groups_with_other_intents_are_shown_in_memberships_and_expressions() {
+    let optional = setup_intent(None, &[1, 2]);
+    let objects = vec![
+        (1, intent_group(name("Design"))),
+        (2, group()),
+        (3, membership(Some("AllOn"), &[1, 2])),
+        (4, membership(Some("AnyOn"), &[1])),
+        (5, expression(vec![name("Not"), reference(1)])),
+    ];
+    assert!(hidden(&optional, objects.clone(), reference(3)));
+    assert!(!hidden(&optional, objects.clone(), reference(4)));
+    assert!(hidden(&optional, objects, reference(5)));
+}

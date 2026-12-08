@@ -14,12 +14,14 @@ const MAX_NODES: usize = 256;
 /// A group is shown unless the base state is `OFF` and the `/ON` array leaves it out, or the
 /// base state is not `OFF` and the `/OFF` array names it. A group that both arrays name is
 /// shown. Only this default configuration decides: `/Usage`, `/AS`, and the print and view
-/// events are not consulted.
+/// events are not consulted. A group whose `/Intent` does not match the configuration's, `View`
+/// unless stated, has no effect on visibility and is shown.
 #[derive(Clone, Debug)]
 pub(crate) struct OptionalContent {
     base_on: bool,
     on: HashSet<ObjRef>,
     off: HashSet<ObjRef>,
+    intents: Vec<Vec<u8>>,
 }
 
 impl Default for OptionalContent {
@@ -28,6 +30,7 @@ impl Default for OptionalContent {
             base_on: true,
             on: HashSet::new(),
             off: HashSet::new(),
+            intents: vec![b"View".to_vec()],
         }
     }
 }
@@ -50,6 +53,34 @@ fn references_of(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> HashSe
     let items = value.as_array().unwrap_or_default();
     work::add(items.len());
     items.iter().filter_map(Object::as_reference).collect()
+}
+
+fn intents_of(resolver: &dyn Resolve, dict: &Dictionary) -> Vec<Vec<u8>> {
+    let value = dict.get("Intent").map(|entry| resolved(resolver, entry));
+    let names: Vec<Vec<u8>> = match &value {
+        Some(Object::Array(items)) => {
+            work::add(items.len());
+            items
+                .iter()
+                .filter_map(|item| match resolved(resolver, item) {
+                    Object::Name(name) => Some(name.as_bytes().to_vec()),
+                    _ => None,
+                })
+                .collect()
+        }
+        Some(Object::Name(name)) => vec![name.as_bytes().to_vec()],
+        _ => Vec::new(),
+    };
+    if names.is_empty() {
+        vec![b"View".to_vec()]
+    } else {
+        names
+    }
+}
+
+fn intents_match(configuration: &[Vec<u8>], group: &[Vec<u8>]) -> bool {
+    let all = |names: &[Vec<u8>]| names.iter().any(|name| name == b"All");
+    all(configuration) || all(group) || group.iter().any(|name| configuration.contains(name))
 }
 
 fn spend(budget: &mut usize) -> Option<()> {
@@ -75,6 +106,7 @@ impl OptionalContent {
             base_on: !base_off,
             on: references_of(resolver, &configuration, "ON"),
             off: references_of(resolver, &configuration, "OFF"),
+            intents: intents_of(resolver, &configuration),
         }
     }
 
@@ -102,6 +134,9 @@ impl OptionalContent {
         let typed = dict.get("Type").map(|kind| resolved(resolver, kind));
         if typed.is_some_and(|kind| kind.as_name().is_none_or(|name| !name.is("OCG"))) {
             return None;
+        }
+        if !intents_match(&self.intents, &intents_of(resolver, dict)) {
+            return Some(true);
         }
         let reference = entry.as_reference()?;
         let (named_on, named_off) = (self.on.contains(&reference), self.off.contains(&reference));
