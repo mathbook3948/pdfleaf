@@ -544,7 +544,7 @@ fn japanese_and_chinese_list_markers_make_lists_and_prose_stays_prose() {
 fn lists_of_different_marker_kinds_stay_apart_and_a_lone_circled_paragraph_stays_prose() {
     let document = pdfleaf::Document::open(fixture("mixed-list-marker-kinds.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
-    let expected = "一は数の始まりであり、多くの文化で特別な意味を持つ。この段落は本文として続く文章であ る。\n\n\
+    let expected = "一は数の始まりであり、多くの文化で特別な意味を持つ。この段落は本文として続く文章である。\n\n\
 二つ目の段落もまた漢数字で始まるが、これは目録ではなく普通の文である。\n\n\
 次の記号①は本文中の参照であって、一つしかない。\n\n\
 ① だけで始まる段落がひとつだけある場合も本文である。\n\n\
@@ -883,5 +883,14 @@ fn vertical_columns_read_top_to_bottom_and_right_to_left() {
     assert_eq!(
         page_markdown(&document, 0),
         "古池や蛙飛びこむ水の音\n\n春の海終日のたりのたりかな\n\nVertical text sample\n"
+    );
+}
+
+#[test]
+fn vertical_text_set_glyph_by_glyph_in_a_horizontal_font_reads_as_columns() {
+    let document = pdfleaf::Document::open(fixture("vertical-set-glyph-by-glyph.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "古池や、蛙飛びこむ。\n\n春の海、終日のたりのたりかな。\n\n横書きの行\n\nVertical text sample\n"
     );
 }

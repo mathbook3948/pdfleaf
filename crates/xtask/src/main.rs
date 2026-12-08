@@ -7,6 +7,7 @@ mod docs;
 mod forbidden_chars;
 mod hooks;
 mod readme;
+mod unicode_tables;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -28,6 +29,7 @@ fn main() -> ExitCode {
         "readme" => readme::check(&workspace_root),
         "corpus" => corpus::run(&workspace_root, rest),
         "corpus-fetch" => corpus::fetch(&workspace_root, rest),
+        "unicode-tables" => unicode_tables::run(&workspace_root, rest),
         "cmap-data" => match (argument.as_deref(), args.get(2)) {
             (Some(cmaps), Some(mappings)) => {
                 cmap_data::write(&workspace_root, Path::new(cmaps), Path::new(mappings))
@@ -36,7 +38,7 @@ fn main() -> ExitCode {
         },
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch|cmap-data>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch|cmap-data|unicode-tables>"
             );
             return ExitCode::from(2);
         }

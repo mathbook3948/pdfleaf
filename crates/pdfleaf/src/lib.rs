@@ -30,6 +30,7 @@ mod layout;
 mod list;
 mod markdown;
 mod page;
+mod punctuation;
 mod store;
 mod syntax;
 mod text;

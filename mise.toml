@@ -32,6 +32,10 @@ run = [
 description = "Regenerate the docs index"
 run = "cargo run --quiet --package xtask -- docs-write"
 
+[tasks.unicode-tables]
+description = "Regenerate the Unicode tables of crates/pdfleaf/src/punctuation.rs from a UnicodeData.txt path or URL"
+run = "cargo run --quiet --package xtask -- unicode-tables"
+
 [tasks.corpus-fetch]
 description = "Fetch the pinned third-party PDF sources of the corpus into .corpus"
 run = "cargo run --quiet --release --package xtask -- corpus-fetch"

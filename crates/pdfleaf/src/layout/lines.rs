@@ -296,8 +296,9 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
 }
 
 /// Joins lines into one text with a space between them, a word hyphenated across two lines
-/// joined without the hyphen, and keeps the style of every stretch. A space between two lines
-/// takes the style of the line before it.
+/// joined without the hyphen, two lines of a script written without spaces joined without
+/// one, and keeps the style of every stretch. A space between two lines takes the style of
+/// the line before it.
 pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inline {
     let mut joined = Inline::default();
     for line in lines {
@@ -314,9 +315,11 @@ pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inli
                 .chars()
                 .next()
                 .is_some_and(|char| char.is_lowercase());
+        let unspaced = joined.text.chars().next_back().is_some_and(is_unspaced)
+            && line.text.chars().next().is_some_and(is_unspaced);
         if hyphenated {
             joined.pop();
-        } else if !joined.text.is_empty() {
+        } else if !joined.text.is_empty() && !unspaced {
             joined.push_space();
         }
         joined.append(&line.text, &line.runs);
