@@ -23,7 +23,7 @@ A damaged file yields what can be read, or an error. Reading never panics, and e
 
 pdfleaf is in early development and its API will change.
 
-Page numbers and running headers and footers are left out only when `Document::markdown` reads several pages together, since one page alone cannot show what repeats. Encrypted files, and text inside annotations are not read yet.
+Page numbers and running headers and footers are left out only when `Document::markdown` reads several pages together, since one page alone cannot show what repeats. A file locked with a user password is refused with `ErrorKind::Encrypted`, while one locked only by an owner password reads as usual. Text inside annotations is not read yet.
 
 ## License
 
