@@ -223,3 +223,34 @@ fn a_line_of_unspaced_script_measures_its_first_character() {
     let lines = build(glyphs(&[("\u{65e5}\u{672c}\u{8a9e}", 10.0)], 0.0));
     assert!((lines[0].first_word - 10.0).abs() < 1e-9);
 }
+
+#[test]
+fn counting_lines_agrees_with_building_them() {
+    let mut stream = Vec::new();
+    let mut baseline = 100.0;
+    for step in 0..400 {
+        let text = match step % 7 {
+            0 => " ",
+            1 => "a",
+            2 => "a",
+            3 => "b",
+            4 => "",
+            _ => "cd",
+        };
+        let x = f64::from((step * 37) % 90) * 0.5;
+        if step % 11 == 0 {
+            baseline += 6.0 * f64::from(step % 3);
+        }
+        stream.push(glyph(text, x, baseline, 10.0));
+        if step % 5 == 0 {
+            stream.push(glyph(text, x + 0.05, baseline, 10.0));
+        }
+    }
+    for length in 0..=stream.len() {
+        let mut count = LineCount::default();
+        for char in &stream[..length] {
+            count.push(char);
+        }
+        assert_eq!(count.lines(), build(stream[..length].to_vec()).len());
+    }
+}
