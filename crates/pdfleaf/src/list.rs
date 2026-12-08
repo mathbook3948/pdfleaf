@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::layout::Line;
@@ -9,6 +10,17 @@ const MAX_DEPTH: usize = 8;
 const INDENT_STEP: f64 = 0.5;
 const MAX_ROMAN: u32 = 39;
 const MAX_NUMBER_DIGITS: usize = 3;
+const MAX_CJK_NUMERAL_CHARS: usize = 3;
+const MAX_TIGHT_TOKEN_CHARS: usize = 6;
+const OPENERS: [char; 2] = ['(', '\u{FF08}'];
+const PARENS: [char; 2] = [')', '\u{FF09}'];
+const DOTS: [char; 2] = ['.', '\u{FF0E}'];
+const COMMA: char = '\u{3001}';
+const SPACES: [char; 2] = [' ', '\u{3000}'];
+const SOFT_BULLETS: [char; 9] = [
+    '\u{30FB}', '\u{25C6}', '\u{25C7}', '\u{203B}', '\u{25CE}', '\u{25CF}', '\u{25CB}', '\u{25A0}',
+    '\u{25A1}',
+];
 const BULLETS: [char; 17] = [
     '\u{2022}', '\u{25E6}', '\u{25AA}', '\u{25AB}', '\u{25CF}', '\u{25CB}', '\u{25A0}', '\u{25A1}',
     '\u{2023}', '\u{2043}', '\u{2219}', '\u{00B7}', '\u{F0B7}', '\u{F0A7}', '\u{2013}', '-', '*',
@@ -19,13 +31,24 @@ enum Delimiter {
     Dot,
     Paren,
     Wrapped,
+    Comma,
+    Circled,
+    Bare,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Face {
+    Lower,
+    Upper,
+    Cjk,
 }
 
 /// What an ordered marker says: its number, or its letter or roman numeral.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Ordinal {
     delimiter: Delimiter,
-    upper: bool,
+    face: Face,
+    guarded: bool,
     number: Option<u32>,
     letter: Option<u32>,
     roman: Option<u32>,
@@ -33,10 +56,11 @@ pub(crate) struct Ordinal {
 
 impl Ordinal {
     fn is_weak(&self) -> bool {
-        match self.number {
-            Some(number) => number < 10 && self.delimiter != Delimiter::Dot,
-            None => true,
-        }
+        self.guarded
+            || match self.number {
+                Some(number) => number < 10 && self.delimiter != Delimiter::Dot,
+                None => true,
+            }
     }
 
     fn first_value(&self) -> u32 {
@@ -58,8 +82,8 @@ impl Ordinal {
         .filter_map(|(axis, value)| Some((axis, value?)))
     }
 
-    fn style(&self) -> (Delimiter, bool) {
-        (self.delimiter, self.upper)
+    fn style(&self) -> (Delimiter, Face) {
+        (self.delimiter, self.face)
     }
 }
 
@@ -77,8 +101,10 @@ fn is_roman_letter(letter: u32) -> bool {
 fn is_bare_marker(text: &str) -> bool {
     let mut chars = text.chars();
     match (chars.next(), chars.next()) {
-        (Some(only), None) => BULLETS.contains(&only),
-        _ => !text.contains(' ') && ordinal(text).is_some(),
+        (Some(only), None) => {
+            BULLETS.contains(&only) || SOFT_BULLETS.contains(&only) || ordinal(text).is_some()
+        }
+        _ => !text.contains(SPACES) && ordinal(text).is_some(),
     }
 }
 
@@ -93,22 +119,23 @@ pub(crate) enum Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Marker {
     kind: Kind,
+    glyph: Option<char>,
     len: usize,
 }
 
 impl Marker {
     /// The marker the text starts with, if it starts with one.
     pub(crate) fn parse(text: &str) -> Option<Marker> {
-        let first = text.chars().next()?;
-        let (kind, rest) = if BULLETS.contains(&first) {
-            let rest = &text[first.len_utf8()..];
-            rest.starts_with(' ').then_some((Kind::Bullet, rest))?
-        } else {
-            let (head, rest) = text.split_once(' ')?;
-            (Kind::Ordered(ordinal(head)?), rest)
+        let (kind, glyph, rest) = match bullet(text) {
+            Some((glyph, rest)) => (Kind::Bullet, glyph, rest),
+            None => {
+                let (ordinal, rest) = ordered(text)?;
+                (Kind::Ordered(ordinal), None, rest)
+            }
         };
         Some(Marker {
             kind,
+            glyph,
             len: text.len() - rest.trim_start().len(),
         })
     }
@@ -126,20 +153,144 @@ impl Marker {
     }
 }
 
+fn bullet(text: &str) -> Option<(Option<char>, &str)> {
+    let first = text.chars().next()?;
+    let rest = &text[first.len_utf8()..];
+    if BULLETS.contains(&first) && rest.starts_with(SPACES) {
+        return Some((None, rest));
+    }
+    let after = rest.trim_start();
+    (SOFT_BULLETS.contains(&first) && !after.is_empty() && !after.starts_with(first))
+        .then_some((Some(first), rest))
+}
+
+fn ordered(text: &str) -> Option<(Ordinal, &str)> {
+    if let Some((head, rest)) = text.split_once(SPACES)
+        && let Some(ordinal) = ordinal(head)
+    {
+        return Some((ordinal, rest));
+    }
+    tight(text)
+}
+
+fn tight(text: &str) -> Option<(Ordinal, &str)> {
+    let first = text.chars().next()?;
+    let end = if circled(first).is_some() {
+        first.len_utf8()
+    } else {
+        let (at, closer) = text
+            .char_indices()
+            .take(MAX_TIGHT_TOKEN_CHARS)
+            .find(|(_, char)| is_closer(*char))?;
+        at + closer.len_utf8()
+    };
+    let (token, rest) = text.split_at(end);
+    let next = rest.chars().next()?;
+    if token.is_ascii()
+        || next.is_whitespace()
+        || is_closer(next)
+        || is_digit(next)
+        || cjk_digit(next).is_some()
+        || circled(next).is_some()
+    {
+        return None;
+    }
+    Some((ordinal(token)?, rest))
+}
+
+fn is_closer(char: char) -> bool {
+    DOTS.contains(&char) || PARENS.contains(&char) || char == COMMA
+}
+
+fn is_digit(char: char) -> bool {
+    narrow(char).is_ascii_digit()
+}
+
+fn narrow(char: char) -> char {
+    match char {
+        '\u{FF01}'..='\u{FF5E}' => char::from_u32(u32::from(char) - 0xFEE0).unwrap_or(char),
+        other => other,
+    }
+}
+
+fn is_fullwidth_alphanumeric(char: char) -> bool {
+    matches!(char, '\u{FF10}'..='\u{FF19}' | '\u{FF21}'..='\u{FF3A}' | '\u{FF41}'..='\u{FF5A}')
+}
+
+fn circled(char: char) -> Option<(u32, Delimiter)> {
+    let at = |start: char, delimiter, base: u32| {
+        let offset = u32::from(char).checked_sub(u32::from(start))?;
+        Some((offset + base, delimiter))
+    };
+    match char {
+        '\u{2460}'..='\u{2473}' => at('\u{2460}', Delimiter::Circled, 1),
+        '\u{2474}'..='\u{2487}' => at('\u{2474}', Delimiter::Wrapped, 1),
+        '\u{2488}'..='\u{249B}' => at('\u{2488}', Delimiter::Dot, 1),
+        '\u{3251}'..='\u{325F}' => at('\u{3251}', Delimiter::Circled, 21),
+        '\u{32B1}'..='\u{32BF}' => at('\u{32B1}', Delimiter::Circled, 36),
+        _ => None,
+    }
+}
+
+fn cjk_digit(char: char) -> Option<u32> {
+    "\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}"
+        .chars()
+        .position(|digit| digit == char)
+        .and_then(|at| u32::try_from(at + 1).ok())
+}
+
+fn cjk_value(text: &str) -> Option<u32> {
+    const TEN: char = '\u{5341}';
+    let chars: Vec<char> = text.chars().take(MAX_CJK_NUMERAL_CHARS + 1).collect();
+    match chars.as_slice() {
+        [TEN] => Some(10),
+        [TEN, ones] => Some(10 + cjk_digit(*ones)?),
+        [tens, TEN] => Some(10 * cjk_digit(*tens)?),
+        [tens, TEN, ones] => Some(10 * cjk_digit(*tens)? + cjk_digit(*ones)?),
+        [only] => cjk_digit(*only),
+        _ => None,
+    }
+}
+
 fn ordinal(token: &str) -> Option<Ordinal> {
+    let mut chars = token.chars();
+    if let (Some(only), None) = (chars.next(), chars.next())
+        && let Some((number, delimiter)) = circled(only)
+    {
+        return Some(Ordinal {
+            delimiter,
+            face: Face::Lower,
+            guarded: delimiter == Delimiter::Circled,
+            number: Some(number),
+            letter: None,
+            roman: None,
+        });
+    }
     let (inner, delimiter) = if let Some(inner) = token
-        .strip_prefix('(')
-        .and_then(|rest| rest.strip_suffix(')'))
+        .strip_prefix(OPENERS)
+        .and_then(|rest| rest.strip_suffix(PARENS))
     {
         (inner, Delimiter::Wrapped)
-    } else if let Some(inner) = token.strip_suffix('.') {
+    } else if let Some(inner) = token.strip_suffix(DOTS) {
         (inner, Delimiter::Dot)
+    } else if let Some(inner) = token.strip_suffix(COMMA) {
+        (inner, Delimiter::Comma)
+    } else if let Some(inner) = token.strip_suffix(PARENS) {
+        (inner, Delimiter::Paren)
+    } else if token.chars().all(is_fullwidth_alphanumeric) {
+        (token, Delimiter::Bare)
     } else {
-        (token.strip_suffix(')')?, Delimiter::Paren)
+        return None;
     };
+    let inner: String = inner.chars().map(narrow).collect();
     let mut ordinal = Ordinal {
         delimiter,
-        upper: inner.starts_with(|char: char| char.is_ascii_uppercase()),
+        face: if inner.starts_with(|char: char| char.is_ascii_uppercase()) {
+            Face::Upper
+        } else {
+            Face::Lower
+        },
+        guarded: delimiter == Delimiter::Bare,
         number: None,
         letter: None,
         roman: None,
@@ -151,13 +302,21 @@ fn ordinal(token: &str) -> Option<Ordinal> {
         ordinal.number = inner.parse().ok();
         return Some(ordinal);
     }
+    if let Some(value) = cjk_value(&inner) {
+        ordinal.number = Some(value);
+        ordinal.face = Face::Cjk;
+        ordinal.guarded = true;
+        return Some(ordinal);
+    }
     let mut chars = inner.chars();
     if let (Some(only), None) = (chars.next(), chars.next())
         && only.is_ascii_alphabetic()
     {
         ordinal.letter = Some(u32::from(only.to_ascii_lowercase()) - u32::from('a') + 1);
     }
-    ordinal.roman = roman_value(inner);
+    if delimiter != Delimiter::Bare || ordinal.letter.is_some() {
+        ordinal.roman = roman_value(&inner);
+    }
     (ordinal.letter.is_some() || ordinal.roman.is_some()).then_some(ordinal)
 }
 
@@ -180,7 +339,7 @@ fn roman_numeral(mut value: u32) -> String {
     out
 }
 
-type Seen = HashSet<((Delimiter, bool), Axis, u32)>;
+type Seen = HashSet<((Delimiter, Face), Axis, u32)>;
 
 fn confirm(candidates: &[(usize, Marker)]) -> (Vec<bool>, usize) {
     let mut start = 0;
@@ -204,7 +363,16 @@ fn confirm(candidates: &[(usize, Marker)]) -> (Vec<bool>, usize) {
                     .map(move |(axis, value)| (ordinal.style(), axis, value))
             })
             .collect();
+        let mut glyphs: HashMap<char, usize> = HashMap::new();
+        for glyph in run.iter().filter_map(|(_, marker)| marker.glyph) {
+            *glyphs.entry(glyph).or_default() += 1;
+        }
+        lookups += glyphs.len();
         for (_, marker) in run {
+            if let Some(glyph) = marker.glyph {
+                keep.push(glyphs.get(&glyph).is_some_and(|count| *count > 1));
+                continue;
+            }
             keep.push(match marker.kind {
                 Kind::Ordered(this) if marker.is_weak() => this.keys().any(|(axis, value)| {
                     [value.checked_sub(1), value.checked_add(1)]

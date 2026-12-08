@@ -17,6 +17,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
 - A numbered item renders as `N.` and counts within its list level, starting at the first item's own number for digits, and for a letter or roman numeral that reads only one way.
 - A first marker that reads two ways, such as `i`, `c`, or `d`, starts its list at 1.
+- A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
+- A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
+- A circled number, a CJK numeral, and a bare fullwidth letter or digit is an item only when another marker of the same style one step away sits beside it, however large its number.
+- A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.
 - A long number, such as a year, is never a marker.
 - A letter, a roman numeral, or a single digit with a bracket is an item only when another marker of the same style one step away sits beside it, so a sentence that starts with an initial stays a paragraph.
 - A line indented past a list item's marker joins that item.
