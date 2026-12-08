@@ -20,6 +20,8 @@ pub(crate) use inline::Script;
 pub(crate) use inline::Style;
 #[cfg(test)]
 pub(crate) use inline::plain_runs;
+#[cfg(test)]
+pub(crate) use inline::uniform_runs;
 pub(crate) use lines::Line;
 pub(crate) use lines::join_inline;
 #[cfg(test)]

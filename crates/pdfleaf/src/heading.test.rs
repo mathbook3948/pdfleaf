@@ -1,7 +1,10 @@
 use super::*;
 use crate::layout::Line;
 use crate::layout::Rect;
-use crate::layout::plain_runs;
+use crate::layout::Run;
+use crate::layout::Script;
+use crate::layout::Style;
+use crate::layout::uniform_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -11,7 +14,7 @@ const BODY: &str =
 fn line(text: &str, size: f64, bold: bool, x0: f64, baseline: f64) -> Line {
     Line {
         text: text.to_string(),
-        runs: plain_runs(text),
+        runs: uniform_runs(text, bold),
         rect: Rect {
             x0,
             y0: baseline - 0.2 * size,
@@ -51,9 +54,18 @@ fn page_of(extra: Vec<Block>) -> Vec<Block> {
     blocks
 }
 
+fn model_of(pages: &mut [Vec<Block>]) -> HeadingModel {
+    let mut survey = Survey::new(pages.len());
+    for (index, blocks) in pages.iter_mut().enumerate() {
+        survey.add(index, blocks);
+    }
+    let kept = pages.to_vec();
+    survey.finish(|index| kept.get(index).cloned())
+}
+
 fn levels_of(pages: Vec<Vec<Block>>) -> Vec<Vec<Option<usize>>> {
     let mut pages = pages;
-    let model = HeadingModel::build(&mut pages);
+    let model = model_of(&mut pages);
     pages
         .iter()
         .enumerate()
@@ -163,7 +175,7 @@ fn a_section_number_set_apart_joins_its_title() {
     let number = block_of(vec![line("2.1", 10.0, true, 50.0, 90.0)]);
     let title = block_of(vec![line("Sampling Design", 10.0, true, 100.0, 90.0)]);
     let mut pages = vec![page_of(vec![number, title])];
-    let model = HeadingModel::build(&mut pages);
+    let model = model_of(&mut pages);
     let blocks = &pages[0];
     assert_eq!(blocks.len(), 7);
     let joined = blocks[6].as_text().unwrap();
@@ -176,7 +188,7 @@ fn a_number_beside_text_that_is_no_heading_stays_apart() {
     let number = block_of(vec![line("12", 10.0, false, 50.0, 90.0)]);
     let text = block_of(vec![line("apples and pears", 10.0, false, 100.0, 90.0)]);
     let mut pages = vec![page_of(vec![number, text])];
-    HeadingModel::build(&mut pages);
+    model_of(&mut pages);
     assert_eq!(pages[0].len(), 8);
 }
 
@@ -191,7 +203,7 @@ fn a_roman_numeral_with_a_dot_is_a_section_number() {
         90.0,
     )]);
     let mut pages = vec![page_of(vec![number, title])];
-    HeadingModel::build(&mut pages);
+    model_of(&mut pages);
     assert_eq!(pages[0].len(), 7);
 }
 
@@ -311,7 +323,7 @@ fn work_grows_in_step_with_the_blocks_of_a_page() {
             .collect();
         work::measure(|| {
             let mut pages = vec![blocks.clone()];
-            let model = HeadingModel::build(&mut pages);
+            let model = model_of(&mut pages);
             model.levels(0, &pages[0]);
         })
         .1
@@ -319,4 +331,149 @@ fn work_grows_in_step_with_the_blocks_of_a_page() {
     let small = measure(500);
     let large = measure(2_000);
     assert!(large <= 5 * small + 2_000, "{small} then {large}");
+}
+
+fn run_in_block(bold: &str, rest: &str) -> Block {
+    let text = format!("{bold}{rest}");
+    let mut text_line = line(&text, 10.0, true, 50.0, 90.0);
+    text_line.runs = vec![
+        Run {
+            range: 0..bold.len(),
+            style: Style {
+                bold: true,
+                ..Style::default()
+            },
+        },
+        Run {
+            range: bold.len()..text.len(),
+            style: Style::default(),
+        },
+    ];
+    block_of(vec![text_line])
+}
+
+#[test]
+fn bold_text_followed_by_regular_text_in_one_line_is_not_a_heading() {
+    let run_in = run_in_block(
+        "Line 29 Penalty on early withdrawal of savings",
+        " The text goes on",
+    );
+    let levels = levels_of(vec![page_of(vec![run_in])]);
+    assert_eq!(levels[0][6], None);
+}
+
+#[test]
+fn bold_text_followed_by_a_bare_mark_or_a_raised_note_is_still_a_heading() {
+    let text = "Methods: 1";
+    let mut text_line = line(text, 10.0, true, 50.0, 90.0);
+    text_line.runs = vec![
+        Run {
+            range: 0..7,
+            style: Style {
+                bold: true,
+                ..Style::default()
+            },
+        },
+        Run {
+            range: 7..8,
+            style: Style::default(),
+        },
+        Run {
+            range: 8..10,
+            style: Style {
+                script: Script::Superscript,
+                ..Style::default()
+            },
+        },
+    ];
+    let levels = levels_of(vec![page_of(vec![block_of(vec![text_line])])]);
+    assert_eq!(levels[0][6], Some(1));
+}
+
+#[test]
+fn a_title_that_ends_in_a_colon_or_a_question_mark_is_a_heading() {
+    for text in ["Changing objectives:", "Why trace trees?"] {
+        let levels = levels_of(vec![page_of(vec![at(text, 10.0, true, 90.0)])]);
+        assert_eq!(levels[0][6], Some(1), "{text}");
+    }
+}
+
+#[test]
+fn a_chinese_or_japanese_sentence_is_not_a_heading() {
+    for text in [
+        "连带的法律责任\u{3002}",
+        "本日は晴天なり\u{ff0c}",
+        "注意事項\u{3001}",
+    ] {
+        let bold = levels_of(vec![page_of(vec![at(text, 10.0, true, 90.0)])]);
+        assert_eq!(bold[0][6], None, "{text}");
+        let larger = levels_of(vec![page_of(vec![at(text, 12.0, false, 90.0)])]);
+        assert_eq!(larger[0][6], None, "{text}");
+    }
+    let title = levels_of(vec![page_of(vec![at("连带的法律责任", 12.0, false, 90.0)])]);
+    assert_eq!(title[0][6], Some(1));
+}
+
+#[test]
+fn a_much_larger_single_cjk_sentence_is_a_heading_but_two_sentences_are_not() {
+    let one = levels_of(vec![page_of(vec![at(
+        "连带的法律责任\u{3002}",
+        14.0,
+        false,
+        90.0,
+    )])]);
+    assert_eq!(one[0][6], Some(1));
+    let two = levels_of(vec![page_of(vec![at(
+        "连带的法律责任\u{3002}第二条\u{3002}",
+        14.0,
+        false,
+        90.0,
+    )])]);
+    assert_eq!(two[0][6], None);
+}
+
+#[test]
+fn a_heading_far_from_a_row_of_cells_on_its_baseline_is_not_in_the_row() {
+    let heading = block_of(vec![line("5.1 Optimizations", 10.0, true, 50.0, 90.0)]);
+    let cell = |text: &str, x: f64| block_of(vec![line(text, 10.0, true, x, 90.0)]);
+    let page = page_of(vec![
+        heading,
+        cell("Tag", 400.0),
+        cell("Description", 450.0),
+    ]);
+    let levels = levels_of(vec![page]);
+    assert_eq!(levels[0][6], Some(1));
+    assert_eq!(levels[0][7..], [None, None]);
+}
+
+#[test]
+fn joining_section_numbers_twice_changes_nothing() {
+    let number = block_of(vec![line("2.1", 10.0, true, 50.0, 90.0)]);
+    let title = block_of(vec![line("Sampling Design", 10.0, true, 70.0, 90.0)]);
+    let mut pages = vec![page_of(vec![number, title])];
+    let model = model_of(&mut pages);
+    let once = pages[0].clone();
+    model.join(0, &mut pages[0]);
+    assert_eq!(pages[0], once);
+    assert_eq!(pages[0].len(), 7);
+}
+
+#[test]
+fn larger_lines_of_one_size_set_one_under_another_are_a_paragraph() {
+    let page = page_of(vec![
+        at("Connected legal liability for the whole", 14.0, false, 90.0),
+        at("of the content stated here and so on", 14.0, false, 76.0),
+    ]);
+    let levels = levels_of(vec![page]);
+    assert_eq!(levels[0][6..], [None, None]);
+}
+
+#[test]
+fn a_larger_line_beside_a_bold_line_of_its_size_is_still_a_heading() {
+    let page = page_of(vec![
+        at("Annual Report", 14.0, false, 90.0),
+        at("Edition for the year", 14.0, true, 76.0),
+    ]);
+    let levels = levels_of(vec![page]);
+    assert_eq!(levels[0][6], Some(1));
 }

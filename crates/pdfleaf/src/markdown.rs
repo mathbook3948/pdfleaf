@@ -132,11 +132,14 @@ pub(crate) fn render_from(
     labels: Labels,
 ) -> (String, Labels) {
     let resolved = crate::footnote::resolve(blocks, page, labels.note);
-    let mut pages = vec![resolved.blocks.into_owned()];
-    let model = crate::heading::HeadingModel::build(&mut pages);
+    let mut blocks = resolved.blocks.into_owned();
+    let mut survey = crate::heading::Survey::new(1);
+    survey.add(0, &mut blocks);
+    let model = survey.finish(|_| Some(blocks.clone()));
+    model.join(0, &mut blocks);
     let (rendered, link) = render_page(
-        &pages[0],
-        &model.levels(0, &pages[0]),
+        &blocks,
+        &model.levels(0, &blocks),
         &resolved.definitions,
         labels.link,
     );

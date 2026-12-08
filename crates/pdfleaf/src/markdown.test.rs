@@ -4,7 +4,7 @@ use crate::layout::Rect;
 use crate::layout::Style;
 use crate::layout::Table;
 use crate::layout::TextBlock;
-use crate::layout::plain_runs;
+use crate::layout::uniform_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ const COLUMN_EDGE: f64 = 400.0;
 fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
         text: text.to_string(),
-        runs: plain_runs(text),
+        runs: uniform_runs(text, bold),
         rect: Rect {
             x0: 0.0,
             y0: 0.0,

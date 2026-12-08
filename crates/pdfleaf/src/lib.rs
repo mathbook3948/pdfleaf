@@ -32,6 +32,7 @@ mod list;
 mod markdown;
 mod page;
 mod punctuation;
+mod sentence;
 mod store;
 mod syntax;
 mod text;

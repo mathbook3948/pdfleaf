@@ -436,3 +436,36 @@ fn the_list_files_are_read_as_lists() {
         "{markdown}"
     );
 }
+
+fn work_to_read_each_page_alone(pages: usize) -> u64 {
+    let bytes = hostile::page_tree(pages, 8);
+    work::measure(|| {
+        let document = Document::from_bytes(bytes).unwrap();
+        for index in 0..pages {
+            document.markdown(index..=index).unwrap();
+        }
+    })
+    .1
+}
+
+#[test]
+fn reading_every_page_alone_costs_in_step_with_the_pages_and_not_their_square() {
+    let small = work_to_read_each_page_alone(50);
+    let large = work_to_read_each_page_alone(50 * GROWTH);
+    assert!(
+        large <= ALLOWED_GROWTH * small + SLACK,
+        "{small} for 50 pages, then {large}"
+    );
+}
+
+#[test]
+fn a_page_read_after_the_first_costs_only_its_own_work() {
+    let pages = 200;
+    let document = Document::from_bytes(hostile::page_tree(pages, 8)).unwrap();
+    let (_, first) = work::measure(|| document.markdown(0..=0).unwrap());
+    let (_, second) = work::measure(|| document.markdown(1..=1).unwrap());
+    assert!(
+        second * (pages as u64 / 10) <= first,
+        "{first} then {second}"
+    );
+}

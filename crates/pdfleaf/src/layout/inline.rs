@@ -132,12 +132,20 @@ impl Inline {
 
 #[cfg(test)]
 pub(crate) fn plain_runs(text: &str) -> Vec<Run> {
+    uniform_runs(text, false)
+}
+
+#[cfg(test)]
+pub(crate) fn uniform_runs(text: &str, bold: bool) -> Vec<Run> {
     if text.is_empty() {
         return Vec::new();
     }
     vec![Run {
         range: 0..text.len(),
-        style: Style::default(),
+        style: Style {
+            bold,
+            ..Style::default()
+        },
     }]
 }
 

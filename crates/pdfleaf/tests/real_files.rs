@@ -922,10 +922,40 @@ fn heading_levels_are_the_same_on_every_page_of_a_document() {
 }
 
 #[test]
-fn the_pages_of_a_range_alone_decide_the_heading_levels() {
+fn a_page_read_alone_has_the_heading_levels_of_its_whole_document() {
     let document = pdfleaf::Document::open(fixture("headings-across-pages.pdf")).unwrap();
     let markdown = page_markdown(&document, 2);
-    assert!(markdown.starts_with("# Appendix Notes\n"), "{markdown}");
+    assert!(markdown.starts_with("### Appendix Notes\n"), "{markdown}");
+}
+
+fn heading_lines(markdown: &str) -> Vec<String> {
+    markdown
+        .lines()
+        .filter(|line| line.starts_with('#'))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn reading_page_by_page_gives_the_headings_of_reading_the_whole_document() {
+    for name in [
+        "headings-across-pages.pdf",
+        "five-pages.pdf",
+        "report.pdf",
+        "footnotes.pdf",
+        "running-header-and-page-numbers.pdf",
+        "note-repeated-at-top-of-every-page.pdf",
+        "numeral-words-at-page-bottoms.pdf",
+    ] {
+        let whole = pdfleaf::Document::open(fixture(name)).unwrap();
+        let expected = heading_lines(&whole.markdown(..).unwrap());
+        let by_page = pdfleaf::Document::open(fixture(name)).unwrap();
+        let mut found = Vec::new();
+        for index in 0..by_page.page_count() {
+            found.extend(heading_lines(&by_page.markdown(index..=index).unwrap()));
+        }
+        assert_eq!(found, expected, "{name}");
+    }
 }
 
 #[test]
