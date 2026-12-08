@@ -318,7 +318,7 @@ fn inline_markdown_characters_are_escaped() {
     )]);
     assert_eq!(
         rendered,
-        "a \\*star\\* \\`tick\\` \\<tag> \\[link\\](x) b\\\\c\n"
+        "a \\*star\\* \\`tick` \\<tag> \\[link\\](x) b\\c\n"
     );
 }
 
@@ -344,7 +344,6 @@ fn a_dash_or_number_at_the_start_of_a_line_is_escaped_so_it_stays_text() {
 #[test]
 fn plain_text_is_not_escaped() {
     assert_eq!(escape_line_start("plain - text 1.", 3), "plain - text 1.");
-    assert_eq!(escape_inline("plain text"), "plain text");
 }
 
 #[test]
@@ -436,7 +435,7 @@ fn a_pipe_and_other_markup_in_a_cell_is_escaped() {
     let rendered = page(vec![table_of(&[&["a|b", "*c*"], &["[d]", "e"]])]);
     assert_eq!(
         rendered,
-        "| a\\|b | \\*c\\* |\n| --- | --- |\n| \\[d\\] | e |\n"
+        "| a\\|b | \\*c\\* |\n| --- | --- |\n| [d] | e |\n"
     );
 }
 
@@ -612,10 +611,7 @@ fn text_is_escaped_inside_markers_and_link_text() {
         linked("[c]", "https://a.test/"),
         plain(" d_e"),
     ]]);
-    assert_eq!(
-        rendered,
-        "**a\\*b** [\\[c\\]][1] d\\_e\n\n[1]: https://a.test/\n"
-    );
+    assert_eq!(rendered, "**a\\*b** [[c]][1] d_e\n\n[1]: https://a.test/\n");
 }
 
 #[test]
@@ -691,7 +687,7 @@ fn a_table_cell_carries_links_but_no_emphasis() {
 #[test]
 fn text_without_styles_or_links_renders_as_it_always_did() {
     let rendered = rich_page(&[&[plain("a * b [c] <d> `e` _f_")]]);
-    assert_eq!(rendered, "a \\* b \\[c\\] \\<d> \\`e\\` \\_f\\_\n");
+    assert_eq!(rendered, "a * b [c] \\<d> \\`e` \\_f\\_\n");
 }
 
 #[test]
@@ -757,7 +753,7 @@ fn emphasis_next_to_a_character_of_unknown_class_uses_html() {
 #[test]
 fn an_underscore_is_escaped_so_it_stays_text() {
     let rendered = rich_page(&[&[plain("_under_ and a_b "), bold("c_d")]]);
-    assert_eq!(rendered, "\\_under\\_ and a\\_b **c\\_d**\n");
+    assert_eq!(rendered, "\\_under\\_ and a_b **c_d**\n");
 }
 
 #[test]
@@ -939,4 +935,15 @@ fn escaped_punctuation_moves_out_whole() {
 fn a_neighboring_white_space_that_is_not_unicode_white_space_is_not_space() {
     let rendered = rich_page(&[&[plain("a "), bold("x"), plain("\u{85}b")]]);
     assert_eq!(rendered, "a <strong>x</strong>\u{85}b\n");
+}
+
+#[test]
+fn many_brackets_and_underscores_cost_in_step_with_their_number() {
+    let line = |count: usize| "a_b [c] _d_ ]x[ `e` ".repeat(count);
+    let work_for = |count: usize| {
+        let text = line(count);
+        crate::work::measure(|| render(&[body(), text_block(&text, 10.0)])).1
+    };
+    let (small, large) = (work_for(300), work_for(2_400));
+    assert!(large <= 10 * small, "{small} then {large}");
 }

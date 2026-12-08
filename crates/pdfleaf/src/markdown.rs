@@ -2,6 +2,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::escape::Edge;
+use crate::escape::escape;
+use crate::escape::left_flanking;
+use crate::escape::right_flanking;
 use crate::layout::Block;
 use crate::layout::Inline;
 use crate::layout::Line;
@@ -10,7 +14,6 @@ use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::join_inline;
 use crate::punctuation::is_punctuation;
-use crate::punctuation::is_space;
 use crate::work;
 
 /// How much larger than the body size a block must be to read as a heading.
@@ -350,30 +353,6 @@ enum Token {
     Close(usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Edge {
-    Space,
-    Punctuation,
-    Word,
-    Unknown,
-}
-
-impl Edge {
-    fn of(char: Option<char>) -> Edge {
-        match char {
-            None => Edge::Space,
-            Some(char) if is_space(char) => Edge::Space,
-            Some(char) if is_punctuation(char) => Edge::Punctuation,
-            Some(char) if char.is_alphanumeric() => Edge::Word,
-            Some(_) => Edge::Unknown,
-        }
-    }
-
-    fn is_space_or_punctuation(self) -> bool {
-        matches!(self, Edge::Space | Edge::Punctuation)
-    }
-}
-
 struct Links {
     first: usize,
     urls: Vec<Arc<str>>,
@@ -478,13 +457,13 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
     let core = piece.trim();
     let (bold, italic) = (run.style.bold, run.style.italic);
     if !(bold || italic) || !core.chars().any(char::is_alphanumeric) {
-        push_text(tokens, &escape_inline(piece));
+        push_text(tokens, piece);
         return;
     }
     let lead = piece.len() - piece.trim_start().len();
     push_text(tokens, &piece[..lead]);
     tokens.push(Token::Emphasis {
-        text: escape_inline(core),
+        text: core.to_string(),
         bold,
         italic,
     });
@@ -494,18 +473,12 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
 fn write_tokens(tokens: Vec<Token>) -> String {
     let tokens = move_edges(tokens);
     let html = html_marks(&tokens);
-    let mut out = String::new();
-    for (token, html) in tokens.iter().zip(html) {
+    let mut pieces: Vec<(String, bool)> = Vec::with_capacity(tokens.len() * 2);
+    for (token, html) in tokens.into_iter().zip(html) {
         match token {
-            Token::Text(text) => out.push_str(text),
-            Token::Open => {
-                if out.ends_with('!') {
-                    out.pop();
-                    out.push_str("\\!");
-                }
-                out.push('[');
-            }
-            Token::Close(label) => out.push_str(&format!("][{label}]")),
+            Token::Text(text) => pieces.push((text, false)),
+            Token::Open => pieces.push(("[".to_string(), true)),
+            Token::Close(label) => pieces.push((format!("][{label}]"), true)),
             Token::Emphasis { text, bold, italic } => {
                 let (open, close) = match (html, bold, italic) {
                     (false, true, true) => ("***", "***"),
@@ -515,34 +488,13 @@ fn write_tokens(tokens: Vec<Token>) -> String {
                     (true, true, false) => ("<strong>", "</strong>"),
                     (true, false, _) => ("<em>", "</em>"),
                 };
-                out.push_str(open);
-                out.push_str(text);
-                out.push_str(close);
+                pieces.push((open.to_string(), true));
+                pieces.push((text, false));
+                pieces.push((close.to_string(), true));
             }
         }
     }
-    out
-}
-
-fn units(text: &str) -> Vec<&str> {
-    let mut units = Vec::new();
-    let mut start = 0;
-    let mut chars = text.char_indices();
-    while let Some((index, char)) = chars.next() {
-        let mut end = index + char.len_utf8();
-        if char == '\\'
-            && let Some((next, escaped)) = chars.next()
-        {
-            end = next + escaped.len_utf8();
-        }
-        units.push(&text[start..end]);
-        start = end;
-    }
-    units
-}
-
-fn is_punctuation_unit(unit: &str) -> bool {
-    unit.chars().next().is_some_and(is_punctuation)
+    escape(pieces.iter().map(|(text, syntax)| (text.as_str(), *syntax)))
 }
 
 fn opens(before: Option<char>, inside: Option<char>) -> bool {
@@ -578,19 +530,17 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
         }
         let before = out.last().and_then(last_char);
         let after = tokens.peek().and_then(first_char);
-        let parts = units(&text);
+        let parts: Vec<char> = text.chars().collect();
         let mut head = 0;
         let mut tail = parts.len();
         let mut open_ok = opens(before, text.chars().next());
         if !open_ok {
             let moved = parts
                 .iter()
-                .take_while(|unit| is_punctuation_unit(unit))
+                .take_while(|char| is_punctuation(**char))
                 .count();
-            let inside = parts.get(moved).and_then(|unit| unit.chars().next());
-            let outside = moved
-                .checked_sub(1)
-                .and_then(|last| parts[last].chars().next_back());
+            let inside = parts.get(moved).copied();
+            let outside = moved.checked_sub(1).map(|last| parts[last]);
             if moved > 0 && opens(outside, inside) {
                 head = moved;
                 open_ok = true;
@@ -601,14 +551,10 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
             let moved = parts[head..]
                 .iter()
                 .rev()
-                .take_while(|unit| is_punctuation_unit(unit))
+                .take_while(|char| is_punctuation(**char))
                 .count();
-            let inside = (parts.len() - moved)
-                .checked_sub(1)
-                .and_then(|last| parts[last].chars().next_back());
-            let outside = parts
-                .get(parts.len() - moved)
-                .and_then(|unit| unit.chars().next());
+            let inside = (parts.len() - moved).checked_sub(1).map(|last| parts[last]);
+            let outside = parts.get(parts.len() - moved).copied();
             if moved > 0 && closes(inside, outside) {
                 tail = parts.len() - moved;
                 close_ok = true;
@@ -620,16 +566,16 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
         }
         if head > 0 {
             match out.last_mut() {
-                Some(Token::Text(previous)) => previous.push_str(&parts[..head].concat()),
-                _ => out.push(Token::Text(parts[..head].concat())),
+                Some(Token::Text(previous)) => previous.extend(&parts[..head]),
+                _ => out.push(Token::Text(parts[..head].iter().collect())),
             }
         }
         out.push(Token::Emphasis {
-            text: parts[head..tail].concat(),
+            text: parts[head..tail].iter().collect(),
             bold,
             italic,
         });
-        carry = parts[tail..].concat();
+        carry = parts[tail..].iter().collect();
     }
     if !carry.is_empty() {
         out.push(Token::Text(carry));
@@ -660,20 +606,6 @@ fn html_marks(tokens: &[Token]) -> Vec<bool> {
                 && right_flanking(inside_last, outside_after))
         })
         .collect()
-}
-
-fn left_flanking(before: Edge, after: Edge) -> bool {
-    if before == Edge::Unknown || after == Edge::Unknown {
-        return false;
-    }
-    after != Edge::Space && (after != Edge::Punctuation || before.is_space_or_punctuation())
-}
-
-fn right_flanking(before: Edge, after: Edge) -> bool {
-    if before == Edge::Unknown || after == Edge::Unknown {
-        return false;
-    }
-    before != Edge::Space && (before != Edge::Punctuation || after.is_space_or_punctuation())
 }
 
 fn first_char(token: &Token) -> Option<char> {
@@ -724,18 +656,6 @@ fn starts_entity(after_ampersand: &str) -> bool {
         .is_some_and(|end| end > 0 && name[end..].starts_with(';'))
 }
 
-fn escape_inline(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for (index, char) in text.char_indices() {
-        let entity = char == '&' && starts_entity(&text[index + 1..]);
-        if matches!(char, '\\' | '*' | '_' | '`' | '<' | '[' | ']') || entity {
-            escaped.push('\\');
-        }
-        escaped.push(char);
-    }
-    escaped
-}
-
 fn is_numbered(marker: &str) -> bool {
     marker != "-"
 }
@@ -759,6 +679,7 @@ fn structure_at_start(text: &str, thematic_dashes: usize) -> Option<usize> {
                 && text.matches('-').count() >= thematic_dashes;
             (blank_after(&text[1..]) || thematic).then_some(0)
         }
+        '*' => blank_after(&text[1..]).then_some(0),
         '~' => text.starts_with("~~~").then_some(0),
         '0'..='9' => {
             let digits = text.bytes().take_while(u8::is_ascii_digit).count();
