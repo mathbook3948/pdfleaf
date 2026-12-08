@@ -283,6 +283,88 @@ fn run_summary(line: &Line) -> Vec<(&str, bool, bool, Option<&str>)> {
         .collect()
 }
 
+fn scripts(line: &Line) -> Vec<(&str, Script)> {
+    line.runs
+        .iter()
+        .map(|run| (&line.text[run.range.clone()], run.style.script))
+        .collect()
+}
+
+fn with_script(text: &str, previous: &TextChar, size: f64, rise: f64) -> TextChar {
+    glyph(text, previous.x1, previous.origin_y + rise, size)
+}
+
+#[test]
+fn a_smaller_raised_glyph_is_a_superscript_of_its_line() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let mark = with_script("1", &word, 6.0, 3.5);
+    let lines = build(vec![word, mark]);
+    assert_eq!(texts(&lines), vec!["word1"]);
+    assert_eq!(
+        scripts(&lines[0]),
+        vec![("word", Script::Normal), ("1", Script::Superscript)]
+    );
+}
+
+#[test]
+fn a_smaller_lowered_glyph_is_a_subscript_of_its_line() {
+    let h = glyph("H", 0.0, 100.0, 12.0);
+    let two = with_script("2", &h, 7.0, -1.2);
+    let o = glyph("O", two.x1, 100.0, 12.0);
+    let lines = build(vec![h, two, o]);
+    assert_eq!(texts(&lines), vec!["H2O"]);
+    assert_eq!(
+        scripts(&lines[0]),
+        vec![
+            ("H", Script::Normal),
+            ("2", Script::Subscript),
+            ("O", Script::Normal)
+        ]
+    );
+}
+
+#[test]
+fn a_line_keeps_the_baseline_and_size_of_its_body_glyphs() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let first = with_script("1", &word, 6.0, 3.5);
+    let second = with_script("2", &first, 6.0, 0.0);
+    let line = build(vec![word, first, second]).remove(0);
+    assert_eq!(line.baseline, 100.0);
+    assert_eq!(line.size, 10.0);
+}
+
+#[test]
+fn a_mark_raised_far_above_the_baseline_stays_on_its_line() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let mark = with_script("1", &word, 6.0, 5.0);
+    let after = glyph("x", mark.x1, 100.0, 10.0);
+    assert_eq!(texts(&build(vec![word, mark, after])), vec!["word1x"]);
+}
+
+#[test]
+fn a_small_glyph_on_the_baseline_is_not_a_script() {
+    let word = glyph("Word", 0.0, 100.0, 10.0);
+    let small = glyph("s", word.x1, 100.0, 6.0);
+    let lines = build(vec![word, small]);
+    assert_eq!(scripts(&lines[0]), vec![("Words", Script::Normal)]);
+}
+
+#[test]
+fn a_glyph_of_the_body_size_off_the_baseline_is_not_a_script() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let shifted = glyph("x", word.x1, 100.8, 10.0);
+    let lines = build(vec![word, shifted]);
+    assert_eq!(lines[0].runs.len(), 1);
+    assert_eq!(lines[0].runs[0].style.script, Script::Normal);
+}
+
+#[test]
+fn a_glyph_that_is_both_far_from_the_baseline_and_not_smaller_starts_a_new_line() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let below = glyph("x", word.x1, 94.0, 10.0);
+    assert_eq!(texts(&build(vec![word, below])), vec!["word", "x"]);
+}
+
 #[test]
 fn a_line_has_one_run_per_style_covering_its_text() {
     let chars = vec![
