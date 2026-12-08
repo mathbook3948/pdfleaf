@@ -12,6 +12,7 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
         origin_y: y,
         size: 10.0,
         direction,
+        vertical: false,
         font: Arc::new(crate::text::FontStyle::default()),
         link: None,
     }
@@ -120,4 +121,58 @@ fn rotated_text_is_never_put_in_a_table() {
     ];
     let blocks = lay_out(chars, &rulings);
     assert!(blocks.iter().all(|block| matches!(block, Block::Text(_))));
+}
+
+fn column_glyph(text: &str, x: f64, top: f64) -> TextChar {
+    TextChar {
+        x0: x - 5.0,
+        x1: x + 5.0,
+        y0: top - 10.0,
+        y1: top,
+        origin_x: x,
+        origin_y: top,
+        direction: Direction::Downward,
+        vertical: true,
+        ..glyph(text, 0.0, 0.0, Direction::Downward)
+    }
+}
+
+#[test]
+fn vertical_columns_read_top_to_bottom_and_right_to_left() {
+    let mut chars = Vec::new();
+    for (index, text) in ["春", "の", "海"].into_iter().enumerate() {
+        chars.push(column_glyph(text, 100.0, 200.0 - 10.0 * index as f64));
+    }
+    for (index, text) in ["古", "池", "や"].into_iter().enumerate() {
+        chars.push(column_glyph(text, 130.0, 200.0 - 10.0 * index as f64));
+    }
+
+    assert_eq!(texts(&lay_out(chars, &[])), vec!["古池や", "春の海"]);
+}
+
+#[test]
+fn vertical_columns_stay_apart_from_rotated_text_that_runs_the_same_way() {
+    let chars = vec![
+        column_glyph("縦", 100.0, 200.0),
+        column_glyph("書", 100.0, 190.0),
+        glyph("a", 10.0, 200.0, Direction::Downward),
+        glyph("b", 10.0, 190.0, Direction::Downward),
+    ];
+
+    let found = texts(&lay_out(chars, &[]));
+    assert_eq!(found.len(), 2);
+    assert!(found.contains(&"縦書".to_string()) && found.contains(&"ab".to_string()));
+}
+
+#[test]
+fn a_vertical_column_leaves_horizontal_text_intact() {
+    let mut chars = vec![
+        glyph("a", 0.0, 20.0, Direction::Rightward),
+        glyph("b", 10.0, 20.0, Direction::Rightward),
+    ];
+    chars.push(column_glyph("縦", 200.0, 200.0));
+    chars.push(column_glyph("書", 200.0, 190.0));
+    chars.push(column_glyph("き", 200.0, 180.0));
+
+    assert_eq!(texts(&lay_out(chars, &[])), vec!["縦書き", "ab"]);
 }

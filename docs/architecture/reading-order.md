@@ -9,6 +9,9 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 ## Decisions
 
 - Glyphs are grouped by the direction their baseline runs, to the nearest quarter turn, and each group is laid out in the frame where that direction reads left to right.
+- Glyphs shown in vertical writing mode are a group of their own for each direction, apart from rotated text that runs the same way.
+- A vertical glyph stays upright, hangs from its position vector on the center line of its column, and its box spans its advance along the column, so the column reads as one line top to bottom.
+- A vertical column has no tables and no aligned text, and its columns come out right to left as the lines of its frame come out top to bottom.
 - The group with the most glyphs comes first, so the body of a rotated page reads as text rather than breaking the page up.
 - A glyph whose baseline lies more than 10 degrees from every quarter turn is dropped.
 - Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.

@@ -250,7 +250,7 @@ fn page_of(blocks: Vec<Block>) -> String {
 }
 
 fn is_list_start(text: &str) -> bool {
-    list_marker(text).is_some()
+    crate::list::Marker::parse(text).is_some()
 }
 
 #[test]

@@ -84,6 +84,7 @@ fn glyph(x0: f64, y0: f64, x1: f64, y1: f64) -> TextChar {
         origin_y: y0,
         size: 10.0,
         direction: Direction::Rightward,
+        vertical: false,
         font: Arc::new(FontStyle::default()),
         link: None,
     }

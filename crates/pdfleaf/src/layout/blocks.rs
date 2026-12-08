@@ -84,7 +84,7 @@ impl TextBlock {
             return true;
         }
         let edge = self.rect.x1.max(line.rect.x1);
-        !last.text.ends_with('-') && last.reach_with_first_word_of(line) <= edge
+        !last.text.ends_with('-') && !last.is_full_before(line, edge)
     }
 
     fn is_centered_with(last: &Line, line: &Line, size: f64) -> bool {
