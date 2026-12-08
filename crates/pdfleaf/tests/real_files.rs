@@ -1070,6 +1070,99 @@ fn text_overprinted_for_fake_bold_or_a_shadow_reads_once() {
 }
 
 #[test]
+fn bullets_a_browser_draws_as_shapes_make_nested_lists_and_colored_swatches_do_not() {
+    let document = pdfleaf::Document::open(fixture("vector-bullet-lists.pdf")).unwrap();
+    let expected = [
+        "Packing list for the trip.",
+        "",
+        "- Tent and sleeping bags",
+        "- Stove, fuel, and a lighter",
+        "- Water filter",
+        "  - Spare cartridge",
+        "  - Cleaning brush",
+        "    - Soft cloth",
+        "    - Mild soap",
+        "- First aid kit",
+        "",
+        "Steps to pitch the tent.",
+        "",
+        "1. Clear the ground.",
+        "2. Lay out the footprint.",
+        "3. Raise the poles.",
+        "",
+        "Revenue",
+        "",
+        "Costs",
+        "",
+        "Profit",
+        "",
+        "The end of the page is plain prose that follows the legend.",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}
+
+#[test]
+fn markers_set_a_hanging_indent_away_from_their_text_head_their_items() {
+    let document = pdfleaf::Document::open(fixture("hanging-markers-far-from-text.pdf")).unwrap();
+    let expected = [
+        "Terms of the loan agreement.",
+        "",
+        "- The borrower repays the principal in equal monthly installments over the full term of the loan.",
+        "- Interest accrues daily.",
+        "- Late payments carry a fee.",
+        "",
+        "Conditions precedent.",
+        "",
+        "1. The borrower delivers audited accounts for the last two financial years of the business.",
+        "2. The lender receives the signed security documents.",
+        "3. No default is continuing.",
+        "",
+        "Plain prose follows the lists and starts at the left margin.",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}
+
+#[test]
+fn a_bullet_list_that_goes_on_in_the_second_column_stays_at_the_first_level() {
+    let document = pdfleaf::Document::open(fixture("bullet-list-in-two-columns.pdf")).unwrap();
+    let expected = [
+        "# Checklist",
+        "",
+        "- Check the tire pressure before the ride.",
+        "- Oil the chain and wipe off the excess.",
+        "- Test both brakes at a walking pace.",
+        "",
+        "- Pack a spare tube and a small pump.",
+        "- Fill the bottles with water.",
+        "- Charge the lights overnight.",
+        "- Tighten the bolts on the rack.",
+        "- Carry a copy of the route.",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}
+
+#[test]
+fn a_checked_box_before_a_line_leaves_the_line_plain() {
+    let document = pdfleaf::Document::open(fixture("checked-boxes-before-lines.pdf")).unwrap();
+    let expected = [
+        "A paragraph of body text that sits above the rows here.",
+        "",
+        "Revenue grew this year",
+        "",
+        "Costs stayed flat",
+        "",
+        "Margin improved",
+        "",
+        "Cash on hand rose",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}
+
+#[test]
 fn a_borderless_table_with_wrapped_descriptions_keeps_one_row_per_entry() {
     let document =
         pdfleaf::Document::open(fixture("borderless-table-with-wrapped-descriptions.pdf")).unwrap();

@@ -36,7 +36,8 @@ fn every_usual_bullet_glyph_is_a_bullet() {
     for glyph in [
         '\u{2022}', '\u{25E6}', '\u{25AA}', '\u{25AB}', '\u{25CF}', '\u{25CB}', '\u{25A0}',
         '\u{25A1}', '\u{2023}', '\u{2043}', '\u{2219}', '\u{00B7}', '\u{F0B7}', '\u{F0A7}',
-        '\u{2013}', '-', '*',
+        '\u{F0D8}', '\u{F0FC}', '\u{F06C}', '\u{F06E}', '\u{F071}', '\u{F0A8}', '\u{2013}', '-',
+        '*',
     ] {
         assert!(is_bullet(&format!("{glyph} item")), "{glyph:?}");
     }
@@ -458,6 +459,7 @@ fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
         size: 10.0,
         font: Default::default(),
         first_word,
+        bullet: 0,
         words: Vec::new(),
     }
 }
@@ -928,4 +930,28 @@ fn a_sibling_list_at_a_deeper_level_alternates_too() {
     assert_eq!(put("b. a", 30.0), "2. ");
     assert_eq!(put("I. a", 30.0), "1) ");
     assert_eq!(put("2. a", 10.0), "2. ");
+}
+
+#[test]
+fn a_bullet_or_a_number_alone_is_a_marker_alone() {
+    for text in ["\u{2022}", "\u{F0B7}", " \u{25AA} ", "1.", "(a)", "iii."] {
+        assert!(is_marker_alone(text), "{text:?}");
+    }
+}
+
+#[test]
+fn the_characters_a_cell_or_a_line_also_holds_are_not_a_marker_alone() {
+    for text in ["-", "*", "\u{2013}", "", "word", "1", "a b"] {
+        assert!(!is_marker_alone(text), "{text:?}");
+    }
+}
+
+#[test]
+fn a_glyph_is_a_marker_by_itself_with_the_plain_characters_too() {
+    for glyph in ["\u{2022}", "-", "*", "\u{2013}", " \u{2022}"] {
+        assert!(is_marker_glyph(glyph), "{glyph:?}");
+    }
+    for glyph in ["a", "x", "", "OT"] {
+        assert!(!is_marker_glyph(glyph), "{glyph:?}");
+    }
 }

@@ -3,8 +3,10 @@ use crate::error::Result;
 use crate::syntax::object::Name;
 use crate::syntax::object::Stream;
 use crate::text::Direction;
+use crate::text::Dot;
 use crate::text::Orientation;
 use crate::text::Ruling;
+use crate::text::ink::Ink;
 
 struct Objects(HashMap<u32, Object>);
 
@@ -115,6 +117,19 @@ fn rulings_of(content: &str) -> Vec<Ruling> {
     )
     .rulings
 }
+
+fn dots_of(content: &str) -> Vec<Dot> {
+    page_with(
+        HashMap::new(),
+        content,
+        &resources(&[]),
+        &page(200.0, 100.0),
+    )
+    .dots
+}
+
+const CIRCLE: &str =
+    "14 20 m 14 22 12 24 10 24 c 8 24 6 22 6 20 c 6 18 8 16 10 16 c 12 16 14 18 14 20 c h";
 
 fn run(content: &str) -> Vec<TextChar> {
     run_with(
@@ -316,7 +331,7 @@ fn malformed_input_is_skipped() {
 
 #[test]
 fn many_unclosed_saves_stay_bounded() {
-    let content = "q ".repeat(500) + "BT /F1 10 Tf (A) Tj ET";
+    let content = "q ".repeat(4_100) + "BT /F1 10 Tf (A) Tj ET";
     assert_eq!(text_of(&run(&content)), "A");
 }
 
@@ -1012,4 +1027,112 @@ fn more_open_marks_than_the_limit_still_close_in_order() {
         &content,
     );
     assert_eq!(shown, "AC");
+}
+
+#[test]
+fn a_filled_curved_outline_is_a_round_filled_dot_with_the_box_it_fits_in() {
+    let dots = dots_of(&format!("{CIRCLE} f"));
+    assert_eq!(dots.len(), 1);
+    let dot = dots[0];
+    assert!(dot.round && dot.filled);
+    assert!(close(dot.x0, 6.0) && close(dot.x1, 14.0));
+    assert!(close(dot.y0, 16.0) && close(dot.y1, 24.0));
+}
+
+#[test]
+fn a_filled_rectangle_is_a_square_dot_and_a_stroked_one_is_not_filled() {
+    let filled = dots_of("10 10 4 4 re f");
+    assert_eq!(filled.len(), 1);
+    assert!(!filled[0].round && filled[0].filled);
+    let stroked = dots_of(&format!("{CIRCLE} S"));
+    assert_eq!(stroked.len(), 1);
+    assert!(stroked[0].round && !stroked[0].filled);
+}
+
+#[test]
+fn a_shape_with_two_outlines_or_a_large_one_is_no_dot() {
+    assert!(dots_of(&format!("{CIRCLE} 60 20 m 70 20 l 70 30 l h f")).is_empty());
+    assert!(dots_of("10 10 4 4 re 30 10 4 4 re f").is_empty());
+    assert!(dots_of("10 10 80 80 re f").is_empty());
+    assert!(dots_of("10 10 m 20 10 l S").is_empty());
+}
+
+#[test]
+fn a_shape_the_page_hides_or_clips_away_without_painting_is_no_dot() {
+    assert!(dots_of("10 10 4 4 re n").is_empty());
+    assert!(dots_of("10 10 4 4 re W n").is_empty());
+}
+
+#[test]
+fn a_dot_counts_for_the_page_matrix_at_the_time_it_is_painted() {
+    let dots = dots_of("q 2 0 0 2 100 0 cm 10 10 4 4 re f Q");
+    assert_eq!(dots.len(), 1);
+    assert!(close(dots[0].x0, 120.0) && close(dots[0].x1, 128.0));
+}
+
+#[test]
+fn every_glyph_and_dot_carries_the_color_it_is_painted_in() {
+    let content = "1 0 0 rg 10 10 4 4 re f 0 g BT /F1 10 Tf (A) Tj ET 0 0 1 rg BT /F1 10 Tf (B) Tj ET 0.5 G 20 20 4 4 re S";
+    let found = page_with(
+        HashMap::new(),
+        content,
+        &resources(&[]),
+        &page(200.0, 100.0),
+    );
+    assert_eq!(found.inks.len(), found.chars.len());
+    assert!(found.inks[0].matches(Ink::BLACK));
+    assert!(!found.inks[1].matches(Ink::BLACK));
+    assert!(!found.dots[0].ink.matches(found.inks[1]));
+    assert!(!found.dots[0].ink.matches(Ink::BLACK));
+    assert!(!found.dots[1].ink.matches(Ink::BLACK));
+}
+
+#[test]
+fn a_color_set_inside_a_saved_state_is_forgotten_with_it() {
+    let found = page_with(
+        HashMap::new(),
+        "q 1 0 0 rg Q BT /F1 10 Tf (A) Tj ET",
+        &resources(&[]),
+        &page(200.0, 100.0),
+    );
+    assert!(found.inks[0].matches(Ink::BLACK));
+}
+
+#[test]
+fn a_page_that_paints_more_dots_than_pdfleaf_keeps_still_returns_its_text() {
+    let content = format!("{CIRCLE} f ").repeat(4_100) + "BT /F1 10 Tf (A) Tj ET";
+    let found = page_with(
+        HashMap::new(),
+        &content,
+        &resources(&[]),
+        &page(200.0, 100.0),
+    );
+    assert_eq!(text_of(&found.chars), "A");
+    assert!(found.dots.len() < 5_000);
+}
+
+#[test]
+fn the_control_points_of_every_curve_operator_count_toward_the_box_of_a_dot() {
+    for content in [
+        "10 10 m 12 10 14 12 14 14 c 10 14 l h f",
+        "10 10 m 14 10 14 14 v 10 14 l h f",
+        "10 10 m 14 10 14 14 y 10 14 l h f",
+    ] {
+        let dots = dots_of(content);
+        assert_eq!(dots.len(), 1, "{content}");
+        assert!(dots[0].round, "{content}");
+        assert!(
+            close(dots[0].x1, 14.0) && close(dots[0].y1, 14.0),
+            "{content}"
+        );
+    }
+}
+
+#[test]
+fn dashes_past_the_dot_cap_do_not_crowd_out_the_square_shapes_after_them() {
+    let mut content = "10 10 8 1 re f\n".repeat(4_100);
+    content.push_str("30 10 4 4 re f");
+    let dots = dots_of(&content);
+    assert_eq!(dots.len(), 1);
+    assert!(dots[0].is_squarish());
 }
