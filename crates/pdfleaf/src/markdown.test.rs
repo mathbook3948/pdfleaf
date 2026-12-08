@@ -58,6 +58,7 @@ fn rich(parts: &[Part]) -> Line {
                 bold: *bold,
                 italic: *italic,
                 link: link.map(Arc::from),
+                ..Style::default()
             },
         );
     }
@@ -799,16 +800,18 @@ fn a_link_used_twice_is_defined_once_and_labels_follow_first_use() {
 #[test]
 fn labels_continue_from_the_number_a_page_is_given() {
     let block = block_of(vec![rich(&[linked("a", "https://a.test/")])]);
-    let (rendered, next) = render_from(&[block], 5);
+    let labels = Labels { link: 5, note: 1 };
+    let (rendered, next) = render_from(&[block], Rect::default(), labels);
     assert_eq!(rendered, "[a][5]\n\n[5]: https://a.test/\n");
-    assert_eq!(next, 6);
+    assert_eq!(next, Labels { link: 6, note: 1 });
 }
 
 #[test]
 fn a_page_without_links_leaves_the_label_number_alone() {
-    let (rendered, next) = render_from(&[body()], 3);
+    let labels = Labels { link: 3, note: 2 };
+    let (rendered, next) = render_from(&[body()], Rect::default(), labels);
     assert_eq!(rendered, format!("{BODY}\n"));
-    assert_eq!(next, 3);
+    assert_eq!(next, labels);
 }
 
 #[test]
@@ -976,4 +979,191 @@ fn a_list_item_keeps_its_inline_styles_when_nested() {
         rendered,
         "- parent\n  - **one** [two][1]\n\n[1]: https://a.test/\n"
     );
+}
+
+fn scripted(parts: &[(&str, Script)]) -> Line {
+    let mut inline = Inline::default();
+    for (text, script) in parts {
+        inline.push(
+            text,
+            &Style {
+                script: *script,
+                ..Style::default()
+            },
+        );
+    }
+    Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    }
+}
+
+fn scripted_page(parts: &[(&str, Script)]) -> String {
+    page(vec![block_of(vec![scripted(parts)])])
+}
+
+#[test]
+fn an_unmatched_superscript_renders_as_sup() {
+    let rendered = scripted_page(&[("E = mc", Script::Normal), ("2", Script::Superscript)]);
+    assert_eq!(rendered, "E = mc<sup>2</sup>\n");
+}
+
+#[test]
+fn a_subscript_renders_as_sub() {
+    let rendered = scripted_page(&[
+        ("H", Script::Normal),
+        ("2", Script::Subscript),
+        ("O", Script::Normal),
+    ]);
+    assert_eq!(rendered, "H<sub>2</sub>O\n");
+}
+
+#[test]
+fn raised_text_is_escaped_inside_its_tag() {
+    let rendered = scripted_page(&[("a", Script::Normal), ("<b>*", Script::Superscript)]);
+    assert_eq!(rendered, "a<sup>\\<b>\\*</sup>\n");
+}
+
+#[test]
+fn white_space_between_two_raised_stretches_stays_inside_one_tag() {
+    let rendered = scripted_page(&[
+        ("a", Script::Normal),
+        ("1", Script::Superscript),
+        (" ", Script::Normal),
+        ("2", Script::Superscript),
+    ]);
+    assert_eq!(rendered, "a<sup>1 2</sup>\n");
+}
+
+#[test]
+fn raised_text_takes_no_emphasis() {
+    let mut inline = Inline::default();
+    inline.push("a", &Style::default());
+    inline.push(
+        "1",
+        &Style {
+            bold: true,
+            script: Script::Superscript,
+            ..Style::default()
+        },
+    );
+    let line = Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    };
+    assert_eq!(page(vec![block_of(vec![line])]), "a<sup>1</sup>\n");
+}
+
+#[test]
+fn emphasis_next_to_a_raised_stretch_still_reads_as_emphasis() {
+    let mut inline = Inline::default();
+    inline.push("a ", &Style::default());
+    inline.push(
+        "word",
+        &Style {
+            italic: true,
+            ..Style::default()
+        },
+    );
+    inline.push(
+        "1",
+        &Style {
+            script: Script::Superscript,
+            ..Style::default()
+        },
+    );
+    inline.push(" and more text", &Style::default());
+    let line = Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    };
+    assert_eq!(
+        page(vec![block_of(vec![line])]),
+        "a *word*<sup>1</sup> and more text\n"
+    );
+}
+
+const SHEET: Rect = Rect {
+    x0: 0.0,
+    y0: 0.0,
+    x1: 600.0,
+    y1: 800.0,
+};
+
+fn citing_block(mark: &str) -> Block {
+    block_of(vec![scripted(&[
+        ("A claim", Script::Normal),
+        (mark, Script::Superscript),
+        (" with more words after it", Script::Normal),
+    ])])
+}
+
+fn note_block(mark: &str, text: &str) -> Block {
+    let mut line = scripted(&[(mark, Script::Superscript), (" ", Script::Normal)]);
+    line.text.push_str(text);
+    line.runs.push(Run {
+        range: line.text.len() - text.len()..line.text.len(),
+        style: Style::default(),
+    });
+    line.size = 7.0;
+    block_of(vec![line])
+}
+
+#[test]
+fn a_footnote_renders_as_a_reference_and_a_definition_after_the_content() {
+    let blocks = vec![body(), citing_block("1"), note_block("1", "The note.")];
+    let (rendered, next) = render_from(&blocks, SHEET, Labels::default());
+    assert_eq!(
+        rendered,
+        format!("{BODY}\n\nA claim[^1] with more words after it\n\n[^1]: The note.\n")
+    );
+    assert_eq!(next, Labels { link: 1, note: 2 });
+}
+
+#[test]
+fn footnote_definitions_come_before_link_definitions() {
+    let linked_block = block_of(vec![rich(&[
+        plain("A claim"),
+        linked(" site", "https://a.test/"),
+    ])]);
+    let mut cited = linked_block;
+    if let Block::Text(text) = &mut cited {
+        text.lines[0].text.push('1');
+        let end = text.lines[0].text.len();
+        text.lines[0].runs.push(Run {
+            range: end - 1..end,
+            style: Style {
+                script: Script::Superscript,
+                ..Style::default()
+            },
+        });
+    }
+    let blocks = vec![body(), cited, note_block("1", "Note.")];
+    let rendered = render_from(&blocks, SHEET, Labels::default()).0;
+    assert!(
+        rendered.ends_with("\n\n[^1]: Note.\n\n[1]: https://a.test/\n"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn footnote_labels_continue_from_the_number_a_page_is_given() {
+    let blocks = vec![body(), citing_block("1"), note_block("1", "The note.")];
+    let labels = Labels { link: 1, note: 4 };
+    let (rendered, next) = render_from(&blocks, SHEET, labels);
+    assert!(rendered.contains("claim[^4] with"), "{rendered}");
+    assert!(rendered.contains("\n[^4]: The note.\n"), "{rendered}");
+    assert_eq!(next.note, 5);
+}
+
+#[test]
+fn an_unmatched_mark_on_a_page_with_footnotes_stays_a_superscript() {
+    let blocks = vec![
+        body(),
+        citing_block("1"),
+        citing_block("9"),
+        note_block("1", "The note."),
+    ];
+    let rendered = render_from(&blocks, SHEET, Labels::default()).0;
+    assert!(rendered.contains("A claim<sup>9</sup> with"), "{rendered}");
 }

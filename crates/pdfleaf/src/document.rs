@@ -11,6 +11,7 @@ use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::furniture;
 use crate::layout;
+use crate::markdown::Labels;
 use crate::page::Page;
 use crate::store::PageReader;
 use crate::store::Store;
@@ -179,14 +180,14 @@ impl Document {
         let mut running = furniture::running(&candidates, &numbered).into_iter();
         let mut numbered = numbered.into_iter();
         let mut sections = Vec::with_capacity(pages.len());
-        let mut next_label = 1;
+        let mut labels = Labels::default();
         for (index, page) in &pages {
             let body = match page {
                 Some(page) => {
                     let mut dropped = running.next().unwrap_or_default();
                     dropped.extend(numbered.next().unwrap_or_default());
-                    let (body, next) = page.markdown_without(&dropped, next_label);
-                    next_label = next;
+                    let (body, next) = page.markdown_without(&dropped, labels);
+                    labels = next;
                     body
                 }
                 None => String::new(),

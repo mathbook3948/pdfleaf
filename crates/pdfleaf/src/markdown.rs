@@ -2,10 +2,13 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::footnote;
 use crate::layout::Block;
 use crate::layout::Inline;
 use crate::layout::Line;
+use crate::layout::Rect;
 use crate::layout::Run;
+use crate::layout::Script;
 use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::join_inline;
@@ -35,13 +38,30 @@ struct Item {
     text: Inline,
 }
 
-/// Renders blocks, already in reading order, as Markdown.
+/// The numbers a page's links and footnotes are labeled from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Labels {
+    pub(crate) link: usize,
+    pub(crate) note: usize,
+}
+
+impl Default for Labels {
+    fn default() -> Labels {
+        Labels { link: 1, note: 1 }
+    }
+}
+
+/// Renders the blocks of a page, already in reading order, as Markdown.
 ///
-/// Links render in reference style, numbered from `first_label` in the order each address is
-/// first used, with their definitions after the content. Returns the Markdown and the number
-/// the next page's links start from.
-pub(crate) fn render_from(blocks: &[Block], first_label: usize) -> (String, usize) {
-    let mut links = Links::new(first_label);
+/// Footnote bodies of the page leave the flow and come back as `[^n]: text` definitions after
+/// the content, and the references that cite them as `[^n]`. Links render in reference style,
+/// numbered in the order each address is first used, with their definitions after the
+/// footnotes. Both kinds of label start from `labels`. Returns the Markdown and the labels the
+/// next page starts from.
+pub(crate) fn render_from(blocks: &[Block], page: Rect, labels: Labels) -> (String, Labels) {
+    let mut links = Links::new(labels.link);
+    let resolved = footnote::resolve(blocks, page, labels.note);
+    let blocks: &[Block] = &resolved.blocks;
     let levels = heading_levels(blocks);
     let mut markers = list_markers(blocks, &levels).into_iter();
     let mut items = Vec::new();
@@ -87,14 +107,31 @@ pub(crate) fn render_from(blocks: &[Block], first_label: usize) -> (String, usiz
     }
     if !out.is_empty() {
         out.push('\n');
+        for (label, text) in &resolved.definitions {
+            let text = without_uniform_emphasis(text);
+            out.push_str(&format!(
+                "\n[^{label}]: {}\n",
+                render_inline(&text, true, &mut links)
+            ));
+        }
         links.write_definitions(&mut out);
     }
-    (out, links.next_label())
+    let next_note = resolved
+        .definitions
+        .last()
+        .map_or(labels.note, |(label, _)| label + 1);
+    (
+        out,
+        Labels {
+            link: links.next_label(),
+            note: next_note,
+        },
+    )
 }
 
 #[cfg(test)]
 pub(crate) fn render(blocks: &[Block]) -> String {
-    render_from(blocks, 1).0
+    render_from(blocks, Rect::default(), Labels::default()).0
 }
 
 /// The size that covers the most characters of a page, table text included.
@@ -368,6 +405,11 @@ fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
         if before.italic == after.italic {
             style.italic = before.italic;
         }
+        if before.script == after.script
+            && matches!(before.script, Script::Superscript | Script::Subscript)
+        {
+            style.script = before.script;
+        }
         if before.link == after.link {
             style.link = before.link;
         }
@@ -385,6 +427,11 @@ enum Token {
     },
     Open,
     Close(usize),
+    Script {
+        text: String,
+        raised: bool,
+    },
+    Note(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -512,6 +559,19 @@ fn push_text(tokens: &mut Vec<Token>, text: &str) {
 fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usize>) {
     let piece = &text[range.clone()];
     let core = piece.trim();
+    if run.style.script != Script::Normal && !core.is_empty() {
+        let lead = piece.len() - piece.trim_start().len();
+        push_text(tokens, &piece[..lead]);
+        tokens.push(match run.style.script {
+            Script::Note(label) => Token::Note(label),
+            script => Token::Script {
+                text: escape_inline(core),
+                raised: script == Script::Superscript,
+            },
+        });
+        push_text(tokens, &piece[lead + core.len()..]);
+        return;
+    }
     let (bold, italic) = (run.style.bold, run.style.italic);
     if !(bold || italic) || !core.chars().any(char::is_alphanumeric) {
         push_text(tokens, &escape_inline(piece));
@@ -541,6 +601,11 @@ fn write_tokens(tokens: &[Token]) -> String {
                 out.push('[');
             }
             Token::Close(label) => out.push_str(&format!("][{label}]")),
+            Token::Script { text, raised } => {
+                let tag = if *raised { "sup" } else { "sub" };
+                out.push_str(&format!("<{tag}>{text}</{tag}>"));
+            }
+            Token::Note(label) => out.push_str(&format!("[^{label}]")),
             Token::Emphasis { text, bold, italic } => {
                 let (open, close) = match (html, bold, italic) {
                     (false, true, true) => ("***", "***"),
@@ -601,8 +666,9 @@ fn right_flanking(before: Edge, after: Edge) -> bool {
 fn first_char(token: &Token) -> Option<char> {
     match token {
         Token::Text(text) => text.chars().next(),
-        Token::Open => Some('['),
+        Token::Open | Token::Note(_) => Some('['),
         Token::Close(_) => Some(']'),
+        Token::Script { .. } => Some('<'),
         Token::Emphasis { .. } => None,
     }
 }
@@ -611,7 +677,8 @@ fn last_char(token: &Token) -> Option<char> {
     match token {
         Token::Text(text) => text.chars().next_back(),
         Token::Open => Some('['),
-        Token::Close(_) => Some(']'),
+        Token::Close(_) | Token::Note(_) => Some(']'),
+        Token::Script { .. } => Some('>'),
         Token::Emphasis { .. } => None,
     }
 }

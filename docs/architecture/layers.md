@@ -18,7 +18,10 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - A link annotation's box is mapped into the displayed page with the same transform as the glyphs, and a glyph in several boxes takes the smallest.
 - Link boxes are bucketed by horizontal band of the page, so a glyph only meets the boxes that reach its band.
 - Only http, https, mailto, and ftp addresses are kept, and a page keeps a bounded number of link annotations.
-- A line carries runs that cover its text, each with its bold, italic, and link, and a space inserted between words belongs to the run before it.
+- A line carries runs that cover its text, each with its bold, italic, raised or lowered place, and link, and a space inserted between words belongs to the run before it and sits on the baseline.
+- A line is built so that a smaller glyph shifted off the baseline by a fraction of the body size joins the line, and the line's baseline and size come from the body glyphs.
+- `footnote` runs on the blocks of one page, finds the footnote bodies and the references that cite them, and hands `markdown` the blocks without the bodies, each matched reference marked with its label, and the definitions.
+- `page` hides footnote bodies from the furniture candidates, so furniture and footnotes never claim the same block.
 - `markdown` turns laid-out blocks into Markdown.
 - `document` and `page` are the public API, and nothing below them is public.
 - A layer never reaches around the one below it, so a page's text depends on the file's bytes only through `store`.
