@@ -603,6 +603,7 @@ fn claim(
             let chars = indices
                 .iter()
                 .filter_map(|index| slots[*index].clone())
+                .filter(|char| !char.is_bullet())
                 .collect();
             lines::build_with(chars, siblings)
         })

@@ -38,9 +38,29 @@ pub(crate) struct Line {
     pub(crate) size: f64,
     pub(crate) font: Arc<FontStyle>,
     pub(crate) first_word: f64,
+    pub(crate) bullet: usize,
 }
 
 impl Line {
+    /// The line without the bullet the layout put in front of it, or the line itself when it
+    /// has none.
+    pub(crate) fn without_bullet(mut self) -> Line {
+        let lead = std::mem::take(&mut self.bullet);
+        if lead == 0 {
+            return self;
+        }
+        let mut rest = Inline::default();
+        for run in &self.runs {
+            let start = run.range.start.max(lead);
+            if start < run.range.end {
+                rest.push(&self.text[start..run.range.end], &run.style);
+            }
+        }
+        self.text = rest.text;
+        self.runs = rest.runs;
+        self
+    }
+
     /// How far right this line would reach with a space and the first word of `next` set after it.
     pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
         self.rect.x1 + SPACE * self.size + next.first_word
@@ -286,6 +306,10 @@ impl Builder {
             return None;
         }
         let font = dominant_font(&self.chars);
+        let bullet = match first.is_bullet() {
+            true => trimmed.text.len() - trimmed.text[first.text.len()..].trim_start().len(),
+            false => 0,
+        };
         Some(Line {
             text: trimmed.text,
             runs: trimmed.runs,
@@ -294,6 +318,7 @@ impl Builder {
             size: body.size,
             font,
             first_word: word_end.unwrap_or(rect.x1) - rect.x0,
+            bullet,
         })
     }
 }

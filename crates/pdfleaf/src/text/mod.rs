@@ -17,6 +17,25 @@ pub(crate) struct FontStyle {
     pub(crate) monospace: bool,
 }
 
+const BULLET_FONT: &str = "\u{0}bullet";
+
+impl FontStyle {
+    /// The font of the glyphs the layout puts in place of a bullet the page draws as a shape.
+    pub(crate) fn bullet() -> FontStyle {
+        FontStyle {
+            name: BULLET_FONT.to_string(),
+            ..FontStyle::default()
+        }
+    }
+}
+
+impl TextChar {
+    /// Whether the layout put this glyph in place of a bullet the page draws as a shape.
+    pub(crate) fn is_bullet(&self) -> bool {
+        self.font.name == BULLET_FONT
+    }
+}
+
 /// Which way a glyph's baseline runs on the upright page, to the nearest quarter turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Direction {
@@ -123,6 +142,17 @@ pub(crate) struct Dot {
     pub(crate) round: bool,
     pub(crate) filled: bool,
     pub(crate) ink: Ink,
+}
+
+const MIN_SQUARENESS: f64 = 0.6;
+
+impl Dot {
+    /// Whether the box of the dot is roughly square, as a bullet or a check box is and a dash or
+    /// a bar of a pattern is not.
+    pub(crate) fn is_squarish(&self) -> bool {
+        let (width, height) = (self.x1 - self.x0, self.y1 - self.y0);
+        width.min(height) >= MIN_SQUARENESS * width.max(height)
+    }
 }
 
 /// What a page's content streams show: its glyphs, its rulings, and its small shapes.

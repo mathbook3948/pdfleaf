@@ -4,7 +4,7 @@ use crate::layout::Rect;
 use crate::layout::Style;
 use crate::layout::Table;
 use crate::layout::TextBlock;
-use crate::layout::plain_runs;
+use crate::layout::uniform_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ const COLUMN_EDGE: f64 = 400.0;
 fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
         text: text.to_string(),
-        runs: plain_runs(text),
+        runs: uniform_runs(text, bold),
         rect: Rect {
             x0: 0.0,
             y0: 0.0,
@@ -25,6 +25,7 @@ fn styled(text: &str, size: f64, bold: bool) -> Line {
         },
         baseline: 0.0,
         first_word: 0.0,
+        bullet: 0,
         size,
         font: Arc::new(FontStyle {
             bold,
@@ -92,6 +93,10 @@ pub(super) fn text_block(text: &str, size: f64) -> Block {
 
 fn bold_block(text: &str, size: f64) -> Block {
     block_of(vec![styled(text, size, true)])
+}
+
+pub(super) fn heading_of(text: &str) -> String {
+    render_page(&[text_block(text, 20.0)], &[Some(1)], &[], 1).0
 }
 
 pub(super) fn body() -> Block {
@@ -198,11 +203,12 @@ fn a_bold_line_ending_like_a_sentence_is_a_paragraph() {
 
 #[test]
 fn a_bold_block_of_several_lines_is_a_paragraph() {
-    let two = block_of(vec![
+    let three = block_of(vec![
         styled("Bold one", 10.0, true),
         styled("Bold two", 10.0, true),
+        styled("Bold three", 10.0, true),
     ]);
-    let rendered = render(&[body(), two]);
+    let rendered = render(&[body(), three]);
     assert!(!rendered.contains('#'));
 }
 
@@ -368,7 +374,7 @@ fn bullet_text_is_escaped() {
 
 #[test]
 fn a_larger_line_that_ends_a_sentence_stays_a_paragraph() {
-    let rendered = render(&[text_block("Table below.", 14.0), body()]);
+    let rendered = render(&[text_block("Table below.", 11.5), body()]);
     assert!(rendered.starts_with("Table below.\n"), "{rendered}");
 }
 
@@ -844,8 +850,7 @@ fn a_heading_that_ends_in_hashes_keeps_them() {
         ("###", "# \\###\n"),
         ("a # b", "# a # b\n"),
     ] {
-        let rendered = render(&[text_block(text, 20.0), body()]);
-        assert!(rendered.starts_with(expected), "{text}: {rendered}");
+        assert_eq!(heading_of(text), expected, "{text}");
     }
 }
 

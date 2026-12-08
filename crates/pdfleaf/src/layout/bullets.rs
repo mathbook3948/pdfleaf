@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::heading::HEADING_RATIO;
 use crate::layout::lines::MARKER_GAP;
 use crate::layout::median;
-use crate::markdown::HEADING_RATIO;
 use crate::text::Direction;
 use crate::text::Dot;
 use crate::text::FontStyle;
@@ -14,7 +14,6 @@ use crate::work;
 const ROW_STEP: f64 = 0.25;
 const MIN_SIDE: f64 = 0.12;
 const MAX_SIDE: f64 = 0.75;
-const MIN_SQUARENESS: f64 = 0.6;
 const MIN_RISE: f64 = 0.05;
 const MAX_RISE: f64 = 0.8;
 const MIN_GAP: f64 = 0.2;
@@ -124,13 +123,12 @@ fn candidate(
     dot: &Dot,
 ) -> Option<Candidate> {
     let shape = Shape::of(dot)?;
-    let (width, height) = (dot.x1 - dot.x0, dot.y1 - dot.y0);
-    let side = width.max(height);
+    let side = side_of(dot);
     let center = (dot.y0 + dot.y1) / 2.0;
     if ![dot.x0, dot.x1, center]
         .iter()
         .all(|value| value.is_finite())
-        || width.min(height) < MIN_SQUARENESS * side
+        || !dot.is_squarish()
     {
         return None;
     }
@@ -272,7 +270,7 @@ pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<Te
     }
     placed.sort_by_key(|found| found.anchor);
     work::add(chars.len() + placed.len());
-    let font = Arc::new(FontStyle::default());
+    let font = Arc::new(FontStyle::bullet());
     let mut out = Vec::with_capacity(chars.len() + placed.len());
     let mut next = placed.iter().peekable();
     for (at, char) in chars.into_iter().enumerate() {

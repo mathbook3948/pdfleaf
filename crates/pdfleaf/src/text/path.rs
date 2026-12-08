@@ -116,7 +116,7 @@ impl Dots {
     }
 
     fn add(&mut self, dot: Dot) {
-        if self.found.len() < MAX_DOTS {
+        if dot.is_squarish() && self.found.len() < MAX_DOTS {
             self.found.push(dot);
         }
     }
@@ -259,7 +259,7 @@ impl Path {
         if self.full {
             out.overflow();
         }
-        if stroke {
+        if stroke && !out.is_overflowed() {
             for (from, to) in &self.lines {
                 out.add_stroked(*from, *to);
             }
@@ -269,7 +269,7 @@ impl Path {
                 }
             }
         }
-        if fill {
+        if fill && !out.is_overflowed() {
             for corners in &self.rects {
                 out.add_filled(corners);
             }

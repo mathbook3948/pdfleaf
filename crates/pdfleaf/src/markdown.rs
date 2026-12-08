@@ -2,11 +2,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::footnote;
+use crate::heading::Mass;
 use crate::layout::Block;
 use crate::layout::Inline;
 use crate::layout::Line;
-use crate::layout::Rect;
 use crate::layout::Run;
 use crate::layout::Script;
 use crate::layout::Table;
@@ -19,12 +18,6 @@ use crate::punctuation::is_punctuation;
 use crate::punctuation::is_space;
 use crate::work;
 
-/// How much larger than the body size a block must be to read as a heading.
-pub(crate) const HEADING_RATIO: f64 = 1.1;
-const MAX_HEADING_LEVEL: usize = 6;
-const MAX_HEADING_LINES: usize = 3;
-const MAX_HEADING_CHARS: usize = 200;
-const MAX_BOLD_HEADING_CHARS: usize = 80;
 #[derive(Clone, Debug, PartialEq)]
 enum Markup {
     Heading(usize, Inline),
@@ -42,37 +35,27 @@ struct Item {
     text: Inline,
 }
 
-/// The numbers a page's links and footnotes are labeled from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Labels {
-    pub(crate) link: usize,
-    pub(crate) note: usize,
-}
-
-impl Default for Labels {
-    fn default() -> Labels {
-        Labels { link: 1, note: 1 }
-    }
-}
-
-/// Renders the blocks of a page, already in reading order, as Markdown.
+/// Renders blocks, already in reading order, as Markdown, a heading at the level `levels` gives
+/// the block of its place.
 ///
-/// Footnote bodies of the page leave the flow and come back as `[^n]: text` definitions after
-/// the content, and the references that cite them as `[^n]`. Links render in reference style,
-/// numbered in the order each address is first used, with their definitions after the
-/// footnotes. Both kinds of label start from `labels`. Returns the Markdown and the labels the
-/// next page starts from.
-pub(crate) fn render_from(blocks: &[Block], page: Rect, labels: Labels) -> (String, Labels) {
-    let mut links = Links::new(labels.link);
-    let resolved = footnote::resolve(blocks, page, labels.note);
-    let blocks: &[Block] = &resolved.blocks;
-    let levels = heading_levels(blocks);
-    let mut markers = list_markers(blocks, &levels).into_iter();
+/// The footnote bodies of the page are already out of `blocks`, and come back as `[^n]: text`
+/// definitions after the content, where the references that cite them read `[^n]`. Links render
+/// in reference style, numbered from `first_link` in the order each address is first used, with
+/// their definitions after the footnotes. Returns the Markdown and the number the next page's
+/// links start from.
+pub(crate) fn render_page(
+    blocks: &[Block],
+    levels: &[Option<usize>],
+    definitions: &[(usize, Inline)],
+    first_link: usize,
+) -> (String, usize) {
+    let mut links = Links::new(first_link);
+    let mut markers = list_markers(blocks, levels).into_iter();
     let mut items = Vec::new();
-    for block in blocks {
+    for (block, level) in blocks.iter().zip(levels) {
         items.extend(block_markup(
             block,
-            &levels,
+            *level,
             &markers.next().unwrap_or_default(),
         ));
     }
@@ -124,7 +107,7 @@ pub(crate) fn render_from(blocks: &[Block], page: Rect, labels: Labels) -> (Stri
     }
     if !out.is_empty() {
         out.push('\n');
-        for (label, text) in &resolved.definitions {
+        for (label, text) in definitions {
             let text = without_uniform_emphasis(text);
             out.push_str(&format!(
                 "\n[^{label}]: {}\n",
@@ -133,40 +116,57 @@ pub(crate) fn render_from(blocks: &[Block], page: Rect, labels: Labels) -> (Stri
         }
         links.write_definitions(&mut out);
     }
-    let next_note = resolved
+    (out, links.next_label())
+}
+
+#[cfg(test)]
+/// The numbers a page's links and footnotes are labeled from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Labels {
+    pub(crate) link: usize,
+    pub(crate) note: usize,
+}
+
+#[cfg(test)]
+impl Default for Labels {
+    fn default() -> Labels {
+        Labels { link: 1, note: 1 }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn render_from(
+    blocks: &[Block],
+    page: crate::layout::Rect,
+    labels: Labels,
+) -> (String, Labels) {
+    let resolved = crate::footnote::resolve(blocks, page, labels.note);
+    let mut blocks = resolved.blocks.into_owned();
+    let mut survey = crate::heading::Survey::new(1);
+    survey.add(0, &mut blocks);
+    let model = survey.finish(|_| Some(blocks.clone()));
+    model.join(0, &mut blocks);
+    let (rendered, link) = render_page(
+        &blocks,
+        &model.levels(0, &blocks),
+        &resolved.definitions,
+        labels.link,
+    );
+    let note = resolved
         .definitions
         .last()
         .map_or(labels.note, |(label, _)| label + 1);
-    (
-        out,
-        Labels {
-            link: links.next_label(),
-            note: next_note,
-        },
-    )
+    (rendered, Labels { link, note })
 }
 
 #[cfg(test)]
 pub(crate) fn render(blocks: &[Block]) -> String {
-    render_from(blocks, Rect::default(), Labels::default()).0
+    render_from(blocks, crate::layout::Rect::default(), Labels::default()).0
 }
 
 /// The size that covers the most characters of a page, table text included.
 pub(crate) fn body_size(blocks: &[Block]) -> f64 {
-    let mut weights: Vec<(f64, usize)> = Vec::new();
-    for line in blocks.iter().flat_map(Block::lines) {
-        let size = (line.size * 2.0).round() / 2.0;
-        let weight = line.text.chars().count();
-        match weights.iter_mut().find(|(seen, _)| *seen == size) {
-            Some((_, total)) => *total += weight,
-            None => weights.push((size, weight)),
-        }
-    }
-    weights
-        .into_iter()
-        .max_by_key(|(_, weight)| *weight)
-        .map(|(size, _)| size)
-        .unwrap_or(0.0)
+    Mass::of(blocks).body()
 }
 
 fn render_table(rows: &[Vec<Inline>], links: &mut Links) -> String {
@@ -198,9 +198,9 @@ fn escape_cell(cell: &Inline, links: &mut Links) -> String {
     render_inline(cell, false, links).replace('|', "\\|")
 }
 
-fn block_markup(block: &Block, levels: &HeadingLevels, markers: &[Option<Marker>]) -> Vec<Markup> {
+fn block_markup(block: &Block, level: Option<usize>, markers: &[Option<Marker>]) -> Vec<Markup> {
     match block {
-        Block::Text(block) => text_markup(block, levels, markers),
+        Block::Text(block) => text_markup(block, level, markers),
         Block::Table(table) => table_markup(table),
     }
 }
@@ -209,7 +209,7 @@ fn table_markup(table: &Table) -> Vec<Markup> {
     vec![Markup::Table(table.rows())]
 }
 
-fn list_markers(blocks: &[Block], levels: &HeadingLevels) -> Vec<Vec<Option<Marker>>> {
+fn list_markers(blocks: &[Block], levels: &[Option<usize>]) -> Vec<Vec<Option<Marker>>> {
     let mut markers: Vec<Vec<Option<Marker>>> = blocks
         .iter()
         .map(|block| vec![None; block.as_text().map_or(0, |text| text.lines.len())])
@@ -219,7 +219,7 @@ fn list_markers(blocks: &[Block], levels: &HeadingLevels) -> Vec<Vec<Option<Mark
     for (at, block) in blocks.iter().enumerate() {
         let Some(text) = block
             .as_text()
-            .filter(|text| levels.level_of(text).is_none())
+            .filter(|_| levels.get(at).copied().flatten().is_none())
         else {
             continue;
         };
@@ -253,12 +253,8 @@ fn list_markers(blocks: &[Block], levels: &HeadingLevels) -> Vec<Vec<Option<Mark
     markers
 }
 
-fn text_markup(
-    block: &TextBlock,
-    levels: &HeadingLevels,
-    markers: &[Option<Marker>],
-) -> Vec<Markup> {
-    if let Some(level) = levels.level_of(block) {
+fn text_markup(block: &TextBlock, level: Option<usize>, markers: &[Option<Marker>]) -> Vec<Markup> {
+    if let Some(level) = level {
         return vec![Markup::Heading(level, join_inline(&block.lines))];
     }
     let mut items = Vec::new();
@@ -306,93 +302,6 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker
         })),
         None => items.push(Markup::Paragraph(without_uniform_emphasis(&text))),
     }
-}
-
-#[derive(Debug, Default)]
-struct HeadingLevels {
-    body: f64,
-    by_size: Vec<f64>,
-    bold_level: Option<usize>,
-}
-
-impl HeadingLevels {
-    fn level_of(&self, block: &TextBlock) -> Option<usize> {
-        let shape = heading_shape_against(block, self.body)?;
-        match shape {
-            HeadingShape::Larger(size) => {
-                let rank = self.by_size.iter().position(|seen| *seen == size)?;
-                Some((rank + 1).min(MAX_HEADING_LEVEL))
-            }
-            HeadingShape::Bold => self.bold_level,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum HeadingShape {
-    Larger(f64),
-    Bold,
-}
-
-fn heading_levels(blocks: &[Block]) -> HeadingLevels {
-    let body = body_size(blocks);
-    if body <= 0.0 {
-        return HeadingLevels::default();
-    }
-    let mut by_size: Vec<f64> = Vec::new();
-    let mut has_bold = false;
-    for block in blocks.iter().filter_map(Block::as_text) {
-        match heading_shape_against(block, body) {
-            Some(HeadingShape::Larger(size)) => {
-                if !by_size.contains(&size) {
-                    by_size.push(size);
-                }
-            }
-            Some(HeadingShape::Bold) => has_bold = true,
-            None => {}
-        }
-    }
-    by_size.sort_by(|a, b| b.total_cmp(a));
-    let bold_level = has_bold.then(|| (by_size.len() + 1).min(MAX_HEADING_LEVEL));
-    HeadingLevels {
-        body,
-        by_size,
-        bold_level,
-    }
-}
-
-fn rounded_size(block: &TextBlock) -> f64 {
-    let size = crate::layout::median(block.lines.iter().map(|line| line.size));
-    (size * 2.0).round() / 2.0
-}
-
-fn heading_shape_against(block: &TextBlock, body: f64) -> Option<HeadingShape> {
-    let text_len: usize = block
-        .lines
-        .iter()
-        .map(|line| line.text.chars().count())
-        .sum();
-    if block.lines.len() > MAX_HEADING_LINES || text_len > MAX_HEADING_CHARS {
-        return None;
-    }
-    if body <= 0.0 {
-        return None;
-    }
-    let ends_a_sentence = block
-        .lines
-        .last()
-        .is_some_and(|line| line.text.ends_with(['.', ',', ';']));
-    if ends_a_sentence {
-        return None;
-    }
-    let size = rounded_size(block);
-    if size / body >= HEADING_RATIO {
-        return Some(HeadingShape::Larger(size));
-    }
-    let bold = block.lines.iter().all(|line| line.font.bold);
-    let single = block.lines.len() == 1;
-    (bold && single && text_len <= MAX_BOLD_HEADING_CHARS && size >= body)
-        .then_some(HeadingShape::Bold)
 }
 
 fn without_uniform_emphasis(inline: &Inline) -> Inline {

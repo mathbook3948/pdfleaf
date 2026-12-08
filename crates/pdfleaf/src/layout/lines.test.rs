@@ -592,3 +592,15 @@ fn a_long_line_costs_one_marker_check_and_no_more_per_glyph() {
     let large = work::measure(|| build(chars)).1;
     assert!(large <= 5 * small + 1_000, "{small} then {large}");
 }
+
+#[test]
+fn a_line_loses_the_bullet_the_layout_put_in_front_of_it_and_keeps_the_rest() {
+    let mut bullet = glyph("\u{25AA}", 10.0, 100.0, 10.0);
+    bullet.font = Arc::new(FontStyle::bullet());
+    let item = glyph("Item", 20.0, 100.0, 10.0);
+    let lines = build(vec![bullet, item]);
+    assert_eq!(lines[0].text, "\u{25AA} Item");
+    let plain = lines.into_iter().next().map(Line::without_bullet);
+    assert_eq!(plain.as_ref().map(|line| line.text.as_str()), Some("Item"));
+    assert_eq!(plain.map(|line| line.runs.len()), Some(1));
+}

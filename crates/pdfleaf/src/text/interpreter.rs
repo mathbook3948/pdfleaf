@@ -509,9 +509,6 @@ impl<'a> Interpreter<'a> {
     }
 
     fn path_operator(&mut self, operator: &[u8], values: &[f64]) {
-        if self.rulings.is_overflowed() {
-            return;
-        }
         if self.hidden > 0 && is_painting(operator) {
             self.path.discard();
             return;

@@ -331,7 +331,7 @@ fn malformed_input_is_skipped() {
 
 #[test]
 fn many_unclosed_saves_stay_bounded() {
-    let content = "q ".repeat(500) + "BT /F1 10 Tf (A) Tj ET";
+    let content = "q ".repeat(4_100) + "BT /F1 10 Tf (A) Tj ET";
     assert_eq!(text_of(&run(&content)), "A");
 }
 
@@ -1100,7 +1100,7 @@ fn a_color_set_inside_a_saved_state_is_forgotten_with_it() {
 
 #[test]
 fn a_page_that_paints_more_dots_than_pdfleaf_keeps_still_returns_its_text() {
-    let content = format!("{CIRCLE} f ").repeat(5_000) + "BT /F1 10 Tf (A) Tj ET";
+    let content = format!("{CIRCLE} f ").repeat(4_100) + "BT /F1 10 Tf (A) Tj ET";
     let found = page_with(
         HashMap::new(),
         &content,
@@ -1126,4 +1126,13 @@ fn the_control_points_of_every_curve_operator_count_toward_the_box_of_a_dot() {
             "{content}"
         );
     }
+}
+
+#[test]
+fn dashes_past_the_dot_cap_do_not_crowd_out_the_square_shapes_after_them() {
+    let mut content = "10 10 8 1 re f\n".repeat(4_100);
+    content.push_str("30 10 4 4 re f");
+    let dots = dots_of(&content);
+    assert_eq!(dots.len(), 1);
+    assert!(dots[0].is_squarish());
 }

@@ -445,6 +445,8 @@ fn read_composite_widths(resolver: &dyn Resolve, descendant: &Dictionary) -> Cid
     CidWidths { singles, ranges }
 }
 
+const BOLD_WORDS: [&str; 5] = ["medi", "demi", "bd", "bld", "bol"];
+
 fn read_style(name: &str, descriptor: Option<&Dictionary>, resolver: &dyn Resolve) -> FontStyle {
     let lower = name.to_ascii_lowercase();
     let flags = descriptor
@@ -456,7 +458,10 @@ fn read_style(name: &str, descriptor: Option<&Dictionary>, resolver: &dyn Resolv
         || weight.is_some_and(|weight| weight >= BOLD_WEIGHT)
         || ["bold", "black", "heavy", "semibold"]
             .iter()
-            .any(|word| lower.contains(word));
+            .any(|word| lower.contains(word))
+        || lower
+            .split(|char: char| !char.is_ascii_alphanumeric())
+            .any(|word| BOLD_WORDS.contains(&word));
     let italic = flags & FLAG_ITALIC != 0
         || angle.is_some_and(|angle| angle != 0.0)
         || lower.contains("italic")
