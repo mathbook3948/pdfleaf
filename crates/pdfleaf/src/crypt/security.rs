@@ -26,6 +26,8 @@ enum Method {
     AesV3,
 }
 
+const MAX_NAMED_FILTERS: usize = 64;
+
 /// The keys and crypt filters of a file protected by the Standard security handler.
 ///
 /// It is opened with the empty user password, and decrypts strings and streams by object.
@@ -34,6 +36,7 @@ pub(crate) struct Security {
     key: Vec<u8>,
     strings: Method,
     streams: Method,
+    named: Vec<(Vec<u8>, Method)>,
     encrypt_metadata: bool,
 }
 
@@ -65,15 +68,20 @@ fn crypt_filter_method(encrypt: &Dictionary, selector: &str) -> Result<Method> {
     let Some(name) = encrypt.get(selector).and_then(Object::as_name) else {
         return Ok(Method::Identity);
     };
-    if name.is("Identity") {
-        return Ok(Method::Identity);
-    }
-    let wanted = String::from_utf8_lossy(name.as_bytes()).into_owned();
     let filter = encrypt
         .get("CF")
         .and_then(Object::as_dictionary)
-        .and_then(|filters| filters.get(&wanted))
-        .and_then(Object::as_dictionary)
+        .and_then(|filters| filters.iter().find(|(known, _)| *known == name))
+        .and_then(|(_, filter)| filter.as_dictionary());
+    filter_method(name.as_bytes(), filter)
+}
+
+fn filter_method(name: &[u8], filter: Option<&Dictionary>) -> Result<Method> {
+    if name == b"Identity" {
+        return Ok(Method::Identity);
+    }
+    let wanted = String::from_utf8_lossy(name).into_owned();
+    let filter = filter
         .ok_or_else(|| unsupported_encryption(format!("crypt filter {wanted} is not defined")))?;
     let method = filter
         .get("CFM")
@@ -88,6 +96,20 @@ fn crypt_filter_method(encrypt: &Dictionary, selector: &str) -> Result<Method> {
             "crypt filter {wanted} uses an unknown method"
         ))),
     }
+}
+
+fn named_filters(encrypt: &Dictionary) -> Vec<(Vec<u8>, Method)> {
+    let Some(filters) = encrypt.get("CF").and_then(Object::as_dictionary) else {
+        return Vec::new();
+    };
+    filters
+        .iter()
+        .take(MAX_NAMED_FILTERS)
+        .filter_map(|(name, filter)| {
+            let method = filter_method(name.as_bytes(), filter.as_dictionary()).ok()?;
+            Some((name.as_bytes().to_vec(), method))
+        })
+        .collect()
 }
 
 fn key_length(version: i64, revision: i64, encrypt: &Dictionary) -> Result<usize> {
@@ -180,7 +202,7 @@ impl Security {
             }
         };
         let key = match (version, revision) {
-            (1 | 2 | 4, 2..=4) => {
+            (1 | 2, 2 | 3) | (4, 4) => {
                 Self::legacy_key(encrypt, version, revision, first_id, encrypt_metadata)?
             }
             (5, 5 | 6) => Self::modern_key(encrypt, revision)?,
@@ -190,7 +212,18 @@ impl Security {
                 )));
             }
         };
-        if [strings, streams].contains(&Method::AesV3) && key.len() != 32 {
+        let named = named_filters(encrypt);
+        let methods = || {
+            [strings, streams]
+                .into_iter()
+                .chain(named.iter().map(|(_, method)| *method))
+        };
+        if methods().any(|method| method == Method::AesV2) && key.len() != 16 {
+            return Err(unsupported_encryption(
+                "AES-128 crypt filters need a 128-bit key",
+            ));
+        }
+        if methods().any(|method| method == Method::AesV3) && key.len() != 32 {
             return Err(unsupported_encryption(
                 "AES-256 crypt filters need a 256-bit key",
             ));
@@ -199,6 +232,7 @@ impl Security {
             key,
             strings,
             streams,
+            named,
             encrypt_metadata,
         })
     }
@@ -292,8 +326,25 @@ impl Security {
 
     /// Decrypts the data of a stream of the indirect object `number` `generation` with the
     /// stream crypt filter.
-    pub(crate) fn decrypt_stream(&self, number: u32, generation: u16, data: &[u8]) -> Vec<u8> {
-        self.decrypt(self.streams, number, generation, data)
+    ///
+    /// A stream that names its own crypt filter in `/Filter` passes that filter's name as
+    /// `named`, and an unknown name or `Identity` leaves the data as it is.
+    pub(crate) fn decrypt_stream(
+        &self,
+        number: u32,
+        generation: u16,
+        data: &[u8],
+        named: Option<&[u8]>,
+    ) -> Vec<u8> {
+        let method = match named {
+            None => self.streams,
+            Some(name) => self
+                .named
+                .iter()
+                .find(|(known, _)| known == name)
+                .map_or(Method::Identity, |(_, method)| *method),
+        };
+        self.decrypt(method, number, generation, data)
     }
 
     /// Whether the document metadata stream is encrypted like every other stream.

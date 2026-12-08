@@ -359,3 +359,22 @@ fn a_page_read_in_between_neither_refills_nor_spends_another_pages_budget() {
         8
     );
 }
+
+#[test]
+fn a_stream_names_its_own_crypt_filter_from_its_decode_parameters() {
+    let parse = |text: &str| match parse_object(&mut Lexer::new(text.as_bytes(), 0)).unwrap() {
+        Object::Dictionary(dict) => dict,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(own_crypt_filter(&parse("<< /Filter /FlateDecode >>")), None);
+    assert_eq!(
+        own_crypt_filter(&parse("<< /Filter /Crypt >>")),
+        Some(b"Identity".to_vec())
+    );
+    assert_eq!(
+        own_crypt_filter(&parse(
+            "<< /Filter [/Crypt /FlateDecode] /DecodeParms [<< /Name /Mine >> null] >>"
+        )),
+        Some(b"Mine".to_vec())
+    );
+}

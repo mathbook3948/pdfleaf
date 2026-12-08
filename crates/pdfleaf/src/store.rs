@@ -105,7 +105,20 @@ impl Store {
         }
         let xref = Xref::read(&bytes)?;
         let encrypt = xref.trailer().get("Encrypt").cloned();
-        let mut store = Store {
+        let plain = Store::plain(bytes, xref);
+        let Some(encrypt) = encrypt else {
+            return Ok(plain);
+        };
+        let security = plain.security_of(&encrypt)?;
+        let Store { bytes, xref, .. } = plain;
+        Ok(Store {
+            security: Some(security),
+            ..Store::plain(bytes, xref)
+        })
+    }
+
+    fn plain(bytes: Arc<[u8]>, xref: Xref) -> Store {
+        Store {
             bytes,
             xref,
             cache: Mutex::new(HashMap::new()),
@@ -113,11 +126,7 @@ impl Store {
             decoded: Mutex::new(DecodedStreams::default()),
             rebuilt: OnceLock::new(),
             security: None,
-        };
-        if let Some(encrypt) = encrypt {
-            store.security = Some(store.security_of(&encrypt)?);
         }
-        Ok(store)
     }
 
     fn security_of(&self, encrypt: &Object) -> Result<(Security, u32)> {
@@ -143,12 +152,7 @@ impl Store {
             .and_then(Object::as_string)
             .unwrap_or_default()
             .to_vec();
-        let security = Security::open(&resolved, &first_id)?;
-        self.cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-        Ok((security, number))
+        Ok((Security::open(&resolved, &first_id)?, number))
     }
 
     fn resolve_deep(&self, value: &Object) -> Result<Object> {
@@ -335,7 +339,9 @@ fn decrypt(security: &Security, at: ObjRef, object: Object) -> Object {
                 .map(|item| decrypt(security, at, item))
                 .collect(),
         ),
-        Object::Dictionary(dict) => Object::Dictionary(decrypt_dictionary(security, at, dict)),
+        Object::Dictionary(dict) => {
+            Object::Dictionary(dict.map_values(|value| decrypt(security, at, value)))
+        }
         Object::Stream(stream) => {
             let kind = stream.dict.get("Type").and_then(Object::as_name);
             let plain = kind.is_some_and(|kind| kind.is("XRef"))
@@ -343,12 +349,13 @@ fn decrypt(security: &Security, at: ObjRef, object: Object) -> Object {
             let raw = if plain {
                 stream.raw
             } else {
+                let named = own_crypt_filter(&stream.dict);
                 security
-                    .decrypt_stream(at.number, at.generation, &stream.raw)
+                    .decrypt_stream(at.number, at.generation, &stream.raw, named.as_deref())
                     .into()
             };
             Object::Stream(Stream {
-                dict: decrypt_dictionary(security, at, stream.dict),
+                dict: stream.dict.map_values(|value| decrypt(security, at, value)),
                 raw,
             })
         }
@@ -356,12 +363,25 @@ fn decrypt(security: &Security, at: ObjRef, object: Object) -> Object {
     }
 }
 
-fn decrypt_dictionary(security: &Security, at: ObjRef, dict: Dictionary) -> Dictionary {
-    let mut decrypted = Dictionary::new();
-    for (key, value) in dict.iter() {
-        decrypted.insert(key.clone(), decrypt(security, at, value.clone()));
-    }
-    decrypted
+fn own_crypt_filter(dict: &Dictionary) -> Option<Vec<u8>> {
+    let filters = match dict.get("Filter")? {
+        Object::Array(filters) => filters.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let index = filters
+        .iter()
+        .position(|filter| filter.as_name().is_some_and(|name| name.is("Crypt")))?;
+    let params = match dict.get("DecodeParms") {
+        Some(Object::Array(params)) => params.get(index),
+        Some(single) if index == 0 => Some(single),
+        _ => None,
+    };
+    let name = params
+        .and_then(Object::as_dictionary)
+        .and_then(|params| params.get("Name"))
+        .and_then(Object::as_name)
+        .map_or(b"Identity".as_slice(), |name| name.as_bytes());
+    Some(name.to_vec())
 }
 
 fn integer_entry(dict: &Dictionary, key: &str) -> Result<usize> {

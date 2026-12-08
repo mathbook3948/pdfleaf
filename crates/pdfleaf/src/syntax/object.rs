@@ -55,6 +55,16 @@ impl Dictionary {
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Name, &Object)> {
         self.entries.iter().map(|(name, value)| (name, value))
     }
+
+    pub(crate) fn map_values(self, mut change: impl FnMut(Object) -> Object) -> Dictionary {
+        Dictionary {
+            entries: self
+                .entries
+                .into_iter()
+                .map(|(name, value)| (name, change(value)))
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -248,7 +248,7 @@ fn identity_and_none_filters_pass_data_through() {
         ("StrF", name("StdCF")),
     ]);
     let security = Security::open(&encrypt, &hex("771830f1c5a45403f0f14b2bd3bd23d3")).unwrap();
-    assert_eq!(security.decrypt_stream(5, 0, b"plain"), b"plain");
+    assert_eq!(security.decrypt_stream(5, 0, b"plain", None), b"plain");
     assert_creator(&security, "f69331720e94584b");
 }
 
@@ -346,6 +346,30 @@ fn damaged_aes_data_does_not_panic() {
     );
     let security = Security::open(&encrypt, &hex("c70f774d05f6a14a576bff3b00c72a73")).unwrap();
     for length in 0..70 {
-        let _ = security.decrypt_stream(9, 0, &vec![0x42; length]);
+        let _ = security.decrypt_stream(9, 0, &vec![0x42; length], None);
     }
+}
+
+#[test]
+fn a_stream_naming_its_own_identity_crypt_filter_stays_as_it_is() {
+    let encrypt = aes_128(
+        vec![],
+        "f6aa6a52bfa10f4a7b6c9063561e6fcd0122456a91bae5134273a6db134c87c4",
+    );
+    let security = Security::open(&encrypt, &hex("c70f774d05f6a14a576bff3b00c72a73")).unwrap();
+    let data = b"already plain stream data";
+    assert_eq!(security.decrypt_stream(4, 0, data, Some(b"Identity")), data);
+    assert_eq!(security.decrypt_stream(4, 0, data, Some(b"Unknown")), data);
+    assert_ne!(security.decrypt_stream(4, 0, data, Some(b"StdCF")), data);
+}
+
+#[test]
+fn version_four_with_a_revision_two_key_is_refused() {
+    let mut encrypt = aes_128(
+        vec![],
+        "f6aa6a52bfa10f4a7b6c9063561e6fcd0122456a91bae5134273a6db134c87c4",
+    );
+    encrypt.insert(Name(b"R".to_vec()), Object::Integer(2));
+    let error = Security::open(&encrypt, &hex("c70f774d05f6a14a576bff3b00c72a73")).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Encrypted);
 }
