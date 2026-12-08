@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 use crate::font::cmap::CMap;
 use crate::font::load::Font;
@@ -29,9 +31,44 @@ struct Kept {
     fonts: HashMap<ObjRef, Arc<Font>>,
     programs: Table<Program>,
     cmaps: Table<CMap>,
-    bytes: usize,
     loads: usize,
     shared_loads: usize,
+}
+
+/// The memory one document may keep in its font cache and in the glyph memos of its fonts, in
+/// all.
+#[derive(Debug)]
+pub(crate) struct Budget {
+    limit: usize,
+    used: AtomicUsize,
+}
+
+impl Budget {
+    pub(crate) fn new(limit: usize) -> Budget {
+        Budget {
+            limit,
+            used: AtomicUsize::new(0),
+        }
+    }
+
+    /// Takes `bytes` from the budget, or takes nothing and returns false when they do not fit.
+    pub(crate) fn charge(&self, bytes: usize) -> bool {
+        self.used
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                used.checked_add(bytes).filter(|total| *total <= self.limit)
+            })
+            .is_ok()
+    }
+
+    /// Gives back `bytes` that `charge` took.
+    pub(crate) fn release(&self, bytes: usize) {
+        self.used.fetch_sub(bytes, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn used(&self) -> usize {
+        self.used.load(Ordering::Relaxed)
+    }
 }
 
 /// A value that several fonts may share, with the memory only its holder keeps.
@@ -54,14 +91,33 @@ impl<T> Shared<T> {
 /// The fonts of one file that indirect objects name, and the font files and CMaps that indirect
 /// streams hold, each loaded once and shared by every page and every font.
 ///
-/// Nothing is kept once the kept items hold more than a fixed amount of memory in all, and an
-/// item past that point is loaded again where it is used.
-#[derive(Debug, Default)]
+/// Nothing is kept once the kept items and the glyph memos of the fonts hold more than a fixed
+/// amount of memory in all, and an item past that point is loaded again where it is used.
+#[derive(Debug)]
 pub(crate) struct FontCache {
     kept: Mutex<Kept>,
+    budget: Arc<Budget>,
+}
+
+impl Default for FontCache {
+    fn default() -> Self {
+        FontCache::with_limit(MAX_KEPT_BYTES)
+    }
 }
 
 impl FontCache {
+    pub(crate) fn with_limit(limit: usize) -> FontCache {
+        FontCache {
+            kept: Mutex::new(Kept::default()),
+            budget: Arc::new(Budget::new(limit)),
+        }
+    }
+
+    /// The budget the kept items and the glyph memos of the fonts all draw from.
+    pub(crate) fn budget(&self) -> Arc<Budget> {
+        Arc::clone(&self.budget)
+    }
+
     /// The font `reference` names, loaded by `load` the first time it is asked for.
     pub(crate) fn get_or_load(&self, reference: ObjRef, load: impl FnOnce() -> Font) -> Arc<Font> {
         work::add(1);
@@ -71,10 +127,7 @@ impl FontCache {
         let font = Arc::new(load());
         let mut kept = self.lock();
         kept.loads += 1;
-        if kept.bytes.saturating_add(font.retained_bytes()) <= MAX_KEPT_BYTES
-            && !kept.fonts.contains_key(&reference)
-        {
-            kept.bytes += font.retained_bytes();
+        if !kept.fonts.contains_key(&reference) && self.budget.charge(font.retained_bytes()) {
             kept.fonts.insert(reference, Arc::clone(&font));
         }
         font
@@ -123,13 +176,12 @@ impl FontCache {
             return kept_value(entry);
         }
         let bytes = loaded.as_ref().map_or(0, |(_, bytes)| *bytes);
-        if kept.bytes.saturating_add(bytes) > MAX_KEPT_BYTES {
+        if !self.budget.charge(bytes) {
             return loaded.map(|(value, bytes)| Shared {
                 value,
                 private_bytes: bytes,
             });
         }
-        kept.bytes += bytes;
         table(&mut kept).entries.insert(reference, loaded.clone());
         loaded.map(|(value, _)| Shared {
             value,

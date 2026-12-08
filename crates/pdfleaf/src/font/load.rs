@@ -2,7 +2,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::PoisonError;
 
+use crate::font::cache::Budget;
+use crate::font::cache::FontCache;
 use crate::font::cache::Shared;
 use crate::font::cmap::CMap;
 use crate::font::encoding::BaseEncoding;
@@ -33,6 +36,8 @@ const FLAG_ITALIC: i64 = 1 << 6;
 const FLAG_FORCE_BOLD: i64 = 1 << 18;
 const FONT_OVERHEAD_BYTES: usize = 32 << 10;
 const MAX_MEMOIZED_GLYPHS: usize = 4096;
+const MAX_UNCACHED_MEMO_BYTES: usize = 8 << 20;
+const MEMO_TEXT_OVERHEAD_BYTES: usize = 16;
 const BOLD_WEIGHT: f64 = 600.0;
 const CMAP_BYTES_PER_INPUT_BYTE: usize = 16;
 
@@ -107,7 +112,25 @@ struct Composite {
     range_widths: Vec<(u32, u32, f64)>,
     default_width: f64,
     vertical: Option<VerticalMetrics>,
-    memo: Mutex<HashMap<u64, Glyph, Seeded>>,
+    memo: Mutex<Memo>,
+    budget: Arc<Budget>,
+}
+
+#[derive(Debug)]
+struct Memo {
+    glyphs: HashMap<u64, Glyph, Seeded>,
+    bytes: usize,
+}
+
+fn memo_entry_bytes(glyph: &Glyph) -> usize {
+    2 * std::mem::size_of::<(u64, Glyph)>() + MEMO_TEXT_OVERHEAD_BYTES + glyph.text.len()
+}
+
+impl Drop for Composite {
+    fn drop(&mut self) {
+        let memo = self.memo.get_mut().unwrap_or_else(PoisonError::into_inner);
+        self.budget.release(memo.bytes);
+    }
 }
 
 impl Composite {
@@ -140,16 +163,21 @@ impl Composite {
             .memo
             .lock()
             .ok()
-            .and_then(|memo| memo.get(&key).cloned())
+            .and_then(|memo| memo.glyphs.get(&key).cloned())
         {
             work::add(1);
             return glyph;
         }
         let glyph = self.read_glyph(code, length);
         if let Ok(mut memo) = self.memo.lock()
-            && memo.len() < MAX_MEMOIZED_GLYPHS
+            && memo.glyphs.len() < MAX_MEMOIZED_GLYPHS
+            && !memo.glyphs.contains_key(&key)
         {
-            memo.insert(key, glyph.clone());
+            let bytes = memo_entry_bytes(&glyph);
+            if self.budget.charge(bytes) {
+                memo.bytes += bytes;
+                memo.glyphs.insert(key, glyph.clone());
+            }
         }
         glyph
     }
@@ -828,7 +856,14 @@ impl Font {
                 range_widths: widths.ranges,
                 default_width,
                 vertical: vertical.then(|| read_vertical_metrics(resolver, &descendant)),
-                memo: Mutex::new(HashMap::with_hasher(Seeded::new())),
+                memo: Mutex::new(Memo {
+                    glyphs: HashMap::with_hasher(Seeded::new()),
+                    bytes: 0,
+                }),
+                budget: resolver.font_cache().map_or_else(
+                    || Arc::new(Budget::new(MAX_UNCACHED_MEMO_BYTES)),
+                    FontCache::budget,
+                ),
             })),
             style: Arc::new(read_style(base_font, descriptor.as_ref(), resolver)),
             ascent,
