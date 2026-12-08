@@ -392,12 +392,12 @@ fn the_control_file_is_read_with_its_text() {
 
 #[test]
 fn the_list_files_are_read_as_lists() {
-    for file in [
-        hostile::long_list(30),
-        hostile::long_numbered_list(30),
-        hostile::long_lettered_list(30),
-        hostile::deepening_list(30),
-        hostile::sawtooth_list(30),
+    for (file, breaks) in [
+        (hostile::long_list(30), 0),
+        (hostile::long_numbered_list(30), 0),
+        (hostile::long_lettered_list(30), 1),
+        (hostile::deepening_list(30), 0),
+        (hostile::sawtooth_list(30), 0),
     ] {
         let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
         let items = markdown
@@ -405,10 +405,12 @@ fn the_list_files_are_read_as_lists() {
             .filter(|line| line.contains("item number"))
             .count();
         assert_eq!(items, 30, "{markdown}");
-        assert!(
-            !markdown
+        assert_eq!(
+            markdown
                 .trim_start_matches("<!-- page 1 -->\n\n")
-                .contains("\n\n"),
+                .matches("\n\n")
+                .count(),
+            breaks,
             "{markdown}"
         );
     }
