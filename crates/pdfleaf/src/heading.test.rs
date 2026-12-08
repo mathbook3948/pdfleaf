@@ -415,21 +415,16 @@ fn a_chinese_or_japanese_sentence_is_not_a_heading() {
 }
 
 #[test]
-fn a_much_larger_single_cjk_sentence_is_a_heading_but_two_sentences_are_not() {
-    let one = levels_of(vec![page_of(vec![at(
+fn a_cjk_sentence_is_no_heading_however_large() {
+    for text in [
         "连带的法律责任\u{3002}",
-        14.0,
-        false,
-        90.0,
-    )])]);
-    assert_eq!(one[0][6], Some(1));
-    let two = levels_of(vec![page_of(vec![at(
+        "所有董事均已出席了审议本次季报的董事会会议\u{3002}",
+        "頻度の少ない表現を学ぶことが不可欠\u{3002}",
         "连带的法律责任\u{3002}第二条\u{3002}",
-        14.0,
-        false,
-        90.0,
-    )])]);
-    assert_eq!(two[0][6], None);
+    ] {
+        let larger = levels_of(vec![page_of(vec![at(text, 14.0, false, 90.0)])]);
+        assert_eq!(larger[0][6], None, "{text}");
+    }
 }
 
 #[test]

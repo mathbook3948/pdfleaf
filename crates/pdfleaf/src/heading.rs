@@ -419,6 +419,12 @@ fn one_sentence(text: &str) -> bool {
     words.len() <= MAX_SENTENCE_WORDS
         && !words[..words.len().saturating_sub(1)].iter().any(inner_end)
         && !sentence::stops_inside_unspaced(text)
+        && !is_unspaced_script(text)
+        && !sentence::ends_ideographic(text)
+}
+
+fn is_unspaced_script(text: &str) -> bool {
+    !text.contains(char::is_whitespace) && text.chars().any(|char| char as u32 >= 0x2e80)
 }
 
 fn bold_throughout(block: &TextBlock) -> bool {
