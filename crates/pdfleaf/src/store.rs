@@ -90,6 +90,8 @@ pub(crate) struct Store {
     decoded: Mutex<DecodedStreams>,
     rebuilt: OnceLock<Option<Xref>>,
     security: Option<(Security, u32)>,
+    #[cfg(test)]
+    object_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl Store {
@@ -126,6 +128,8 @@ impl Store {
             decoded: Mutex::new(DecodedStreams::default()),
             rebuilt: OnceLock::new(),
             security: None,
+            #[cfg(test)]
+            object_reads: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -198,6 +202,11 @@ impl Store {
             .keep(number, data);
     }
 
+    #[cfg(test)]
+    pub(crate) fn object_reads(&self) -> usize {
+        self.object_reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The merged trailer dictionary.
     pub(crate) fn trailer(&self) -> &Dictionary {
         self.xref.trailer()
@@ -205,6 +214,9 @@ impl Store {
 
     /// The object a reference names, exactly as stored, or `Null` for a free or missing one.
     pub(crate) fn object(&self, reference: ObjRef) -> Result<Object> {
+        #[cfg(test)]
+        self.object_reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let number = reference.number;
         let cached = self
             .cache
