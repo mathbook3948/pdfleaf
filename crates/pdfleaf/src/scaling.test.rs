@@ -138,6 +138,29 @@ fn one_font_shared_by_many_pages_costs_in_step_with_the_pages() {
 }
 
 #[test]
+fn one_font_program_shared_by_many_pages_is_read_once() {
+    assert_scales(
+        "shared font program",
+        50,
+        hostile::shared_font_program_pages,
+    );
+    let first = work_to_read(hostile::shared_font_program_pages(1));
+    let second = work_to_read(hostile::shared_font_program_pages(2));
+    assert!(first > 10_000, "{first}");
+    assert!(
+        second - first < first / 10,
+        "{first} for one page, {second} for two"
+    );
+}
+
+#[test]
+fn a_font_program_shared_by_pages_is_read_for_its_text() {
+    let document = Document::from_bytes(hostile::shared_font_program_pages(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches('\u{4E00}').count(), 3, "{text}");
+}
+
+#[test]
 fn contents_repeating_one_stream_cost_in_step_with_the_repeats() {
     assert_scales("repeated contents", 50, hostile::repeated_contents);
 }
