@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::collections::VecDeque;
 
 use crate::layout::Block;
 use crate::layout::Inline;
@@ -19,6 +18,9 @@ const LOWER_PART: f64 = 0.5;
 const SMALLER_THAN_BODY: f64 = 0.93;
 const MAX_GAP: f64 = 1.0;
 const MAX_CANDIDATES_TRIED: usize = 256;
+const PLAIN_WORD_LETTERS: usize = 2;
+const CJK_START: char = '\u{2E80}';
+const CLOSERS: &str = ".,;:!?\"'\u{201D}\u{2019}\u{3002}\u{3001}\u{FF0C}\u{FF0E}\u{FF1B}\u{FF1A}\u{FF01}\u{FF1F}\u{FF09}\u{300D}\u{300F}\u{3011}";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Mark {
@@ -51,6 +53,7 @@ struct Position {
 struct Cite {
     at: Position,
     mark: Mark,
+    score: u8,
 }
 
 #[derive(Debug)]
@@ -144,7 +147,7 @@ fn find(blocks: &[Block], page: Rect) -> Vec<Note> {
         return Vec::new();
     }
     let cites = cites(blocks, &starts);
-    let mut waiting = waiting(&cites);
+    let mut remaining = remaining(&cites);
     let mut below: Vec<(f64, usize)> = blocks
         .iter()
         .enumerate()
@@ -156,14 +159,14 @@ fn find(blocks: &[Block], page: Rect) -> Vec<Note> {
     below.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
     work::add(below.len());
     let mut used: HashSet<usize> = HashSet::new();
-    let mut notes: Vec<(usize, Note)> = Vec::new();
+    let mut all: Vec<Segment> = Vec::new();
     let mut ordered: Vec<usize> = starts.iter().copied().collect();
     ordered.sort_unstable();
     for index in ordered {
         let Some(block) = blocks[index].as_text() else {
             continue;
         };
-        let mut segments = segments(block, &mut waiting);
+        let mut segments = segments(block, &mut remaining);
         let Some(last) = segments.last_mut() else {
             continue;
         };
@@ -178,48 +181,55 @@ fn find(blocks: &[Block], page: Rect) -> Vec<Note> {
             last.blocks.push(next);
             tail = next;
         }
-        for segment in segments {
-            notes.push((
-                segment.cite,
+        all.extend(segments);
+    }
+    let chosen = choose(&cites, &all);
+    let mut notes: Vec<(usize, Note)> = all
+        .into_iter()
+        .zip(chosen)
+        .map(|(segment, cite)| {
+            (
+                cite,
                 Note {
-                    cite: cites[segment.cite].at,
+                    cite: cites[cite].at,
                     blocks: segment.blocks,
                     text: join_inline(&segment.lines),
                 },
-            ));
-        }
-    }
+            )
+        })
+        .collect();
     notes.sort_by_key(|(cite, _)| *cite);
     notes.into_iter().map(|(_, note)| note).collect()
 }
 
 struct Segment {
-    cite: usize,
+    mark: Mark,
     blocks: Vec<usize>,
     lines: Vec<Line>,
 }
 
-fn waiting(cites: &[Cite]) -> HashMap<Mark, VecDeque<usize>> {
-    let mut waiting: HashMap<Mark, VecDeque<usize>> = HashMap::new();
-    for (at, cite) in cites.iter().enumerate() {
-        waiting.entry(cite.mark.clone()).or_default().push_back(at);
+fn remaining(cites: &[Cite]) -> HashMap<Mark, usize> {
+    let mut remaining: HashMap<Mark, usize> = HashMap::new();
+    for cite in cites {
+        *remaining.entry(cite.mark.clone()).or_default() += 1;
     }
     work::add(cites.len());
-    waiting
+    remaining
 }
 
-fn segments(block: &TextBlock, waiting: &mut HashMap<Mark, VecDeque<usize>>) -> Vec<Segment> {
+fn segments(block: &TextBlock, remaining: &mut HashMap<Mark, usize>) -> Vec<Segment> {
     let mut segments: Vec<Segment> = Vec::new();
     for line in &block.lines {
         work::add(1);
         let starting = mark_of(line).and_then(|(mark, end)| {
-            let found = waiting.get_mut(&mark)?.pop_front()?;
-            Some((found, end))
+            let left = remaining.get_mut(&mark).filter(|left| **left > 0)?;
+            *left -= 1;
+            Some((mark, end))
         });
         match (starting, segments.last_mut()) {
-            (Some((found, end)), _) => {
+            (Some((mark, end)), _) => {
                 segments.push(Segment {
-                    cite: found,
+                    mark,
                     blocks: Vec::new(),
                     lines: vec![rest_of(line, end)],
                 });
@@ -229,6 +239,87 @@ fn segments(block: &TextBlock, waiting: &mut HashMap<Mark, VecDeque<usize>>) -> 
         }
     }
     segments
+}
+
+fn order_key(mark: &Mark) -> (u8, usize, &str) {
+    match mark {
+        Mark::Number(digits) => (0, digits.len(), digits),
+        Mark::Symbol(_) => (1, 0, ""),
+    }
+}
+
+fn choose(cites: &[Cite], segments: &[Segment]) -> Vec<usize> {
+    let mut candidates: HashMap<&Mark, (Vec<usize>, usize)> = HashMap::new();
+    for (at, cite) in cites.iter().enumerate() {
+        candidates.entry(&cite.mark).or_default().0.push(at);
+    }
+    let mut order: Vec<usize> = (0..segments.len()).collect();
+    order.sort_by(|a, b| order_key(&segments[*a].mark).cmp(&order_key(&segments[*b].mark)));
+    work::add(order.len());
+    let mut taken = vec![false; cites.len()];
+    let mut chosen = vec![0; segments.len()];
+    let mut bound: Option<usize> = None;
+    let mut group: Option<usize> = None;
+    let mut group_last: Option<usize> = None;
+    for at in order {
+        let mark = &segments[at].mark;
+        let key = order_key(mark);
+        if group.is_none_or(|previous| order_key(&segments[previous].mark) != key) {
+            bound = group_last.or(bound);
+            group_last = None;
+            group = Some(at);
+        }
+        let (list, head) = candidates.get_mut(mark).expect("every mark has a cite");
+        while taken[list[*head]] {
+            *head += 1;
+        }
+        let after = bound
+            .map_or(0, |bound| list.partition_point(|cite| *cite <= bound))
+            .max(*head);
+        let found =
+            best(cites, &list[after..], &taken).or_else(|| best(cites, &list[*head..], &taken));
+        let cite = found.unwrap_or(list[*head]);
+        taken[cite] = true;
+        chosen[at] = cite;
+        group_last = group_last.max(Some(cite));
+    }
+    chosen
+}
+
+fn best(cites: &[Cite], list: &[usize], taken: &[bool]) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    let mut tried = 0;
+    for cite in list {
+        tried += 1;
+        if tried > MAX_CANDIDATES_TRIED {
+            break;
+        }
+        if !taken[*cite] && best.is_none_or(|held| cites[*cite].score > cites[held].score) {
+            best = Some(*cite);
+        }
+    }
+    work::add(tried);
+    best
+}
+
+fn score(before: &str) -> u8 {
+    let Some(last) = before.chars().next_back() else {
+        return 0;
+    };
+    if CLOSERS.contains(last) {
+        return 2;
+    }
+    if last.is_alphabetic() {
+        let letters = before
+            .chars()
+            .rev()
+            .take(PLAIN_WORD_LETTERS)
+            .take_while(|char| char.is_alphabetic())
+            .count();
+        let word = letters >= PLAIN_WORD_LETTERS || last >= CJK_START;
+        return if word { 2 } else { 0 };
+    }
+    if last.is_numeric() { 0 } else { 1 }
 }
 
 fn rest_of(line: &Line, end: usize) -> Line {
@@ -329,6 +420,7 @@ fn cites(blocks: &[Block], skipped: &HashSet<usize>) -> Vec<Cite> {
                             run: run_at,
                         },
                         mark,
+                        score: score(&line.text[..run.range.start]),
                     });
                 }
             }
