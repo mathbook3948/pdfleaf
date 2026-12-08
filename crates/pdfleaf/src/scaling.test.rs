@@ -133,6 +133,28 @@ fn kids_repeating_one_page_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn one_large_page_named_many_times_costs_in_step_with_its_number() {
+    assert_scales("large page named often", 100, |count| {
+        hostile::repeated_large_page(count, 5_000)
+    });
+}
+
+#[test]
+fn a_page_named_many_times_costs_the_same_per_name_however_large_its_dictionary_is() {
+    let per_name = |junk: usize| {
+        let once = work_to_read(hostile::repeated_large_page(1, junk));
+        let often = work_to_read(hostile::repeated_large_page(201, junk));
+        (often - once) / 200
+    };
+    let small = per_name(10);
+    let large = per_name(20_000);
+    assert!(
+        large <= small + 10,
+        "{small} per name with a small dictionary, then {large} with a large one"
+    );
+}
+
+#[test]
 fn one_font_shared_by_many_pages_costs_in_step_with_the_pages() {
     assert_scales("shared font", 50, hostile::shared_font_pages);
 }

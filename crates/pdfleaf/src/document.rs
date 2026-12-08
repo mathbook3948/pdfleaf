@@ -87,6 +87,13 @@ fn hold<'a>(store: &Store, value: &'a Object) -> Result<Held<'a>> {
     }
 }
 
+fn hold_cached<'a>(store: &Store, value: &'a Object) -> Result<Held<'a>> {
+    match value {
+        Object::Reference(reference) => store.shared(*reference).map(Held::Shared),
+        direct => Ok(Held::Borrowed(direct)),
+    }
+}
+
 /// A PDF file opened for reading.
 ///
 /// Opening reads the cross-reference index and the document catalog. Each call to
@@ -230,45 +237,49 @@ impl Document {
         let shared;
         let page: &Dictionary = match &entry.page {
             PageRef::Indirect(reference) => {
-                shared = self.store.peek(*reference)?;
+                shared = self.store.shared(*reference)?;
                 shared
                     .as_dictionary()
                     .ok_or_else(|| Error::damaged("a page is not a dictionary"))?
             }
             PageRef::Direct(dict) => dict,
         };
-        let inherited = &Inherited::with(&entry.inherited, page);
-        let resources = inherited
-            .resources
+        let inherited = &entry.inherited;
+        let held_resources = page
+            .get("Resources")
+            .or(inherited.resources.as_ref())
+            .and_then(|resources| hold_cached(&self.store, resources).ok());
+        let empty = Dictionary::new();
+        let resources = held_resources
             .as_ref()
-            .and_then(|resources| self.store.resolve(resources).ok())
-            .and_then(|resources| resources.as_dictionary().cloned())
-            .unwrap_or_default();
+            .and_then(|held| held.get().as_dictionary())
+            .unwrap_or(&empty);
         let media_box = self
-            .rectangle(inherited.media_box.as_ref())
+            .rectangle(page.get("MediaBox").or(inherited.media_box.as_ref()))
             .unwrap_or(LETTER);
         let crop_box = self
-            .rectangle(inherited.crop_box.as_ref())
+            .rectangle(page.get("CropBox").or(inherited.crop_box.as_ref()))
             .and_then(|crop| intersect(crop, media_box))
             .unwrap_or(media_box);
-        let rotate = inherited
-            .rotate
-            .as_ref()
-            .and_then(|rotate| self.store.resolve(rotate).ok())
-            .and_then(|rotate| rotate.as_integer())
+        let rotate = page
+            .get("Rotate")
+            .or(inherited.rotate.as_ref())
+            .and_then(|rotate| hold_cached(&self.store, rotate).ok())
+            .and_then(|rotate| rotate.get().as_integer())
             .unwrap_or(0);
         let geometry = PageGeometry { crop_box, rotate };
         let reader = self.store.page_reader();
         let contents = contents(&reader, page.get("Contents"), MAX_CONTENT_BYTES)?;
-        let content = extract_page(&reader, &contents, &resources, &geometry, &self.optional)?;
+        let content = extract_page(&reader, &contents, resources, &geometry, &self.optional)?;
         let blocks = layout::lay_out(content.chars, &content.rulings);
         let displayed = furniture::displayed_box(crop_box, rotate);
         Ok(Page::new(blocks, displayed))
     }
 
     fn rectangle(&self, value: Option<&Object>) -> Option<[f64; 4]> {
-        let value = self.store.resolve(value?).ok()?;
+        let value = hold_cached(&self.store, value?).ok()?;
         let numbers: Vec<f64> = value
+            .get()
             .as_array()?
             .iter()
             .filter_map(|item| self.store.resolve(item).ok()?.as_number())

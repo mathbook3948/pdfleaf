@@ -234,6 +234,25 @@ impl Store {
         }
     }
 
+    /// The object a reference names, followed through any chain of references, shared with the
+    /// cache and kept there.
+    ///
+    /// Nothing is copied, so the work it counts is the parse of an object not yet cached and
+    /// nothing after that, however large the object is or however often it is asked for.
+    pub(crate) fn shared(&self, reference: ObjRef) -> Result<Arc<Object>> {
+        let mut current = self.object_unweighed(reference)?;
+        for _ in 1..MAX_REFERENCE_CHAIN {
+            let Object::Reference(next) = *current else {
+                return Ok(current);
+            };
+            current = self.object_unweighed(next)?;
+        }
+        match *current {
+            Object::Reference(_) => Err(Error::damaged("reference chain is too long or loops")),
+            _ => Ok(current),
+        }
+    }
+
     fn peek_one(&self, reference: ObjRef) -> Result<Arc<Object>> {
         let cached = self
             .cache
