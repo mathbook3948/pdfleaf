@@ -23,6 +23,7 @@ use crate::work;
 
 const MAX_OPEN: usize = 3;
 const MARKER_BYTES: usize = 24;
+const OUTSIDE_BUDGET: usize = 8 << 20;
 enum Text {
     Missing,
     Whole(Rendered),
@@ -263,7 +264,9 @@ fn patched(
 /// as patches to its text instead of the page. A page that this cannot settle, one with more
 /// blocks open than the variants can cover or with too little text to tell its own body size,
 /// keeps its blocks in their slim form until it is written or its statistics are taken, and is
-/// read again from them and never laid out again.
+/// read again from them and never laid out again. Pages outside the range keep their blocks only
+/// up to a fixed number of bytes, and the rest are laid out once more when the survey needs them,
+/// so that a partial read of a long document holds a summary of each page and no more.
 pub(crate) struct Plan<'m> {
     model: Option<&'m HeadingModel>,
     range: Range<usize>,
@@ -274,6 +277,7 @@ pub(crate) struct Plan<'m> {
     range_dropped: Vec<HashSet<usize>>,
     same_domain: bool,
     held: usize,
+    outside: usize,
     summary: usize,
     first_error: Option<Error>,
     readable_in_range: usize,
@@ -300,6 +304,7 @@ impl<'m> Plan<'m> {
             range_dropped: Vec::new(),
             same_domain,
             held: 0,
+            outside: 0,
             summary: 0,
             first_error: None,
             readable_in_range: 0,
@@ -323,7 +328,11 @@ impl<'m> Plan<'m> {
                             }
                         }
                     }
-                    let digest = plan.read_page(index, in_range, &candidates, &fates, page);
+                    let keep = in_range || plan.outside < OUTSIDE_BUDGET;
+                    let digest = plan.read_page(index, in_range, keep, &candidates, &fates, page);
+                    if !in_range {
+                        plan.outside += digest.late.as_ref().map_or(0, Page::weight);
+                    }
                     plan.summary += digest.weight() + candidate_weight(&candidates);
                     plan.held += digest.late.as_ref().map_or(0, Page::weight);
                     plan.digests.push(digest);
@@ -349,6 +358,7 @@ impl<'m> Plan<'m> {
         &self,
         index: usize,
         in_range: bool,
+        keep: bool,
         candidates: &[Candidate],
         fates: &[Fate],
         mut page: Page,
@@ -407,7 +417,7 @@ impl<'m> Plan<'m> {
                         .as_ref()
                         .is_some_and(|stats| stats.own().is_some())
                 }));
-        let late = (!settled).then(|| page.slimmed());
+        let late = (!settled && keep).then(|| page.slimmed());
         Digest {
             index,
             fixed,

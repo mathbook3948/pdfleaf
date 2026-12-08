@@ -822,6 +822,16 @@ fn pages_with_many_open_blocks_and_with_little_text_are_held_as_blocks_until_rea
     }
 }
 
+#[test]
+fn a_partial_read_keeps_the_blocks_of_only_so_many_pages_outside_its_range() {
+    let held = |count: usize| {
+        let document = crowded_pages(count);
+        Plan::scan(0..count, 0..1, None, |index| document.page(index)).pages_held()
+    };
+    assert!(held(200) > 50);
+    assert!(held(3200) < 1600);
+}
+
 struct Put {
     raw: bool,
     size: f64,
