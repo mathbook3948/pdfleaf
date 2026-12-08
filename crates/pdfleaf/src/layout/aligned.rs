@@ -7,6 +7,7 @@ use crate::layout::median;
 use crate::layout::tables::Cell;
 use crate::layout::tables::Table;
 use crate::list;
+use crate::sentence::ends_sentence;
 use crate::work;
 
 const SAME_BASELINE: f64 = 0.4;
@@ -364,13 +365,6 @@ fn is_marker(text: &str) -> bool {
     let single =
         matches!((chars.next(), chars.next()), (Some(only), None) if !only.is_alphanumeric());
     single || list::is_bare_marker(text)
-}
-
-fn ends_sentence(text: &str) -> bool {
-    text.trim_end_matches(|char: char| "\"')]}\u{201d}\u{2019}\u{300d}\u{300f}".contains(char))
-        .ends_with(|char: char| {
-            ".!?:;\u{2026}\u{3002}\u{ff01}\u{ff1f}\u{ff1a}\u{ff1b}".contains(char)
-        })
 }
 
 fn starts_entry(text: &str) -> bool {
