@@ -12,6 +12,7 @@ const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
 const BACKSTEP: f64 = 0.5;
 const DUPLICATE_DISTANCE: f64 = 0.1;
+const DUPLICATE_WINDOW: usize = 4;
 const SPACE: f64 = 0.25;
 
 /// A run of glyphs on one baseline, read left to right.
@@ -37,23 +38,68 @@ struct Builder {
     chars: Vec<TextChar>,
 }
 
+fn continues(last: &TextChar, next: &TextChar) -> bool {
+    let size = last.size.max(next.size).max(1.0);
+    let same_baseline = (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size;
+    let gap = next.x0 - last.x1;
+    same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
+}
+
+fn repeats<'a>(recent: impl Iterator<Item = &'a TextChar>, next: &TextChar) -> bool {
+    recent.take(DUPLICATE_WINDOW).any(|seen| {
+        seen.text == next.text
+            && (seen.x0 - next.x0).abs() <= DUPLICATE_DISTANCE * next.size
+            && (seen.origin_y - next.origin_y).abs() <= DUPLICATE_DISTANCE * next.size
+    })
+}
+
+fn has_text(char: &TextChar) -> bool {
+    char.text.chars().any(|char| !char.is_whitespace())
+}
+
+/// Counts the lines `build` would make of the glyphs pushed to it, without building them.
+#[derive(Debug, Default)]
+pub(crate) struct LineCount<'a> {
+    recent: Vec<&'a TextChar>,
+    finished: usize,
+    has_text: bool,
+}
+
+impl<'a> LineCount<'a> {
+    /// Follows `build` for the next glyph of the content stream.
+    pub(crate) fn push(&mut self, next: &'a TextChar) {
+        if repeats(self.recent.iter().rev().copied(), next) {
+            return;
+        }
+        if self
+            .recent
+            .last()
+            .is_some_and(|last| !continues(last, next))
+        {
+            self.finished += usize::from(self.has_text);
+            self.has_text = false;
+            self.recent.clear();
+        }
+        if self.recent.len() == DUPLICATE_WINDOW {
+            self.recent.remove(0);
+        }
+        self.recent.push(next);
+        self.has_text |= has_text(next);
+    }
+
+    /// The lines of the glyphs pushed so far, counting the one still open.
+    pub(crate) fn lines(&self) -> usize {
+        self.finished + usize::from(self.has_text)
+    }
+}
+
 impl Builder {
     fn accepts(&self, next: &TextChar) -> bool {
-        let Some(last) = self.chars.last() else {
-            return true;
-        };
-        let size = last.size.max(next.size).max(1.0);
-        let same_baseline = (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size;
-        let gap = next.x0 - last.x1;
-        same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
+        self.chars.last().is_none_or(|last| continues(last, next))
     }
 
     fn is_duplicate(&self, next: &TextChar) -> bool {
-        self.chars.iter().rev().take(4).any(|seen| {
-            seen.text == next.text
-                && (seen.x0 - next.x0).abs() <= DUPLICATE_DISTANCE * next.size
-                && (seen.origin_y - next.origin_y).abs() <= DUPLICATE_DISTANCE * next.size
-        })
+        repeats(self.chars.iter().rev(), next)
     }
 
     fn finish(self) -> Option<Line> {

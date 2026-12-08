@@ -116,6 +116,36 @@ pub fn empty_grids(count: usize) -> Vec<u8> {
     })
 }
 
+const NESTED_GRIDS: usize = 8;
+
+pub fn crowd_under_nested_grids(glyphs: usize) -> Vec<u8> {
+    let mut content = String::new();
+    let (mut origin, mut width) = (10.0_f64, 5800.0_f64);
+    for _ in 0..NESTED_GRIDS {
+        let (mid, far) = (origin + width / 2.0, origin + width);
+        for at in [origin, mid, far] {
+            content.push_str(&format!("{origin} {at} {width} 0.5 re f\n"));
+            content.push_str(&format!("{at} {origin} 0.5 {width} re f\n"));
+        }
+        origin += 3.0;
+        width = width / 2.0 - 6.0;
+    }
+    content.push_str("BT /F1 2 Tf\n");
+    for index in 0..glyphs {
+        let rise = if index % 2 == 0 { 0.0 } else { 1.0 };
+        content.push_str(&format!(
+            "1 0 0 1 {} {} Tm (a) Tj\n",
+            origin + 0.25 + 0.01 * (index % 40) as f64,
+            origin + 0.25 + rise
+        ));
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 6000 6000] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".as_bytes().to_vec();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 pub fn deep_forms(depth: usize) -> Vec<u8> {
     let first_form = 6;
     with_objects(|objects| {

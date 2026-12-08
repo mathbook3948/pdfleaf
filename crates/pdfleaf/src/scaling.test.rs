@@ -45,6 +45,15 @@ fn many_empty_ruled_grids_just_under_the_ruling_cap_cost_a_bounded_amount() {
 }
 
 #[test]
+fn a_crowd_of_glyphs_under_nested_ruled_grids_costs_in_step_with_its_size() {
+    assert_scales(
+        "crowd under grids",
+        2_000,
+        hostile::crowd_under_nested_grids,
+    );
+}
+
+#[test]
 fn deep_form_chains_cost_in_step_with_their_depth() {
     assert_scales("deep forms", 40, hostile::deep_forms);
 }
