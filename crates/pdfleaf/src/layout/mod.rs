@@ -82,7 +82,7 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
                 .into_iter()
                 .map(Block::Text)
                 .chain(tables.map(Block::Table));
-            order::reading_order(items.collect())
+            order::reading_order(items.collect(), horizontal)
         })
         .collect()
 }
@@ -115,6 +115,10 @@ impl Rect {
 
     pub(crate) fn width(&self) -> f64 {
         self.x1 - self.x0
+    }
+
+    pub(crate) fn height(&self) -> f64 {
+        self.y1 - self.y0
     }
 
     pub(crate) fn horizontal_overlap(&self, other: &Rect) -> f64 {
