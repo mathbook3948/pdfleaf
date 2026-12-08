@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use crate::layout::Line;
 
 const ROMAN_LETTERS: &str = "ivxlcdm";
-const MIN_WRAPPED_WIDTH: f64 = 20.0;
 const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
 const MAX_DEPTH: usize = 8;
 const INDENT_STEP: f64 = 0.5;
@@ -232,15 +231,30 @@ pub(crate) fn confirmed(candidates: &[(usize, Marker)]) -> Vec<bool> {
     confirm(candidates).0
 }
 
-/// Whether `line` carries on the line above, because that line was wide enough to be a wrapped
-/// one and full, so that the first word of `line` would not have fit after it within `edge`. A
+/// Whether `line` carries on the line above, because that line was full, so that the first word of `line` would not have fit after it within `edge`. A
 /// line that starts left of the one above by a wrap's margin, or that follows a marker with
 /// nothing after it, starts something new.
 pub(crate) fn runs_on(above: &Line, line: &Line, edge: f64) -> bool {
-    above.rect.width() >= MIN_WRAPPED_WIDTH * above.size
-        && above.is_full_before(line, edge)
+    above.is_full_before(line, edge)
         && line.rect.x0 >= above.rect.x0 - INDENT_STEP * line.size
         && !is_bare_marker(above.text.trim())
+}
+
+/// Whether the numbered marker `next`, at `next_x`, is the sibling of the numbered marker `open`
+/// that sits at `open_x`: the same position within a wrap's margin, the same style, and the
+/// number after it. Only a number can say so, because a letter or a roman numeral would also
+/// match the initials of two names.
+pub(crate) fn follows(open: &Marker, open_x: f64, next: &Marker, next_x: f64, size: f64) -> bool {
+    match (open.kind, next.kind) {
+        (Kind::Ordered(open), Kind::Ordered(next)) => {
+            open.style() == next.style()
+                && open
+                    .number
+                    .is_some_and(|value| next.number == value.checked_add(1))
+                && (next_x - open_x).abs() <= INDENT_STEP * size
+        }
+        _ => false,
+    }
 }
 
 /// Whether `line` is the middle of a sentence that began above, so that a marker at its start
@@ -253,10 +267,19 @@ pub(crate) fn continues_sentence(above: &Line, line: &Line, edge: f64) -> bool {
 /// Whether a line that carries no marker belongs to the item that opens with the `first` line,
 /// so that it does not end the list. A line indented past the marker wraps under it. A line at
 /// the marker's own position, with no hanging indent, belongs to it only when the line above
-/// was full. A line clearly left of the marker never does.
-pub(crate) fn joins_item(first: &Line, above: &Line, line: &Line, edge: f64) -> bool {
+/// was full, and never when the item before it was a single full line, since a list of such items
+/// does not wrap flush. A line clearly left of the marker never joins.
+pub(crate) fn joins_item(
+    first: &Line,
+    above: &Line,
+    line: &Line,
+    edge: f64,
+    after_single_line: bool,
+) -> bool {
     wraps_under(first.rect.x0, first.size, line.rect.x0)
-        || (line.rect.x0 >= first.rect.x0 - INDENT_STEP * first.size && runs_on(above, line, edge))
+        || (!after_single_line
+            && line.rect.x0 >= first.rect.x0 - INDENT_STEP * first.size
+            && runs_on(above, line, edge))
 }
 
 fn wraps_under(marker_x: f64, size: f64, x: f64) -> bool {

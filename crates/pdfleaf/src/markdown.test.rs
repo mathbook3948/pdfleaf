@@ -11,6 +11,8 @@ use std::sync::Arc;
 const BODY: &str =
     "Plain running text that is long enough to be the body of the page and not a title.";
 
+const COLUMN_EDGE: f64 = 400.0;
+
 fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
         text: text.to_string(),
@@ -74,11 +76,12 @@ fn rich_page(lines: &[&[Part]]) -> String {
 }
 
 fn block_of(lines: Vec<Line>) -> Block {
-    let rect = lines
+    let mut rect = lines
         .iter()
         .map(|line| line.rect)
         .reduce(Rect::union)
         .unwrap_or_default();
+    rect.x1 = rect.x1.max(COLUMN_EDGE);
     Block::Text(TextBlock { lines, rect })
 }
 
@@ -1125,4 +1128,42 @@ fn a_list_that_starts_at_a_letter_or_roman_numeral_counts_from_it() {
     assert_eq!(rendered, "1. third\n2. fourth\n");
     let rendered = page(vec![lines_block(&["B. second", "C. third"])]);
     assert_eq!(rendered, "2. second\n3. third\n");
+}
+
+fn full(text: &str) -> Line {
+    let mut line = styled(text, 10.0, false);
+    line.rect.x1 = COLUMN_EDGE;
+    line
+}
+
+#[test]
+fn numbered_items_that_each_fill_a_line_stay_a_list_and_the_paragraph_after_stays_apart() {
+    let rendered = page(vec![block_of(vec![
+        full("1. first title"),
+        full("2. second title"),
+        full("3. third title"),
+        full("After the list"),
+    ])]);
+    assert_eq!(
+        rendered,
+        "1. first title\n2. second title\n3. third title\n\nAfter the list\n"
+    );
+}
+
+#[test]
+fn a_number_in_a_full_line_of_prose_stays_in_it_without_a_sibling_before_it() {
+    let rendered = page(vec![block_of(vec![
+        full("Recorded on page"),
+        full("3. The result"),
+    ])]);
+    assert_eq!(rendered, "Recorded on page 3. The result\n");
+}
+
+#[test]
+fn lettered_items_that_each_fill_a_line_stay_prose() {
+    let rendered = page(vec![block_of(vec![
+        full("A. Smith wrote"),
+        full("B. Jones replied"),
+    ])]);
+    assert_eq!(rendered, "A. Smith wrote B. Jones replied\n");
 }

@@ -374,6 +374,14 @@ fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
 }
 
 #[test]
+fn a_narrow_line_that_left_no_room_for_the_next_word_is_run_on() {
+    let above = row("1. sub one", 36.0, 50.0, 10.0);
+    let next = row("word", 36.0, 20.0, 20.0);
+    assert!(runs_on(&above, &next, 90.0));
+    assert!(!runs_on(&above, &next, 200.0));
+}
+
+#[test]
 fn a_wide_line_that_left_no_room_for_the_next_word_is_run_on() {
     let above = row("a full line of text", 36.0, 500.0, 10.0);
     let next = row("word", 36.0, 20.0, 20.0);
@@ -382,9 +390,9 @@ fn a_wide_line_that_left_no_room_for_the_next_word_is_run_on() {
 }
 
 #[test]
-fn a_narrow_line_or_one_left_of_the_line_above_is_not_run_on() {
+fn a_line_with_room_left_or_one_left_of_the_line_above_is_not_run_on() {
     let next = row("word", 36.0, 20.0, 20.0);
-    assert!(!runs_on(&row("short", 36.0, 100.0, 10.0), &next, 136.0));
+    assert!(!runs_on(&row("short", 36.0, 100.0, 10.0), &next, 200.0));
     let above = row("a full line of text", 60.0, 480.0, 10.0);
     assert!(!runs_on(&above, &next, 540.0));
 }
@@ -412,10 +420,49 @@ fn a_sentence_end_frees_the_next_line_to_start_an_item() {
 fn an_item_takes_a_flush_line_only_when_the_line_above_was_full() {
     let first = row("1. a full line of text", 36.0, 500.0, 10.0);
     let flush = row("word", 36.0, 20.0, 20.0);
-    assert!(joins_item(&first, &first, &flush, 540.0));
-    assert!(!joins_item(&first, &first, &flush, 600.0));
+    assert!(joins_item(&first, &first, &flush, 540.0, false));
+    assert!(!joins_item(&first, &first, &flush, 600.0, false));
     let left = row("word", 10.0, 20.0, 20.0);
-    assert!(!joins_item(&first, &first, &left, 540.0));
+    assert!(!joins_item(&first, &first, &left, 540.0, false));
     let indented = row("word", 60.0, 20.0, 20.0);
-    assert!(joins_item(&first, &first, &indented, 600.0));
+    assert!(joins_item(&first, &first, &indented, 600.0, false));
+}
+
+#[test]
+fn an_item_after_a_single_full_line_item_takes_only_an_indented_line() {
+    let first = row("1. a full line of text", 36.0, 500.0, 10.0);
+    let flush = row("word", 36.0, 20.0, 20.0);
+    assert!(!joins_item(&first, &first, &flush, 540.0, true));
+    let indented = row("word", 60.0, 20.0, 20.0);
+    assert!(joins_item(&first, &first, &indented, 540.0, true));
+}
+
+fn sibling(open: &str, open_x: f64, next: &str, next_x: f64) -> bool {
+    follows(&marker(open), open_x, &marker(next), next_x, 10.0)
+}
+
+#[test]
+fn the_next_number_at_the_same_position_is_a_sibling() {
+    assert!(sibling("1. a", 36.0, "2. b", 36.0));
+    assert!(sibling("1. a", 36.0, "2. b", 38.0));
+    assert!(sibling("9) a", 36.0, "10) b", 36.0));
+    assert!(sibling("(1) a", 36.0, "(2) b", 36.0));
+}
+
+#[test]
+fn a_number_that_is_not_the_next_one_in_the_same_style_and_place_is_no_sibling() {
+    assert!(!sibling("1. a", 36.0, "3. b", 36.0));
+    assert!(!sibling("2. a", 36.0, "1. b", 36.0));
+    assert!(!sibling("1. a", 36.0, "2) b", 36.0));
+    assert!(!sibling("1. a", 36.0, "(2) b", 36.0));
+    assert!(!sibling("1. a", 36.0, "2. b", 50.0));
+}
+
+#[test]
+fn letters_and_bullets_are_never_siblings() {
+    assert!(!sibling("A. Smith", 36.0, "B. Jones", 36.0));
+    assert!(!sibling("a) x", 36.0, "b) y", 36.0));
+    assert!(!sibling("i. x", 36.0, "ii. y", 36.0));
+    assert!(!sibling("- x", 36.0, "- y", 36.0));
+    assert!(!sibling("1. x", 36.0, "- y", 36.0));
 }

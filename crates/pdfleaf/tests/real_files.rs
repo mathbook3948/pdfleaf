@@ -544,6 +544,27 @@ fn lettered_items_wrapped_flush_with_their_marker_stay_one_list() {
 }
 
 #[test]
+fn numbered_items_that_are_each_one_full_line_stay_a_list() {
+    let document =
+        pdfleaf::Document::open(fixture("numbered-items-each-one-full-line.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let lines: Vec<&str> = markdown.lines().collect();
+    assert_eq!(lines.len(), 6, "{markdown}");
+    for (index, line) in lines[..4].iter().enumerate() {
+        assert_eq!(
+            *line,
+            format!("{}. {LOREM} incididun", index + 1),
+            "{markdown}"
+        );
+    }
+    assert_eq!(lines[4], "");
+    assert_eq!(
+        lines[5],
+        "After the list comes a closing paragraph that is plain."
+    );
+}
+
+#[test]
 fn prose_lines_that_start_with_initials_stay_a_paragraph() {
     let document =
         pdfleaf::Document::open(fixture("prose-lines-starting-with-initials.pdf")).unwrap();
