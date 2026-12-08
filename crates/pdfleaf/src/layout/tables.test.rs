@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 fn glyph(text: &str, x: f64, y: f64) -> TextChar {
     TextChar {
-        text: text.to_string(),
+        text: text.into(),
         x0: x,
         y0: y,
         x1: x + 8.0,

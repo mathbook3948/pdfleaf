@@ -1,10 +1,11 @@
 use super::*;
+use crate::text::Direction;
 use std::sync::Arc;
 
 fn glyph(text: &str, x: f64, y: f64, size: f64) -> TextChar {
     let width = size * 0.5 * text.chars().count() as f64;
     TextChar {
-        text: text.to_string(),
+        text: text.into(),
         x0: x,
         y0: y - size * 0.2,
         x1: x + width,
@@ -47,7 +48,7 @@ fn shown(text: &str, x: f64, y: f64, size: f64, run: usize) -> Vec<TextChar> {
 }
 
 fn texts(chars: &[TextChar]) -> String {
-    chars.iter().map(|char| char.text.as_str()).collect()
+    chars.iter().map(|char| &*char.text).collect()
 }
 
 fn word(text: &str, x: f64, y: f64, size: f64, offset: (f64, f64)) -> Vec<TextChar> {
@@ -378,4 +379,35 @@ fn a_partial_match_over_glyphs_no_run_has_repeated_keeps_everything() {
     let mut chars = shown("A", 72.0, 700.0, 10.0, 1);
     chars.extend(shown("AXY", 72.3, 700.0, 10.0, 2));
     assert_eq!(texts(&super::dedupe(chars)), "AAXY");
+}
+
+#[test]
+fn a_run_set_left_to_right_that_backs_up_late_still_loses_the_repeated_glyph() {
+    let mut chars = shown("abcdefgh", 72.0, 700.0, 10.0, 1);
+    chars.push(TextChar {
+        run: 1,
+        ..glyph("e", 92.2, 700.0, 10.0)
+    });
+    assert_eq!(texts(&super::dedupe(chars)), "abcdefgh");
+}
+
+#[test]
+fn a_run_that_stacks_up_one_glyph_over_another_in_a_column_loses_the_repeat() {
+    let mut chars = shown("ab", 72.0, 700.0, 10.0, 1);
+    chars.push(TextChar {
+        run: 1,
+        ..glyph("b", 77.1, 700.0, 10.0)
+    });
+    chars.push(TextChar {
+        run: 1,
+        ..glyph("c", 82.0, 700.0, 10.0)
+    });
+    assert_eq!(texts(&super::dedupe(chars)), "abc");
+}
+
+#[test]
+fn a_run_shown_across_runs_with_the_same_letters_keeps_each_run_apart() {
+    let mut chars = shown("ab", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("ab", 72.0, 600.0, 10.0, 2));
+    assert_eq!(texts(&super::dedupe(chars)), "abab");
 }

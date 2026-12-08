@@ -166,7 +166,12 @@ impl Placed {
         let ys = points.map(|point| point.1);
         let (origin_x, origin_y) = matrix.apply(origin.0, origin.1);
         let (run_x, run_y) = matrix.apply(origin.0 + run.0, origin.1 + run.1);
-        let angle = (run_y - origin_y).atan2(run_x - origin_x).to_degrees();
+        let (rise, reach) = (run_y - origin_y, run_x - origin_x);
+        let angle = match (rise == 0.0 && rise.is_sign_positive(), reach) {
+            (true, reach) if reach > 0.0 => 0.0,
+            (true, reach) if reach < 0.0 => 180.0,
+            _ => rise.atan2(reach).to_degrees(),
+        };
         let finite = xs.iter().chain(ys.iter()).all(|value| value.is_finite())
             && origin_x.is_finite()
             && origin_y.is_finite();
@@ -227,10 +232,7 @@ struct Interpreter<'a> {
     form_calls: usize,
     content_read: usize,
     stopped: Option<Error>,
-}
-
-fn numbers(operands: &[Object]) -> Vec<f64> {
-    operands.iter().filter_map(Object::as_number).collect()
+    values: Vec<f64>,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -288,6 +290,7 @@ impl<'a> Interpreter<'a> {
             form_calls: 0,
             content_read: 0,
             stopped: None,
+            values: Vec::new(),
         }
     }
 
@@ -321,6 +324,7 @@ impl<'a> Interpreter<'a> {
                     break;
                 };
                 self.operate(&operation, resources, depth, &mut stack, &mut scope);
+                parser.recycle(operation);
             }
             pending = parser.pending();
         }
@@ -381,7 +385,7 @@ impl<'a> Interpreter<'a> {
 
     fn operate(
         &mut self,
-        operation: &Operation,
+        operation: &Operation<'_>,
         resources: &Dictionary,
         depth: usize,
         stack: &mut Vec<GraphicsState>,
@@ -389,8 +393,10 @@ impl<'a> Interpreter<'a> {
     ) {
         let operands = &operation.operands;
         work::add(1 + operands.len());
-        let values = numbers(operands);
-        match operation.operator.as_slice() {
+        let mut values = std::mem::take(&mut self.values);
+        values.clear();
+        values.extend(operands.iter().filter_map(Object::as_number));
+        match operation.operator {
             b"q" => {
                 if stack.len() < MAX_STACK {
                     stack.push(self.state.clone());
@@ -486,6 +492,7 @@ impl<'a> Interpreter<'a> {
             }
             operator => self.path_operator(operator, &values),
         }
+        self.values = values;
     }
 
     fn path_operator(&mut self, operator: &[u8], values: &[f64]) {
@@ -533,15 +540,20 @@ impl<'a> Interpreter<'a> {
         let Some(size) = size.as_number() else {
             return;
         };
-        let key = name.as_bytes().to_vec();
-        if !scope.loaded.contains_key(&key) {
-            let fonts = scope
-                .fonts
-                .get_or_insert_with(|| dictionary_of(self.resolver, resources, "Font"));
-            let font = fonts.as_ref().and_then(|fonts| self.load_font(&key, fonts));
-            scope.loaded.insert(key.clone(), font);
-        }
-        self.state.font = scope.loaded.get(&key).cloned().flatten();
+        let font = match scope.loaded.get(name.as_bytes()) {
+            Some(font) => font.clone(),
+            None => {
+                let fonts = scope
+                    .fonts
+                    .get_or_insert_with(|| dictionary_of(self.resolver, resources, "Font"));
+                let font = fonts
+                    .as_ref()
+                    .and_then(|fonts| self.load_font(name.as_bytes(), fonts));
+                scope.loaded.insert(name.as_bytes().to_vec(), font.clone());
+                font
+            }
+        };
+        self.state.font = font;
         self.state.size = size;
     }
 
@@ -599,7 +611,7 @@ impl<'a> Interpreter<'a> {
             return;
         };
         let style = font.style();
-        for glyph in font.glyphs(bytes) {
+        for glyph in font.shown(bytes) {
             work::add(1);
             if self.chars.len() >= MAX_GLYPHS {
                 self.stop(Error::limit(
@@ -646,7 +658,7 @@ impl<'a> Interpreter<'a> {
                 && let Some(direction) = placed.direction
             {
                 self.chars.push(TextChar {
-                    text: glyph.text,
+                    text: Arc::clone(&glyph.text),
                     x0: placed.x0,
                     y0: placed.y0,
                     x1: placed.x1,

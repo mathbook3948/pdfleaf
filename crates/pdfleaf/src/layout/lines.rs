@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::hash::Seeded;
 use crate::layout::Inline;
 use crate::layout::Rect;
 use crate::layout::Run;
 use crate::layout::Script;
-use crate::layout::Style;
 use crate::layout::median;
 use crate::text::FontStyle;
 use crate::text::TextChar;
@@ -121,8 +121,8 @@ impl Line {
 }
 
 #[derive(Debug)]
-struct Builder {
-    chars: Vec<TextChar>,
+struct Builder<'a> {
+    chars: &'a [TextChar],
 }
 
 fn continues(last: &TextChar, next: &TextChar) -> bool {
@@ -162,27 +162,16 @@ impl<'a> LineCount<'a> {
     }
 }
 
-impl Builder {
-    fn accepts(&self, next: &TextChar) -> bool {
-        self.chars.last().is_none_or(|last| continues(last, next))
-    }
-
+impl Builder<'_> {
     fn body(&self) -> Body {
-        let dominant = dominant_size(&self.chars);
-        let body: Vec<&TextChar> = self
-            .chars
-            .iter()
-            .filter(|char| char.size > SCRIPT_SIZE * dominant)
-            .collect();
-        let body: Vec<&TextChar> = if body.is_empty() {
-            self.chars.iter().collect()
-        } else {
-            body
-        };
+        let dominant = dominant_size(self.chars);
+        let floor = SCRIPT_SIZE * dominant;
+        let any_large = self.chars.iter().any(|char| char.size > floor);
+        let in_body = |char: &&TextChar| !any_large || char.size > floor;
         Body {
-            baseline: median(body.iter().map(|char| char.origin_y)),
-            size: median(body.iter().map(|char| char.size)),
-            floor: SCRIPT_SIZE * dominant,
+            baseline: median(self.chars.iter().filter(in_body).map(|char| char.origin_y)),
+            size: median(self.chars.iter().filter(in_body).map(|char| char.size)),
+            floor,
         }
     }
 
@@ -191,12 +180,15 @@ impl Builder {
         let first = self.chars.first()?;
         let body = self.body();
         let mut rect = rect_of(first);
-        let mut text = Inline::default();
+        let mut text = Inline {
+            text: String::with_capacity(self.chars.iter().map(|char| char.text.len()).sum()),
+            runs: Vec::new(),
+        };
         let mut previous: Option<&TextChar> = None;
         let mut word_end: Option<f64> = None;
         let mut words: Vec<(f64, f64)> = Vec::new();
         let mut open: Option<(f64, f64)> = None;
-        for char in &self.chars {
+        for char in self.chars {
             if let Some(previous) = previous {
                 let gap = char.x0 - previous.x1;
                 let threshold = WORD_GAP * previous.size.max(char.size);
@@ -224,7 +216,13 @@ impl Builder {
                     open = Some(open.map_or((char.x0, char.x1), |(x0, _)| (x0, char.x1)));
                 }
             }
-            text.push(&char.text, &style_of(char, &body));
+            text.push_as(
+                &char.text,
+                char.font.bold,
+                char.font.italic,
+                script_of(char, &body),
+                char.link.as_ref(),
+            );
             rect = rect.union(rect_of(char));
             previous = Some(char);
         }
@@ -233,7 +231,7 @@ impl Builder {
         if trimmed.text.is_empty() {
             return None;
         }
-        let font = dominant_font(&self.chars);
+        let font = dominant_font(self.chars);
         Some(Line {
             text: trimmed.text,
             runs: trimmed.runs,
@@ -289,15 +287,6 @@ fn script_of(char: &TextChar, body: &Body) -> Script {
     }
 }
 
-fn style_of(char: &TextChar, body: &Body) -> Style {
-    Style {
-        bold: char.font.bold,
-        italic: char.font.italic,
-        script: script_of(char, body),
-        link: char.link.clone(),
-    }
-}
-
 fn is_unspaced(char: char) -> bool {
     matches!(
         char,
@@ -316,17 +305,27 @@ fn rect_of(char: &TextChar) -> Rect {
 
 fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
     let mut counts: Vec<(&Arc<FontStyle>, usize)> = Vec::new();
-    let mut slots: HashMap<&FontStyle, usize> = HashMap::new();
+    let mut slots: HashMap<&FontStyle, usize, Seeded> = HashMap::with_hasher(Seeded::new());
+    let mut latest = 0;
     for char in chars {
         work::add(1);
         let weight = char.text.chars().count();
-        match slots.get(&*char.font) {
-            Some(slot) => counts[*slot].1 += weight,
+        if counts
+            .get(latest)
+            .is_some_and(|(font, _)| Arc::ptr_eq(font, &char.font))
+        {
+            counts[latest].1 += weight;
+            continue;
+        }
+        latest = match slots.get(&*char.font) {
+            Some(slot) => *slot,
             None => {
                 slots.insert(&char.font, counts.len());
-                counts.push((&char.font, weight));
+                counts.push((&char.font, 0));
+                counts.len() - 1
             }
-        }
+        };
+        counts[latest].1 += weight;
     }
     counts
         .into_iter()
@@ -340,15 +339,18 @@ fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
 pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
     work::add(chars.len());
     let mut lines = Vec::new();
-    let mut current = Builder { chars: Vec::new() };
-    for char in chars {
-        if !current.accepts(&char) {
-            let finished = std::mem::replace(&mut current, Builder { chars: Vec::new() });
-            lines.extend(finished.finish());
+    let mut start = 0;
+    for at in 1..=chars.len() {
+        if at == chars.len() || !continues(&chars[at - 1], &chars[at]) {
+            lines.extend(
+                Builder {
+                    chars: &chars[start..at],
+                }
+                .finish(),
+            );
+            start = at;
         }
-        current.chars.push(char);
     }
-    lines.extend(current.finish());
     lines
 }
 

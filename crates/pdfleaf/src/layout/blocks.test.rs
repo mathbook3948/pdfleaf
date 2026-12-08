@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 fn line(text: &str, x0: f64, x1: f64, baseline: f64, size: f64) -> Line {
     Line {
-        text: text.to_string(),
+        text: text.into(),
         runs: plain_runs(text),
         rect: Rect {
             x0,

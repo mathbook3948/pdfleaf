@@ -1,5 +1,7 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use crate::font::cache::Shared;
 use crate::font::cmap::CMap;
@@ -9,6 +11,7 @@ use crate::font::glyph_list::unicode_for_glyph_name;
 use crate::font::predefined::Collection;
 use crate::font::program::Program;
 use crate::font::unicode::expand_ligature;
+use crate::hash::Seeded;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
@@ -29,6 +32,7 @@ const FLAG_SYMBOLIC: i64 = 1 << 2;
 const FLAG_ITALIC: i64 = 1 << 6;
 const FLAG_FORCE_BOLD: i64 = 1 << 18;
 const FONT_OVERHEAD_BYTES: usize = 32 << 10;
+const MAX_MEMOIZED_GLYPHS: usize = 4096;
 const BOLD_WEIGHT: f64 = 600.0;
 const CMAP_BYTES_PER_INPUT_BYTE: usize = 16;
 
@@ -36,7 +40,7 @@ const CMAP_BYTES_PER_INPUT_BYTE: usize = 16;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Glyph {
     pub(crate) code: u32,
-    pub(crate) text: String,
+    pub(crate) text: Arc<str>,
     pub(crate) width: f64,
     pub(crate) is_word_space: bool,
     pub(crate) vertical: Option<Vertical>,
@@ -103,6 +107,7 @@ struct Composite {
     range_widths: Vec<(u32, u32, f64)>,
     default_width: f64,
     vertical: Option<VerticalMetrics>,
+    memo: Mutex<HashMap<u64, Glyph, Seeded>>,
 }
 
 impl Composite {
@@ -130,6 +135,26 @@ impl Composite {
     }
 
     fn glyph(&self, code: u32, length: usize) -> Glyph {
+        let key = u64::from(code) | (length as u64) << 32;
+        if let Some(glyph) = self
+            .memo
+            .lock()
+            .ok()
+            .and_then(|memo| memo.get(&key).cloned())
+        {
+            work::add(1);
+            return glyph;
+        }
+        let glyph = self.read_glyph(code, length);
+        if let Ok(mut memo) = self.memo.lock()
+            && memo.len() < MAX_MEMOIZED_GLYPHS
+        {
+            memo.insert(key, glyph.clone());
+        }
+        glyph
+    }
+
+    fn read_glyph(&self, code: u32, length: usize) -> Glyph {
         let cid = self
             .encoding
             .cid(code)
@@ -156,13 +181,48 @@ impl Composite {
         let width = self.width(cid);
         Glyph {
             code,
-            text,
+            text: Arc::from(text),
             width,
             is_word_space: length == 1 && code == 32,
             vertical: self
                 .vertical
                 .as_ref()
                 .map(|metrics| metrics.placement(cid, width)),
+        }
+    }
+}
+
+/// The glyphs of one shown string, in order.
+pub(crate) struct Shown<'a> {
+    font: &'a Font,
+    bytes: &'a [u8],
+    position: usize,
+}
+
+impl<'a> Iterator for Shown<'a> {
+    type Item = Cow<'a, Glyph>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match &self.font.kind {
+            Kind::Simple(table) => loop {
+                let byte = *self.bytes.get(self.position)?;
+                self.position += 1;
+                if let Some(glyph) = table.get(usize::from(byte)) {
+                    return Some(Cow::Borrowed(glyph));
+                }
+            },
+            Kind::Composite(composite) => {
+                let rest = self
+                    .bytes
+                    .get(self.position..)
+                    .filter(|rest| !rest.is_empty())?;
+                let (code, length) = composite.encoding.read_code(rest);
+                if length == 0 {
+                    return None;
+                }
+                self.position += length;
+                Some(Cow::Owned(composite.glyph(code, length)))
+            }
         }
     }
 }
@@ -638,7 +698,7 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 .unwrap_or(DEFAULT_WIDTH);
             Glyph {
                 code,
-                text,
+                text: Arc::from(text),
                 width,
                 is_word_space: byte == 32,
                 vertical: None,
@@ -768,6 +828,7 @@ impl Font {
                 range_widths: widths.ranges,
                 default_width,
                 vertical: vertical.then(|| read_vertical_metrics(resolver, &descendant)),
+                memo: Mutex::new(HashMap::with_hasher(Seeded::new())),
             })),
             style: Arc::new(read_style(base_font, descriptor.as_ref(), resolver)),
             ascent,
@@ -778,27 +839,18 @@ impl Font {
     }
 
     /// The glyphs of a shown string, one per character code.
-    pub(crate) fn glyphs(&self, bytes: &[u8]) -> Vec<Glyph> {
+    pub(crate) fn shown<'a>(&'a self, bytes: &'a [u8]) -> Shown<'a> {
         work::add(bytes.len());
-        match &self.kind {
-            Kind::Simple(table) => bytes
-                .iter()
-                .filter_map(|byte| table.get(usize::from(*byte)).cloned())
-                .collect(),
-            Kind::Composite(composite) => {
-                let mut glyphs = Vec::new();
-                let mut position = 0;
-                while let Some(rest) = bytes.get(position..).filter(|rest| !rest.is_empty()) {
-                    let (code, length) = composite.encoding.read_code(rest);
-                    if length == 0 {
-                        break;
-                    }
-                    glyphs.push(composite.glyph(code, length));
-                    position += length;
-                }
-                glyphs
-            }
+        Shown {
+            font: self,
+            bytes,
+            position: 0,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn glyphs(&self, bytes: &[u8]) -> Vec<Glyph> {
+        self.shown(bytes).map(Cow::into_owned).collect()
     }
 
     /// The memory a kept copy of the font holds, counting its font file.

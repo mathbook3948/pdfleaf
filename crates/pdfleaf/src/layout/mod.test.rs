@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
     TextChar {
-        text: text.to_string(),
+        text: text.into(),
         x0: x,
         y0: y,
         x1: x + 10.0,
@@ -176,4 +176,18 @@ fn a_vertical_column_leaves_horizontal_text_intact() {
     chars.push(column_glyph("き", 200.0, 180.0));
 
     assert_eq!(texts(&lay_out(chars, &[])), vec!["縦書き", "ab"]);
+}
+
+#[test]
+fn the_median_agrees_with_sorting_for_equal_few_and_many_values() {
+    assert_eq!(median([4.0, 4.0, 4.0].into_iter()), 4.0);
+    assert_eq!(median([-0.0, 0.0].into_iter()).to_bits(), 0.0_f64.to_bits());
+    let many: Vec<f64> = (0..101).map(|at| f64::from((at * 37) % 101)).collect();
+    assert_eq!(median(many.iter().copied()), 50.0);
+    let same = vec![2.5; 100];
+    assert_eq!(median(same.into_iter()), 2.5);
+    let almost: Vec<f64> = std::iter::repeat_n(1.0, 40)
+        .chain(std::iter::once(9.0))
+        .collect();
+    assert_eq!(median(almost.into_iter()), 1.0);
 }
