@@ -714,3 +714,12 @@ fn vertical_columns_read_top_to_bottom_and_right_to_left() {
         "古池や蛙飛びこむ水の音\n\n春の海終日のたりのたりかな\n\nVertical text sample\n"
     );
 }
+
+#[test]
+fn vertical_text_set_glyph_by_glyph_in_a_horizontal_font_reads_as_columns() {
+    let document = pdfleaf::Document::open(fixture("vertical-set-glyph-by-glyph.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "古池や、蛙飛びこむ。\n\n春の海、終日のたりのたりかな。\n\n横書きの行\n\nVertical text sample\n"
+    );
+}

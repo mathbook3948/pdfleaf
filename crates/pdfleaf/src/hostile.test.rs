@@ -474,6 +474,26 @@ pub fn many_vertical_columns(columns: usize) -> Vec<u8> {
     })
 }
 
+pub fn many_stacked_columns(columns: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for column in 0..columns {
+        for row in 0..6 {
+            content.push_str(&format!(
+                "1 0 0 1 {} {} Tm <034B> Tj\n",
+                20 + 12 * column,
+                750 - 10 * row
+            ));
+        }
+    }
+    content.push_str("ET\n");
+    let width = 40 + 12 * columns;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+        objects[4] = b"<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /DW 1000 >>] >>".to_vec();
+    })
+}
+
 pub fn repeated_contents(references: usize) -> Vec<u8> {
     with_objects(|objects| {
         let listed = "4 0 R ".repeat(references);
