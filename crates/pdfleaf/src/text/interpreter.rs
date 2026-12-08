@@ -261,13 +261,14 @@ impl<'a> Interpreter<'a> {
         resolver: &'a dyn Resolve,
         optional: &'a OptionalContent,
         geometry: &PageGeometry,
+        chars: Vec<TextChar>,
     ) -> Self {
         Interpreter {
             resolver,
             optional,
             hidden: 0,
             hidden_by_reference: HashMap::new(),
-            chars: Vec::new(),
+            chars,
             run: 0,
             path: Path::default(),
             rulings: Rulings::default(),
@@ -761,15 +762,19 @@ impl<'a> Interpreter<'a> {
 /// that needs more work than pdfleaf allows is refused with `LimitExceeded` instead of
 /// being returned with part of its text missing. A page that draws more line segments than
 /// pdfleaf collects is returned with no rulings and all its text.
+///
+/// The glyphs are pushed onto `chars`, which holds none and may have room left from a page
+/// read before.
 pub(crate) fn extract_page(
     resolver: &dyn Resolve,
     contents: &[Arc<[u8]>],
     resources: &Dictionary,
     geometry: &PageGeometry,
     optional: &OptionalContent,
+    chars: Vec<TextChar>,
 ) -> Result<PageContent> {
     let chunks: Vec<&[u8]> = contents.iter().map(|content| &content[..]).collect();
-    let mut interpreter = Interpreter::new(resolver, optional, geometry);
+    let mut interpreter = Interpreter::new(resolver, optional, geometry, chars);
     interpreter.run_chunks(&chunks, resources, 0);
     match interpreter.stopped {
         Some(error) => Err(error),

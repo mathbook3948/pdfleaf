@@ -351,11 +351,11 @@ fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
 
 /// Joins glyphs into lines in the order the content stream shows them, starting a new line
 /// whenever a glyph leaves the baseline, steps back, or jumps far ahead.
-pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
+pub(crate) fn build(chars: &mut Vec<TextChar>) -> Vec<Line> {
     work::add(chars.len());
     let mut lines = Vec::new();
     let mut current = Builder { chars: Vec::new() };
-    for char in chars {
+    for char in chars.drain(..) {
         if !current.accepts(&char) {
             let finished = std::mem::replace(&mut current, Builder { chars: Vec::new() });
             lines.extend(finished.finish());

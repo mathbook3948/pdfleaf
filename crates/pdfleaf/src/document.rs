@@ -6,7 +6,9 @@ use std::ops::Range;
 use std::ops::RangeBounds;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::PoisonError;
 
 use crate::error::Error;
 use crate::error::ErrorKind;
@@ -14,6 +16,7 @@ use crate::error::Result;
 use crate::furniture;
 use crate::heading::HeadingModel;
 use crate::layout;
+use crate::layout::Scratch;
 use crate::page::Page;
 use crate::plan::Plan;
 use crate::store::PageReader;
@@ -32,6 +35,7 @@ use crate::work;
 const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
 const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
+const KEPT_GLYPHS: usize = 1 << 14;
 const HELD_WEIGHT: usize = 16 << 20;
 
 #[derive(Debug, Default)]
@@ -111,6 +115,7 @@ pub struct Document {
     pages: Vec<PageEntry>,
     optional: OptionalContent,
     headings: OnceLock<HeadingModel>,
+    scratch: Mutex<Option<Scratch>>,
 }
 
 impl fmt::Debug for Document {
@@ -148,6 +153,7 @@ impl Document {
             pages,
             optional,
             headings: OnceLock::new(),
+            scratch: Mutex::new(None),
         })
     }
 
@@ -273,11 +279,29 @@ impl Document {
         let geometry = PageGeometry { crop_box, rotate };
         let reader = self.store.page_reader();
         let contents = contents(&reader, page.get("Contents"), MAX_CONTENT_BYTES)?;
-        let content = extract_page(&reader, &contents, resources, &geometry, &self.optional)?;
+        let mut scratch = self
+            .scratch
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .unwrap_or_default();
+        let held = std::mem::take(&mut scratch.glyphs);
+        let content = extract_page(
+            &reader,
+            &contents,
+            resources,
+            &geometry,
+            &self.optional,
+            held,
+        )?;
         let mut chars = content.chars;
         let areas = links::read(&reader, page.get("Annots"), &geometry);
         links::assign(&mut chars, &areas);
-        let blocks = layout::lay_out(chars, &content.rulings);
+        let blocks = layout::lay_out(&mut chars, &content.rulings, &mut scratch.memo);
+        chars.clear();
+        chars.shrink_to(KEPT_GLYPHS);
+        scratch.glyphs = chars;
+        *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = Some(scratch);
         let displayed = furniture::displayed_box(crop_box, rotate);
         Ok(Page::new(blocks, displayed))
     }

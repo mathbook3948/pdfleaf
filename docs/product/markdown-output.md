@@ -31,7 +31,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A page that cannot be settled this way, such as one with too little text to tell its own body size, keeps its blocks within a fixed memory allowance and is laid out again when it does not fit, and the allowance never changes the text.
 - A read holds the text of the pages it will return and a small summary of every page, so what it holds besides them does not grow with the number of pages.
 - The page text is written into the returned string one page at a time, and not joined from a list of pages afterwards.
-- A read allocates and frees one large block of memory the first time it runs, which makes the glibc allocator keep the memory freed after each page for the next page and not return it to the system and map it again, as the allocator does by default once pages are freed as they are read.
+- A document keeps the buffers that laying out a page fills most, the glyph list of the page and the tables that find glyphs drawn twice, from one page to the next, and cuts them back to a fixed size after a page that grew them past it, so reading a page does not allocate and free them again and a page with many glyphs does not keep its memory.
 - The caches of the file's objects and decoded streams are capped in bytes and give way to the least recently used, so reading more pages does not grow them.
 - That first pass decides page numbers and running headers over the whole document and leaves them out before any heading is decided, and a page that cannot be read adds nothing to it, as it adds only its marker to a range.
 - Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.

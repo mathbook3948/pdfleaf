@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::ops::Range;
-use std::sync::Once;
 
 use crate::error::Error;
 use crate::error::Result;
@@ -24,13 +23,6 @@ use crate::work;
 
 const MAX_OPEN: usize = 3;
 const MARKER_BYTES: usize = 24;
-const WARMUP_BYTES: usize = 16 << 20;
-static WARMED: Once = Once::new();
-
-fn raise_malloc_thresholds() {
-    WARMED.call_once(|| drop(std::hint::black_box(Vec::<u8>::with_capacity(WARMUP_BYTES))));
-}
-
 enum Text {
     Missing,
     Whole(Rendered),
@@ -298,7 +290,6 @@ impl<'m> Plan<'m> {
         allowance: usize,
         mut read: impl FnMut(usize) -> Result<Page>,
     ) -> Plan<'m> {
-        raise_malloc_thresholds();
         let same_domain = scope == range;
         let mut plan = Plan {
             model,

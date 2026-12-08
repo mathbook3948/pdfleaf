@@ -17,6 +17,7 @@ const MAX_BUCKET: f64 = 200.0;
 const MAX_SCANNED: usize = 48;
 const MAX_VERIFIED: usize = 16;
 
+const MEMO_CELLS: usize = 1 << 14;
 const NONE: usize = usize::MAX;
 const BUCKETS: usize = 2 * MAX_BUCKET as usize + 1;
 const MUM: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -67,6 +68,23 @@ struct Grid {
     sizes: [bool; BUCKETS],
 }
 
+/// The tables the glyph grid of a page is built in, kept between pages so each page does not
+/// allocate them again. They are cut back to a bounded size after a page, so one page with a
+/// great many glyphs does not keep its memory for the rest of the document.
+pub(crate) struct Memo {
+    heads: HashMap<Key, usize, Seeded>,
+    before: Vec<usize>,
+}
+
+impl Default for Memo {
+    fn default() -> Self {
+        Memo {
+            heads: HashMap::with_hasher(Seeded::new()),
+            before: Vec::new(),
+        }
+    }
+}
+
 impl Grid {
     fn new(len: usize, seed: Seeded) -> Self {
         Grid {
@@ -74,6 +92,27 @@ impl Grid {
             before: vec![NONE; len],
             sizes: [false; BUCKETS],
         }
+    }
+
+    fn from_memo(len: usize, memo: &mut Memo) -> Self {
+        let mut heads = std::mem::replace(&mut memo.heads, HashMap::with_hasher(Seeded::new()));
+        let mut before = std::mem::take(&mut memo.before);
+        heads.clear();
+        heads.reserve(len);
+        before.clear();
+        before.resize(len, NONE);
+        Grid {
+            heads,
+            before,
+            sizes: [false; BUCKETS],
+        }
+    }
+
+    fn give_back(self, memo: &mut Memo) {
+        memo.heads = self.heads;
+        memo.heads.shrink_to(MEMO_CELLS);
+        memo.before = self.before;
+        memo.before.shrink_to(MEMO_CELLS);
     }
 
     fn has(&self, bucket: i32) -> bool {
@@ -337,12 +376,12 @@ fn leave_out_overstruck(chars: &[TextChar], ids: &[u32], seed: Seeded, kept: &mu
 /// Glyphs are looked up by a grid whose cells grow with the size, from the first glyph of the
 /// run, and only a bounded number of candidates is read per lookup, so the work stays near
 /// linear in the number of glyphs.
-pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
+pub(super) fn dedupe(chars: &mut Vec<TextChar>, memo: &mut Memo) {
     work::add(chars.len());
     let mut alive = vec![true; chars.len()];
     let seed = Seeded::new();
-    let ids = intern(&chars, seed);
-    leave_out_overstruck(&chars, &ids, seed, &mut alive);
+    let ids = intern(chars, seed);
+    leave_out_overstruck(chars, &ids, seed, &mut alive);
     let inked: Vec<usize> = (0..chars.len())
         .filter(|&at| alive[at] && is_ink(&chars[at]))
         .collect();
@@ -353,7 +392,7 @@ pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
     let mut confirmed = vec![false; ink.len()];
     let mut whole: HashSet<usize> = HashSet::new();
     let mut any_confirmed = false;
-    let mut grid = Grid::new(ink.len(), seed);
+    let mut grid = Grid::from_memo(ink.len(), memo);
     let mut start = 0;
     while start < ink.len() {
         let end = ends[start];
@@ -382,11 +421,9 @@ pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
     for (&at, &keep) in inked.iter().zip(&kept) {
         alive[at] = keep;
     }
+    grid.give_back(memo);
     let mut flags = alive.into_iter();
-    chars
-        .into_iter()
-        .filter(|char| flags.next().unwrap_or(true) && !whole.contains(&char.run))
-        .collect()
+    chars.retain(|char| flags.next().unwrap_or(true) && !whole.contains(&char.run));
 }
 
 #[cfg(test)]

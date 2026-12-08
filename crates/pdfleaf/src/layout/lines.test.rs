@@ -9,6 +9,10 @@ fn font(bold: bool) -> Arc<FontStyle> {
     })
 }
 
+fn build(mut chars: Vec<TextChar>) -> Vec<Line> {
+    super::build(&mut chars)
+}
+
 fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
     let width = size * 0.5 * text.chars().count() as f64;
     TextChar {

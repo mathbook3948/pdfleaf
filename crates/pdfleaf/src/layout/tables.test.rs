@@ -20,6 +20,11 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
     }
 }
 
+fn detect(rulings: &[Ruling], mut chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
+    let tables = super::detect(rulings, &mut chars);
+    (tables, chars)
+}
+
 fn work_ceiling(rulings: usize, glyphs: usize) -> u64 {
     let pairs = rulings * rulings / 4;
     let one_query_over_budget = glyphs;
