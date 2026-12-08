@@ -1,12 +1,37 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-/// How a stretch of text is set: bold, italic, and the web link it sits in.
+/// Where a stretch of text sits against the baseline of its line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Script {
+    /// On the baseline.
+    #[default]
+    Normal,
+    /// Raised and set smaller.
+    Superscript,
+    /// Lowered and set smaller.
+    Subscript,
+    /// A raised mark that points at the footnote with this label.
+    Note(usize),
+}
+
+/// How a stretch of text is set: bold, italic, its place against the baseline, and the web link
+/// it sits in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Style {
     pub(crate) bold: bool,
     pub(crate) italic: bool,
+    pub(crate) script: Script,
     pub(crate) link: Option<Arc<str>>,
+}
+
+impl Style {
+    fn on_baseline(&self) -> Style {
+        Style {
+            script: Script::Normal,
+            ..self.clone()
+        }
+    }
 }
 
 /// A stretch of text in one style, as a byte range of the text it belongs to.
@@ -43,9 +68,9 @@ impl Inline {
         }
     }
 
-    /// Adds a space in the style of the text before it.
+    /// Adds a space in the style of the text before it, on the baseline.
     pub(crate) fn push_space(&mut self) {
-        let style = self.runs.last().map(|run| run.style.clone());
+        let style = self.runs.last().map(|run| run.style.on_baseline());
         self.push(" ", &style.unwrap_or_default());
     }
 
@@ -95,7 +120,7 @@ impl Inline {
                 if let Some(style) = pending.take()
                     && !out.text.is_empty()
                 {
-                    out.push(" ", style);
+                    out.push(" ", &style.on_baseline());
                 }
                 let start = run.range.start + offset;
                 out.push(&self.text[start..start + char.len_utf8()], &run.style);

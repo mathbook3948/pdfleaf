@@ -195,6 +195,18 @@ fn vertical_columns_are_read_for_their_text() {
 }
 
 #[test]
+fn many_columns_of_stacked_glyphs_cost_in_step_with_their_number() {
+    assert_scales("stacked columns", 100, hostile::many_stacked_columns);
+}
+
+#[test]
+fn stacked_glyphs_are_read_down_each_column() {
+    let document = Document::from_bytes(hostile::many_stacked_columns(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("ああああああ").count(), 3, "{text}");
+}
+
+#[test]
 fn contents_repeating_one_stream_cost_in_step_with_the_repeats() {
     assert_scales("repeated contents", 50, hostile::repeated_contents);
 }
@@ -278,6 +290,28 @@ fn a_long_list_costs_in_step_with_its_items() {
 fn lists_that_deepen_and_close_cost_in_step_with_their_items() {
     assert_scales("deepening", 500, hostile::deepening_list);
     assert_scales("sawtooth", 500, hostile::sawtooth_list);
+}
+
+#[test]
+fn many_footnote_marks_cost_in_step_with_their_number() {
+    assert_scales("footnote marks", 200, hostile::many_footnote_marks);
+    assert_scales("separate footnotes", 200, hostile::many_separate_footnotes);
+    assert_scales(
+        "one repeated mark",
+        200,
+        hostile::many_footnotes_with_one_mark,
+    );
+}
+
+#[test]
+fn the_footnote_files_are_read_as_footnotes() {
+    for (name, file) in [
+        ("marks", hostile::many_footnote_marks(30)),
+        ("separate", hostile::many_separate_footnotes(30)),
+    ] {
+        let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
+        assert_eq!(markdown.matches("]: ").count(), 30, "{name}: {markdown}");
+    }
 }
 
 #[test]
