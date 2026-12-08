@@ -47,10 +47,13 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Raised text renders as `<sup>text</sup>` and lowered text as `<sub>text</sub>`, and neither carries emphasis.
 - A raised run that is a short number, or one of the footnote symbols asterisk, dagger, double dagger, and section sign, that follows text without a space is a footnote reference when its page holds a footnote body for it.
 - A footnote body is a text block in the lower part of the page, set smaller than the page's body size, whose first line starts with the same mark, raised or as plain text followed by text, so a ruling or a gap above it is not needed.
+- When several raised runs on a page carry the same mark, the reference is the one set after a word of more than one letter, or after closing punctuation, so an exponent after a single letter, a digit, or a closing parenthesis comes last in line.
+- Among such candidates, one that reads after the reference of the previous note number wins first, and the better scored one next.
 - A body whose reference is missing, and a reference whose body is missing, stay in the flow as ordinary text and `<sup>`.
 - A line inside a body block that starts with another matched mark begins another footnote, and a small block that sits right below a body and starts with no mark continues it.
 - A footnote reference renders as `[^n]` and its body as `[^n]: text` with its lines joined as a paragraph, and the body leaves the normal flow.
 - Footnote definitions go at the end of their page's section, one per paragraph, before the link definitions.
+- Footnote names are renumbered in order of appearance, whatever mark the page printed.
 - Footnote labels count from 1 in the order the references read and keep counting across the pages of one `Document::markdown` call, so each label is unique in the output whatever mark the page printed.
 - A footnote body is never page furniture, so a note repeated on every page stays on each of them.
 - A link annotation that leads to an http, https, mailto, or ftp address renders as `[text][n]` around the glyphs inside its box, and every other annotation and action is ignored.

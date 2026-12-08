@@ -348,6 +348,111 @@ fn labels_start_from_the_number_given() {
     assert_eq!(notes_in(&resolved), vec![(1, 0, Script::Note(7))]);
 }
 
+fn raising(before: &str, mark: &str, y: f64) -> Block {
+    block(vec![line(
+        &[
+            (before, Script::Normal),
+            (mark, Script::Superscript),
+            (" and more.", Script::Normal),
+        ],
+        12.0,
+        y,
+    )])
+}
+
+#[test]
+fn an_exponent_before_a_reference_with_the_same_digit_stays_raised() {
+    let blocks = vec![
+        filler(),
+        raising("Let x", "2", 520.0),
+        raising("This was shown before", "2", 500.0),
+        raised_body("2", "See the earlier paper.", 80.0),
+    ];
+    let resolved = resolve(&blocks, PAGE, 1);
+    assert_eq!(notes_in(&resolved), vec![(2, 0, Script::Note(1))]);
+}
+
+#[test]
+fn a_reference_before_an_exponent_with_the_same_digit_is_the_note() {
+    let blocks = vec![
+        filler(),
+        raising("This was shown before", "2", 520.0),
+        raising("Let x", "2", 500.0),
+        raised_body("2", "See the earlier paper.", 80.0),
+    ];
+    let resolved = resolve(&blocks, PAGE, 1);
+    assert_eq!(notes_in(&resolved), vec![(1, 0, Script::Note(1))]);
+}
+
+#[test]
+fn an_exponent_is_the_note_when_nothing_better_cites_the_mark() {
+    let blocks = vec![
+        filler(),
+        raising("Let x", "2", 520.0),
+        raised_body("2", "A note.", 80.0),
+    ];
+    let resolved = resolve(&blocks, PAGE, 1);
+    assert_eq!(notes_in(&resolved), vec![(1, 0, Script::Note(1))]);
+}
+
+#[test]
+fn two_notes_with_one_mark_take_the_best_references_in_reading_order() {
+    let blocks = vec![
+        filler(),
+        raising("Let x", "1", 540.0),
+        raising("First claim here", "1", 520.0),
+        raising("Second claim here", "1", 500.0),
+        raised_body("1", "First note.", 90.0),
+        raised_body("1", "Second note.", 78.0),
+    ];
+    let resolved = resolve(&blocks, PAGE, 1);
+    assert_eq!(
+        notes_in(&resolved),
+        vec![(2, 0, Script::Note(1)), (3, 0, Script::Note(2))]
+    );
+}
+
+#[test]
+fn a_reference_after_the_previous_number_is_preferred_to_an_earlier_one() {
+    let blocks = vec![
+        filler(),
+        raising("An early remark", "2", 540.0),
+        raising("The first claim", "1", 520.0),
+        raising("The second claim", "2", 500.0),
+        raised_body("1", "First note.", 90.0),
+        raised_body("2", "Second note.", 78.0),
+    ];
+    let resolved = resolve(&blocks, PAGE, 1);
+    assert_eq!(
+        notes_in(&resolved),
+        vec![(2, 0, Script::Note(1)), (3, 0, Script::Note(2))]
+    );
+}
+
+#[test]
+fn closing_punctuation_marks_a_reference_in_any_script() {
+    for before in [
+        "Ends here.",
+        "Ends here)",
+        "\u{6587}\u{7AE0}\u{3002}",
+        "\u{6587}\u{7AE0}\u{FF09}",
+        "\u{6587}\u{7AE0}",
+    ] {
+        let blocks = vec![
+            filler(),
+            raising("Let x", "3", 520.0),
+            raising(before, "3", 500.0),
+            raised_body("3", "A note.", 80.0),
+        ];
+        let resolved = resolve(&blocks, PAGE, 1);
+        assert_eq!(
+            notes_in(&resolved),
+            vec![(2, 0, Script::Note(1))],
+            "{before}"
+        );
+    }
+}
+
 #[test]
 fn the_body_blocks_are_named_by_index() {
     let blocks = vec![filler(), citing("1"), raised_body("1", "Note.", 80.0)];
