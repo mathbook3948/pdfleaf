@@ -234,6 +234,19 @@ fn a_long_run_of_alternating_emphasis_costs_in_step_with_its_length() {
 }
 
 #[test]
+fn a_long_list_costs_in_step_with_its_items() {
+    assert_scales("bullets", 500, hostile::long_list);
+    assert_scales("numbers", 500, hostile::long_numbered_list);
+    assert_scales("letters", 500, hostile::long_lettered_list);
+}
+
+#[test]
+fn lists_that_deepen_and_close_cost_in_step_with_their_items() {
+    assert_scales("deepening", 500, hostile::deepening_list);
+    assert_scales("sawtooth", 500, hostile::sawtooth_list);
+}
+
+#[test]
 fn a_dictionary_with_many_keys_costs_in_step_with_its_keys() {
     assert_scales("dictionary keys", 200, hostile::huge_dictionary);
 }
@@ -295,4 +308,36 @@ fn expressions_too_big_or_cyclic_to_decide_leave_their_text_shown() {
 fn the_control_file_is_read_with_its_text() {
     let document = Document::from_bytes(hostile::valid_pdf()).unwrap();
     assert!(document.markdown(..).unwrap().contains(hostile::GREETING));
+}
+
+#[test]
+fn the_list_files_are_read_as_lists() {
+    for file in [
+        hostile::long_list(30),
+        hostile::long_numbered_list(30),
+        hostile::long_lettered_list(30),
+        hostile::deepening_list(30),
+        hostile::sawtooth_list(30),
+    ] {
+        let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
+        let items = markdown
+            .lines()
+            .filter(|line| line.contains("item number"))
+            .count();
+        assert_eq!(items, 30, "{markdown}");
+        assert!(
+            !markdown
+                .trim_start_matches("<!-- page 1 -->\n\n")
+                .contains("\n\n"),
+            "{markdown}"
+        );
+    }
+    let markdown = Document::from_bytes(hostile::sawtooth_list(30))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert!(
+        markdown.lines().any(|line| line.starts_with("      - ")),
+        "{markdown}"
+    );
 }

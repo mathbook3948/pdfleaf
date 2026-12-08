@@ -37,6 +37,12 @@ impl Line {
     pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
         self.rect.x1 + SPACE * self.size + next.first_word
     }
+
+    /// Whether the first word of `next` would not have fit after this line within `edge`, so
+    /// that `next` starts a line only because the text wrapped.
+    pub(crate) fn is_full_before(&self, next: &Line, edge: f64) -> bool {
+        self.reach_with_first_word_of(next) > edge
+    }
 }
 
 #[derive(Debug)]
