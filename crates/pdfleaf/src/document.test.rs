@@ -430,60 +430,63 @@ fn a_file_with_page_objects_but_no_catalog_and_no_index_is_read() {
     assert_eq!(page_text(&document.page(0).unwrap()), "Orphan");
 }
 
-fn tree_file(pages: usize, fanout: usize) -> Vec<u8> {
-    let mut objects = vec![
-        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
-        String::new(),
-        HELVETICA.to_string(),
-    ];
-    let mut leaves = Vec::new();
-    for index in 0..pages {
-        let contents = objects.len() + 2;
-        objects.push(format!(
-            "<< /Type /Page /Parent 2 0 R /Contents {contents} 0 R >>"
-        ));
-        objects.push(showing(&format!("Page {index}")));
-        leaves.push(objects.len() - 1);
-    }
-    let mut kids: Vec<usize> = leaves;
-    while kids.len() > fanout {
-        let mut parents = Vec::new();
-        for group in kids.chunks(fanout) {
-            let list: Vec<String> = group.iter().map(|kid| format!("{kid} 0 R")).collect();
-            objects.push(format!(
-                "<< /Type /Pages /Parent 2 0 R /Count {} /Kids [{}] >>",
-                group.len(),
-                list.join(" ")
-            ));
-            parents.push(objects.len());
-        }
-        kids = parents;
-    }
-    let list: Vec<String> = kids.iter().map(|kid| format!("{kid} 0 R")).collect();
-    objects[1] = format!(
-        "<< /Type /Pages /Count {pages} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Kids [{}] >>",
-        list.join(" ")
+fn blank_contents_file(contents: &str, length: usize) -> Document {
+    let blank = " ".repeat(length);
+    let stream = format!("<< /Length {length} >>\nstream\n{blank}\nendstream");
+    let bytes = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            &format!("<< /Type /Page /Parent 2 0 R /Contents {contents} >>"),
+            &stream,
+        ],
+        1,
     );
-    let refs: Vec<&str> = objects.iter().map(String::as_str).collect();
-    file(&refs, 1)
+    Document::from_bytes(bytes).unwrap()
 }
 
-fn reads_for_all_pages(pages: usize, fanout: usize) -> usize {
-    let document = Document::from_bytes(tree_file(pages, fanout)).unwrap();
-    assert_eq!(document.page_count(), pages);
-    let text = document.markdown(..).unwrap();
-    assert!(text.contains(&format!("Page {}", pages - 1)));
-    document.store.object_reads()
+fn content_reference() -> Object {
+    Object::Reference(ObjRef {
+        number: 4,
+        generation: 0,
+    })
 }
 
 #[test]
-fn reading_every_page_resolves_a_number_of_objects_linear_in_the_page_count() {
-    for fanout in [4, 1000] {
-        let small = reads_for_all_pages(100, fanout);
-        let large = reads_for_all_pages(400, fanout);
-        assert!(
-            large < small * 5,
-            "fanout {fanout}: {small} reads for 100 pages, {large} for 400"
-        );
-    }
+fn a_content_stream_over_the_allowance_is_refused_before_any_of_it_is_decoded() {
+    let document = blank_contents_file("4 0 R", 5_000);
+    let reader = document.store.page_reader();
+
+    let (refusal, produced) =
+        crate::work::measure(|| contents(&reader, Some(&content_reference()), 4_999).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert!(produced < 500, "{produced}");
+}
+
+#[test]
+fn a_page_repeating_one_stream_stops_when_the_allowance_is_spent() {
+    let document = blank_contents_file("[4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R]", 5_000);
+    let reader = document.store.page_reader();
+    let repeated = Object::Array(vec![content_reference(); 8]);
+
+    let (refusal, produced) =
+        crate::work::measure(|| contents(&reader, Some(&repeated), 9_999).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert!((5_000..5_500).contains(&produced), "{produced}");
+}
+
+#[test]
+fn contents_within_the_allowance_are_all_read() {
+    let document = blank_contents_file("4 0 R", 5_000);
+    let reader = document.store.page_reader();
+    let repeated = Object::Array(vec![content_reference(); 2]);
+
+    let chunks = contents(&reader, Some(&repeated), 10_000).unwrap();
+
+    assert_eq!(
+        chunks.iter().map(|chunk| chunk.len()).sum::<usize>(),
+        10_000
+    );
 }

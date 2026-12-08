@@ -17,6 +17,13 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
     }
 }
 
+fn work_ceiling(rulings: usize, glyphs: usize) -> u64 {
+    let pairs = rulings * rulings / 4;
+    let one_query_over_budget = glyphs;
+    let lines_built_from_claims = 2 * MAX_CLAIM_TESTS;
+    (pairs + MAX_CLAIM_TESTS + lines_built_from_claims + one_query_over_budget + 4 * rulings) as u64
+}
+
 fn hline(y: f64, from: f64, to: f64) -> Ruling {
     Ruling {
         orientation: Orientation::Horizontal,
@@ -306,9 +313,9 @@ fn many_empty_full_width_grids_over_much_text_finish_quickly_and_keep_the_text()
         }
     }
     let count = chars.len();
-    let started = std::time::Instant::now();
-    let (tables, rest) = detect(&rulings, chars);
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    let ceiling = work_ceiling(rulings.len(), count);
+    let ((tables, rest), counted) = crate::work::measure(|| detect(&rulings, chars));
+    assert!(counted <= ceiling, "{counted} > {ceiling}");
     assert!(tables.is_empty());
     assert_eq!(rest.len(), count);
 }
@@ -349,9 +356,9 @@ fn nested_grids_that_reject_their_glyphs_stop_at_the_budget_and_keep_the_text() 
         .into_iter()
         .chain(word("M", 4.0e8 + 10.0, 1.0e8 + 100.0))
         .collect();
-    let started = std::time::Instant::now();
-    let (tables, rest) = detect(&rulings, chars);
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let ceiling = work_ceiling(rulings.len(), chars.len());
+    let ((tables, rest), counted) = crate::work::measure(|| detect(&rulings, chars));
+    assert!(counted <= ceiling, "{counted} > {ceiling}");
     assert_eq!(tables.len(), 1);
     assert_eq!(rest.len(), crowd.len() + late_all.len());
     assert_eq!(rest[..crowd.len()], crowd[..]);

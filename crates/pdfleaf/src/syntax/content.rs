@@ -5,6 +5,7 @@ use crate::syntax::lexer::is_whitespace;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
 use crate::syntax::parser::parse_direct_object;
+use crate::work;
 
 const MAX_OPERANDS: usize = 64;
 const MAX_INLINE_IMAGE_ENTRIES: usize = 64;
@@ -158,6 +159,7 @@ fn find_inline_image_end(bytes: &[u8], start: usize, length: Option<usize>) -> O
             return Some(end + skipped);
         }
     }
+    work::add(bytes.len().saturating_sub(start).saturating_mul(2));
     [true, false].into_iter().find_map(|strict| {
         (start..bytes.len()).find(|position| {
             *position > 0
