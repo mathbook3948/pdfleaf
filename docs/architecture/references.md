@@ -20,6 +20,7 @@ pdfleaf is written fresh from the PDF specification, but real files break the sp
 - pdfplumber (MIT), Camelot (MIT), and tabula-java (MIT) are consulted for ruled and unruled table detection.
 - hayro (MIT OR Apache-2.0) is consulted for how a Rust PDF parser can be structured.
 - The Adobe Glyph List and the ITC Zapf Dingbats glyph list (BSD-3-Clause) are data that pdfleaf generates its glyph name tables from.
+- Adobe's `cmap-resources` and `mapping-resources-pdf` (BSD-3-Clause) are data that pdfleaf generates its predefined CMap and CID to Unicode tables from.
 - MuPDF (AGPL), Poppler and Xpdf (GPL), and iText (AGPL) are never read.
 - A source's license is checked in its own repository before it is first consulted.
 

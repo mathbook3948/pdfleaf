@@ -539,3 +539,19 @@ fn a_cff_font_without_an_encoding_entry_reads_through_its_own_encoding() {
         "\u{416}\u{443}\u{440}\u{43D}\u{430}\u{43B}"
     );
 }
+
+#[test]
+fn legacy_cmaps_without_to_unicode_give_the_text_of_their_character_collection() {
+    let document = pdfleaf::Document::open(fixture("legacy-cmaps-without-to-unicode.pdf")).unwrap();
+    let text = page_markdown(&document, 0);
+    for expected in ["你好世界", "日本語のテキスト", "한국어", "中文字"] {
+        assert!(text.contains(expected), "{expected} in {text}");
+    }
+}
+
+#[test]
+fn an_adobe_ordering_gives_the_text_of_identity_encoded_identifiers() {
+    let document =
+        pdfleaf::Document::open(fixture("identity-h-with-adobe-japan1-ordering.pdf")).unwrap();
+    assert!(page_markdown(&document, 0).contains("あいうえお"));
+}

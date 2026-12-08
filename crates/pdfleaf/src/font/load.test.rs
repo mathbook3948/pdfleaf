@@ -623,3 +623,72 @@ fn an_encoding_cmap_that_uses_bfchar_for_identifiers_still_finds_glyphs() {
     );
     assert_eq!(texts(&font, &[0, 0x43, 0, 0x44]), ["B", "C"]);
 }
+
+fn cid_font(encoding: &str, ordering: Option<&str>) -> Font {
+    let info = ordering.map(|ordering| {
+        Object::Dictionary(dict(&[
+            ("Registry", Object::String(b"Adobe".to_vec())),
+            ("Ordering", Object::String(ordering.as_bytes().to_vec())),
+        ]))
+    });
+    let mut descendant = vec![("Subtype", name("CIDFontType0"))];
+    descendant.extend(info.map(|info| ("CIDSystemInfo", info)));
+    load(&[
+        ("Subtype", name("Type0")),
+        ("Encoding", name(encoding)),
+        (
+            "DescendantFonts",
+            Object::Array(vec![Object::Dictionary(dict(&descendant))]),
+        ),
+    ])
+}
+
+#[test]
+fn legacy_predefined_cmaps_give_text_through_the_collection() {
+    let cases: [(&str, &[u8], &str); 7] = [
+        ("GBK-EUC-H", &[0xB0, 0xA1, 0x41], "\u{554A}A"),
+        ("B5pc-H", &[0xA4, 0x40], "\u{4E00}"),
+        ("ETen-B5-H", &[0xA4, 0x40], "\u{4E00}"),
+        ("90ms-RKSJ-H", &[0x82, 0xA0, 0x41], "\u{3042}A"),
+        ("EUC-H", &[0xA4, 0xA2], "\u{3042}"),
+        ("KSCms-UHC-H", &[0xB0, 0xA1], "\u{AC00}"),
+        (
+            "UniJIS-UTF16-H",
+            &[0x30, 0x42, 0xD8, 0x40, 0xDC, 0x87],
+            "\u{3042}\u{20087}",
+        ),
+    ];
+    for (encoding, bytes, expected) in cases {
+        let font = cid_font(encoding, None);
+        assert_eq!(texts(&font, bytes).concat(), expected, "{encoding}");
+    }
+}
+
+#[test]
+fn an_adobe_ordering_gives_text_for_identity_encoded_identifiers() {
+    let font = cid_font("Identity-H", Some("Japan1"));
+    assert_eq!(texts(&font, &[0x03, 0x4B]), ["\u{3042}"]);
+    let font = cid_font("Identity-H", Some("GB1"));
+    assert_eq!(texts(&font, &[0x03, 0xAC]), ["\u{554A}"]);
+}
+
+#[test]
+fn an_identity_ordering_gives_no_text_without_help() {
+    let font = cid_font("Identity-H", Some("Identity"));
+    assert_eq!(texts(&font, &[0x03, 0x4B]), [""]);
+}
+
+#[test]
+fn to_unicode_wins_over_the_collection() {
+    let mut font_entries = vec![
+        ("Subtype", name("Type0")),
+        ("Encoding", name("90ms-RKSJ-H")),
+        ("DescendantFonts", Object::Array(vec![])),
+    ];
+    font_entries.push((
+        "ToUnicode",
+        stream("1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfchar <82A0> <0058> endbfchar"),
+    ));
+    let font = load(&font_entries);
+    assert_eq!(texts(&font, &[0x82, 0xA0]), ["X"]);
+}

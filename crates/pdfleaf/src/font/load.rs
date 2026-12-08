@@ -5,6 +5,7 @@ use crate::font::cmap::CMap;
 use crate::font::encoding::BaseEncoding;
 use crate::font::glyph_list::unicode_for_dingbat_name;
 use crate::font::glyph_list::unicode_for_glyph_name;
+use crate::font::predefined::Collection;
 use crate::font::program::Program;
 use crate::font::unicode::expand_ligature;
 use crate::syntax::object::Dictionary;
@@ -43,6 +44,7 @@ struct CidWidths {
 struct Composite {
     encoding: CMap,
     to_unicode: Option<CMap>,
+    collection: Option<Collection>,
     program: Option<Program>,
     cid_to_glyph: Option<Vec<u8>>,
     single_widths: HashMap<u32, f64>,
@@ -68,6 +70,11 @@ impl Composite {
         Some(text).filter(|text| !text.is_empty())
     }
 
+    fn collection_text(&self, cid: u32) -> Option<String> {
+        let text = clean_text(&self.collection?.unicode(cid)?);
+        Some(text).filter(|text| !text.is_empty())
+    }
+
     fn glyph(&self, code: u32, length: usize) -> Glyph {
         let cid = self
             .encoding
@@ -84,6 +91,7 @@ impl Composite {
                 let text = clean_text(&self.encoding.coded_unicode(code)?);
                 Some(text).filter(|text| !text.is_empty())
             })
+            .or_else(|| self.collection_text(cid))
             .or_else(|| self.program_text(cid))
             .unwrap_or_default();
         Glyph {
@@ -197,6 +205,21 @@ fn read_encoding_cmap(resolver: &dyn Resolve, dict: &Dictionary) -> CMap {
         cmap.merge_parent(&CMap::identity(false));
     }
     cmap
+}
+
+fn read_collection(
+    resolver: &dyn Resolve,
+    descendant: &Dictionary,
+    encoding: &CMap,
+) -> Option<Collection> {
+    let info = dictionary_entry(resolver, descendant, "CIDSystemInfo");
+    let named = info.and_then(|info| {
+        let registry = entry(resolver, &info, "Registry")?;
+        let ordering = entry(resolver, &info, "Ordering")?;
+        (registry.as_string()? == b"Adobe").then_some(())?;
+        Collection::from_ordering(ordering.as_string()?)
+    });
+    named.or_else(|| encoding.collection())
 }
 
 fn read_cid_to_glyph(resolver: &dyn Resolve, descendant: &Dictionary) -> Option<Vec<u8>> {
@@ -536,6 +559,7 @@ impl Font {
             .or_else(|| dictionary_entry(resolver, dict, "FontDescriptor"));
         let encoding = read_encoding_cmap(resolver, dict);
         let vertical = encoding.is_vertical();
+        let collection = read_collection(resolver, &descendant, &encoding);
         let widths = read_composite_widths(resolver, &descendant);
         let default_width = number_entry(resolver, &descendant, "DW")
             .map_or(DEFAULT_COMPOSITE_WIDTH, |width| width / 1000.0);
@@ -548,6 +572,7 @@ impl Font {
             kind: Kind::Composite(Box::new(Composite {
                 encoding,
                 to_unicode: read_to_unicode(resolver, dict),
+                collection,
                 program,
                 cid_to_glyph: read_cid_to_glyph(resolver, &descendant),
                 single_widths: widths.singles,

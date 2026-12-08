@@ -1,3 +1,4 @@
+mod cmap_data;
 mod commits;
 mod docs;
 mod forbidden_chars;
@@ -21,9 +22,15 @@ fn main() -> ExitCode {
         "docs-write" => docs::write(&workspace_root),
         "hooks" => hooks::check(&workspace_root),
         "readme" => readme::check(&workspace_root),
+        "cmap-data" => match (argument.as_deref(), args.next()) {
+            (Some(cmaps), Some(mappings)) => {
+                cmap_data::write(&workspace_root, Path::new(cmaps), Path::new(&mappings))
+            }
+            _ => Err("usage: xtask cmap-data <cmap-resources> <mapping-resources-pdf>".into()),
+        },
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|cmap-data>"
             );
             return ExitCode::from(2);
         }
