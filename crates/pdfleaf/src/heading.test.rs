@@ -474,3 +474,50 @@ fn a_larger_line_beside_a_bold_line_of_its_size_is_still_a_heading() {
     let levels = levels_of(vec![page]);
     assert_eq!(levels[0][6], Some(1));
 }
+
+fn sparse_pages() -> Vec<Vec<Block>> {
+    let full = |n: f64| page_of(vec![at("Heading", 14.0, false, 90.0 + n)]);
+    let sparse = vec![
+        at("Notes", 14.0, false, 600.0),
+        at("Short line", 10.0, false, 500.0),
+    ];
+    vec![full(0.0), full(1.0), sparse]
+}
+
+fn rereads_to_rank(mut pages: Vec<Vec<Block>>) -> (usize, Vec<Vec<Option<usize>>>) {
+    let mut survey = Survey::new(pages.len());
+    for (index, blocks) in pages.iter_mut().enumerate() {
+        survey.add(index, blocks);
+    }
+    let kept = pages.clone();
+    let mut rereads = 0;
+    let model = survey.finish(|index| {
+        rereads += 1;
+        kept.get(index).cloned()
+    });
+    let levels = pages
+        .iter()
+        .enumerate()
+        .map(|(index, blocks)| model.levels(index, blocks))
+        .collect();
+    (rereads, levels)
+}
+
+#[test]
+fn a_small_sparse_page_is_kept_and_not_read_again() {
+    let (rereads, levels) = rereads_to_rank(sparse_pages());
+    assert_eq!(rereads, 0);
+    assert_eq!(levels[2], [Some(1), None]);
+}
+
+#[test]
+fn a_sparse_page_too_heavy_to_keep_is_read_again_and_ranks_the_same() {
+    let mut pages = sparse_pages();
+    let Block::Text(block) = &mut pages[2][1] else {
+        unreachable!();
+    };
+    block.lines[0].words = vec![(0.0, 0.0); SPARSE_KEPT_WEIGHT / 16 + 1];
+    let (rereads, levels) = rereads_to_rank(pages);
+    assert_eq!(rereads, 1);
+    assert_eq!(levels[2], [Some(1), None]);
+}

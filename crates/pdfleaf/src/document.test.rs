@@ -667,3 +667,128 @@ fn a_document_can_be_shared_between_threads() {
     fn is_send_and_sync<T: Send + Sync>() {}
     is_send_and_sync::<Document>();
 }
+
+const TABLE_PAGES: usize = 12;
+
+fn table_page(number: usize) -> String {
+    let mut content =
+        format!("BT /F1 18 Tf 72 740 Td (Section {number}) Tj ET\nBT /F1 12 Tf 72 700 Td\n");
+    for _ in 0..8 {
+        content.push_str(
+            "(Plain running text that is long enough to be the body of the page.) Tj 0 -16 Td\n",
+        );
+    }
+    content.push_str("ET\n");
+    for row in 0..4 {
+        content.push_str(&format!("72 {} 300 0.5 re f\n", 400 - 30 * row));
+    }
+    for column in 0..4 {
+        content.push_str(&format!("{} 310 0.5 90 re f\n", 72 + 100 * column));
+    }
+    for row in 0..3 {
+        for column in 0..3 {
+            content.push_str(&format!(
+                "BT /F1 10 Tf 1 0 0 1 {} {} Tm (cell {row} {column}) Tj ET\n",
+                80 + 100 * column,
+                370 - 30 * row
+            ));
+        }
+    }
+    for step in 0..200 {
+        content.push_str(&format!(
+            "{} 100 m {} 140 l S\n",
+            20 + 2 * step,
+            20 + 2 * step
+        ));
+    }
+    format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    )
+}
+
+fn table_pages_document() -> Document {
+    let streams: Vec<String> = (0..TABLE_PAGES).map(table_page).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {TABLE_PAGES} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>",
+            (0..TABLE_PAGES)
+                .map(|page| format!("{} 0 R", 4 + page))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+        HELVETICA.to_string(),
+    ];
+    for page in 0..TABLE_PAGES {
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /Contents {} 0 R >>",
+            4 + TABLE_PAGES + page
+        ));
+    }
+    objects.extend(streams);
+    let refs: Vec<&str> = objects.iter().map(String::as_str).collect();
+    Document::from_bytes(file(&refs, 1)).unwrap()
+}
+
+fn work_to(run: impl FnOnce(&Document)) -> u64 {
+    crate::work::measure(|| run(&table_pages_document())).1
+}
+
+#[test]
+fn the_survey_costs_one_read_of_every_page_and_not_two() {
+    let read = work_to(|document| {
+        (0..TABLE_PAGES).for_each(|index| {
+            document.page(index).unwrap();
+        })
+    });
+    let surveyed = work_to(|document| {
+        document.survey_document(SURVEY_HELD_WEIGHT);
+    });
+    assert!(surveyed <= read + read / 10, "{surveyed} against {read}");
+}
+
+#[test]
+fn a_survey_that_keeps_no_page_reads_every_page_again_and_ranks_the_same() {
+    let read = work_to(|document| {
+        (0..TABLE_PAGES).for_each(|index| {
+            document.page(index).unwrap();
+        })
+    });
+    let rereading = work_to(|document| {
+        document.survey_document(0);
+    });
+    assert!(rereading >= read + read / 2, "{rereading} against {read}");
+    for document in [table_pages_document(), three_titled_pages()] {
+        assert_eq!(
+            format!("{:?}", document.survey_document(0)),
+            format!("{:?}", document.survey_document(SURVEY_HELD_WEIGHT))
+        );
+    }
+}
+
+#[test]
+fn a_survey_that_keeps_some_pages_ranks_the_same() {
+    let document = table_pages_document();
+    let held = document.page(0).unwrap().slimmed().weight();
+    assert_eq!(
+        format!("{:?}", document.survey_document(held * 5 + held / 2)),
+        format!("{:?}", document.survey_document(SURVEY_HELD_WEIGHT))
+    );
+}
+
+#[test]
+fn a_read_after_the_first_costs_its_own_range_only() {
+    let document = table_pages_document();
+    document.markdown(0..1).unwrap();
+    let (_, later) = crate::work::measure(|| document.markdown(5..6).unwrap());
+    let read = work_to(|document| {
+        (0..TABLE_PAGES).for_each(|index| {
+            document.page(index).unwrap();
+        })
+    });
+    assert!(
+        later <= 2 * read / TABLE_PAGES as u64,
+        "{later} against {read}"
+    );
+}

@@ -16,6 +16,7 @@ const SAME_LEVEL_RATIO: f64 = 1.05;
 const BODY_JOIN_RATIO: f64 = 1.15;
 const BODY_JOIN_SHARE: f64 = 0.4;
 const MIN_PAGE_GLYPHS: usize = 200;
+const SPARSE_KEPT_WEIGHT: usize = 4 << 20;
 const MAX_HEADING_LEVEL: usize = 6;
 const MAX_HEADING_LINES: usize = 3;
 const MAX_BOLD_LINES: usize = 2;
@@ -130,12 +131,14 @@ impl Evidence {
 }
 
 /// What the pages of a document say about their headings, collected one page at a time so that
-/// no page has to stay in memory once it has been added.
+/// no page has to stay in memory once it has been added, except the few that have too little
+/// text to tell their body size, and only while those take little room.
 #[derive(Debug)]
 pub(crate) struct Survey {
     own: Vec<Option<f64>>,
     all: Mass,
-    sparse: Vec<usize>,
+    sparse: Vec<(usize, Option<Vec<Block>>)>,
+    sparse_weight: usize,
     evidence: Evidence,
 }
 
@@ -146,6 +149,7 @@ impl Survey {
             own: vec![None; pages],
             all: Mass::default(),
             sparse: Vec::new(),
+            sparse_weight: 0,
             evidence: Evidence::default(),
         }
     }
@@ -164,12 +168,18 @@ impl Survey {
             join_section_numbers(blocks, body);
             self.evidence.record(blocks, body);
         } else if glyphs > 0 {
-            self.sparse.push(page);
+            let weight: usize = blocks.iter().map(Block::weight).sum();
+            let kept = (self.sparse_weight + weight <= SPARSE_KEPT_WEIGHT).then(|| {
+                self.sparse_weight += weight;
+                blocks.clone()
+            });
+            self.sparse.push((page, kept));
         }
     }
 
     /// Ranks the heading styles of all pages together. `reread` gives the blocks of a page that
-    /// was too sparse to have a body size of its own, as `add` saw them.
+    /// was too sparse to have a body size of its own, as `add` saw them, for a page that `add`
+    /// did not keep.
     pub(crate) fn finish(
         mut self,
         mut reread: impl FnMut(usize) -> Option<Vec<Block>>,
@@ -180,8 +190,8 @@ impl Survey {
             .iter()
             .map(|own| own.unwrap_or(document_body))
             .collect();
-        for page in std::mem::take(&mut self.sparse) {
-            if let Some(mut blocks) = reread(page) {
+        for (page, kept) in std::mem::take(&mut self.sparse) {
+            if let Some(mut blocks) = kept.or_else(|| reread(page)) {
                 join_section_numbers(&mut blocks, document_body);
                 self.evidence.record(&blocks, document_body);
             }

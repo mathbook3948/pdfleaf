@@ -34,6 +34,7 @@ use crate::work;
 const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
 const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
+const SURVEY_HELD_WEIGHT: usize = 32 << 20;
 
 #[derive(Debug, Default)]
 struct Inherited {
@@ -104,8 +105,9 @@ fn hold_cached<'a>(store: &Store, value: &'a Object) -> Result<Held<'a>> {
 /// A PDF file opened for reading.
 ///
 /// Opening reads the cross-reference index and the document catalog. The first call to
-/// [`Document::markdown`] reads each page once, one at a time, to rank the headings of the whole
-/// document. After that each call reads only the objects the pages in its range need.
+/// [`Document::markdown`] that does not cover every page reads each page once, one at a time, to
+/// rank the headings of the whole document. After that each call reads only the objects the
+/// pages in its range need.
 pub struct Document {
     store: Store,
     pages: Vec<PageEntry>,
@@ -211,7 +213,8 @@ impl Document {
         }
         let covers_all = start == 0 && end == self.pages.len();
         if !covers_all {
-            self.headings.get_or_init(|| self.survey_document());
+            self.headings
+                .get_or_init(|| self.survey_document(SURVEY_HELD_WEIGHT));
         }
         let mut first_error = None;
         let mut pages = Vec::new();
@@ -276,14 +279,23 @@ impl Document {
         }
     }
 
-    fn survey_document(&self) -> HeadingModel {
+    fn survey_document(&self, held_limit: usize) -> HeadingModel {
         let mut indices = Vec::new();
         let mut candidates = Vec::new();
+        let mut held = Vec::new();
+        let mut held_weight = 0;
         for index in 0..self.pages.len() {
-            if let Ok(page) = self.page(index) {
-                indices.push(index);
-                candidates.push(page.furniture_candidates());
-            }
+            let Ok(page) = self.page(index) else {
+                continue;
+            };
+            indices.push(index);
+            candidates.push(page.furniture_candidates());
+            let page = page.slimmed();
+            let weight = page.weight();
+            held.push((held_weight + weight <= held_limit).then(|| {
+                held_weight += weight;
+                page
+            }));
         }
         let dropped = dropped_blocks(&candidates, &indices);
         let mut survey = Survey::new(self.pages.len());
@@ -291,7 +303,7 @@ impl Document {
         let mut next_note = 1;
         for (place, index) in indices.iter().enumerate() {
             first_notes.push(next_note);
-            let Ok(page) = self.page(*index) else {
+            let Some(page) = held[place].take().or_else(|| self.page(*index).ok()) else {
                 continue;
             };
             let (mut blocks, definitions) = page.into_resolved(&dropped[place], next_note);
