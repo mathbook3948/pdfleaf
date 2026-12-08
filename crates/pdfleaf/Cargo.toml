@@ -12,6 +12,7 @@ keywords = ["pdf", "markdown", "text", "extract", "parser"]
 categories = ["parser-implementations", "text-processing"]
 include = [
     "src/**/*.rs",
+    "src/**/*.bin",
     "!src/**/*.test.rs",
     "examples/**/*.rs",
     "README.md",

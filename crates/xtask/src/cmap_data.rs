@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 use std::error::Error;
-use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-const CMAP_OUTPUT: &str = "crates/pdfleaf/src/font/cmap_data.rs";
-const UNICODE_OUTPUT: &str = "crates/pdfleaf/src/font/cid_unicode_data.rs";
+const CMAP_OUTPUT: &str = "crates/pdfleaf/src/font/cmap_data.bin";
+const UNICODE_OUTPUT: &str = "crates/pdfleaf/src/font/cid_unicode_data.bin";
+const COMPRESSION_LEVEL: u8 = 10;
 
 const LEGACY_CMAPS: [&str; 43] = [
     "GB-EUC-H",
@@ -54,12 +54,7 @@ const LEGACY_CMAPS: [&str; 43] = [
     "KSCpc-EUC-V",
 ];
 
-const COLLECTIONS: [(&str, &str); 4] = [
-    ("Gb1", "GB1"),
-    ("Cns1", "CNS1"),
-    ("Japan1", "Japan1"),
-    ("Korea1", "Korea1"),
-];
+const COLLECTIONS: [&str; 4] = ["GB1", "CNS1", "Japan1", "Korea1"];
 
 #[derive(Debug, Default)]
 pub struct ParsedCMap {
@@ -225,35 +220,22 @@ pub fn parse_cid_unicode(text: &str) -> BTreeMap<u32, String> {
     map
 }
 
-fn escaped(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_ascii_graphic() && c != '"' && c != '\\' {
-                c.to_string()
-            } else {
-                c.escape_unicode().to_string()
-            }
-        })
-        .collect()
-}
-
-pub fn dense_table(map: &BTreeMap<u32, String>) -> (String, Vec<(u32, String)>) {
+pub fn dense_table(map: &BTreeMap<u32, String>) -> (Vec<u16>, Vec<(u32, String)>) {
     let size = map.keys().next_back().map_or(0, |last| *last as usize + 1);
-    let mut units = vec![0u32; size];
+    let mut units = vec![0u16; size];
     let mut texts = Vec::new();
     for (cid, text) in map {
         let mut chars = text.chars();
         match (chars.next(), chars.next()) {
             (Some(c), None) if u32::from(c) <= 0xFFFF => {
                 if let Some(unit) = units.get_mut(*cid as usize) {
-                    *unit = u32::from(c);
+                    *unit = c as u16;
                 }
             }
             _ => texts.push((*cid, text.clone())),
         }
     }
-    let digits: String = units.iter().map(|unit| format!("{unit:04x}")).collect();
-    (digits, texts)
+    (units, texts)
 }
 
 fn find_resource(root: &Path, name: &str) -> Result<PathBuf, String> {
@@ -267,89 +249,105 @@ fn find_resource(root: &Path, name: &str) -> Result<PathBuf, String> {
     Err(format!("{name} is not under {}", root.display()))
 }
 
-fn collection_variant(ordering: &str) -> Result<&'static str, String> {
+fn collection_index(ordering: &str) -> Result<u8, String> {
     COLLECTIONS
         .iter()
-        .find(|(_, name)| *name == ordering)
-        .map(|(variant, _)| *variant)
+        .position(|name| *name == ordering)
+        .map(|index| index as u8)
         .ok_or_else(|| format!("unknown ordering {ordering}"))
 }
 
-fn push_numbers(out: &mut String, runs: &[(u32, u32, u32)]) {
-    for (first, second, third) in runs {
-        let _ = write!(out, "{first}, {second}, {third}, ");
+pub fn put_varint(out: &mut Vec<u8>, mut value: u32) {
+    while value >= 0x80 {
+        out.push((value & 0x7F) as u8 | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+pub fn put_zigzag(out: &mut Vec<u8>, value: i64) {
+    let folded = (value << 1) ^ (value >> 63);
+    put_varint(out, u32::try_from(folded).unwrap_or(u32::MAX));
+}
+
+fn put_text(out: &mut Vec<u8>, text: &str) -> Result<(), String> {
+    let length = u8::try_from(text.len()).map_err(|_| format!("{text} is too long"))?;
+    out.push(length);
+    out.extend_from_slice(text.as_bytes());
+    Ok(())
+}
+
+pub fn encode_runs(out: &mut Vec<u8>, runs: &[(u32, u32, u32)]) {
+    put_varint(out, runs.len() as u32);
+    let mut next_first = 0u32;
+    let mut next_cid = 0i64;
+    for (first, last, cid) in runs {
+        put_varint(out, first - next_first);
+        put_varint(out, last - first);
+        put_zigzag(out, i64::from(*cid) - next_cid);
+        next_first = last + 1;
+        next_cid = i64::from(*cid) + i64::from(last - first) + 1;
     }
 }
 
-pub fn render_cmaps(root: &Path) -> Result<String, String> {
-    let mut out = String::from(
-        "use crate::font::predefined::Collection;\nuse crate::font::predefined::LegacyCMap;\n\n",
-    );
+pub fn encode_cmaps(root: &Path) -> Result<Vec<u8>, String> {
     let mut sorted = LEGACY_CMAPS;
     sorted.sort_unstable();
-    let _ = writeln!(
-        out,
-        "pub(super) static LEGACY_CMAPS: [LegacyCMap; {}] = [",
-        sorted.len()
-    );
+    let mut out = Vec::new();
+    put_varint(&mut out, sorted.len() as u32);
     for name in sorted {
         let path = find_resource(root, name)?;
         let text = fs::read_to_string(&path).map_err(|error| format!("{name}: {error}"))?;
         let parsed = parse_cmap(&text).map_err(|error| format!("{name}: {error}"))?;
-        let runs = coalesce(&parsed.ranges);
-        let _ = write!(
-            out,
-            "LegacyCMap {{ name: \"{name}\", parent: {}, collection: Collection::{}, vertical: {}, codespaces: &[",
-            parsed.parent.as_ref().map_or_else(
-                || "None".to_string(),
-                |parent| format!("Some(\"{parent}\")")
-            ),
-            collection_variant(&parsed.ordering).map_err(|error| format!("{name}: {error}"))?,
-            parsed.vertical,
-        );
+        put_text(&mut out, name)?;
+        put_text(&mut out, parsed.parent.as_deref().unwrap_or(""))?;
+        out.push(collection_index(&parsed.ordering).map_err(|error| format!("{name}: {error}"))?);
+        out.push(u8::from(parsed.vertical));
+        put_varint(&mut out, parsed.codespaces.len() as u32);
         for (length, low, high) in &parsed.codespaces {
-            let _ = write!(out, "({length}, {low}, {high}), ");
+            out.push(u8::try_from(*length).map_err(|_| format!("{name}: code too long"))?);
+            put_varint(&mut out, *low);
+            put_varint(&mut out, *high);
         }
-        out.push_str("], ranges: &[");
-        push_numbers(&mut out, &runs);
-        out.push_str("] },\n");
+        encode_runs(&mut out, &coalesce(&parsed.ranges));
     }
-    out.push_str("];\n");
     Ok(out)
 }
 
-pub fn render_cid_unicode(root: &Path) -> Result<String, String> {
-    let mut out = String::from(
-        "use crate::font::predefined::CidUnicode;\nuse crate::font::predefined::Collection;\n\n",
-    );
-    let _ = writeln!(
-        out,
-        "pub(super) static CID_UNICODE: [CidUnicode; {}] = [",
-        COLLECTIONS.len()
-    );
-    for (variant, ordering) in COLLECTIONS {
+pub fn encode_unicode_table(
+    out: &mut Vec<u8>,
+    units: &[u16],
+    texts: &[(u32, String)],
+) -> Result<(), String> {
+    put_varint(out, units.len() as u32);
+    out.extend(units.iter().map(|unit| (unit >> 8) as u8));
+    out.extend(units.iter().map(|unit| *unit as u8));
+    put_varint(out, texts.len() as u32);
+    let mut previous = 0;
+    for (cid, text) in texts {
+        put_varint(out, cid - previous);
+        previous = *cid;
+        put_text(out, text)?;
+    }
+    Ok(())
+}
+
+pub fn encode_cid_unicode(root: &Path) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    for ordering in COLLECTIONS {
         let path = root
             .join("pdf2unicode")
             .join(format!("Adobe-{ordering}-UCS2"));
         let text =
             fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let (digits, texts) = dense_table(&parse_cid_unicode(&text));
-        let _ = writeln!(
-            out,
-            "CidUnicode {{ collection: Collection::{variant}, table: \"\\"
-        );
-        for line in digits.as_bytes().chunks(96) {
-            out.push_str(&String::from_utf8_lossy(line));
-            out.push_str("\\\n");
-        }
-        out.push_str("\", texts: &[");
-        for (cid, text) in texts {
-            let _ = write!(out, "({cid}, \"{}\"), ", escaped(&text));
-        }
-        out.push_str("] },\n");
+        let (units, texts) = dense_table(&parse_cid_unicode(&text));
+        encode_unicode_table(&mut out, &units, &texts)?;
     }
-    out.push_str("];\n");
     Ok(out)
+}
+
+fn compress(raw: &[u8]) -> Vec<u8> {
+    miniz_oxide::deflate::compress_to_vec_zlib(raw, COMPRESSION_LEVEL)
 }
 
 pub fn write(
@@ -359,11 +357,11 @@ pub fn write(
 ) -> Result<Vec<String>, Box<dyn Error>> {
     fs::write(
         workspace_root.join(CMAP_OUTPUT),
-        render_cmaps(cmap_resources)?,
+        compress(&encode_cmaps(cmap_resources)?),
     )?;
     fs::write(
         workspace_root.join(UNICODE_OUTPUT),
-        render_cid_unicode(mapping_resources)?,
+        compress(&encode_cid_unicode(mapping_resources)?),
     )?;
     Ok(Vec::new())
 }
