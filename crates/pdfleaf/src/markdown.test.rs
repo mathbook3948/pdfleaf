@@ -11,6 +11,8 @@ use std::sync::Arc;
 const BODY: &str =
     "Plain running text that is long enough to be the body of the page and not a title.";
 
+const COLUMN_EDGE: f64 = 400.0;
+
 fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
         text: text.to_string(),
@@ -74,11 +76,12 @@ fn rich_page(lines: &[&[Part]]) -> String {
 }
 
 fn block_of(lines: Vec<Line>) -> Block {
-    let rect = lines
+    let mut rect = lines
         .iter()
         .map(|line| line.rect)
         .reduce(Rect::union)
         .unwrap_or_default();
+    rect.x1 = rect.x1.max(COLUMN_EDGE);
     Block::Text(TextBlock { lines, rect })
 }
 
@@ -240,10 +243,10 @@ fn bullet_markers_become_a_dash() {
 
 #[test]
 fn a_bullet_keeps_its_wrapped_continuation_lines() {
-    let rendered = page(vec![lines_block(&[
-        "\u{2022} first item that",
-        "wraps onto a second line",
-        "\u{2022} second",
+    let rendered = page(vec![items_at(&[
+        ("\u{2022} first item that", 10.0),
+        ("wraps onto a second line", 24.0),
+        ("\u{2022} second", 10.0),
     ])]);
     assert_eq!(
         rendered,
@@ -259,7 +262,7 @@ fn a_marker_without_a_following_space_is_not_a_bullet() {
 
 #[test]
 fn numbered_markers_become_numbered_items() {
-    let rendered = page(vec![lines_block(&["1. first", "2) second"])]);
+    let rendered = page(vec![lines_block(&["1) first", "2) second"])]);
     assert_eq!(rendered, "1. first\n2. second\n");
 }
 
@@ -270,14 +273,17 @@ fn a_number_with_digits_after_the_dot_is_not_a_list_item() {
 }
 
 #[test]
-fn consecutive_list_items_are_one_newline_apart_and_other_items_a_blank_line() {
+fn consecutive_list_items_are_one_newline_apart_and_a_flush_line_ends_the_list() {
     let rendered = page(vec![lines_block(&[
         "Intro text",
         "- one",
         "- two",
         "ignored by the list",
     ])]);
-    assert_eq!(rendered, "Intro text\n\n- one\n- two ignored by the list\n");
+    assert_eq!(
+        rendered,
+        "Intro text\n\n- one\n- two\n\nignored by the list\n"
+    );
 }
 
 #[test]
@@ -824,4 +830,340 @@ fn many_runs_of_one_link_write_its_address_once() {
         .collect();
     let rendered = rich_page(&[&parts]);
     assert_eq!(rendered.matches("https://a.test/long").count(), 1);
+}
+
+fn at(text: &str, x: f64) -> Line {
+    let mut line = styled(text, 10.0, false);
+    line.rect.x0 = x;
+    line.rect.x1 = x + 100.0;
+    line
+}
+
+fn items_at(items: &[(&str, f64)]) -> Block {
+    block_of(items.iter().map(|(text, x)| at(text, *x)).collect())
+}
+
+#[test]
+fn nested_bullets_indent_under_their_parent_across_blocks() {
+    let rendered = page(vec![
+        items_at(&[("\u{2022} one", 10.0)]),
+        items_at(&[("\u{25E6} inner", 30.0), ("\u{25AA} deepest", 50.0)]),
+        items_at(&[("\u{2022} two", 10.0)]),
+    ]);
+    assert_eq!(rendered, "- one\n  - inner\n    - deepest\n- two\n");
+}
+
+#[test]
+fn backing_out_two_levels_at_once_returns_to_the_first_level() {
+    let rendered = page(vec![items_at(&[
+        ("- a", 10.0),
+        ("- b", 30.0),
+        ("- c", 50.0),
+        ("- d", 10.0),
+    ])]);
+    assert_eq!(rendered, "- a\n  - b\n    - c\n- d\n");
+}
+
+#[test]
+fn a_numbered_list_nests_in_bullets_and_bullets_in_a_numbered_list() {
+    let rendered = page(vec![items_at(&[
+        ("- fruit", 10.0),
+        ("1. apple", 30.0),
+        ("2. pear", 30.0),
+        ("- vegetables", 10.0),
+    ])]);
+    assert_eq!(rendered, "- fruit\n  1. apple\n  2. pear\n- vegetables\n");
+    let rendered = page(vec![items_at(&[
+        ("9. one", 10.0),
+        ("- inner", 30.0),
+        ("10. two", 10.0),
+        ("- inner", 30.0),
+    ])]);
+    assert_eq!(rendered, "9. one\n   - inner\n10. two\n    - inner\n");
+}
+
+#[test]
+fn nesting_stops_going_deeper_at_the_bound() {
+    let texts: Vec<String> = (0..12).map(|depth| format!("- level {depth}")).collect();
+    let items: Vec<(&str, f64)> = texts
+        .iter()
+        .enumerate()
+        .map(|(depth, text)| (text.as_str(), 10.0 + 20.0 * depth as f64))
+        .collect();
+    let rendered = page(vec![items_at(&items)]);
+    let deepest = rendered.lines().last().unwrap();
+    assert_eq!(deepest, format!("{}- level 11", " ".repeat(14)));
+}
+
+#[test]
+fn a_wrapped_line_indented_past_the_marker_joins_its_item() {
+    let rendered = page(vec![items_at(&[
+        ("- first item that", 10.0),
+        ("wraps here", 24.0),
+        ("- inner", 40.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        "- first item that wraps here\n  -   inner\n".replace("  -   inner", "  - inner")
+    );
+}
+
+#[test]
+fn a_line_at_or_left_of_the_marker_ends_the_list() {
+    let rendered = page(vec![items_at(&[
+        ("- first", 10.0),
+        ("- second", 30.0),
+        ("A plain line", 10.0),
+        ("more of it", 10.0),
+    ])]);
+    assert_eq!(rendered, "- first\n  - second\n\nA plain line more of it\n");
+}
+
+#[test]
+fn a_list_after_a_paragraph_starts_again_at_the_first_level() {
+    let rendered = page(vec![
+        items_at(&[("- a", 30.0)]),
+        text_block("Break", 10.0),
+        items_at(&[("- b", 10.0), ("- c", 30.0)]),
+    ]);
+    assert_eq!(rendered, "- a\n\nBreak\n\n- b\n  - c\n");
+}
+
+#[test]
+fn every_marker_kind_renders_as_a_dash_or_a_counted_number() {
+    let rendered = page(vec![items_at(&[("(a) first", 10.0), ("(b) second", 10.0)])]);
+    assert_eq!(rendered, "1. first\n2. second\n");
+    let rendered = page(vec![items_at(&[("i) first", 10.0), ("ii) second", 10.0)])]);
+    assert_eq!(rendered, "1. first\n2. second\n");
+    let rendered = page(vec![items_at(&[("4) first", 10.0), ("5) second", 10.0)])]);
+    assert_eq!(rendered, "4. first\n5. second\n");
+    let rendered = page(vec![items_at(&[
+        ("\u{F0B7} first", 10.0),
+        ("\u{2013} second", 10.0),
+        ("\u{25A1} third", 10.0),
+    ])]);
+    assert_eq!(rendered, "- first\n- second\n- third\n");
+}
+
+#[test]
+fn a_sentence_that_starts_with_an_initial_stays_a_paragraph() {
+    let rendered = page(vec![lines_block(&["A. Smith wrote the", "report in May."])]);
+    assert_eq!(rendered, "A. Smith wrote the report in May.\n");
+    let rendered = page(vec![lines_block(&["3) in prose is not an item"])]);
+    assert_eq!(rendered, "3\\) in prose is not an item\n");
+    let rendered = page(vec![lines_block(&["I. Introduction is short"])]);
+    assert_eq!(rendered, "I. Introduction is short\n");
+}
+
+#[test]
+fn an_initial_in_the_middle_of_a_paragraph_does_not_split_it() {
+    let rendered = page(vec![lines_block(&["The paper by", "B. Jones and others"])]);
+    assert_eq!(rendered, "The paper by B. Jones and others\n");
+}
+
+#[test]
+fn consecutive_letters_are_a_list() {
+    let rendered = page(vec![lines_block(&["A. Alpha", "B. Beta"])]);
+    assert_eq!(rendered, "1. Alpha\n2. Beta\n");
+}
+
+#[test]
+fn a_list_item_keeps_its_inline_styles_when_nested() {
+    let parent = at("- parent", 10.0);
+    let child = Line {
+        runs: rich(&[plain("- "), bold("one "), linked("two", "https://a.test/")]).runs,
+        ..at("- one two", 30.0)
+    };
+    let rendered = page(vec![block_of(vec![parent, child])]);
+    assert_eq!(
+        rendered,
+        "- parent\n  - **one** [two][1]\n\n[1]: https://a.test/\n"
+    );
+}
+
+fn set(text: &str, x: f64) -> Line {
+    let mut line = styled(text, 10.0, false);
+    line.rect.x0 = x;
+    line.rect.x1 = x + 5.0 * text.chars().count() as f64;
+    line.first_word = 5.0
+        * text
+            .split(' ')
+            .next()
+            .map_or(0, |word| word.chars().count()) as f64;
+    line
+}
+
+fn set_block(items: &[(&str, f64)]) -> Block {
+    block_of(items.iter().map(|(text, x)| set(text, *x)).collect())
+}
+
+const FULL: &str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
+
+#[test]
+fn numbered_items_that_wrap_flush_with_their_marker_stay_one_list() {
+    let first = format!("1. {FULL}");
+    let second = format!("2. {FULL}");
+    let rendered = page(vec![set_block(&[
+        (&first, 36.0),
+        ("ut labore et dolore magna", 36.0),
+        (&second, 36.0),
+        ("ut labore et dolore", 36.0),
+        (
+            "After the list a closing paragraph that is plain text and is long enough",
+            36.0,
+        ),
+    ])]);
+    assert_eq!(
+        rendered,
+        format!(
+            "1. {FULL} ut labore et dolore magna\n2. {FULL} ut labore et dolore\n\n\
+             After the list a closing paragraph that is plain text and is long enough\n"
+        )
+    );
+}
+
+#[test]
+fn lettered_items_that_wrap_flush_with_their_marker_stay_one_list() {
+    let first = format!("a) {FULL}");
+    let second = format!("b) {FULL}");
+    let third = format!("c) {FULL}");
+    let rendered = page(vec![set_block(&[
+        (&first, 36.0),
+        ("ut labore", 36.0),
+        (&second, 36.0),
+        ("ut labore", 36.0),
+        (&third, 36.0),
+        ("ut labore", 36.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        format!("1. {FULL} ut labore\n2. {FULL} ut labore\n3. {FULL} ut labore\n")
+    );
+}
+
+#[test]
+fn a_flush_line_that_would_have_fitted_ends_the_list() {
+    let first = format!("1. {FULL}");
+    let rendered = page(vec![set_block(&[
+        (&first, 36.0),
+        ("ut labore", 36.0),
+        ("It", 36.0),
+    ])]);
+    assert_eq!(rendered, format!("1. {FULL} ut labore\n\nIt\n"));
+}
+
+#[test]
+fn a_flush_wrap_left_of_the_marker_ends_the_list() {
+    let first = format!("1. {FULL}");
+    let rendered = page(vec![set_block(&[(&first, 56.0), ("ut labore", 20.0)])]);
+    assert_eq!(rendered, format!("1. {FULL}\n\nut labore\n"));
+}
+
+#[test]
+fn two_lines_that_start_with_initials_stay_a_paragraph() {
+    let rendered = page(vec![set_block(&[
+        (
+            "A. Smith wrote the first draft of this report in the spring of that year and",
+            36.0,
+        ),
+        ("B. Jones replied with a long list of questions.", 36.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        "A. Smith wrote the first draft of this report in the spring of that year and B. Jones \
+         replied with a long list of questions.\n"
+    );
+}
+
+#[test]
+fn a_number_that_starts_a_wrapped_line_of_prose_stays_in_the_paragraph() {
+    let rendered = page(vec![set_block(&[
+        (
+            "The committee met on several occasions and the vote was finally recorded on page",
+            36.0,
+        ),
+        (
+            "3. The result was then published for everyone to read.",
+            36.0,
+        ),
+    ])]);
+    assert_eq!(
+        rendered,
+        "The committee met on several occasions and the vote was finally recorded on page 3. \
+         The result was then published for everyone to read.\n"
+    );
+}
+
+#[test]
+fn a_number_after_a_line_that_ends_a_sentence_still_starts_an_item() {
+    let rendered = page(vec![set_block(&[
+        (
+            "The committee met on several occasions and recorded three outcomes below.",
+            36.0,
+        ),
+        ("1. The first outcome.", 36.0),
+        ("2. The second outcome.", 36.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        "The committee met on several occasions and recorded three outcomes below.\n\n\
+         1. The first outcome.\n2. The second outcome.\n"
+    );
+}
+
+#[test]
+fn short_numbered_items_of_equal_width_stay_a_list() {
+    let rendered = page(vec![set_block(&[
+        ("1. sub one", 36.0),
+        ("2. sub two", 36.0),
+    ])]);
+    assert_eq!(rendered, "1. sub one\n2. sub two\n");
+}
+
+#[test]
+fn a_list_that_starts_at_a_letter_or_roman_numeral_counts_from_it() {
+    let rendered = page(vec![lines_block(&["iii. third", "iv. fourth", "v. fifth"])]);
+    assert_eq!(rendered, "3. third\n4. fourth\n5. fifth\n");
+    let rendered = page(vec![lines_block(&["c) third", "d) fourth"])]);
+    assert_eq!(rendered, "1. third\n2. fourth\n");
+    let rendered = page(vec![lines_block(&["B. second", "C. third"])]);
+    assert_eq!(rendered, "2. second\n3. third\n");
+}
+
+fn full(text: &str) -> Line {
+    let mut line = styled(text, 10.0, false);
+    line.rect.x1 = COLUMN_EDGE;
+    line
+}
+
+#[test]
+fn numbered_items_that_each_fill_a_line_stay_a_list_and_the_paragraph_after_stays_apart() {
+    let rendered = page(vec![block_of(vec![
+        full("1. first title"),
+        full("2. second title"),
+        full("3. third title"),
+        full("After the list"),
+    ])]);
+    assert_eq!(
+        rendered,
+        "1. first title\n2. second title\n3. third title\n\nAfter the list\n"
+    );
+}
+
+#[test]
+fn a_number_in_a_full_line_of_prose_stays_in_it_without_a_sibling_before_it() {
+    let rendered = page(vec![block_of(vec![
+        full("Recorded on page"),
+        full("3. The result"),
+    ])]);
+    assert_eq!(rendered, "Recorded on page 3. The result\n");
+}
+
+#[test]
+fn lettered_items_that_each_fill_a_line_stay_prose() {
+    let rendered = page(vec![block_of(vec![
+        full("A. Smith wrote"),
+        full("B. Jones replied"),
+    ])]);
+    assert_eq!(rendered, "A. Smith wrote B. Jones replied\n");
 }
