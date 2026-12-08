@@ -35,9 +35,15 @@ fn finds_names_with_several_code_points() {
 }
 
 #[test]
-fn consults_zapf_dingbats_after_the_adobe_list() {
-    assert_eq!(unicode("a1").as_deref(), Some("\u{2701}"));
-    assert_eq!(unicode("a100").as_deref(), Some("\u{275E}"));
+fn dingbat_names_resolve_only_through_the_dingbat_lookup() {
+    assert_eq!(unicode_for_dingbat_name("a1").as_deref(), Some("\u{2701}"));
+    assert_eq!(
+        unicode_for_dingbat_name("a100").as_deref(),
+        Some("\u{275E}")
+    );
+    assert_eq!(unicode_for_dingbat_name("A").as_deref(), Some("A"));
+    assert_eq!(unicode("a1"), None);
+    assert_eq!(unicode("a100"), None);
 }
 
 #[test]

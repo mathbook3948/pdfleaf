@@ -526,6 +526,109 @@ fn a_single_path_with_too_many_segments_has_no_rulings() {
     assert!(rulings_of(&content).is_empty());
 }
 
+struct Shared {
+    objects: Objects,
+    fonts: crate::font::cache::FontCache,
+}
+
+impl Resolve for Shared {
+    fn resolve(&self, object: &Object) -> Result<Object> {
+        self.objects.resolve(object)
+    }
+
+    fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
+        self.objects.decode(stream)
+    }
+
+    fn font_cache(&self) -> Option<&crate::font::cache::FontCache> {
+        Some(&self.fonts)
+    }
+}
+
+fn shared_pages(entry: Object, pages: usize) -> (Shared, Vec<String>) {
+    let shared = Shared {
+        objects: Objects(HashMap::from([(7, font_dict())])),
+        fonts: crate::font::cache::FontCache::default(),
+    };
+    let resources = dict(&[("Font", Object::Dictionary(dict(&[("F1", entry)])))]);
+    let texts = (0..pages)
+        .map(|_| {
+            let content: Arc<[u8]> = Arc::from(&b"BT /F1 10 Tf (AB) Tj ET"[..]);
+            let found = extract_page(
+                &shared,
+                &[content],
+                &resources,
+                &page(100.0, 100.0),
+                &OptionalContent::default(),
+            );
+            text_of(&found.unwrap().chars)
+        })
+        .collect();
+    (shared, texts)
+}
+
+#[test]
+fn pages_sharing_an_indirect_font_load_it_once() {
+    let (shared, texts) = shared_pages(reference(7), 50);
+    assert_eq!(shared.fonts.loads(), 1);
+    assert!(texts.iter().all(|text| text == "AB"));
+}
+
+#[test]
+fn a_direct_font_dictionary_loads_on_each_page() {
+    let (shared, _) = shared_pages(font_dict(), 3);
+    assert_eq!(shared.fonts.loads(), 0);
+}
+
+fn raw_stream(content: &str) -> Object {
+    Object::Stream(Stream {
+        dict: Dictionary::new(),
+        raw: Arc::from(content.as_bytes()),
+    })
+}
+
+fn direct_font_over_shared_streams() -> Object {
+    Object::Dictionary(dict(&[
+        ("Subtype", name("Type1")),
+        ("BaseFont", name("Embedded")),
+        ("FontDescriptor", reference(8)),
+        ("ToUnicode", reference(10)),
+    ]))
+}
+
+#[test]
+fn direct_fonts_sharing_streams_read_each_stream_once() {
+    let program =
+        "%!PS-AdobeFont-1.0\n/Encoding 256 array\ndup 65 /A put\ndup 66 /B put\nreadonly def\n";
+    let to_unicode = "1 begincodespacerange <00> <FF> endcodespacerange\n\
+        1 beginbfchar <41> <0058> endbfchar";
+    let shared = Shared {
+        objects: Objects(HashMap::from([
+            (8, Object::Dictionary(dict(&[("FontFile", reference(9))]))),
+            (9, raw_stream(program)),
+            (10, raw_stream(to_unicode)),
+        ])),
+        fonts: crate::font::cache::FontCache::default(),
+    };
+    let resources = dict(&[(
+        "Font",
+        Object::Dictionary(dict(&[("F1", direct_font_over_shared_streams())])),
+    )]);
+    for _ in 0..50 {
+        let content: Arc<[u8]> = Arc::from(&b"BT /F1 10 Tf (AB) Tj ET"[..]);
+        let found = extract_page(
+            &shared,
+            &[content],
+            &resources,
+            &page(100.0, 100.0),
+            &OptionalContent::default(),
+        );
+        assert_eq!(text_of(&found.unwrap().chars), "XB");
+    }
+    assert_eq!(shared.fonts.loads(), 0);
+    assert_eq!(shared.fonts.shared_loads(), 2);
+}
+
 #[test]
 fn a_form_fan_out_that_doubles_at_each_level_stops_at_the_nesting_depth() {
     let levels = 40;

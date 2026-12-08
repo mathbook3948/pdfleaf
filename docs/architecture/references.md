@@ -10,6 +10,7 @@ pdfleaf is written fresh from the PDF specification, but real files break the sp
 
 - ISO 32000-2 (PDF 2.0) and ISO 32000-1 (PDF 1.7) are the specification every layer is written from.
 - RFC 1321 (MD5), RFC 6229 (RC4 test vectors), FIPS 197 (AES), NIST SP 800-38A (CBC mode), and FIPS 180-4 (SHA-2) define the primitives behind encryption.
+- The OpenType specification defines the `cmap`, `post`, and `maxp` tables of a font file, and Adobe Technical Note 5176 the Compact Font Format.
 - Adobe Technical Note 5014 defines the CMap syntax, and Adobe Technical Note 5411 the ToUnicode mapping.
 - pdf.js (Apache-2.0) is consulted for how a reader tolerates damaged objects, streams, cross-reference tables, fonts, and text.
 - PDFium (BSD-3-Clause) is consulted for how a reader joins glyphs into words and lines.
