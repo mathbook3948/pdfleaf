@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 pub(crate) mod interpreter;
+pub(crate) mod links;
+pub(crate) mod optional;
 mod path;
 
 /// How a font looks, as far as layout cares: its name and style.
@@ -63,7 +65,8 @@ impl Direction {
 ///
 /// Coordinates are in points on the page as it is displayed: the origin is the lower left
 /// corner of the crop box after the page's `/Rotate` is applied, x grows to the right and y
-/// grows up. `origin_x` and `origin_y` are where the glyph sits on its baseline.
+/// grows up. `origin_x` and `origin_y` are where the glyph sits on its baseline. `link` is the
+/// address of the web link the glyph sits in, when it sits in one.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextChar {
     pub(crate) text: String,
@@ -77,6 +80,7 @@ pub(crate) struct TextChar {
     pub(crate) direction: Direction,
     pub(crate) vertical: bool,
     pub(crate) font: Arc<FontStyle>,
+    pub(crate) link: Option<Arc<str>>,
 }
 
 /// Which way a ruling runs on the displayed page.

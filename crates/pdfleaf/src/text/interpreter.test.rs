@@ -92,6 +92,7 @@ fn page_with(
         &[std::sync::Arc::from(content.as_bytes().to_vec())],
         resources,
         geometry,
+        &OptionalContent::default(),
     )
     .unwrap()
 }
@@ -329,6 +330,7 @@ fn content_streams_are_joined_with_whitespace() {
         ],
         &resources(&[]),
         &page(10.0, 10.0),
+        &OptionalContent::default(),
     )
     .unwrap()
     .chars;
@@ -341,6 +343,7 @@ fn content_streams_are_joined_with_whitespace() {
         ],
         &resources(&[]),
         &page(10.0, 10.0),
+        &OptionalContent::default(),
     )
     .unwrap()
     .chars;
@@ -551,7 +554,13 @@ fn shared_pages(entry: Object, pages: usize) -> (Shared, Vec<String>) {
     let texts = (0..pages)
         .map(|_| {
             let content: Arc<[u8]> = Arc::from(&b"BT /F1 10 Tf (AB) Tj ET"[..]);
-            let found = extract_page(&shared, &[content], &resources, &page(100.0, 100.0));
+            let found = extract_page(
+                &shared,
+                &[content],
+                &resources,
+                &page(100.0, 100.0),
+                &OptionalContent::default(),
+            );
             text_of(&found.unwrap().chars)
         })
         .collect();
@@ -607,7 +616,13 @@ fn direct_fonts_sharing_streams_read_each_stream_once() {
     )]);
     for _ in 0..50 {
         let content: Arc<[u8]> = Arc::from(&b"BT /F1 10 Tf (AB) Tj ET"[..]);
-        let found = extract_page(&shared, &[content], &resources, &page(100.0, 100.0));
+        let found = extract_page(
+            &shared,
+            &[content],
+            &resources,
+            &page(100.0, 100.0),
+            &OptionalContent::default(),
+        );
         assert_eq!(text_of(&found.unwrap().chars), "XB");
     }
     assert_eq!(shared.fonts.loads(), 0);
@@ -741,6 +756,7 @@ fn a_form_fan_out_that_doubles_at_each_level_stops_at_the_nesting_depth() {
             &contents,
             &resources,
             &page(200.0, 100.0),
+            &OptionalContent::default(),
         )
     });
 
@@ -760,10 +776,240 @@ fn chunks_over_the_content_allowance_run_no_operation() {
             &contents,
             &resources(&[]),
             &page(200.0, 100.0),
+            &OptionalContent::default(),
         )
     });
 
     assert_eq!(result.unwrap_err().kind(), ErrorKind::LimitExceeded);
     let one_chunk_read_and_lexed = 2 * (MAX_CONTENT_BYTES as u64 / 2 + 1);
     assert!(counted <= one_chunk_read_and_lexed + 100, "{counted}");
+}
+
+fn ocg(number: u32) -> (u32, Object) {
+    (number, Object::Dictionary(dict(&[("Type", name("OCG"))])))
+}
+
+fn config(base_off: bool, on: &[u32], off: &[u32]) -> OptionalContent {
+    let refs = |numbers: &[u32]| Object::Array(numbers.iter().map(|n| reference(*n)).collect());
+    let mut entries = vec![("ON", refs(on)), ("OFF", refs(off))];
+    if base_off {
+        entries.push(("BaseState", name("OFF")));
+    }
+    let catalog = dict(&[(
+        "OCProperties",
+        Object::Dictionary(dict(&[("D", Object::Dictionary(dict(&entries)))])),
+    )]);
+    OptionalContent::read(&Objects(HashMap::new()), &catalog)
+}
+
+fn run_optional(
+    optional: &OptionalContent,
+    extra: Vec<(u32, Object)>,
+    properties: &[(&str, Object)],
+    xobjects: &[(&str, Object)],
+    content: &str,
+) -> String {
+    let mut resources = resources(xobjects);
+    resources.insert(
+        Name(b"Properties".to_vec()),
+        Object::Dictionary(dict(properties)),
+    );
+    let chars = extract_page(
+        &Objects(extra.into_iter().collect()),
+        &[Arc::from(content.as_bytes().to_vec())],
+        &resources,
+        &page(200.0, 100.0),
+        optional,
+    )
+    .unwrap()
+    .chars;
+    text_of(&chars)
+}
+
+const LAYERED: &str = "BT /F1 10 Tf 10 50 Td (A) Tj /OC /L BDC (B) Tj EMC (C) Tj ET";
+
+#[test]
+fn text_in_a_group_the_off_array_names_is_skipped_and_the_rest_keeps_its_place() {
+    let shown = run_optional(
+        &config(false, &[], &[7]),
+        vec![ocg(7)],
+        &[("L", reference(7))],
+        &[],
+        LAYERED,
+    );
+    assert_eq!(shown, "AC");
+    let chars = extract_page(
+        &Objects([ocg(7)].into_iter().collect()),
+        &[Arc::from(LAYERED.as_bytes().to_vec())],
+        &{
+            let mut resources = resources(&[]);
+            resources.insert(
+                Name(b"Properties".to_vec()),
+                Object::Dictionary(dict(&[("L", reference(7))])),
+            );
+            resources
+        },
+        &page(200.0, 100.0),
+        &config(false, &[], &[7]),
+    )
+    .unwrap()
+    .chars;
+    let gap = chars[1].x0 - chars[0].x1;
+    assert!(gap > 4.0, "{gap}");
+}
+
+#[test]
+fn a_group_not_in_the_off_array_is_shown() {
+    let shown = run_optional(
+        &config(false, &[7], &[]),
+        vec![ocg(7)],
+        &[("L", reference(7))],
+        &[],
+        LAYERED,
+    );
+    assert_eq!(shown, "ABC");
+}
+
+#[test]
+fn a_base_state_of_off_hides_every_group_the_on_array_leaves_out() {
+    let hidden = run_optional(
+        &config(true, &[], &[]),
+        vec![ocg(7)],
+        &[("L", reference(7))],
+        &[],
+        LAYERED,
+    );
+    assert_eq!(hidden, "AC");
+    let shown = run_optional(
+        &config(true, &[7], &[]),
+        vec![ocg(7)],
+        &[("L", reference(7))],
+        &[],
+        LAYERED,
+    );
+    assert_eq!(shown, "ABC");
+}
+
+#[test]
+fn a_group_in_both_arrays_is_shown() {
+    let shown = run_optional(
+        &config(false, &[7], &[7]),
+        vec![ocg(7)],
+        &[("L", reference(7))],
+        &[],
+        LAYERED,
+    );
+    assert_eq!(shown, "ABC");
+}
+
+#[test]
+fn marked_content_nests_and_hidden_state_lasts_to_the_matching_emc() {
+    let content = "BT /F1 10 Tf (A) Tj /OC /L BDC (B) Tj /Span BMC (C) Tj EMC /P << /K 1 >> BDC (D) Tj EMC (E) Tj /OC /M BDC (F) Tj EMC (G) Tj EMC (H) Tj ET";
+    let shown = run_optional(
+        &config(false, &[], &[7]),
+        vec![ocg(7), ocg(8)],
+        &[("L", reference(7)), ("M", reference(8))],
+        &[],
+        content,
+    );
+    assert_eq!(shown, "AH");
+}
+
+#[test]
+fn an_unbalanced_emc_is_tolerated() {
+    let content = "BT /F1 10 Tf EMC EMC (A) Tj /OC /L BDC (B) Tj EMC EMC (C) Tj ET";
+    let shown = run_optional(
+        &config(false, &[], &[7]),
+        vec![ocg(7)],
+        &[("L", reference(7))],
+        &[],
+        content,
+    );
+    assert_eq!(shown, "AC");
+}
+
+#[test]
+fn an_unclosed_hidden_block_does_not_hide_what_follows_its_form() {
+    let inner = form("BT /F1 10 Tf /OC /L BDC (X) Tj ET", &[]);
+    let content = "BT /F1 10 Tf (A) Tj ET /X Do BT /F1 10 Tf (B) Tj ET";
+    let shown = run_optional(
+        &config(false, &[], &[7]),
+        vec![ocg(7), (9, inner)],
+        &[("L", reference(7))],
+        &[("X", reference(9))],
+        content,
+    );
+    assert_eq!(shown, "AB");
+}
+
+#[test]
+fn an_inline_property_dictionary_that_cannot_be_decided_is_shown() {
+    let content = "BT /F1 10 Tf (A) Tj /OC << /Type /OCMD /OCGs [] >> BDC (B) Tj EMC ET";
+    let shown = run_optional(&config(false, &[], &[7]), vec![ocg(7)], &[], &[], content);
+    assert_eq!(shown, "AB");
+}
+
+#[test]
+fn a_form_with_a_hidden_group_is_not_drawn() {
+    let hidden_form = form("BT /F1 10 Tf (X) Tj ET", &[("OC", reference(7))]);
+    let shown_form = form("BT /F1 10 Tf (Y) Tj ET", &[("OC", reference(8))]);
+    let shown = run_optional(
+        &config(false, &[], &[7]),
+        vec![ocg(7), ocg(8), (9, hidden_form), (10, shown_form)],
+        &[],
+        &[("H", reference(9)), ("S", reference(10))],
+        "/H Do /S Do",
+    );
+    assert_eq!(shown, "Y");
+}
+
+#[test]
+fn a_form_drawn_inside_hidden_marked_content_is_not_drawn() {
+    let inner = form("BT /F1 10 Tf (X) Tj ET", &[]);
+    let content = "/OC /L BDC /X Do EMC BT /F1 10 Tf (A) Tj ET";
+    let shown = run_optional(
+        &config(false, &[], &[7]),
+        vec![ocg(7), (9, inner)],
+        &[("L", reference(7))],
+        &[("X", reference(9))],
+        content,
+    );
+    assert_eq!(shown, "A");
+}
+
+#[test]
+fn hidden_marked_content_draws_no_rulings() {
+    let optional = config(false, &[], &[7]);
+    let content = "/OC /L BDC 0 50 m 100 50 l S EMC 0 20 m 100 20 l S";
+    let mut resources = resources(&[]);
+    resources.insert(
+        Name(b"Properties".to_vec()),
+        Object::Dictionary(dict(&[("L", reference(7))])),
+    );
+    let page_content = extract_page(
+        &Objects([ocg(7)].into_iter().collect()),
+        &[Arc::from(content.as_bytes().to_vec())],
+        &resources,
+        &page(200.0, 100.0),
+        &optional,
+    )
+    .unwrap();
+    assert_eq!(page_content.rulings.len(), 1);
+}
+
+#[test]
+fn more_open_marks_than_the_limit_still_close_in_order() {
+    let content = format!(
+        "BT /F1 10 Tf {} (A) Tj {} /OC /L BDC (B) Tj EMC (C) Tj ET",
+        "/Span BMC ".repeat(MAX_MARKS + 10),
+        "EMC ".repeat(MAX_MARKS + 10)
+    );
+    let shown = run_optional(
+        &config(false, &[], &[7]),
+        vec![ocg(7)],
+        &[("L", reference(7))],
+        &[],
+        &content,
+    );
+    assert_eq!(shown, "AC");
 }

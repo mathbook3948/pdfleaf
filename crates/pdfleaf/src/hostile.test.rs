@@ -116,6 +116,36 @@ pub fn empty_grids(count: usize) -> Vec<u8> {
     })
 }
 
+const NESTED_GRIDS: usize = 8;
+
+pub fn crowd_under_nested_grids(glyphs: usize) -> Vec<u8> {
+    let mut content = String::new();
+    let (mut origin, mut width) = (10.0_f64, 5800.0_f64);
+    for _ in 0..NESTED_GRIDS {
+        let (mid, far) = (origin + width / 2.0, origin + width);
+        for at in [origin, mid, far] {
+            content.push_str(&format!("{origin} {at} {width} 0.5 re f\n"));
+            content.push_str(&format!("{at} {origin} 0.5 {width} re f\n"));
+        }
+        origin += 3.0;
+        width = width / 2.0 - 6.0;
+    }
+    content.push_str("BT /F1 2 Tf\n");
+    for index in 0..glyphs {
+        let rise = if index % 2 == 0 { 0.0 } else { 1.0 };
+        content.push_str(&format!(
+            "1 0 0 1 {} {} Tm (a) Tj\n",
+            origin + 0.25 + 0.01 * (index % 40) as f64,
+            origin + 0.25 + rise
+        ));
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 6000 6000] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".as_bytes().to_vec();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 pub fn deep_forms(depth: usize) -> Vec<u8> {
     let first_form = 6;
     with_objects(|objects| {
@@ -526,4 +556,151 @@ pub fn huge_dictionary(keys: usize) -> Vec<u8> {
     with_objects(|objects| {
         objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> {extra} >>").into_bytes();
     })
+}
+
+pub fn many_links(count: usize) -> Vec<u8> {
+    let links: String = (0..count)
+        .map(|index| {
+            format!(
+                "<< /Type /Annot /Subtype /Link /Rect [72 690 300 710] /A << /S /URI /URI (http://link.test/{index}) >> >> "
+            )
+        })
+        .collect();
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{links}] >>").into_bytes();
+        objects[3] = stream_object("", "BT /F1 12 Tf 72 695 Td (Hello damaged world) Tj ET");
+    })
+}
+
+pub fn alternating_emphasis(runs: usize) -> Vec<u8> {
+    let mut content = String::from("BT 1 0 0 1 0 700 Tm\n");
+    for index in 0..runs {
+        let font = if index % 2 == 0 { "F1" } else { "F2" };
+        content.push_str(&format!("/{font} 1 Tf (ab ) Tj\n"));
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".as_bytes().to_vec();
+        objects[3] = stream_object("", &content);
+        objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".to_vec());
+    })
+}
+
+pub fn many_marked_lines(lines: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..lines {
+        let y = 12 * (lines - row) + 20;
+        content.push_str(&format!("1 0 0 1 72 {y} Tm (line {row} of text) Tj\n"));
+    }
+    content.push_str("ET\n");
+    let links: String = (0..lines)
+        .map(|row| {
+            let y = 12 * (lines - row) + 20;
+            format!(
+                "<< /Type /Annot /Subtype /Link /Rect [72 {} 200 {}] /A << /S /URI /URI (http://link.test/{row}) >> >> ",
+                y - 2,
+                y + 9
+            )
+        })
+        .collect();
+    let media_height = 12 * lines + 60;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{links}] >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+const LAYER_PAGE: &str = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /Properties << /L 6 0 R >> >> >>";
+
+pub fn layered_pdf(
+    catalog_extra: &str,
+    page_properties: &str,
+    content: &str,
+    mut more: Vec<Vec<u8>>,
+) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[0] = format!("<< /Type /Catalog /Pages 2 0 R {catalog_extra} >>").into_bytes();
+        objects[2] = LAYER_PAGE.replace("/L 6 0 R", page_properties).into_bytes();
+        objects[3] = stream_object("", content);
+        objects.push(b"<< /Type /OCG /Name (Layer) >>".to_vec());
+        objects.append(&mut more);
+    })
+}
+
+const HIDE_L: &str = "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>";
+
+pub fn nested_hidden_marks(depth: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}(hidden) Tj {}ET",
+        "/OC /L BDC ".repeat(depth),
+        "EMC ".repeat(depth)
+    );
+    layered_pdf(HIDE_L, "/L 6 0 R", &content, vec![])
+}
+
+pub fn many_memberships(count: usize) -> Vec<u8> {
+    let properties: String = (0..count)
+        .map(|index| format!("/P{index} {} 0 R ", 7 + index))
+        .collect();
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        (0..count)
+            .map(|index| format!("/OC /P{index} BDC (hidden) Tj EMC "))
+            .collect::<String>()
+    );
+    let memberships = (0..count)
+        .map(|_| {
+            b"<< /Type /OCMD /VE [/And 6 0 R [/Not [/Or 6 0 R 6 0 R]] [/Or 6 0 R 6 0 R]] >>"
+                .to_vec()
+        })
+        .collect();
+    layered_pdf(
+        HIDE_L,
+        &format!("/L 6 0 R {properties}"),
+        &content,
+        memberships,
+    )
+}
+
+pub fn one_membership_drawn_many_times(draws: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        "/OC /M BDC (hidden) Tj EMC ".repeat(draws)
+    );
+    let members = "6 0 R ".repeat(1000);
+    layered_pdf(
+        HIDE_L,
+        "/M 7 0 R",
+        &content,
+        vec![format!("<< /Type /OCMD /OCGs [{members}] /P /AllOff >>").into_bytes()],
+    )
+}
+
+pub fn huge_off_array(count: usize) -> Vec<u8> {
+    let listed = "6 0 R ".repeat(count);
+    let catalog = format!(
+        "/OCProperties << /OCGs [6 0 R] /D << /BaseState /OFF /OFF [{listed}] /ON [{listed}] >> >>"
+    );
+    layered_pdf(
+        &catalog,
+        "/L 6 0 R",
+        "BT /F1 12 Tf 72 700 Td /OC /L BDC (kept) Tj EMC ET",
+        vec![],
+    )
+}
+
+pub fn cyclic_expressions(count: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        "/OC /M BDC (hidden) Tj EMC ".repeat(count)
+    );
+    layered_pdf(
+        HIDE_L,
+        "/M 7 0 R",
+        &content,
+        vec![
+            b"<< /Type /OCMD /VE [/And 6 0 R 8 0 R] >>".to_vec(),
+            b"[/Or 6 0 R 8 0 R 8 0 R]".to_vec(),
+        ],
+    )
 }
