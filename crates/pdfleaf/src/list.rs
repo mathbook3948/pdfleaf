@@ -16,13 +16,15 @@ const PARENS: [char; 2] = [')', '\u{FF09}'];
 const DOTS: [char; 2] = ['.', '\u{FF0E}'];
 const COMMA: char = '\u{3001}';
 const SPACES: [char; 2] = [' ', '\u{3000}'];
+const PLAIN_CHARS: [char; 3] = ['-', '*', '\u{2013}'];
 const SOFT_BULLETS: [char; 9] = [
     '\u{30FB}', '\u{25C6}', '\u{25C7}', '\u{203B}', '\u{25CE}', '\u{25CF}', '\u{25CB}', '\u{25A0}',
     '\u{25A1}',
 ];
-const BULLETS: [char; 17] = [
+const BULLETS: [char; 23] = [
     '\u{2022}', '\u{25E6}', '\u{25AA}', '\u{25AB}', '\u{25CF}', '\u{25CB}', '\u{25A0}', '\u{25A1}',
-    '\u{2023}', '\u{2043}', '\u{2219}', '\u{00B7}', '\u{F0B7}', '\u{F0A7}', '\u{2013}', '-', '*',
+    '\u{2023}', '\u{2043}', '\u{2219}', '\u{00B7}', '\u{F0B7}', '\u{F0A7}', '\u{F0D8}', '\u{F0FC}',
+    '\u{F06C}', '\u{F06E}', '\u{F071}', '\u{F0A8}', '\u{2013}', '-', '*',
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -170,6 +172,20 @@ pub(crate) fn is_bare_marker(text: &str) -> bool {
         }
         _ => !text.contains(SPACES) && ordinal(text).is_some(),
     }
+}
+
+/// Whether `text` is a list marker and nothing else, such as a bullet or `1.`, that a page
+/// would also print as a plain character in a cell or a line, so that the hyphen, the asterisk,
+/// and the en dash are left out.
+pub(crate) fn is_marker_alone(text: &str) -> bool {
+    let text = text.trim();
+    !text.starts_with(PLAIN_CHARS) && is_bare_marker(text)
+}
+
+/// Whether `text`, the text of one glyph, is a list marker by itself, with the hyphen, the
+/// asterisk, and the en dash included.
+pub(crate) fn is_marker_glyph(text: &str) -> bool {
+    is_bare_marker(text.trim())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

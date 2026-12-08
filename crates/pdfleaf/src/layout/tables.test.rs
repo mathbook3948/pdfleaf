@@ -2,6 +2,10 @@ use super::*;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
+fn detect(rulings: &[Ruling], chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
+    super::detect(rulings, chars, &Siblings::default())
+}
+
 fn glyph(text: &str, x: f64, y: f64) -> TextChar {
     TextChar {
         text: text.into(),
@@ -455,4 +459,20 @@ fn a_crowd_under_nested_grids_that_reject_it_costs_its_size_once_whatever_the_de
             "{shallow} at depth 4, {deep} at depth 18"
         );
     }
+}
+
+#[test]
+fn a_bullet_the_layout_put_in_front_of_a_cell_is_left_out_of_the_cell() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[100.0, 150.0, 200.0]);
+    let mut chars = two_by_three_chars();
+    let mut bullet = glyph("\u{25AA}", 108.0, 160.0);
+    bullet.font = Arc::new(FontStyle::bullet());
+    let at = chars
+        .iter()
+        .position(|char| &*char.text == "B")
+        .unwrap_or(0);
+    chars.insert(at, bullet);
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(rest.is_empty());
+    assert_eq!(texts(&tables[0])[0], vec!["Alpha", "Beta", "Gamma"]);
 }

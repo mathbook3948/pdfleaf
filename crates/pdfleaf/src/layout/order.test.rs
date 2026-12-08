@@ -22,6 +22,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
             size: 10.0,
             font: Arc::new(FontStyle::default()),
             first_word: 0.0,
+            bullet: 0,
             words: Vec::new(),
         }],
         rect,

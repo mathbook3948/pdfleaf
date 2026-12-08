@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use crate::text::ink::Ink;
+
+pub(crate) mod ink;
 pub(crate) mod interpreter;
 pub(crate) mod links;
 pub(crate) mod optional;
@@ -12,6 +15,25 @@ pub(crate) struct FontStyle {
     pub(crate) bold: bool,
     pub(crate) italic: bool,
     pub(crate) monospace: bool,
+}
+
+const BULLET_FONT: &str = "\u{0}bullet";
+
+impl FontStyle {
+    /// The font of the glyphs the layout puts in place of a bullet the page draws as a shape.
+    pub(crate) fn bullet() -> FontStyle {
+        FontStyle {
+            name: BULLET_FONT.to_string(),
+            ..FontStyle::default()
+        }
+    }
+}
+
+impl TextChar {
+    /// Whether the layout put this glyph in place of a bullet the page draws as a shape.
+    pub(crate) fn is_bullet(&self) -> bool {
+        self.font.name == BULLET_FONT
+    }
 }
 
 /// Which way a glyph's baseline runs on the upright page, to the nearest quarter turn.
@@ -106,9 +128,41 @@ pub(crate) struct Ruling {
     pub(crate) to: f64,
 }
 
-/// What a page's content streams show: its glyphs and its rulings.
+/// A small shape of one closed outline that the page paints, such as the dot in front of a list
+/// item, with the box it fits in on the upright page, y growing up.
+///
+/// A `round` dot has a curve in its outline, and a `filled` one is painted solid. `ink` is the
+/// color it is painted in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Dot {
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) x1: f64,
+    pub(crate) y1: f64,
+    pub(crate) round: bool,
+    pub(crate) filled: bool,
+    pub(crate) stroked: bool,
+    pub(crate) ink: Ink,
+}
+
+const MIN_SQUARENESS: f64 = 0.6;
+
+impl Dot {
+    /// Whether the box of the dot is roughly square, as a bullet or a check box is and a dash or
+    /// a bar of a pattern is not.
+    pub(crate) fn is_squarish(&self) -> bool {
+        let (width, height) = (self.x1 - self.x0, self.y1 - self.y0);
+        width.min(height) >= MIN_SQUARENESS * width.max(height)
+    }
+}
+
+/// What a page's content streams show: its glyphs, its rulings, and its small shapes.
+///
+/// `inks` holds the color of each glyph of `chars`, in the same order.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PageContent {
     pub(crate) chars: Vec<TextChar>,
+    pub(crate) inks: Vec<Ink>,
     pub(crate) rulings: Vec<Ruling>,
+    pub(crate) dots: Vec<Dot>,
 }

@@ -678,6 +678,8 @@ fn build_table(grid: &Grid, lines: &mut [Option<Line>]) -> Table {
             let taken: Vec<Line> = members
                 .iter()
                 .filter_map(|index| lines[*index].take())
+                .map(Line::without_bullet)
+                .filter(|line| !line.text.is_empty())
                 .collect();
             if taken.is_empty() {
                 continue;
