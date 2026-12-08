@@ -10,6 +10,7 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::filter;
+use crate::font::cache::FontCache;
 use crate::syntax::lexer::Lexer;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
@@ -90,6 +91,7 @@ pub(crate) struct Store {
     cache: Mutex<HashMap<u32, Arc<Object>>>,
     streams: Mutex<HashMap<u32, Arc<ObjectStream>>>,
     decoded: Mutex<DecodedStreams>,
+    fonts: FontCache,
     rebuilt: OnceLock<Option<Xref>>,
     security: Option<(Security, u32)>,
 }
@@ -126,6 +128,7 @@ impl Store {
             cache: Mutex::new(HashMap::new()),
             streams: Mutex::new(HashMap::new()),
             decoded: Mutex::new(DecodedStreams::default()),
+            fonts: FontCache::default(),
             rebuilt: OnceLock::new(),
             security: None,
         }
@@ -496,6 +499,10 @@ impl Store {
         }
         filter::decode(&stream.raw, &dict, limit.min(MAX_DECODED_STREAM))
     }
+
+    fn font_cache(&self) -> Option<&FontCache> {
+        Some(&self.fonts)
+    }
 }
 
 /// Reads the objects of one page, spending that page's decoding budget.
@@ -565,6 +572,10 @@ impl PageReader<'_> {
 impl Resolve for PageReader<'_> {
     fn resolve(&self, object: &Object) -> Result<Object> {
         self.store.resolve(object)
+    }
+
+    fn font_cache(&self) -> Option<&FontCache> {
+        self.store.font_cache()
     }
 
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
