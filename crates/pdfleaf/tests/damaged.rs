@@ -543,3 +543,12 @@ fn many_fonts_and_many_keys_are_survived() {
     survives(hostile::many_fonts_on_one_line(5000));
     recovers(hostile::huge_dictionary(100_000));
 }
+
+#[test]
+fn hostile_optional_content_is_survived() {
+    survives(hostile::nested_hidden_marks(100_000));
+    survives(hostile::many_memberships(5000));
+    survives(hostile::one_membership_drawn_many_times(20_000));
+    survives(hostile::huge_off_array(100_000));
+    survives(hostile::cyclic_expressions(20_000));
+}
