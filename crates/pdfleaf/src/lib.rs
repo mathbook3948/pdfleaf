@@ -1,7 +1,7 @@
 //! Turn the pages of a PDF into Markdown, in reading order.
 //!
-//! pdfleaf reads only what a page needs, so a host that wants three pages of a long file pays
-//! for three pages. It is written from the PDF specification, with no PDF library underneath.
+//! pdfleaf parses only the objects the pages it reads need. The first partial read surveys every
+//! page once to rank headings across the document, and later reads cost only their range. It is written from the PDF specification, with no PDF library underneath.
 //!
 //! ```no_run
 //! let document = pdfleaf::Document::open("report.pdf")?;
@@ -10,7 +10,7 @@
 //! # Ok::<(), pdfleaf::Error>(())
 //! ```
 //!
-//! A range of pages, counted from 0, reads without the rest of the file, and an [`Error`] says
+//! A range of pages, counted from 0, reads on its own, and an [`Error`] says
 //! what went wrong through its [`ErrorKind`]:
 //!
 //! ```no_run
@@ -29,8 +29,8 @@
 //! the order a person reads them. [`Document::markdown`] joins a range of pages, each after a
 //! `<!-- page N -->` marker, and leaves out page numbers and running headers and footers.
 //!
-//! A damaged file yields what can be read, or an [`Error`]. Reading never panics, and every
-//! allocation a file's own numbers decide is bounded.
+//! A damaged file yields what can be read, or an [`Error`]. Reading is built not to panic, with
+//! tests on hostile and damaged files, and every allocation a file's own numbers decide is bounded.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
