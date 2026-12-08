@@ -113,3 +113,25 @@ fn type1_encoding_names_from_the_dingbat_list_give_symbols() {
     let program = Program::parse(text.as_bytes().to_vec()).expect("a font");
     assert_eq!(program.text_for_code(65).as_deref(), Some("\u{2701}"));
 }
+
+#[test]
+fn only_a_cff_with_the_matching_ros_follows_a_collection() {
+    use crate::font::test_fonts::cid_keyed_cff;
+    let japan = Program::parse(cid_keyed_cff("Adobe", "Japan1", &[1])).expect("a font");
+    assert!(japan.follows_collection("Japan1"));
+    assert!(!japan.follows_collection("GB1"));
+    let identity = Program::parse(cid_keyed_cff("Adobe", "Identity", &[1])).expect("a font");
+    assert!(!identity.follows_collection("Japan1"));
+    let named = cff(&CffSpec {
+        glyph_names: &["A"],
+        encoding: &[65],
+    });
+    assert!(
+        !Program::parse(named)
+            .expect("a font")
+            .follows_collection("Japan1")
+    );
+    assert!(truetype(cmap(&[]), None).follows_collection("Japan1"));
+    let type1 = Program::parse(b"%!PS-AdobeFont-1.0\n".to_vec()).expect("a font");
+    assert!(!type1.follows_collection("Japan1"));
+}

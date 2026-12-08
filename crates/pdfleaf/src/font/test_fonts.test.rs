@@ -221,3 +221,38 @@ pub(super) fn cff(spec: &CffSpec) -> Vec<u8> {
     .concat();
     [prefix, charset, encoding, char_strings].concat()
 }
+
+pub(super) fn cid_keyed_cff(registry: &str, ordering: &str, cids: &[u16]) -> Vec<u8> {
+    let strings = [registry.as_bytes().to_vec(), ordering.as_bytes().to_vec()];
+    let mut charset = vec![0u8];
+    for cid in cids {
+        charset.extend(be16(*cid));
+    }
+    let char_strings = cff_index(&vec![vec![14u8]; cids.len() + 1]);
+    let top_of = |charset_at: u32, char_strings_at: u32| {
+        let mut top = Vec::new();
+        top.extend(cff_int(391));
+        top.extend(cff_int(392));
+        top.extend(cff_int(0));
+        top.extend([12, 30]);
+        top.extend(cff_int(charset_at));
+        top.push(15);
+        top.extend(cff_int(char_strings_at));
+        top.push(17);
+        top
+    };
+    let prefix_of = |top: Vec<u8>| {
+        [
+            vec![1, 0, 4, 2],
+            cff_index(&[b"Test".to_vec()]),
+            cff_index(&[top]),
+            cff_index(&strings),
+            cff_index(&[]),
+        ]
+        .concat()
+    };
+    let charset_at = prefix_of(top_of(0, 0)).len();
+    let char_strings_at = charset_at + charset.len();
+    let prefix = prefix_of(top_of(charset_at as u32, char_strings_at as u32));
+    [prefix, charset, char_strings].concat()
+}

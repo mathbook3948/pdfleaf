@@ -1,6 +1,7 @@
 use super::*;
 use crate::font::test_fonts::CffSpec;
 use crate::font::test_fonts::cff;
+use crate::font::test_fonts::cid_keyed_cff;
 
 fn font() -> Cff {
     let data = cff(&CffSpec {
@@ -71,4 +72,19 @@ fn damaged_data_is_refused() {
     });
     data.truncate(30);
     assert!(Cff::parse(&data).is_none());
+}
+
+#[test]
+fn a_cid_keyed_font_names_its_character_collection() {
+    let data = cid_keyed_cff("Adobe", "Japan1", &[34, 843]);
+    let font = Cff::parse(&data).expect("a font");
+    assert!(font.is_keyed_by("Adobe", "Japan1"));
+    assert!(!font.is_keyed_by("Adobe", "GB1"));
+    assert!(!font.is_keyed_by("Other", "Japan1"));
+    assert_eq!(font.glyph_for_cid(843), Some(2));
+}
+
+#[test]
+fn a_name_keyed_font_belongs_to_no_collection() {
+    assert!(!font().is_keyed_by("Adobe", "Japan1"));
 }

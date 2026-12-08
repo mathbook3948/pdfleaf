@@ -13,6 +13,9 @@ use crate::layout::Run;
 use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::join_inline;
+use crate::list::Kind;
+use crate::list::Marker;
+use crate::list::Nesting;
 use crate::punctuation::is_punctuation;
 use crate::work;
 
@@ -22,16 +25,20 @@ const MAX_HEADING_LEVEL: usize = 6;
 const MAX_HEADING_LINES: usize = 3;
 const MAX_HEADING_CHARS: usize = 200;
 const MAX_BOLD_HEADING_CHARS: usize = 80;
-const BULLETS: [char; 9] = [
-    '\u{2022}', '\u{25CF}', '\u{25AA}', '\u{25E6}', '\u{2023}', '\u{2219}', '\u{00B7}', '-', '*',
-];
-
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Markup {
     Heading(usize, Inline),
     Paragraph(Inline),
-    Bullet(String, Inline),
+    Item(Item),
     Table(Vec<Vec<Inline>>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Item {
+    kind: Kind,
+    x: f64,
+    size: f64,
+    text: Inline,
 }
 
 /// Renders blocks, already in reading order, as Markdown.
@@ -42,19 +49,27 @@ enum Markup {
 pub(crate) fn render_from(blocks: &[Block], first_label: usize) -> (String, usize) {
     let mut links = Links::new(first_label);
     let levels = heading_levels(blocks);
+    let mut markers = list_markers(blocks, &levels).into_iter();
     let mut items = Vec::new();
     for block in blocks {
-        items.extend(block_markup(block, &levels));
+        items.extend(block_markup(
+            block,
+            &levels,
+            &markers.next().unwrap_or_default(),
+        ));
     }
     let mut out = String::new();
-    let mut previous: Option<&Markup> = None;
-    for item in &items {
-        if previous.is_some() {
-            let tight = matches!(
-                (previous, item),
-                (Some(Markup::Bullet(before, _)), Markup::Bullet(marker, _))
-                    if is_numbered(before) == is_numbered(marker)
-            );
+    let mut nesting = Nesting::default();
+    for (index, item) in items.iter().enumerate() {
+        let placed = match item {
+            Markup::Item(item) => Some(nesting.place(item.kind, item.x, item.size)),
+            _ => {
+                nesting.end();
+                None
+            }
+        };
+        if index > 0 {
+            let tight = placed.as_ref().is_some_and(|placed| placed.tight);
             out.push_str(if tight { "\n" } else { "\n\n" });
         }
         match item {
@@ -69,16 +84,17 @@ pub(crate) fn render_from(blocks: &[Block], first_label: usize) -> (String, usiz
                 let rendered = render_inline(text, true, &mut links);
                 out.push_str(&escape_line_start(&rendered, 3));
             }
-            Markup::Bullet(marker, text) => {
-                out.push_str(marker);
-                out.push(' ');
-                let rendered = render_inline(text, true, &mut links);
-                let dashes = if is_numbered(marker) { 3 } else { 2 };
+            Markup::Item(item) => {
+                if let Some(placed) = placed {
+                    out.push_str(&" ".repeat(placed.indent));
+                    out.push_str(&placed.label);
+                }
+                let rendered = render_inline(&item.text, true, &mut links);
+                let dashes = if item.kind == Kind::Bullet { 2 } else { 3 };
                 out.push_str(&escape_line_start(&rendered, dashes));
             }
             Markup::Table(rows) => out.push_str(&render_table(rows, &mut links)),
         }
-        previous = Some(item);
     }
     if !out.is_empty() {
         out.push('\n');
@@ -139,9 +155,9 @@ fn escape_cell(cell: &Inline, links: &mut Links) -> String {
     render_inline(cell, false, links).replace('|', "\\|")
 }
 
-fn block_markup(block: &Block, levels: &HeadingLevels) -> Vec<Markup> {
+fn block_markup(block: &Block, levels: &HeadingLevels, markers: &[Option<Marker>]) -> Vec<Markup> {
     match block {
-        Block::Text(block) => text_markup(block, levels),
+        Block::Text(block) => text_markup(block, levels, markers),
         Block::Table(table) => table_markup(table),
     }
 }
@@ -150,39 +166,100 @@ fn table_markup(table: &Table) -> Vec<Markup> {
     vec![Markup::Table(table.rows())]
 }
 
-fn text_markup(block: &TextBlock, levels: &HeadingLevels) -> Vec<Markup> {
+fn list_markers(blocks: &[Block], levels: &HeadingLevels) -> Vec<Vec<Option<Marker>>> {
+    let mut markers: Vec<Vec<Option<Marker>>> = blocks
+        .iter()
+        .map(|block| vec![None; block.as_text().map_or(0, |text| text.lines.len())])
+        .collect();
+    let mut places = Vec::new();
+    let mut candidates = Vec::new();
+    for (at, block) in blocks.iter().enumerate() {
+        let Some(text) = block
+            .as_text()
+            .filter(|text| levels.level_of(text).is_none())
+        else {
+            continue;
+        };
+        work::add(text.lines.len());
+        let edge = |line: &Line| text.rect.x1.max(line.rect.x1);
+        let mut open: Option<(Marker, f64)> = None;
+        for (line_at, line) in text.lines.iter().enumerate() {
+            if let Some(marker) = Marker::parse(&line.text) {
+                let sibling = open.is_some_and(|(open, x)| {
+                    crate::list::follows(&open, x, &marker, line.rect.x0, line.size)
+                });
+                let mid_sentence = marker.kind() != Kind::Bullet
+                    && !sibling
+                    && line_at > 0
+                    && crate::list::continues_sentence(&text.lines[line_at - 1], line, edge(line));
+                if mid_sentence {
+                    continue;
+                }
+                open = Some((marker, line.rect.x0));
+                places.push((at, line_at));
+                candidates.push((at, marker));
+            }
+        }
+    }
+    let keep = crate::list::confirmed(&candidates);
+    for (((at, line_at), (_, marker)), keep) in places.into_iter().zip(candidates).zip(keep) {
+        if keep {
+            markers[at][line_at] = Some(marker);
+        }
+    }
+    markers
+}
+
+fn text_markup(
+    block: &TextBlock,
+    levels: &HeadingLevels,
+    markers: &[Option<Marker>],
+) -> Vec<Markup> {
     if let Some(level) = levels.level_of(block) {
         return vec![Markup::Heading(level, join_inline(&block.lines))];
     }
     let mut items = Vec::new();
     let mut pending: Vec<&Line> = Vec::new();
-    let mut marker: Option<String> = None;
-    for line in &block.lines {
-        if let Some((found, _)) = list_marker(&line.text) {
-            flush(&mut items, &mut pending, marker.take());
-            marker = Some(found);
+    work::add(block.lines.len());
+    let mut open: Option<(Marker, &Line, bool)> = None;
+    let mut above: Option<&Line> = None;
+    for (line, marker) in block.lines.iter().zip(markers) {
+        if let Some(marker) = marker {
+            let alone = open.is_some()
+                && pending.len() == 1
+                && above.is_some_and(|above| {
+                    above.is_full_before(line, block.rect.x1.max(line.rect.x1))
+                });
+            flush(&mut items, &mut pending, open.take());
+            open = Some((*marker, line, alone));
+        } else if let Some((_, first, alone)) = open
+            && !above.is_some_and(|above| {
+                let edge = block.rect.x1.max(line.rect.x1);
+                crate::list::joins_item(first, above, line, edge, alone)
+            })
+        {
+            flush(&mut items, &mut pending, open.take());
         }
         pending.push(line);
+        above = Some(line);
     }
-    flush(&mut items, &mut pending, marker);
+    flush(&mut items, &mut pending, open);
     items
 }
 
-fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, marker: Option<String>) {
+fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker, &Line, bool)>) {
     if pending.is_empty() {
         return;
     }
     let text = join_inline(pending.iter().copied());
     pending.clear();
-    match marker {
-        Some(marker) => {
-            let start = list_marker(&text.text)
-                .map_or(text.text.len(), |(_, rest)| text.text.len() - rest.len());
-            items.push(Markup::Bullet(
-                marker,
-                without_uniform_emphasis(&text.slice_from(start)),
-            ));
-        }
+    match open {
+        Some((marker, first, _)) => items.push(Markup::Item(Item {
+            kind: marker.kind(),
+            x: first.rect.x0,
+            size: first.size,
+            text: without_uniform_emphasis(&text.slice_from(marker.len())),
+        })),
         None => items.push(Markup::Paragraph(without_uniform_emphasis(&text))),
     }
 }
@@ -272,23 +349,6 @@ fn heading_shape_against(block: &TextBlock, body: f64) -> Option<HeadingShape> {
     let single = block.lines.len() == 1;
     (bold && single && text_len <= MAX_BOLD_HEADING_CHARS && size >= body)
         .then_some(HeadingShape::Bold)
-}
-
-fn list_marker(text: &str) -> Option<(String, String)> {
-    let mut chars = text.chars();
-    let first = chars.next()?;
-    if BULLETS.contains(&first) {
-        let rest = chars.as_str();
-        if rest.starts_with(' ') {
-            return Some(("-".to_string(), rest.trim_start().to_string()));
-        }
-        return None;
-    }
-    let (head, rest) = text.split_once(' ')?;
-    let number = head.strip_suffix('.').or_else(|| head.strip_suffix(')'))?;
-    let is_number =
-        !number.is_empty() && number.len() <= 3 && number.chars().all(|char| char.is_ascii_digit());
-    is_number.then(|| (format!("{number}."), rest.trim_start().to_string()))
 }
 
 fn without_uniform_emphasis(inline: &Inline) -> Inline {
@@ -654,10 +714,6 @@ fn starts_entity(after_ampersand: &str) -> bool {
     let name = after_ampersand.strip_prefix('#').unwrap_or(after_ampersand);
     name.find(|char: char| !char.is_ascii_alphanumeric())
         .is_some_and(|end| end > 0 && name[end..].starts_with(';'))
-}
-
-fn is_numbered(marker: &str) -> bool {
-    marker != "-"
 }
 
 fn escape_line_start(text: &str, thematic_dashes: usize) -> String {
