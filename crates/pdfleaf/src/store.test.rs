@@ -245,7 +245,7 @@ fn a_free_or_missing_object_is_null() {
 }
 
 #[test]
-fn an_encrypted_trailer_is_refused() {
+fn an_encrypt_dictionary_with_no_known_handler_is_refused() {
     let mut builder = Builder::new();
     builder.object(1, CATALOG);
     builder.object(2, "<< /Filter /Standard >>");
@@ -357,5 +357,24 @@ fn a_page_read_in_between_neither_refills_nor_spends_another_pages_budget() {
     assert_eq!(
         store.reader_with_budget(12).decode(&stream).unwrap().len(),
         8
+    );
+}
+
+#[test]
+fn a_stream_names_its_own_crypt_filter_from_its_decode_parameters() {
+    let parse = |text: &str| match parse_object(&mut Lexer::new(text.as_bytes(), 0)).unwrap() {
+        Object::Dictionary(dict) => dict,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(own_crypt_filter(&parse("<< /Filter /FlateDecode >>")), None);
+    assert_eq!(
+        own_crypt_filter(&parse("<< /Filter /Crypt >>")),
+        Some(b"Identity".to_vec())
+    );
+    assert_eq!(
+        own_crypt_filter(&parse(
+            "<< /Filter [/Crypt /FlateDecode] /DecodeParms [<< /Name /Mine >> null] >>"
+        )),
+        Some(b"Mine".to_vec())
     );
 }
