@@ -1,0 +1,19 @@
+[package]
+name = "bench"
+description = "Speed and memory benchmark runner for pdfleaf"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "pdfleaf-bench"
+path = "src/main.rs"
+
+[dependencies]
+pdfleaf = { path = "../pdfleaf" }
+
+[lints]
+workspace = true

@@ -1,0 +1,8 @@
+{
+  "name": "pdfleaf-bench",
+  "private": true,
+  "description": "Pinned JavaScript competitors for the pdfleaf benchmark",
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  }
+}
