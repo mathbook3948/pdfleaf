@@ -66,3 +66,20 @@ fn fetches_the_pinned_commit_and_moves_to_a_newer_one() {
     assert!(after_second);
     assert_eq!(head, second);
 }
+
+#[test]
+fn git_runs_free_of_the_repository_a_hook_points_it_at() {
+    let command = git_in(Path::new("/nowhere"));
+    let inherited: Vec<_> = std::env::vars_os()
+        .map(|(key, _)| key)
+        .filter(|key| key.to_string_lossy().starts_with("GIT_"))
+        .collect();
+    let removed: Vec<_> = command
+        .get_envs()
+        .filter(|(_, value)| value.is_none())
+        .map(|(key, _)| key.to_os_string())
+        .collect();
+    for key in inherited {
+        assert!(removed.contains(&key), "{key:?}");
+    }
+}

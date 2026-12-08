@@ -5,8 +5,19 @@ use std::process::Command;
 
 use crate::corpus::Source;
 
+fn git_in(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(key);
+        }
+    }
+    command.arg("-C").arg(dir);
+    command
+}
+
 fn git(dir: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
-    let output = Command::new("git").arg("-C").arg(dir).args(args).output()?;
+    let output = git_in(dir).args(args).output()?;
     if !output.status.success() {
         return Err(format!(
             "git {} failed in {}: {}",
