@@ -487,6 +487,23 @@ fn files_locked_only_by_an_owner_password_read_like_the_plain_file() {
 }
 
 #[test]
+fn files_with_a_user_password_and_an_empty_owner_password_read_like_the_plain_file() {
+    let plain = pdfleaf::Document::open(fixture("bold-heading-and-body.pdf"))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    for name in [
+        "encrypted-empty-owner-password-rc4-40.pdf",
+        "encrypted-empty-owner-password-rc4-128.pdf",
+        "encrypted-empty-owner-password-aes-128.pdf",
+        "encrypted-empty-owner-password-aes-256.pdf",
+    ] {
+        let document = pdfleaf::Document::open(fixture(name)).unwrap();
+        assert_eq!(document.markdown(..).unwrap(), plain, "{name}");
+    }
+}
+
+#[test]
 fn an_encrypted_file_with_object_streams_reads_like_the_plain_file() {
     let plain = pdfleaf::Document::open(fixture("two-columns.pdf"))
         .unwrap()

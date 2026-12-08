@@ -84,6 +84,13 @@ impl Xref {
         self.entries.get(&number).copied()
     }
 
+    /// The object numbers the index lists, from the lowest.
+    pub(crate) fn numbers(&self) -> Vec<u32> {
+        let mut numbers: Vec<u32> = self.entries.keys().copied().collect();
+        numbers.sort_unstable();
+        numbers
+    }
+
     /// The trailer, merged over every section with newer keys winning.
     pub(crate) fn trailer(&self) -> &Dictionary {
         &self.trailer
@@ -406,6 +413,7 @@ struct Scan {
     trailer_bodies: Vec<usize>,
     trailers: Vec<Dictionary>,
     catalogs: HashMap<u32, usize>,
+    holds_page: bool,
     object_streams: Vec<(u32, usize)>,
 }
 
@@ -481,6 +489,7 @@ impl Scan {
                 Some(name) if name.is("Catalog") => {
                     self.catalogs.insert(number, start);
                 }
+                Some(name) if name.is("Page") => self.holds_page = true,
                 Some(name) if name.is("XRef") => self.trailers.push(dict),
                 Some(name) if name.is("ObjStm") => self.object_streams.push((number, offset)),
                 _ => {}
@@ -589,25 +598,34 @@ impl Scan {
             .rev()
             .filter_map(|dict| dict.get("Root").and_then(Object::as_reference))
             .find(|root| self.catalogs.contains_key(&root.number));
-        let root = match named {
-            Some(root) => root,
-            None => {
-                let (number, _) = self
-                    .catalogs
-                    .iter()
-                    .max_by_key(|(number, position)| (**position, **number))
-                    .ok_or_else(|| Error::damaged("no catalog found"))?;
+        let direct_root = self
+            .trailers
+            .iter()
+            .rev()
+            .any(|dict| matches!(dict.get("Root"), Some(Object::Dictionary(_))));
+        let catalog = self
+            .catalogs
+            .iter()
+            .max_by_key(|(number, position)| (**position, **number));
+        let root = match (named, catalog) {
+            (Some(root), _) => Some(root),
+            (None, _) if direct_root => None,
+            (None, Some((number, _))) => {
                 let generation = match self.located.get(number) {
                     Some((Entry::InFile { generation, .. }, _)) => *generation,
                     _ => 0,
                 };
-                ObjRef {
+                Some(ObjRef {
                     number: *number,
                     generation,
-                }
+                })
             }
+            (None, None) if self.holds_page => None,
+            (None, None) => return Err(Error::damaged("no catalog found")),
         };
-        trailer.insert(Name(b"Root".to_vec()), Object::Reference(root));
+        if let Some(root) = root {
+            trailer.insert(Name(b"Root".to_vec()), Object::Reference(root));
+        }
         let entries = self
             .located
             .into_iter()

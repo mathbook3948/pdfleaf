@@ -11,6 +11,12 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
 
+### Fixed
+
+- Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.
+- A content stream that cannot be decoded, such as one with an image-only filter, is skipped and the other streams of the page still run.
+- A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.
+
 ### Changed
 
 - The public API is now `Document` with `open`, `from_bytes`, `page_count`, and `markdown`, plus `Error`, `ErrorKind`, and `Result`. `Page`, `TextLine`, and `Document::page` are no longer public.

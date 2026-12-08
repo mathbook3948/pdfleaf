@@ -373,3 +373,115 @@ fn version_four_with_a_revision_two_key_is_refused() {
     let error = Security::open(&encrypt, &hex("c70f774d05f6a14a576bff3b00c72a73")).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Encrypted);
 }
+
+fn legacy_with_user_password(
+    version: i64,
+    revision: i64,
+    length: i64,
+    owner: &str,
+    user: &str,
+    extra: Vec<(&'static str, Object)>,
+) -> Dictionary {
+    let mut entries = vec![
+        ("Filter", name("Standard")),
+        ("V", Object::Integer(version)),
+        ("R", Object::Integer(revision)),
+        ("Length", Object::Integer(length)),
+        ("P", Object::Integer(-4)),
+        ("O", bytes(owner)),
+        ("U", bytes(user)),
+    ];
+    entries.extend(extra);
+    dictionary(entries)
+}
+
+#[test]
+fn opens_rc4_40_with_the_empty_owner_password() {
+    let encrypt = legacy_with_user_password(
+        1,
+        2,
+        40,
+        "7d99ec7aa1e4dec828154a960d56e21aab072ca931b3bd15a0094621a6226be3",
+        "ab29dddddff94c2a4979155c03f4b8da5893b2e6ee35958a89d0b1d6a956bd08",
+        vec![],
+    );
+    let security = Security::open(&encrypt, &hex("a1b2c3d4e5f60718293a4b5c6d7e8f90")).unwrap();
+    assert_eq!(security.key, hex("1131223892"));
+}
+
+#[test]
+fn opens_rc4_128_with_the_empty_owner_password() {
+    let encrypt = legacy_with_user_password(
+        2,
+        3,
+        128,
+        "6b8930fffbbfff633765563bb31c2904752734814e72b56597f774cf9003971f",
+        "55a8dd72a53aad1c85322ac40683dc9900000000000000000000000000000000",
+        vec![],
+    );
+    let security = Security::open(&encrypt, &hex("a1b2c3d4e5f60718293a4b5c6d7e8f90")).unwrap();
+    assert_eq!(security.key, hex("a9a92ffc70faaf7110fa1cd86858001a"));
+}
+
+#[test]
+fn opens_aes_128_with_the_empty_owner_password() {
+    let encrypt = legacy_with_user_password(
+        4,
+        4,
+        128,
+        "6b8930fffbbfff633765563bb31c2904752734814e72b56597f774cf9003971f",
+        "55a8dd72a53aad1c85322ac40683dc9900000000000000000000000000000000",
+        crypt_filters("AESV2", 16),
+    );
+    let security = Security::open(&encrypt, &hex("a1b2c3d4e5f60718293a4b5c6d7e8f90")).unwrap();
+    assert_eq!(security.key, hex("a9a92ffc70faaf7110fa1cd86858001a"));
+}
+
+#[test]
+fn opens_aes_256_revision_6_with_the_empty_owner_password() {
+    let encrypt = aes_256(
+        6,
+        "a9c1ad64345ef740a140107ae5028147a8f7a6e35e19875c21a863e2fe98d338108bdaa2f6755e8f203f8a3c7ecedde7",
+        "ec7e28c9e2cdb0c41eabcde2ad867be60e7ecaf07d4e98c6ad2a67c019277d14",
+        "d5f0e38b16373f677fd9510ba3003e5e71e1370f2535fe92b5e67d9e5a8c6beda7cf773b5708f325a4bd8ef65b3bb9b7",
+        "061a0042fa149a1c8833430bccf41d9bc6318154660ecaf10ba6135a32e481ea",
+    );
+    let security = Security::open(&encrypt, b"").unwrap();
+    assert_eq!(
+        security.key,
+        hex("91a42a26d3efc26c924a808bb8e2e1679bee57592c373c4112d81698b8c92a05")
+    );
+}
+
+#[test]
+fn opens_aes_256_revision_5_with_the_empty_owner_password() {
+    let encrypt = aes_256(
+        5,
+        "b43d38e38e260db7b6fd5efe10444ee25cb95d14abd898feed5f8c955e4d5da6ef554d7467287c157c9350333ddcfb30",
+        "22e10d3f028b424dd09c0651c098928d61e2f0b2601dd3fc9a3796439abce5a4",
+        "d20314ba442a70ddfde8510419e36fa2508f7e458cfd77df37de29f29491688181b31d963f2becf20a8325534ddfd170",
+        "ac4291c647981edc1f80c429e3193c8f830f3c81747fdb5019eedc5e272c5752",
+    );
+    let security = Security::open(&encrypt, b"").unwrap();
+    assert_eq!(
+        security.key,
+        hex("20dc3fc4d2d14d6bfb93d2c022e63646074f47461fbb2432a9830cd02295e5cf")
+    );
+}
+
+#[test]
+fn a_file_with_neither_password_empty_stays_refused() {
+    let encrypt = legacy_with_user_password(
+        2,
+        3,
+        128,
+        "6b8930fffbbfff633765563bb31c2904752734814e72b56597f774cf9003971f",
+        "55a8dd72a53aad1c85322ac40683dc9900000000000000000000000000000000",
+        vec![],
+    );
+    let error = encrypted(Security::open(
+        &encrypt,
+        &hex("00000000000000000000000000000000"),
+    ));
+    assert!(error.to_string().contains("password"), "{error}");
+}

@@ -1,0 +1,68 @@
+use super::*;
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("xtask-corpus-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn commit_file(origin: &Path, name: &str, body: &str) -> String {
+    fs::create_dir_all(origin.join("pdfs")).unwrap();
+    fs::write(origin.join("pdfs").join(name), body).unwrap();
+    git(origin, &["add", "."]).unwrap();
+    git(
+        origin,
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "--quiet",
+            "-m",
+            "add",
+        ],
+    )
+    .unwrap();
+    git(origin, &["rev-parse", "HEAD"]).unwrap()
+}
+
+#[test]
+fn fetches_the_pinned_commit_and_moves_to_a_newer_one() {
+    let root = scratch("fetch");
+    let origin = root.join("origin");
+    fs::create_dir_all(&origin).unwrap();
+    git(&origin, &["init", "--quiet"]).unwrap();
+    git(
+        &origin,
+        &["config", "uploadpack.allowAnySHA1InWant", "true"],
+    )
+    .unwrap();
+    let first = commit_file(&origin, "a.pdf", "one");
+    let second = commit_file(&origin, "b.pdf", "two");
+    let source = |commit: &str| Source {
+        name: "origin".into(),
+        url: origin.display().to_string(),
+        commit: commit.into(),
+        path: "pdfs".into(),
+        license: "MIT".into(),
+        provenance: "test".into(),
+    };
+    let checkout = root.join("checkout");
+
+    fetch(&source(&first), &checkout).unwrap();
+    let after_first = (
+        checkout.join("pdfs/a.pdf").exists(),
+        checkout.join("pdfs/b.pdf").exists(),
+    );
+    fetch(&source(&first), &checkout).unwrap();
+    fetch(&source(&second), &checkout).unwrap();
+    let after_second = checkout.join("pdfs/b.pdf").exists();
+    let head = git(&checkout, &["rev-parse", "HEAD"]).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(after_first, (true, false));
+    assert!(after_second);
+    assert_eq!(head, second);
+}
