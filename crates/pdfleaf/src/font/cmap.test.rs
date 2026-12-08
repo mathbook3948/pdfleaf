@@ -21,7 +21,7 @@ fn identity_reads_two_byte_codes() {
 fn predefined_knows_the_identity_and_ucs2_maps() {
     assert_eq!(CMap::predefined(b"Identity-H"), Some(CMap::identity(false)));
     assert_eq!(CMap::predefined(b"Identity-V"), Some(CMap::identity(true)));
-    assert_eq!(CMap::predefined(b"GBK-EUC-H"), None);
+    assert_eq!(CMap::predefined(b"NoSuchMap-H"), None);
     assert_eq!(CMap::predefined(b"UniJIS-UCS2-X"), None);
     let horizontal = CMap::predefined(b"UniJIS-UCS2-H").expect("UCS-2 map");
     assert!(!horizontal.is_vertical());
@@ -336,4 +336,94 @@ fn bf_entries_of_an_encoding_cmap_can_name_identifiers() {
     assert_eq!(cmap.bf_cid(0x43), Some(0x26));
     assert_eq!(cmap.bf_cid(0x44), None);
     assert_eq!(cmap.bf_cid(0x45), None);
+}
+
+fn legacy_cid(name: &str, bytes: &[u8]) -> (usize, Option<u32>) {
+    let cmap = CMap::predefined(name.as_bytes()).expect("legacy map");
+    let (code, length) = cmap.read_code(bytes);
+    (length, cmap.cid(code))
+}
+
+#[test]
+fn every_legacy_family_reads_its_codes_into_identifiers() {
+    assert_eq!(legacy_cid("GBK-EUC-H", &[0xB0, 0xA1]), (2, Some(940)));
+    assert_eq!(legacy_cid("GBK-EUC-H", &[0x41]), (1, Some(846)));
+    assert_eq!(legacy_cid("GB-EUC-H", &[0xB0, 0xA1]), (2, Some(940)));
+    assert_eq!(
+        legacy_cid("GBK2K-H", &[0x81, 0x30, 0x84, 0x36]),
+        (4, Some(22354))
+    );
+    assert_eq!(legacy_cid("B5pc-H", &[0xA4, 0x40]), (2, Some(595)));
+    assert_eq!(legacy_cid("ETen-B5-H", &[0xA4, 0x40]), (2, Some(595)));
+    assert_eq!(legacy_cid("ETenms-B5-H", &[0xA4, 0x40]), (2, Some(595)));
+    assert_eq!(legacy_cid("90ms-RKSJ-H", &[0x82, 0xA0]), (2, Some(843)));
+    assert_eq!(
+        legacy_cid("90ms-RKSJ-H", &[0xB1]),
+        (1, Some(0xB1 - 0xA0 + 326))
+    );
+    assert_eq!(legacy_cid("EUC-H", &[0xA4, 0xA2]), (2, Some(843)));
+    assert_eq!(legacy_cid("H", &[0x24, 0x22]), (2, Some(843)));
+    assert_eq!(legacy_cid("KSCms-UHC-H", &[0xB0, 0xA1]), (2, Some(1086)));
+    assert_eq!(legacy_cid("KSC-EUC-H", &[0xB0, 0xA1]), (2, Some(1086)));
+}
+
+#[test]
+fn a_vertical_legacy_cmap_swaps_its_own_codes_and_keeps_the_rest() {
+    let horizontal = legacy_cid("90ms-RKSJ-H", &[0x81, 0x41]);
+    let vertical = legacy_cid("90ms-RKSJ-V", &[0x81, 0x41]);
+    assert_eq!(horizontal, (2, Some(634)));
+    assert_eq!(vertical, (2, Some(7887)));
+    assert_eq!(
+        legacy_cid("90ms-RKSJ-V", &[0x82, 0xA0]),
+        legacy_cid("90ms-RKSJ-H", &[0x82, 0xA0])
+    );
+    assert!(CMap::predefined(b"90ms-RKSJ-V").expect("map").is_vertical());
+    assert!(!CMap::predefined(b"90ms-RKSJ-H").expect("map").is_vertical());
+}
+
+#[test]
+fn a_legacy_cmap_names_its_collection() {
+    let collection = |name: &str| CMap::predefined(name.as_bytes()).expect("map").collection();
+    assert_eq!(collection("GBK-EUC-H"), Some(Collection::Gb1));
+    assert_eq!(collection("HKscs-B5-V"), Some(Collection::Cns1));
+    assert_eq!(collection("Ext-RKSJ-H"), Some(Collection::Japan1));
+    assert_eq!(collection("KSCpc-EUC-H"), Some(Collection::Korea1));
+    assert_eq!(collection("Identity-H"), None);
+}
+
+#[test]
+fn a_stream_cmap_inherits_a_legacy_parent_through_usecmap() {
+    let mut cmap = parse("/90ms-RKSJ-H usecmap 1 begincidrange <8140> <8140> 9000 endcidrange");
+    let parent = CMap::predefined(b"90ms-RKSJ-H").expect("parent");
+    cmap.merge_parent(&parent);
+    assert_eq!(cmap.cid(0x8140), Some(9000));
+    assert_eq!(cmap.cid(0x8141), Some(634));
+    assert_eq!(cmap.collection(), Some(Collection::Japan1));
+    assert_eq!(cmap.read_code(&[0x82, 0xA0]), (0x82A0, 2));
+}
+
+#[test]
+fn utf16_cmaps_read_pairs_and_give_their_own_text() {
+    let cmap = CMap::predefined(b"UniJIS-UTF16-H").expect("UTF-16 map");
+    assert_eq!(cmap.read_code(&[0x30, 0x42]), (0x3042, 2));
+    assert_eq!(cmap.coded_unicode(0x3042).as_deref(), Some("\u{3042}"));
+    let pair = [0xD8, 0x40, 0xDC, 0x87, 0x30, 0x42];
+    assert_eq!(cmap.read_code(&pair), (0xD840_DC87, 4));
+    assert_eq!(
+        cmap.coded_unicode(0xD840_DC87).as_deref(),
+        Some("\u{20087}")
+    );
+    assert_eq!(cmap.coded_unicode(0xD840_0041), None);
+    assert!(
+        CMap::predefined(b"UniGB-UTF16-V")
+            .expect("map")
+            .is_vertical()
+    );
+}
+
+#[test]
+fn legacy_lookups_reject_codes_no_range_covers() {
+    let cmap = CMap::predefined(b"GBK2K-H").expect("map");
+    assert_eq!(cmap.cid(0xFFFF_FFFF), None);
+    assert_eq!(cmap.cid(0x8000), None);
 }

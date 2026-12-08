@@ -236,6 +236,7 @@ pub(crate) struct Cff {
     glyph_count: usize,
     names: Vec<Option<String>>,
     cid_to_glyph: Option<HashMap<u32, u32>>,
+    ros: Option<(String, String)>,
     encoding: Vec<Option<u32>>,
 }
 
@@ -275,10 +276,19 @@ impl Cff {
                 .enumerate()
                 .map(|(glyph, cid)| (u32::from(*cid), glyph as u32))
                 .collect();
+            let ros = top
+                .iter()
+                .find(|(op, _)| *op == OP_ROS)
+                .and_then(|(_, operands)| {
+                    let registry = string(u16::try_from(*operands.first()?).ok()?)?;
+                    let ordering = string(u16::try_from(*operands.get(1)?).ok()?)?;
+                    Some((registry, ordering))
+                });
             return Some(Cff {
                 glyph_count,
                 names: Vec::new(),
                 cid_to_glyph: Some(cid_to_glyph),
+                ros,
                 encoding: Vec::new(),
             });
         }
@@ -308,8 +318,18 @@ impl Cff {
             glyph_count,
             names,
             cid_to_glyph: None,
+            ros: None,
             encoding,
         })
+    }
+
+    /// Whether the font is CID-keyed under the character collection of this registry and ordering.
+    pub(crate) fn is_keyed_by(&self, registry: &str, ordering: &str) -> bool {
+        self.ros
+            .as_ref()
+            .is_some_and(|(own_registry, own_ordering)| {
+                own_registry == registry && own_ordering == ordering
+            })
     }
 
     /// The glyph a character identifier selects.
