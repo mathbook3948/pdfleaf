@@ -19,6 +19,7 @@
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+mod crypt;
 mod document;
 mod error;
 mod filter;

@@ -245,7 +245,7 @@ fn a_free_or_missing_object_is_null() {
 }
 
 #[test]
-fn an_encrypted_trailer_is_refused() {
+fn an_encrypt_dictionary_with_no_known_handler_is_refused() {
     let mut builder = Builder::new();
     builder.object(1, CATALOG);
     builder.object(2, "<< /Filter /Standard >>");
