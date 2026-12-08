@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::PoisonError;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
@@ -12,6 +14,9 @@ use crate::syntax::object::ObjRef;
 use crate::work;
 
 const MAX_KEPT_BYTES: usize = 192 << 20;
+const MAX_MEMO_BYTES: usize = 16 << 20;
+const SEEN_BYTES_PER_SLOT: usize = 8;
+const MEMO_BYTES_PER_SEEN_SLOT: usize = 128;
 
 #[derive(Debug)]
 struct Table<T> {
@@ -36,28 +41,32 @@ struct Kept {
 }
 
 /// The memory one document may keep in its font cache and in the glyph memos of its fonts, in
-/// all.
+/// all, with a smaller share of it for the memos alone.
 #[derive(Debug)]
 pub(crate) struct Budget {
     limit: usize,
     used: AtomicUsize,
+    memo_limit: usize,
+    memo_used: AtomicUsize,
+    seen: OnceLock<Box<[AtomicU64]>>,
+    fonts: AtomicU64,
 }
 
 impl Budget {
-    pub(crate) fn new(limit: usize) -> Budget {
+    pub(crate) fn new(limit: usize, memo_limit: usize) -> Budget {
         Budget {
             limit,
             used: AtomicUsize::new(0),
+            memo_limit: memo_limit.min(limit),
+            memo_used: AtomicUsize::new(0),
+            seen: OnceLock::new(),
+            fonts: AtomicU64::new(0),
         }
     }
 
     /// Takes `bytes` from the budget, or takes nothing and returns false when they do not fit.
     pub(crate) fn charge(&self, bytes: usize) -> bool {
-        self.used
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
-                used.checked_add(bytes).filter(|total| *total <= self.limit)
-            })
-            .is_ok()
+        take(&self.used, self.limit, bytes)
     }
 
     /// Gives back `bytes` that `charge` took.
@@ -65,10 +74,73 @@ impl Budget {
         self.used.fetch_sub(bytes, Ordering::Relaxed);
     }
 
+    /// Takes `bytes` from both the memo share and the whole budget, or takes nothing and returns
+    /// false when they do not fit in either.
+    pub(crate) fn charge_memo(&self, bytes: usize) -> bool {
+        if !take(&self.memo_used, self.memo_limit, bytes) {
+            return false;
+        }
+        if self.charge(bytes) {
+            return true;
+        }
+        self.memo_used.fetch_sub(bytes, Ordering::Relaxed);
+        false
+    }
+
+    /// Gives back `bytes` that `charge_memo` took.
+    pub(crate) fn release_memo(&self, bytes: usize) {
+        self.memo_used.fetch_sub(bytes, Ordering::Relaxed);
+        self.release(bytes);
+    }
+
+    /// A number no other font of this document has, to tell the fonts apart in `second_use`.
+    pub(crate) fn next_font(&self) -> u64 {
+        self.fonts.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Whether `key` of `font` was asked about before, remembering it if not. The memory is one
+    /// fixed table that forgets older keys, so a code seen once may be forgotten and a code of
+    /// another font may pass for a repeat, and either way only the memo changes, never a result.
+    pub(crate) fn second_use(&self, font: u64, key: u64) -> bool {
+        let table = self.seen.get_or_init(|| {
+            let slots = (self.memo_limit / MEMO_BYTES_PER_SEEN_SLOT + 1).next_power_of_two() / 2;
+            let bytes = slots * SEEN_BYTES_PER_SLOT;
+            if slots == 0 || !self.charge_memo(bytes) {
+                return Box::default();
+            }
+            (0..slots).map(|_| AtomicU64::new(0)).collect()
+        });
+        if table.is_empty() {
+            return false;
+        }
+        let mixed =
+            (font.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ key).wrapping_mul(0xff51_afd7_ed55_8ccd);
+        let tag = (mixed ^ mixed >> 29) | 1;
+        let slot = &table[(tag >> 1) as usize & (table.len() - 1)];
+        slot.swap(tag, Ordering::Relaxed) == tag
+    }
+
     #[cfg(test)]
     pub(crate) fn used(&self) -> usize {
         self.used.load(Ordering::Relaxed)
     }
+
+    #[cfg(test)]
+    pub(crate) fn memo_used(&self) -> usize {
+        self.memo_used.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn memo_limit(&self) -> usize {
+        self.memo_limit
+    }
+}
+
+fn take(used: &AtomicUsize, limit: usize, bytes: usize) -> bool {
+    used.try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+        used.checked_add(bytes).filter(|total| *total <= limit)
+    })
+    .is_ok()
 }
 
 /// A value that several fonts may share, with the memory only its holder keeps.
@@ -92,7 +164,8 @@ impl<T> Shared<T> {
 /// streams hold, each loaded once and shared by every page and every font.
 ///
 /// Nothing is kept once the kept items and the glyph memos of the fonts hold more than a fixed
-/// amount of memory in all, and an item past that point is loaded again where it is used.
+/// amount of memory in all, and an item past that point is loaded again where it is used. The
+/// glyph memos have a smaller fixed share of that memory to themselves.
 #[derive(Debug)]
 pub(crate) struct FontCache {
     kept: Mutex<Kept>,
@@ -107,9 +180,13 @@ impl Default for FontCache {
 
 impl FontCache {
     pub(crate) fn with_limit(limit: usize) -> FontCache {
+        FontCache::with_limits(limit, MAX_MEMO_BYTES)
+    }
+
+    pub(crate) fn with_limits(limit: usize, memo_limit: usize) -> FontCache {
         FontCache {
             kept: Mutex::new(Kept::default()),
-            budget: Arc::new(Budget::new(limit)),
+            budget: Arc::new(Budget::new(limit, memo_limit)),
         }
     }
 

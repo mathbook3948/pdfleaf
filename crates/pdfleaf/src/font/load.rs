@@ -36,7 +36,7 @@ const FLAG_ITALIC: i64 = 1 << 6;
 const FLAG_FORCE_BOLD: i64 = 1 << 18;
 const FONT_OVERHEAD_BYTES: usize = 32 << 10;
 const MAX_MEMOIZED_GLYPHS: usize = 4096;
-const MAX_UNCACHED_MEMO_BYTES: usize = 8 << 20;
+const MAX_UNCACHED_MEMO_BYTES: usize = 1 << 20;
 const MEMO_TEXT_OVERHEAD_BYTES: usize = 16;
 const BOLD_WEIGHT: f64 = 600.0;
 const CMAP_BYTES_PER_INPUT_BYTE: usize = 16;
@@ -114,6 +114,7 @@ struct Composite {
     vertical: Option<VerticalMetrics>,
     memo: Mutex<Memo>,
     budget: Arc<Budget>,
+    id: u64,
 }
 
 #[derive(Debug)]
@@ -129,7 +130,7 @@ fn memo_entry_bytes(glyph: &Glyph) -> usize {
 impl Drop for Composite {
     fn drop(&mut self) {
         let memo = self.memo.get_mut().unwrap_or_else(PoisonError::into_inner);
-        self.budget.release(memo.bytes);
+        self.budget.release_memo(memo.bytes);
     }
 }
 
@@ -172,9 +173,10 @@ impl Composite {
         if let Ok(mut memo) = self.memo.lock()
             && memo.glyphs.len() < MAX_MEMOIZED_GLYPHS
             && !memo.glyphs.contains_key(&key)
+            && self.budget.second_use(self.id, key)
         {
             let bytes = memo_entry_bytes(&glyph);
-            if self.budget.charge(bytes) {
+            if self.budget.charge_memo(bytes) {
                 memo.bytes += bytes;
                 memo.glyphs.insert(key, glyph.clone());
             }
@@ -844,6 +846,16 @@ impl Font {
             + encoding.private_bytes
             + program.as_ref().map_or(0, |shared| shared.private_bytes)
             + to_unicode.as_ref().map_or(0, |shared| shared.private_bytes);
+        let budget = resolver.font_cache().map_or_else(
+            || {
+                Arc::new(Budget::new(
+                    MAX_UNCACHED_MEMO_BYTES,
+                    MAX_UNCACHED_MEMO_BYTES,
+                ))
+            },
+            FontCache::budget,
+        );
+        let id = budget.next_font();
         Font {
             kind: Kind::Composite(Box::new(Composite {
                 encoding: encoding.value,
@@ -860,10 +872,8 @@ impl Font {
                     glyphs: HashMap::with_hasher(Seeded::new()),
                     bytes: 0,
                 }),
-                budget: resolver.font_cache().map_or_else(
-                    || Arc::new(Budget::new(MAX_UNCACHED_MEMO_BYTES)),
-                    FontCache::budget,
-                ),
+                budget,
+                id,
             })),
             style: Arc::new(read_style(base_font, descriptor.as_ref(), resolver)),
             ascent,

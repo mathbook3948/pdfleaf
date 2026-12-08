@@ -33,6 +33,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - A limit guards every allocation that a file's own numbers decide.
 - `store` keeps the decoded data of a stream under its object number while it is worth keeping, so a form drawn many times on one page decodes once.
 - Each read of a page gets its own budget of decoded stream bytes, held by the reader for that page and shared with no other read, so pages read at once on different threads cannot spend or refill each other's budget.
+- `font` keeps the glyphs of its composite fonts in memos that draw on a small share of the document's font memory set apart for them, admits a glyph only on its second use, and gives a font's memo back when the font drops.
 - A page also has caps on the content bytes it runs, the glyphs it shows, and the forms it draws.
 - A page past any cap or past its decoding budget is refused with `LimitExceeded`, never returned with part of its text missing.
 - Damage is skipped, not refused: a missing font, a form that draws itself, nesting deeper than the interpreter follows, or a content stream or form that cannot be decoded leaves the rest of the page as it reads.
