@@ -12,6 +12,7 @@ use crate::layout::join_inline;
 use crate::list::Kind;
 use crate::list::Marker;
 use crate::list::Nesting;
+use crate::work;
 
 /// How much larger than the body size a block must be to read as a heading.
 pub(crate) const HEADING_RATIO: f64 = 1.1;
@@ -479,6 +480,7 @@ impl Links {
 }
 
 fn render_inline(inline: &Inline, emphasis: bool, links: &mut Links) -> String {
+    work::add(inline.runs.len() + inline.text.len());
     let mut merged = Inline::default();
     merged.append(&inline.text, &settled(inline, emphasis));
     let mut tokens = Vec::new();

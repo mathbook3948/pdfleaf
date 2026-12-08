@@ -275,3 +275,241 @@ fn korean_accents_and_ligature_words_come_back_as_text() {
         assert!(text.contains(expected), "{expected} missing from {text}");
     }
 }
+
+#[test]
+fn a_content_stream_that_cannot_be_decoded_is_skipped_and_the_others_run() {
+    let document = Document::from_bytes(file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R 6 0 R] >>",
+            "<< /Length 4 /Filter /JBIG2Decode >>\nstream\nabcd\nendstream",
+            &showing("Kept"),
+            "<< /Length 4 /Filter /NoSuchFilter >>\nstream\nabcd\nendstream",
+            HELVETICA,
+        ],
+        1,
+    ))
+    .unwrap();
+
+    assert_eq!(page_text(&document.page(0).unwrap()), "Kept");
+}
+
+#[test]
+fn a_page_whose_only_content_stream_is_an_image_filter_is_empty() {
+    let document = Document::from_bytes(file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
+            "<< /Length 4 /Filter /DCTDecode >>\nstream\nabcd\nendstream",
+        ],
+        1,
+    ))
+    .unwrap();
+
+    assert_eq!(page_text(&document.page(0).unwrap()), "");
+}
+
+#[test]
+fn contents_that_are_not_a_stream_or_resolve_to_damage_are_skipped() {
+    let document = Document::from_bytes(file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /Contents [9 0 R 4 0 R] >>",
+            "<< /Length 4 /Filter /FlateDecode >>\nstream\nabcd\nendstream",
+        ],
+        1,
+    ))
+    .unwrap();
+
+    assert_eq!(page_text(&document.page(0).unwrap()), "");
+}
+
+#[test]
+fn a_catalog_without_pages_falls_back_to_the_page_objects_in_the_file() {
+    let bytes = file(
+        &[
+            "<< /Type /Catalog >>",
+            "<< /Type /Pages /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>",
+            &showing("Second"),
+            &showing("First"),
+            HELVETICA,
+        ],
+        1,
+    );
+    let document = Document::from_bytes(bytes).unwrap();
+
+    assert_eq!(document.page_count(), 2);
+    assert_eq!(page_text(&document.page(0).unwrap()), "First");
+    assert_eq!(page_text(&document.page(1).unwrap()), "Second");
+}
+
+fn commented_file() -> Vec<u8> {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    let objects = [
+        "1 0 obj % entry point\n<< % catalog\n/Type /Catalog /Pages 2 0 R >>\nendobj\n".to_string(),
+        "2 0 obj\n<< /Type /Pages /Count 2 /Kids [ 4 0 R % later\n 3 0 R ] /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> >>\nendobj\n".to_string(),
+        "3 0 obj % second\n<<\n/Type /Page /Parent 2 0 R % up\n/Contents 5 0 R\n>>\nendobj\n".to_string(),
+        "4 0 obj\n% first\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n".to_string(),
+        format!("5 0 obj  % content\n{}\nendobj\n", showing("Second")),
+        format!("6 0 obj\n{HELVETICA}\nendobj\n"),
+        format!("7 0 obj\n{}\nendobj\n", showing("First")),
+    ];
+    for object in &objects {
+        bytes.extend_from_slice(object.as_bytes());
+    }
+    bytes.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+    bytes
+}
+
+#[test]
+fn comments_around_tokens_of_a_scanned_file_do_not_hide_its_page_tree() {
+    let document = Document::from_bytes(commented_file()).unwrap();
+
+    assert_eq!(document.page_count(), 2);
+    assert_eq!(page_text(&document.page(0).unwrap()), "First");
+    assert_eq!(page_text(&document.page(1).unwrap()), "Second");
+}
+
+#[test]
+fn a_page_tree_that_names_no_readable_page_falls_back_to_the_page_objects() {
+    let bytes = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [8 0 R 9 0 R] /Count 2 >>",
+            "<< /Type /Page /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            &showing("Found"),
+            HELVETICA,
+        ],
+        1,
+    );
+    let document = Document::from_bytes(bytes).unwrap();
+
+    assert_eq!(document.page_count(), 1);
+    assert_eq!(page_text(&document.page(0).unwrap()), "Found");
+}
+
+#[test]
+fn an_empty_page_tree_stays_empty_while_a_stray_page_object_exists() {
+    let bytes = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [] /Count 0 >>",
+            "<< /Type /Page /Contents 4 0 R >>",
+            &showing("Stray"),
+        ],
+        1,
+    );
+
+    assert_eq!(Document::from_bytes(bytes).unwrap().page_count(), 0);
+}
+
+#[test]
+fn direct_dictionaries_in_the_root_the_pages_and_the_kids_are_read() {
+    let font = HELVETICA;
+    let content = showing("Direct");
+    let bytes = format!(
+        "%PDF-1.4\n1 0 obj\n<< /Kids [<< /Parent 1 0 R /Contents [2 0 R] >>] /Resources << /Font << /F1 3 0 R >> >> >>\nendobj\n2 0 obj\n{content}\nendobj\n3 0 obj\n{font}\nendobj\ntrailer\n<< /Root << /Pages 1 0 R >> >>\n"
+    );
+    let document = Document::from_bytes(bytes.into_bytes()).unwrap();
+
+    assert_eq!(document.page_count(), 1);
+    assert_eq!(page_text(&document.page(0).unwrap()), "Direct");
+}
+
+#[test]
+fn a_catalog_that_is_a_direct_dictionary_with_a_direct_page_tree_is_read() {
+    let content = showing("Inline");
+    let bytes = format!(
+        "%PDF-1.4\n1 0 obj\n{content}\nendobj\n2 0 obj\n{HELVETICA}\nendobj\ntrailer\n<< /Root << /Pages << /Kids [<< /Contents 1 0 R /Resources << /Font << /F1 2 0 R >> >> >>] >> >> >>\n"
+    );
+    let document = Document::from_bytes(bytes.into_bytes()).unwrap();
+
+    assert_eq!(page_text(&document.page(0).unwrap()), "Inline");
+}
+
+#[test]
+fn a_file_with_no_catalog_and_no_page_object_is_damaged() {
+    let bytes = b"%PDF-1.4\n1 0 obj\n<< /Foo /Bar >>\nendobj\ntrailer\n<< /Size 2 >>\n".to_vec();
+
+    assert_eq!(
+        Document::from_bytes(bytes).unwrap_err().kind(),
+        ErrorKind::Damaged
+    );
+}
+
+#[test]
+fn a_file_with_page_objects_but_no_catalog_and_no_index_is_read() {
+    let content = showing("Orphan");
+    let bytes = format!(
+        "%PDF-1.4\n3 0 obj\n<< /Type /Page /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n4 0 obj\n{content}\nendobj\n5 0 obj\n{HELVETICA}\nendobj\n"
+    );
+    let document = Document::from_bytes(bytes.into_bytes()).unwrap();
+
+    assert_eq!(page_text(&document.page(0).unwrap()), "Orphan");
+}
+
+fn blank_contents_file(contents: &str, length: usize) -> Document {
+    let blank = " ".repeat(length);
+    let stream = format!("<< /Length {length} >>\nstream\n{blank}\nendstream");
+    let bytes = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            &format!("<< /Type /Page /Parent 2 0 R /Contents {contents} >>"),
+            &stream,
+        ],
+        1,
+    );
+    Document::from_bytes(bytes).unwrap()
+}
+
+fn content_reference() -> Object {
+    Object::Reference(ObjRef {
+        number: 4,
+        generation: 0,
+    })
+}
+
+#[test]
+fn a_content_stream_over_the_allowance_is_refused_before_any_of_it_is_decoded() {
+    let document = blank_contents_file("4 0 R", 5_000);
+    let reader = document.store.page_reader();
+
+    let (refusal, produced) =
+        crate::work::measure(|| contents(&reader, Some(&content_reference()), 4_999).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert!(produced < 500, "{produced}");
+}
+
+#[test]
+fn a_page_repeating_one_stream_stops_when_the_allowance_is_spent() {
+    let document = blank_contents_file("[4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R]", 5_000);
+    let reader = document.store.page_reader();
+    let repeated = Object::Array(vec![content_reference(); 8]);
+
+    let (refusal, produced) =
+        crate::work::measure(|| contents(&reader, Some(&repeated), 9_999).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert!((5_000..5_500).contains(&produced), "{produced}");
+}
+
+#[test]
+fn contents_within_the_allowance_are_all_read() {
+    let document = blank_contents_file("4 0 R", 5_000);
+    let reader = document.store.page_reader();
+    let repeated = Object::Array(vec![content_reference(); 2]);
+
+    let chunks = contents(&reader, Some(&repeated), 10_000).unwrap();
+
+    assert_eq!(
+        chunks.iter().map(|chunk| chunk.len()).sum::<usize>(),
+        10_000
+    );
+}

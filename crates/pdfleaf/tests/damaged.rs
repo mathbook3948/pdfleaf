@@ -1,67 +1,20 @@
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-use std::time::Instant;
 
 use pdfleaf::Document;
 use pdfleaf::ErrorKind;
 
-const CONTENT: &str = "BT /F1 12 Tf 72 700 Td (Hello damaged world) Tj ET";
-const GREETING: &str = "Hello damaged world";
+#[path = "../src/hostile.test.rs"]
+mod hostile;
 
-fn stream_object(extra: &str, data: &str) -> Vec<u8> {
-    stream_with_length(extra, data, data.len())
-}
-
-fn stream_with_length(extra: &str, data: &str, length: usize) -> Vec<u8> {
-    format!("<< {extra} /Length {length} >>\nstream\n{data}\nendstream").into_bytes()
-}
-
-fn base_objects() -> Vec<Vec<u8>> {
-    vec![
-        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
-            .to_vec(),
-        stream_object("", CONTENT),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
-    ]
-}
-
-fn assemble(objects: &[Vec<u8>]) -> Vec<u8> {
-    let mut file = b"%PDF-1.7\n".to_vec();
-    let mut offsets = Vec::new();
-    for (index, body) in objects.iter().enumerate() {
-        offsets.push(file.len());
-        file.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
-        file.extend_from_slice(body);
-        file.extend_from_slice(b"\nendobj\n");
-    }
-    let xref_at = file.len();
-    file.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
-    file.extend_from_slice(b"0000000000 65535 f \n");
-    for offset in offsets {
-        file.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-    }
-    file.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n",
-            objects.len() + 1
-        )
-        .as_bytes(),
-    );
-    file
-}
-
-fn valid_pdf() -> Vec<u8> {
-    assemble(&base_objects())
-}
-
-fn with_objects(change: impl FnOnce(&mut Vec<Vec<u8>>)) -> Vec<u8> {
-    let mut objects = base_objects();
-    change(&mut objects);
-    assemble(&objects)
-}
+use hostile::CONTENT;
+use hostile::GREETING;
+use hostile::Nesting;
+use hostile::blank_stream_object;
+use hostile::stream_object;
+use hostile::valid_pdf;
+use hostile::with_objects;
 
 fn replace(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
     let text = String::from_utf8(bytes.to_vec()).unwrap();
@@ -75,62 +28,53 @@ enum Outcome {
     Read(String),
 }
 
-fn run(bytes: Vec<u8>, limit: Duration) -> Outcome {
+const HANG_GUARD: Duration = Duration::from_secs(600);
+
+fn guarded<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (sender, receiver) = mpsc::channel();
     let worker = thread::spawn(move || {
-        let outcome = match Document::from_bytes(bytes) {
-            Err(error) => Outcome::Refused(error.kind()),
-            Ok(document) => {
-                let mut text = String::new();
-                for index in 0..document.page_count().min(8) {
-                    if let Ok(page) = document.markdown(index..=index) {
-                        text.push_str(&page);
-                    }
-                }
-                if let Ok(markdown) = document.markdown(..) {
-                    text.push_str(&markdown);
-                }
-                Outcome::Read(text)
-            }
-        };
-        let _ = sender.send(outcome);
+        let _ = sender.send(work());
     });
-    match receiver.recv_timeout(limit) {
-        Ok(outcome) => {
+    match receiver.recv_timeout(HANG_GUARD) {
+        Ok(value) => {
             worker.join().unwrap();
-            outcome
+            value
         }
-        Err(mpsc::RecvTimeoutError::Timeout) => panic!("no answer within {limit:?}"),
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            worker.join().unwrap();
-            unreachable!("the worker ended without an outcome")
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("no answer within {HANG_GUARD:?}, so reading it hangs")
         }
+        Err(mpsc::RecvTimeoutError::Disconnected) => match worker.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => unreachable!("the worker ended without an answer"),
+        },
     }
 }
 
 fn survives(bytes: Vec<u8>) -> Outcome {
-    let started = Instant::now();
-    let outcome = run(bytes, Duration::from_secs(5));
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "took {:?}",
-        started.elapsed()
-    );
-    outcome
+    guarded(move || match Document::from_bytes(bytes) {
+        Err(error) => Outcome::Refused(error.kind()),
+        Ok(document) => {
+            let mut text = String::new();
+            for index in 0..document.page_count().min(8) {
+                if let Ok(page) = document.markdown(index..=index) {
+                    text.push_str(&page);
+                }
+            }
+            if let Ok(markdown) = document.markdown(..) {
+                text.push_str(&markdown);
+            }
+            Outcome::Read(text)
+        }
+    })
 }
 
 fn first_page_refusal(bytes: Vec<u8>) -> Option<ErrorKind> {
-    let started = Instant::now();
-    let refusal = Document::from_bytes(bytes)
-        .and_then(|document| document.markdown(0..1))
-        .err()
-        .map(|error| error.kind());
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "took {:?}",
-        started.elapsed()
-    );
-    refusal
+    guarded(move || {
+        Document::from_bytes(bytes)
+            .and_then(|document| document.markdown(0..1))
+            .err()
+            .map(|error| error.kind())
+    })
 }
 
 fn recovers(bytes: Vec<u8>) {
@@ -227,29 +171,20 @@ fn a_garbage_xref_table_is_survived() {
 
 #[test]
 fn a_stream_length_far_too_large_is_survived() {
-    let bytes = with_objects(|objects| {
-        objects[3] = stream_with_length("", CONTENT, 100_000_000);
-    });
-    recovers(bytes);
+    recovers(hostile::huge_declared_length(100_000_000));
 }
 
 #[test]
 fn a_stream_length_far_too_small_is_survived() {
     for length in [0, 1, 5] {
-        let bytes = with_objects(|objects| {
-            objects[3] = stream_with_length("", CONTENT, length);
-        });
-        recovers(bytes);
+        recovers(hostile::huge_declared_length(length));
     }
 }
 
 #[test]
 fn a_two_gigabyte_length_claim_is_survived() {
     for length in [2_147_483_647_usize, 4_294_967_296, usize::MAX] {
-        let bytes = with_objects(|objects| {
-            objects[3] = stream_with_length("", CONTENT, length);
-        });
-        recovers(bytes);
+        recovers(hostile::huge_declared_length(length));
     }
 }
 
@@ -369,88 +304,26 @@ fn a_zero_media_box_still_gives_the_text() {
 #[test]
 fn deeply_nested_arrays_and_dictionaries_are_survived() {
     let depth = 1000;
-    let array = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
-    let dictionary = format!("{}1{}", "<< /A ".repeat(depth), " >>".repeat(depth));
-    let unclosed = "[".repeat(depth * 50);
-    for nested in [array, dictionary, unclosed] {
-        let as_object = with_objects(|objects| objects.push(nested.clone().into_bytes()));
-        survives(as_object);
-        let in_page = with_objects(|objects| {
-            objects[2] = format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Extra {nested} >>"
-            )
-            .into_bytes();
-        });
-        survives(in_page);
-        let in_content = with_objects(|objects| {
-            objects[3] = stream_object("", &format!("{CONTENT}\n{nested} TJ"));
-        });
-        survives(in_content);
+    for nesting in Nesting::ALL {
+        survives(hostile::nested_as_object(depth, nesting));
+        survives(hostile::nested_in_page(depth, nesting));
+        survives(hostile::nested_in_content(depth, nesting));
     }
 }
 
 #[test]
 fn deeply_nested_form_xobjects_are_survived() {
-    let depth = 1000;
-    let first_form = 6;
-    let bytes = with_objects(|objects| {
-        objects[2] = format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /X {first_form} 0 R >> >> >>"
-        )
-        .into_bytes();
-        objects[3] = stream_object("", &format!("{CONTENT}\n/X Do"));
-        for level in 0..depth {
-            let next = first_form + level + 1;
-            let data = if level + 1 == depth {
-                "BT /F1 12 Tf 72 600 Td (deepest) Tj ET".to_string()
-            } else {
-                "BT /F1 12 Tf 72 650 Td (level) Tj ET /X Do".to_string()
-            };
-            objects.push(stream_object(
-                &format!(
-                    "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> /XObject << /X {next} 0 R >> >>"
-                ),
-                &data,
-            ));
-        }
-    });
-    survives(bytes);
+    survives(hostile::deep_forms(1000));
 }
 
 #[test]
 fn a_form_xobject_that_draws_itself_is_survived() {
-    let bytes = with_objects(|objects| {
-        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /X 6 0 R >> >> >>".to_vec();
-        objects[3] = stream_object("", &format!("{CONTENT}\n/X Do"));
-        objects.push(stream_object(
-            "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> /XObject << /X 6 0 R >> >>",
-            "BT /F1 12 Tf 72 650 Td (again) Tj ET /X Do /X Do /X Do",
-        ));
-    });
-    survives(bytes);
+    survives(hostile::self_drawing_form(3));
 }
 
 #[test]
 fn exponential_form_fan_out_is_survived() {
-    let depth = 40;
-    let first_form = 6;
-    let bytes = with_objects(|objects| {
-        objects[2] = format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /X {first_form} 0 R >> >> >>"
-        )
-        .into_bytes();
-        objects[3] = stream_object("", &format!("{CONTENT}\n/X Do"));
-        for level in 0..depth {
-            let next = first_form + level + 1;
-            objects.push(stream_object(
-                &format!(
-                    "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> /XObject << /X {next} 0 R >> >>"
-                ),
-                "BT /F1 12 Tf 72 650 Td (x) Tj ET /X Do /X Do",
-            ));
-        }
-    });
-    survives(bytes);
+    survives(hostile::fanned_forms(40));
 }
 
 #[test]
@@ -484,16 +357,12 @@ fn object_numbers_far_beyond_the_file_are_survived() {
 
 #[test]
 fn an_xref_entry_for_a_huge_object_number_is_survived() {
+    survives(hostile::xref_claiming(6));
+    survives(hostile::xref_claiming(4_294_967_295));
     let valid = valid_pdf();
     let text = String::from_utf8(valid.clone()).unwrap();
     let start = text.rfind("\nxref\n").unwrap() + 1;
     let end = text.rfind("trailer").unwrap();
-    let mut bytes = valid[..start].to_vec();
-    bytes.extend_from_slice(
-        b"xref\n4294967290 6\n0000000009 00000 n \n0000000009 00000 n \n0000000009 00000 n \n0000000009 00000 n \n0000000009 00000 n \n0000000009 00000 n \n",
-    );
-    bytes.extend_from_slice(&valid[end..]);
-    survives(bytes);
     let mut bytes = valid[..start].to_vec();
     bytes.extend_from_slice(b"xref\n0 4294967295\n0000000000 65535 f \n");
     bytes.extend_from_slice(&valid[end..]);
@@ -511,7 +380,7 @@ impl Xorshift {
     }
 }
 
-fn mutate_many(rounds: usize, limit: Duration) {
+fn mutate_many(rounds: usize) {
     let valid = valid_pdf();
     let (sender, receiver) = mpsc::channel();
     let worker = thread::spawn(move || {
@@ -533,13 +402,15 @@ fn mutate_many(rounds: usize, limit: Duration) {
     });
     let mut done = 0;
     while done < rounds {
-        match receiver.recv_timeout(limit) {
+        match receiver.recv_timeout(HANG_GUARD) {
             Ok(round) => done = round + 1,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                panic!("mutation {done} did not finish within {limit:?}")
+                panic!("mutation {done} did not finish within {HANG_GUARD:?}")
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                worker.join().unwrap();
+                if let Err(panic) = worker.join() {
+                    std::panic::resume_unwind(panic);
+                }
                 break;
             }
         }
@@ -548,32 +419,21 @@ fn mutate_many(rounds: usize, limit: Duration) {
 
 #[test]
 fn two_thousand_single_byte_mutations_never_panic_or_hang() {
-    mutate_many(2000, Duration::from_secs(5));
+    mutate_many(2000);
 }
 
 #[test]
 #[ignore = "deeper run: two hundred thousand mutations"]
 fn two_hundred_thousand_mutations_never_panic_or_hang() {
-    mutate_many(200_000, Duration::from_secs(5));
-}
-
-fn blank_stream_object(extra: &str, length: usize) -> Vec<u8> {
-    let mut object = format!("<< {extra} /Length {length} >>\nstream\n").into_bytes();
-    object.extend(std::iter::repeat_n(b' ', length));
-    object.extend_from_slice(b"\nendstream");
-    object
+    mutate_many(200_000);
 }
 
 #[test]
 fn a_file_of_nested_strings_without_an_xref_is_scanned_quickly() {
-    let depth = 200_000;
-    let mut bytes = b"%PDF-1.7\n".to_vec();
-    for _ in 0..depth {
-        bytes.extend_from_slice(b"1 0 obj (");
-    }
-    bytes.extend(std::iter::repeat_n(b')', depth));
-
-    assert!(matches!(survives(bytes), Outcome::Refused(_)));
+    assert!(matches!(
+        survives(hostile::nested_strings_without_an_index(200_000)),
+        Outcome::Refused(_)
+    ));
 }
 
 #[test]
@@ -585,6 +445,10 @@ fn one_form_drawn_many_times_is_read() {
     });
 
     assert_eq!(first_page_refusal(bytes), None);
+    assert_eq!(
+        first_page_refusal(hostile::one_form_drawn_many_times(5000)),
+        None
+    );
 }
 
 #[test]
@@ -621,38 +485,68 @@ fn a_page_whose_contents_repeat_one_huge_stream_is_bounded() {
 
 #[test]
 fn a_page_drawing_a_hundred_thousand_tiny_rectangles_keeps_its_text() {
-    let mut drawing = String::from("BT /F1 12 Tf 72 700 Td (Hello damaged world) Tj ET\n");
-    for index in 0..100_000 {
-        drawing.push_str(&format!("{} 10 1 1 re f\n", index % 500));
-    }
-    let bytes = with_objects(|objects| objects[3] = stream_object("", &drawing));
-    recovers(bytes);
+    recovers(hostile::tiny_rectangles(100_000));
 }
 
 #[test]
 fn many_empty_ruled_grids_over_much_text_are_survived() {
-    let mut content = String::new();
-    for grid in 0..300 {
-        let y = 400.0 + 12.0 * f64::from(grid);
-        for step in 0..3 {
-            content.push_str(&format!("10 {} 590 0.5 re f\n", y + 3.0 * f64::from(step)));
-        }
-        for x in [10, 300, 590] {
-            content.push_str(&format!("{x} {y} 0.5 6.5 re f\n"));
-        }
-    }
-    let line = "a".repeat(300);
-    content.push_str("BT /F1 2 Tf\n");
-    for index in 0..200 {
-        content.push_str(&format!("1 0 0 1 12 {} Tm ({line}) Tj\n", 20 + index * 2));
-    }
-    content.push_str("ET\n");
-    let bytes = with_objects(|objects| {
-        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 4200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec();
-        objects[3] = stream_object("", &content);
-    });
-    match survives(bytes) {
-        Outcome::Read(text) => assert!(text.contains(&line), "text lost"),
+    match survives(hostile::empty_grids(300)) {
+        Outcome::Read(text) => assert!(text.contains(&hostile::grid_text_line()), "text lost"),
         Outcome::Refused(kind) => panic!("refused: {kind:?}"),
     }
+}
+
+#[test]
+fn many_references_to_huge_object_numbers_are_survived() {
+    survives(hostile::huge_object_references(20_000));
+}
+
+#[test]
+fn page_trees_of_every_hostile_shape_are_survived() {
+    for bytes in [
+        hostile::flat_page_tree(3000),
+        hostile::page_tree(3000, 8),
+        hostile::deep_page_tree(1000),
+        hostile::shared_node_page_tree(1000),
+        hostile::repeated_kids(3000),
+    ] {
+        survives(bytes);
+    }
+}
+
+#[test]
+fn one_font_shared_by_many_pages_is_survived() {
+    survives(hostile::shared_font_pages(500));
+}
+
+#[test]
+fn huge_and_repeated_content_streams_are_survived() {
+    survives(hostile::repeated_contents(2000));
+    recovers(hostile::huge_content(200_000));
+}
+
+#[test]
+fn a_file_with_no_index_and_much_junk_is_survived() {
+    recovers(hostile::objects_without_an_index(20_000));
+    survives(hostile::obj_words_without_an_index(50_000));
+    survives(hostile::unclosed_trailers_without_an_index(50_000));
+}
+
+#[test]
+fn a_page_of_very_many_glyphs_is_survived() {
+    survives(hostile::many_glyphs(200_000));
+    survives(hostile::one_long_line(400_000));
+}
+
+#[test]
+fn many_links_and_many_emphasis_runs_are_survived() {
+    survives(hostile::many_links(20_000));
+    survives(hostile::alternating_emphasis(100_000));
+    survives(hostile::many_marked_lines(20_000));
+}
+
+#[test]
+fn many_fonts_and_many_keys_are_survived() {
+    survives(hostile::many_fonts_on_one_line(5000));
+    recovers(hostile::huge_dictionary(100_000));
 }

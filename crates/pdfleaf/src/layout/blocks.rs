@@ -1,6 +1,7 @@
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::Table;
+use crate::work;
 
 const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_SIZE_RATIO: f64 = 1.08;
@@ -101,6 +102,7 @@ impl TextBlock {
 
 /// Stacks lines into blocks, each line joining the nearest block it continues directly below.
 pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
+    work::add(lines.len());
     lines.sort_by(|a, b| {
         b.baseline
             .total_cmp(&a.baseline)
@@ -108,6 +110,7 @@ pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
     });
     let mut blocks: Vec<TextBlock> = Vec::new();
     for line in lines {
+        work::add(blocks.len().min(OPEN_BLOCKS_SCANNED) + 1);
         let target = blocks
             .iter_mut()
             .rev()

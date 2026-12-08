@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::layout::Inline;
@@ -7,6 +8,7 @@ use crate::layout::Style;
 use crate::layout::median;
 use crate::text::FontStyle;
 use crate::text::TextChar;
+use crate::work;
 
 const SAME_BASELINE: f64 = 0.4;
 const WORD_GAP: f64 = 0.15;
@@ -67,6 +69,7 @@ impl Builder {
     }
 
     fn finish(self) -> Option<Line> {
+        work::add(self.chars.len());
         let first = self.chars.first()?;
         let mut rect = rect_of(first);
         let mut text = Inline::default();
@@ -138,11 +141,16 @@ fn rect_of(char: &TextChar) -> Rect {
 
 fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
     let mut counts: Vec<(&Arc<FontStyle>, usize)> = Vec::new();
+    let mut slots: HashMap<&FontStyle, usize> = HashMap::new();
     for char in chars {
+        work::add(1);
         let weight = char.text.chars().count();
-        match counts.iter_mut().find(|(font, _)| **font == char.font) {
-            Some((_, count)) => *count += weight,
-            None => counts.push((&char.font, weight)),
+        match slots.get(&*char.font) {
+            Some(slot) => counts[*slot].1 += weight,
+            None => {
+                slots.insert(&char.font, counts.len());
+                counts.push((&char.font, weight));
+            }
         }
     }
     counts
@@ -155,6 +163,7 @@ fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
 /// Joins glyphs into lines in the order the content stream shows them, starting a new line
 /// whenever a glyph leaves the baseline, steps back, or jumps far ahead.
 pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
+    work::add(chars.len());
     let mut lines = Vec::new();
     let mut current = Builder { chars: Vec::new() };
     for char in chars {
@@ -177,6 +186,7 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
 pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inline {
     let mut joined = Inline::default();
     for line in lines {
+        work::add(line.runs.len() + 1);
         let hyphenated = joined.text.ends_with('-')
             && joined
                 .text
