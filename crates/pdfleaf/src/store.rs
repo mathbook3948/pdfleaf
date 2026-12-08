@@ -223,6 +223,38 @@ impl Store {
         Ok(object)
     }
 
+    /// The dictionaries of the objects whose `/Type` is `/Page`, in object number order, at most
+    /// `limit` of them.
+    ///
+    /// It looks through the file's own index first, and through a rebuilt one when that holds
+    /// no page, so a file whose page tree is gone still gives the pages it holds.
+    pub(crate) fn page_dictionaries(&self, limit: usize) -> Vec<Dictionary> {
+        let found = self.pages_in(&self.xref, limit);
+        if !found.is_empty() || self.xref.is_scanned() {
+            return found;
+        }
+        match self.rebuilt.get_or_init(|| Xref::rebuild(&self.bytes).ok()) {
+            Some(rebuilt) => self.pages_in(rebuilt, limit),
+            None => Vec::new(),
+        }
+    }
+
+    fn pages_in(&self, xref: &Xref, limit: usize) -> Vec<Dictionary> {
+        xref.numbers()
+            .into_iter()
+            .filter_map(|number| match self.load_with(xref, number) {
+                Ok(Object::Dictionary(dict)) => Some(dict),
+                _ => None,
+            })
+            .filter(|dict| {
+                dict.get("Type")
+                    .and_then(Object::as_name)
+                    .is_some_and(|name| name.is("Page"))
+            })
+            .take(limit)
+            .collect()
+    }
+
     fn load(&self, number: u32) -> Result<Object> {
         let error = match self.load_with(&self.xref, number) {
             Ok(object) => return Ok(object),
