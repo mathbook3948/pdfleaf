@@ -437,3 +437,98 @@ pub fn huge_dictionary(keys: usize) -> Vec<u8> {
         objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> {extra} >>").into_bytes();
     })
 }
+
+const LAYER_PAGE: &str = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /Properties << /L 6 0 R >> >> >>";
+
+pub fn layered_pdf(
+    catalog_extra: &str,
+    page_properties: &str,
+    content: &str,
+    mut more: Vec<Vec<u8>>,
+) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[0] = format!("<< /Type /Catalog /Pages 2 0 R {catalog_extra} >>").into_bytes();
+        objects[2] = LAYER_PAGE.replace("/L 6 0 R", page_properties).into_bytes();
+        objects[3] = stream_object("", content);
+        objects.push(b"<< /Type /OCG /Name (Layer) >>".to_vec());
+        objects.append(&mut more);
+    })
+}
+
+const HIDE_L: &str = "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>";
+
+pub fn nested_hidden_marks(depth: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}(hidden) Tj {}ET",
+        "/OC /L BDC ".repeat(depth),
+        "EMC ".repeat(depth)
+    );
+    layered_pdf(HIDE_L, "/L 6 0 R", &content, vec![])
+}
+
+pub fn many_memberships(count: usize) -> Vec<u8> {
+    let properties: String = (0..count)
+        .map(|index| format!("/P{index} {} 0 R ", 7 + index))
+        .collect();
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        (0..count)
+            .map(|index| format!("/OC /P{index} BDC (hidden) Tj EMC "))
+            .collect::<String>()
+    );
+    let memberships = (0..count)
+        .map(|_| {
+            b"<< /Type /OCMD /VE [/And 6 0 R [/Not [/Or 6 0 R 6 0 R]] [/Or 6 0 R 6 0 R]] >>"
+                .to_vec()
+        })
+        .collect();
+    layered_pdf(
+        HIDE_L,
+        &format!("/L 6 0 R {properties}"),
+        &content,
+        memberships,
+    )
+}
+
+pub fn one_membership_drawn_many_times(draws: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        "/OC /M BDC (hidden) Tj EMC ".repeat(draws)
+    );
+    let members = "6 0 R ".repeat(1000);
+    layered_pdf(
+        HIDE_L,
+        "/M 7 0 R",
+        &content,
+        vec![format!("<< /Type /OCMD /OCGs [{members}] /P /AllOff >>").into_bytes()],
+    )
+}
+
+pub fn huge_off_array(count: usize) -> Vec<u8> {
+    let listed = "6 0 R ".repeat(count);
+    let catalog = format!(
+        "/OCProperties << /OCGs [6 0 R] /D << /BaseState /OFF /OFF [{listed}] /ON [{listed}] >> >>"
+    );
+    layered_pdf(
+        &catalog,
+        "/L 6 0 R",
+        "BT /F1 12 Tf 72 700 Td /OC /L BDC (kept) Tj EMC ET",
+        vec![],
+    )
+}
+
+pub fn cyclic_expressions(count: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        "/OC /M BDC (hidden) Tj EMC ".repeat(count)
+    );
+    layered_pdf(
+        HIDE_L,
+        "/M 7 0 R",
+        &content,
+        vec![
+            b"<< /Type /OCMD /VE [/And 6 0 R 8 0 R] >>".to_vec(),
+            b"[/Or 6 0 R 8 0 R 8 0 R]".to_vec(),
+        ],
+    )
+}

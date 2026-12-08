@@ -14,6 +14,7 @@ use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
 use crate::text::PageContent;
 use crate::text::TextChar;
+use crate::text::optional::OptionalContent;
 use crate::text::path::Path;
 use crate::text::path::Rulings;
 use crate::work;
@@ -22,6 +23,7 @@ const MAX_STACK: usize = 64;
 const MAX_FORM_DEPTH: usize = 12;
 const MAX_GLYPHS: usize = 1_000_000;
 const MAX_FORM_CALLS: usize = 10_000;
+const MAX_MARKS: usize = 4096;
 pub(crate) const MAX_CONTENT_BYTES: usize = 64 << 20;
 const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
 
@@ -142,14 +144,25 @@ struct GraphicsState {
 }
 
 #[derive(Default)]
+struct Marks {
+    open: Vec<bool>,
+    overflow: usize,
+}
+
+#[derive(Default)]
 struct Scope {
     fonts: Option<Option<Dictionary>>,
+    properties: Option<Option<Dictionary>>,
+    marks: Marks,
     xobjects: Option<Option<Dictionary>>,
     loaded: HashMap<Vec<u8>, Option<Arc<Font>>>,
 }
 
 struct Interpreter<'a> {
     resolver: &'a dyn Resolve,
+    optional: &'a OptionalContent,
+    hidden: usize,
+    hidden_by_reference: HashMap<ObjRef, bool>,
     chars: Vec<TextChar>,
     path: Path,
     rulings: Rulings,
@@ -177,6 +190,13 @@ fn dictionary_of(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option
     resolved(resolver, dict.get(key)?).as_dictionary().cloned()
 }
 
+fn is_painting(operator: &[u8]) -> bool {
+    matches!(
+        operator,
+        b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*"
+    )
+}
+
 fn set_number(slot: &mut f64, values: &[f64]) {
     if let [value] = values {
         *slot = *value;
@@ -184,9 +204,16 @@ fn set_number(slot: &mut f64, values: &[f64]) {
 }
 
 impl<'a> Interpreter<'a> {
-    fn new(resolver: &'a dyn Resolve, geometry: &PageGeometry) -> Self {
+    fn new(
+        resolver: &'a dyn Resolve,
+        optional: &'a OptionalContent,
+        geometry: &PageGeometry,
+    ) -> Self {
         Interpreter {
             resolver,
+            optional,
+            hidden: 0,
+            hidden_by_reference: HashMap::new(),
             chars: Vec::new(),
             path: Path::default(),
             rulings: Rulings::default(),
@@ -242,6 +269,59 @@ impl<'a> Interpreter<'a> {
                 self.operate(&operation, resources, depth, &mut stack, &mut scope);
             }
             pending = parser.pending();
+        }
+        let still_hidden = scope.marks.open.iter().filter(|hidden| **hidden).count();
+        self.hidden -= still_hidden;
+    }
+
+    fn is_hidden(&mut self, entry: &Object) -> bool {
+        let Some(reference) = entry.as_reference() else {
+            return self.optional.is_hidden(self.resolver, entry);
+        };
+        if let Some(hidden) = self.hidden_by_reference.get(&reference) {
+            return *hidden;
+        }
+        let hidden = self.optional.is_hidden(self.resolver, entry);
+        self.hidden_by_reference.insert(reference, hidden);
+        hidden
+    }
+
+    fn begin_marked(&mut self, operands: &[Object], resources: &Dictionary, scope: &mut Scope) {
+        let hidden = match operands {
+            [Object::Name(tag), properties] if tag.is("OC") => {
+                let entry = match properties {
+                    Object::Name(name) => {
+                        let table = scope.properties.get_or_insert_with(|| {
+                            dictionary_of(self.resolver, resources, "Properties")
+                        });
+                        let key = String::from_utf8_lossy(name.as_bytes()).into_owned();
+                        table.as_ref().and_then(|table| table.get(&key)).cloned()
+                    }
+                    other => Some(other.clone()),
+                };
+                entry.is_some_and(|entry| self.is_hidden(&entry))
+            }
+            _ => false,
+        };
+        self.open_mark(&mut scope.marks, hidden);
+    }
+
+    fn open_mark(&mut self, marks: &mut Marks, hidden: bool) {
+        if marks.open.len() >= MAX_MARKS {
+            marks.overflow += 1;
+            return;
+        }
+        marks.open.push(hidden);
+        if hidden {
+            self.hidden += 1;
+        }
+    }
+
+    fn close_mark(&mut self, marks: &mut Marks) {
+        if marks.overflow > 0 {
+            marks.overflow -= 1;
+        } else if marks.open.pop() == Some(true) {
+            self.hidden -= 1;
         }
     }
 
@@ -336,6 +416,9 @@ impl<'a> Interpreter<'a> {
                     }
                 }
             }
+            b"BMC" => self.open_mark(&mut scope.marks, false),
+            b"BDC" => self.begin_marked(operands, resources, scope),
+            b"EMC" => self.close_mark(&mut scope.marks),
             b"Do" => {
                 if let Some(Object::Name(name)) = operands.first() {
                     self.invoke(name.as_bytes(), resources, depth, scope);
@@ -347,6 +430,10 @@ impl<'a> Interpreter<'a> {
 
     fn path_operator(&mut self, operator: &[u8], values: &[f64]) {
         if self.rulings.is_overflowed() {
+            return;
+        }
+        if self.hidden > 0 && is_painting(operator) {
+            self.path.discard();
             return;
         }
         let ctm = self.state.ctm;
@@ -452,7 +539,7 @@ impl<'a> Interpreter<'a> {
             let size = state.size;
             let scale = state.horizontal_scale;
             let advance = glyph.width * size * scale;
-            if !glyph.text.is_empty() {
+            if self.hidden == 0 && !glyph.text.is_empty() {
                 let matrix = self.text_matrix.then(state.ctm);
                 let low = font.descent() * size + state.rise;
                 let high = font.ascent() * size + state.rise;
@@ -499,7 +586,7 @@ impl<'a> Interpreter<'a> {
     }
 
     fn invoke(&mut self, name: &[u8], resources: &Dictionary, depth: usize, scope: &mut Scope) {
-        if depth >= MAX_FORM_DEPTH {
+        if depth >= MAX_FORM_DEPTH || self.hidden > 0 {
             return;
         }
         if self.form_calls >= MAX_FORM_CALLS {
@@ -533,6 +620,11 @@ impl<'a> Interpreter<'a> {
             .map(|subtype| resolved(self.resolver, subtype))
             .is_some_and(|subtype| subtype.as_name().is_some_and(|name| name.is("Form")));
         if !is_form {
+            return;
+        }
+        if let Some(group) = stream.dict.get("OC")
+            && self.is_hidden(group)
+        {
             return;
         }
         let content = match entry.as_reference() {
@@ -590,9 +682,10 @@ pub(crate) fn extract_page(
     contents: &[Arc<[u8]>],
     resources: &Dictionary,
     geometry: &PageGeometry,
+    optional: &OptionalContent,
 ) -> Result<PageContent> {
     let chunks: Vec<&[u8]> = contents.iter().map(|content| &content[..]).collect();
-    let mut interpreter = Interpreter::new(resolver, geometry);
+    let mut interpreter = Interpreter::new(resolver, optional, geometry);
     interpreter.run_chunks(&chunks, resources, 0);
     match interpreter.stopped {
         Some(error) => Err(error),
