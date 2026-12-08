@@ -164,6 +164,18 @@ fn vertical_columns_are_read_for_their_text() {
 }
 
 #[test]
+fn many_columns_of_stacked_glyphs_cost_in_step_with_their_number() {
+    assert_scales("stacked columns", 100, hostile::many_stacked_columns);
+}
+
+#[test]
+fn stacked_glyphs_are_read_down_each_column() {
+    let document = Document::from_bytes(hostile::many_stacked_columns(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("ああああああ").count(), 3, "{text}");
+}
+
+#[test]
 fn contents_repeating_one_stream_cost_in_step_with_the_repeats() {
     assert_scales("repeated contents", 50, hostile::repeated_contents);
 }
