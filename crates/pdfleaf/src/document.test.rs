@@ -566,3 +566,104 @@ fn a_page_named_many_times_is_read_from_its_object_each_time() {
     assert!(document.page(39).is_ok());
     assert!(document.page(40).is_err());
 }
+
+fn titled_page(size: u32, title: &str) -> String {
+    let mut content = format!("BT /F1 {size} Tf 72 740 Td ({title}) Tj /F1 12 Tf\n");
+    for _ in 0..6 {
+        content.push_str("0 -30 Td (Plain running text that is long enough to be the body.) Tj\n");
+    }
+    content.push_str("ET");
+    format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    )
+}
+
+fn three_titled_pages() -> Document {
+    let (first, second, third) = (
+        titled_page(24, "Annual Report"),
+        titled_page(18, "Second Part"),
+        titled_page(18, "Third Part"),
+    );
+    let bytes = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 612 792] /Resources << /Font << /F1 9 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 8 0 R >>",
+            &first,
+            &second,
+            &third,
+            HELVETICA,
+        ],
+        1,
+    );
+    Document::from_bytes(bytes).unwrap()
+}
+
+fn heading_lines(markdown: &str) -> Vec<&str> {
+    markdown
+        .lines()
+        .filter(|line| line.starts_with('#'))
+        .collect()
+}
+
+#[test]
+fn heading_levels_are_the_same_whatever_range_is_read() {
+    let whole = three_titled_pages().markdown(..).unwrap();
+    assert_eq!(
+        heading_lines(&whole),
+        ["# Annual Report", "## Second Part", "## Third Part"]
+    );
+    for range in [0..1, 1..2, 2..3, 1..3, 0..2] {
+        let fresh = three_titled_pages();
+        let part = fresh.markdown(range.clone()).unwrap();
+        for heading in heading_lines(&part) {
+            assert!(
+                heading_lines(&whole).contains(&heading),
+                "{range:?}: {heading}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_range_read_after_another_has_the_same_levels_as_one_read_first() {
+    let document = three_titled_pages();
+    let last = document.markdown(2..3).unwrap();
+    let first = document.markdown(0..1).unwrap();
+    assert_eq!(heading_lines(&last), ["## Third Part"]);
+    assert_eq!(heading_lines(&first), ["# Annual Report"]);
+}
+
+#[test]
+fn a_page_without_contents_does_not_change_the_levels_of_the_others() {
+    let first = titled_page(24, "Annual Report");
+    let third = titled_page(18, "Third Part");
+    let bytes = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 612 792] /Resources << /Font << /F1 9 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 99 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 8 0 R >>",
+            &first,
+            "<< >>",
+            &third,
+            HELVETICA,
+        ],
+        1,
+    );
+    let document = Document::from_bytes(bytes).unwrap();
+    let alone = document.markdown(2..3).unwrap();
+    let whole = document.markdown(..).unwrap();
+    assert_eq!(heading_lines(&alone), ["## Third Part"]);
+    assert_eq!(heading_lines(&whole), ["# Annual Report", "## Third Part"]);
+}
+
+#[test]
+fn a_document_can_be_shared_between_threads() {
+    fn is_send_and_sync<T: Send + Sync>() {}
+    is_send_and_sync::<Document>();
+}

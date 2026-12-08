@@ -24,6 +24,7 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         vertical: false,
         font: font(false),
         link: None,
+        run: 0,
     }
 }
 
@@ -100,14 +101,6 @@ fn a_glyph_far_to_the_right_on_the_same_baseline_starts_a_new_line() {
     let a = glyph("a", 0.0, 100.0, 10.0);
     let b = next_to(&a, "b", 40.0);
     assert_eq!(texts(&build(vec![a, b])), vec!["a", "b"]);
-}
-
-#[test]
-fn glyphs_drawn_twice_at_the_same_spot_appear_once() {
-    let a = glyph("a", 0.0, 100.0, 10.0);
-    let shadow = glyph("a", 0.4, 100.0, 10.0);
-    let b = next_to(&a, "b", 0.0);
-    assert_eq!(texts(&build(vec![a, shadow, b])), vec!["ab"]);
 }
 
 #[test]
@@ -226,6 +219,45 @@ fn a_line_of_unspaced_script_measures_its_first_character() {
     assert!((lines[0].first_word - 10.0).abs() < 1e-9);
 }
 
+fn line_of(text: &str, baseline: f64) -> Line {
+    let mut chars = glyphs(&[(text, 5.0)], 0.0);
+    for char in &mut chars {
+        char.origin_y = baseline;
+    }
+    build(chars).remove(0)
+}
+
+#[test]
+fn lines_of_unspaced_script_join_without_a_space() {
+    let lines = [
+        line_of("\u{4e26}\u{3073}", 20.0),
+        line_of("\u{306b}\u{9053}", 10.0),
+    ];
+    assert_eq!(join_inline(&lines).text, "\u{4e26}\u{3073}\u{306b}\u{9053}");
+}
+
+#[test]
+fn lines_of_spaced_script_join_with_a_space() {
+    let lines = [line_of("wrapped", 20.0), line_of("words", 10.0)];
+    assert_eq!(join_inline(&lines).text, "wrapped words");
+}
+
+#[test]
+fn a_latin_word_beside_unspaced_script_keeps_its_space() {
+    let lines = [
+        line_of("\u{9053}", 30.0),
+        line_of("word", 20.0),
+        line_of("\u{6a2a}", 10.0),
+    ];
+    assert_eq!(join_inline(&lines).text, "\u{9053} word \u{6a2a}");
+}
+
+#[test]
+fn a_hyphenated_word_still_joins_without_the_hyphen() {
+    let lines = [line_of("recog-", 20.0), line_of("nized", 10.0)];
+    assert_eq!(join_inline(&lines).text, "recognized");
+}
+
 fn styled_glyph(text: &str, x: f64, bold: bool, italic: bool, link: Option<&str>) -> TextChar {
     let mut char = glyph(text, x, 100.0, 10.0);
     char.font = Arc::new(FontStyle {
@@ -249,6 +281,88 @@ fn run_summary(line: &Line) -> Vec<(&str, bool, bool, Option<&str>)> {
             )
         })
         .collect()
+}
+
+fn scripts(line: &Line) -> Vec<(&str, Script)> {
+    line.runs
+        .iter()
+        .map(|run| (&line.text[run.range.clone()], run.style.script))
+        .collect()
+}
+
+fn with_script(text: &str, previous: &TextChar, size: f64, rise: f64) -> TextChar {
+    glyph(text, previous.x1, previous.origin_y + rise, size)
+}
+
+#[test]
+fn a_smaller_raised_glyph_is_a_superscript_of_its_line() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let mark = with_script("1", &word, 6.0, 3.5);
+    let lines = build(vec![word, mark]);
+    assert_eq!(texts(&lines), vec!["word1"]);
+    assert_eq!(
+        scripts(&lines[0]),
+        vec![("word", Script::Normal), ("1", Script::Superscript)]
+    );
+}
+
+#[test]
+fn a_smaller_lowered_glyph_is_a_subscript_of_its_line() {
+    let h = glyph("H", 0.0, 100.0, 12.0);
+    let two = with_script("2", &h, 7.0, -1.2);
+    let o = glyph("O", two.x1, 100.0, 12.0);
+    let lines = build(vec![h, two, o]);
+    assert_eq!(texts(&lines), vec!["H2O"]);
+    assert_eq!(
+        scripts(&lines[0]),
+        vec![
+            ("H", Script::Normal),
+            ("2", Script::Subscript),
+            ("O", Script::Normal)
+        ]
+    );
+}
+
+#[test]
+fn a_line_keeps_the_baseline_and_size_of_its_body_glyphs() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let first = with_script("1", &word, 6.0, 3.5);
+    let second = with_script("2", &first, 6.0, 0.0);
+    let line = build(vec![word, first, second]).remove(0);
+    assert_eq!(line.baseline, 100.0);
+    assert_eq!(line.size, 10.0);
+}
+
+#[test]
+fn a_mark_raised_far_above_the_baseline_stays_on_its_line() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let mark = with_script("1", &word, 6.0, 5.0);
+    let after = glyph("x", mark.x1, 100.0, 10.0);
+    assert_eq!(texts(&build(vec![word, mark, after])), vec!["word1x"]);
+}
+
+#[test]
+fn a_small_glyph_on_the_baseline_is_not_a_script() {
+    let word = glyph("Word", 0.0, 100.0, 10.0);
+    let small = glyph("s", word.x1, 100.0, 6.0);
+    let lines = build(vec![word, small]);
+    assert_eq!(scripts(&lines[0]), vec![("Words", Script::Normal)]);
+}
+
+#[test]
+fn a_glyph_of_the_body_size_off_the_baseline_is_not_a_script() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let shifted = glyph("x", word.x1, 100.8, 10.0);
+    let lines = build(vec![word, shifted]);
+    assert_eq!(lines[0].runs.len(), 1);
+    assert_eq!(lines[0].runs[0].style.script, Script::Normal);
+}
+
+#[test]
+fn a_glyph_that_is_both_far_from_the_baseline_and_not_smaller_starts_a_new_line() {
+    let word = glyph("word", 0.0, 100.0, 10.0);
+    let below = glyph("x", word.x1, 94.0, 10.0);
+    assert_eq!(texts(&build(vec![word, below])), vec!["word", "x"]);
 }
 
 #[test]

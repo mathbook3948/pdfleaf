@@ -9,16 +9,35 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 ## Decisions
 
 - A page renders as Markdown blocks separated by a blank line, and the text ends with one newline.
-- The size that covers the most characters of a page is its body size, and a block larger than that by a tenth is a heading.
-- Heading levels follow the distinct heading sizes of the page, largest first, and stay contiguous from `#`, so a page's own sizes decide its levels.
-- A bold single line at body size that does not end a sentence is a heading one level below every size-based heading.
-- A block that ends with a sentence is never a heading.
+- The size that covers the most characters of a page is its body size, and so is a slightly larger size that covers nearly as many.
+- A page with little text takes the body size that most full pages of the document share.
+- A block larger than the body size by a tenth is a heading.
+- Heading levels follow the distinct heading sizes of all pages of the document, largest first, with sizes close to each other sharing a level, so one style has one level on every page.
+- Levels stay contiguous from `#`, so the sizes of the document decide its levels.
+- A bold block of at most two lines at body size that does not end a statement is a heading one level below every size-based heading.
+- A block is bold only when all its text is bold, so bold text followed by regular text in the same line is a run-in label and stays a paragraph, rendered with its bold words inline.
+- The depth of a leading section number, such as `2.1` or `B.1`, ranks headings of one style, and a heading with no number ranks with the shallowest depth.
+- A section number set on the same line as its title, apart from it, joins the title when the two read as a heading together.
+- A block that ends as a statement, with a full stop, a comma, or a semicolon, ASCII or fullwidth, or an ideographic stop or enumeration comma, is never a heading, except a single short sentence set clearly larger than the body, and a title may end in a question mark or a colon.
+- Whether text ends a sentence or a statement is decided by one function for Latin, Chinese, and Japanese stops, shared by every part of the crate that reads sentence ends.
+- A figure or table caption, a block of numbers, a block with hardly any letters, and a line that starts with a bullet are never headings.
+- Lines of one size and one boldness set directly under one another, larger than the body or bold, are a paragraph and not headings.
+- Bold lines set directly under one another are a paragraph, and so are bold blocks that share a line with several other blocks, as the cells of a row do, unless the block is set far apart from them, with a gap more than four times the widest gap between them, as a column heading beside a table in the next column is.
+- A font is bold when its descriptor or its name says so, and the name check includes the demi weight and `Medi`, the bold face of the URW Nimbus fonts, such as `NimbusRomNo9L-Medi`, which carry no weight in their descriptor and stand for Times Bold.
+- A medium weight under any other name is not bold.
+- The first call of `Document::markdown` lays out the pages one at a time to rank the headings of the whole document, keeping only the body size of each page and the heading styles it holds, and every later call reads only its own range, so a page has the same heading levels whatever range it is read in.
+- That first pass decides page numbers and running headers over the whole document and leaves them out before any heading is decided, and a page that cannot be read adds nothing to it, as it adds only its marker to a range.
+- Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.
 - A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
 - A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
 - A numbered item renders as `N.` and counts within its list level, starting at the first item's own number for digits, and for a letter or roman numeral that reads only one way.
 - A first marker that reads two ways, such as `i`, `c`, or `d`, starts its list at 1.
+- A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
+- A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
+- A circled number, a CJK numeral, and a bare fullwidth letter or digit is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, however large its number.
+- A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.
 - A long number, such as a year, is never a marker.
-- A letter, a roman numeral, or a single digit with a bracket is an item only when another marker of the same style one step away sits beside it, so a sentence that starts with an initial stays a paragraph.
+- A letter, a roman numeral, or a single digit with a bracket is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, so a sentence that starts with an initial stays a paragraph and a descending run never backs itself.
 - A line indented past a list item's marker joins that item.
 - A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
@@ -31,16 +50,43 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Nesting is bounded, and an item past the bound stays at the deepest level.
 - A list that spans several blocks of a page is one list, and a paragraph or a heading ends it.
 - Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
+- The kind of an ordered item is its closer or wrapping, its case, its script (ASCII, fullwidth, or circled), and whether it reads as a number or as a letter, and a change of any of them at one level starts a new list.
+- An ordered list that directly follows another ordered list at the same level closes its numbers with the other of `.` and `)`, so CommonMark reads two lists and not one loose list.
+- A list of fullwidth letters or CJK numerals counts from 1, as an ASCII letter list does, and a list that opens with a circled number or a digit counts from that number.
+- A circled number, a CJK numeral, a letter, or a roman numeral that repeats the value of the marker before it of its style starts a new run, so a lone item before a list that restarts at the same value stays prose.
+- Within one kind, an item continues the open list only when its number is the one after the item before it, and any other number starts a new list at its own value, so a restart, a skip, and a descending run keep the numbers of the source.
+- A letter or roman numeral that reads two ways, such as `i`, `v`, or `x`, continues the list under whichever reading gives the next value, and when neither does it starts a new list.
+- Letters and roman numerals never share a list, so `a. b. i. ii.` is two lists.
+- The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
 - Text that Markdown would read as structure is escaped, underscores and entity lookalikes included, so a page renders as what it says.
+- Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text.
+- A heading that ends in `#` characters keeps them.
 - Bold text renders between double asterisks, italic between single ones, and both between triple ones.
 - Emphasis markers never touch white space, so spaces at the edge of an emphasized stretch move outside them.
-- A stretch gets `*` markers only where the opening run is left-flanking and the closing run is right-flanking in the final text, as CommonMark defines them, and otherwise it renders as `<strong>` or `<em>` tags.
+- A stretch gets `*` markers only where the opening run is left-flanking and the closing run is right-flanking in the final text, as CommonMark defines them with Unicode white space and Unicode punctuation and symbols, so full-width and curly punctuation and no-break spaces count as the spec says.
+- The Unicode punctuation and white space tables are generated from `UnicodeData.txt` of Unicode 15.1.0 by `mise run unicode-tables <path or URL>` (categories P and S, and Zs plus tab, line feed, form feed, and carriage return), and the file is not vendored, so a new Unicode version is one run of that task.
+- A stretch whose markers would not flank moves its edge punctuation outside them, and renders as `<strong>` or `<em>` tags only if the markers still would not flank.
 - Two emphasized stretches that touch each other both render as tags, so two delimiter runs never meet.
-- A neighbor whose character class is not known for certain, such as a non-ASCII symbol, counts as not flanking.
+- A neighbor whose character class is not known for certain, such as an invisible format character, counts as not flanking.
 - A stretch of only white space or punctuation gets no emphasis markers.
 - A white space only stretch between two stretches of the same style takes that style, so a space set in another font does not split a phrase.
 - Emphasis that covers a whole paragraph or list item is left out, since it says nothing about any one word.
+- A glyph that sits clearly above or below the baseline of the body glyphs of its line, and is set clearly smaller, is raised or lowered text of that line, and it never starts a line or a block of its own.
+- A line takes its baseline and size from its body glyphs, so raised and lowered glyphs do not move them.
+- A space between words never counts as raised or lowered text.
+- Raised text renders as `<sup>text</sup>` and lowered text as `<sub>text</sub>`, and neither carries emphasis.
+- A raised run that is a short number, or one of the footnote symbols asterisk, dagger, double dagger, and section sign, that follows text without a space is a footnote reference when its page holds a footnote body for it.
+- A footnote body is a text block in the lower part of the page, set smaller than the page's body size, whose first line starts with the same mark, raised or as plain text followed by text, so a ruling or a gap above it is not needed.
+- When several raised runs on a page carry the same mark, the reference is the one set after a word of more than one letter, or after closing punctuation, so an exponent after a single letter, a digit, or a closing parenthesis comes last in line.
+- Among such candidates, one that reads after the reference of the previous note number wins first, and the better scored one next.
+- A body whose reference is missing, and a reference whose body is missing, stay in the flow as ordinary text and `<sup>`.
+- A line inside a body block that starts with another matched mark begins another footnote, and a small block that sits right below a body and starts with no mark continues it.
+- A footnote reference renders as `[^n]` and its body as `[^n]: text` with its lines joined as a paragraph, and the body leaves the normal flow.
+- Footnote definitions go at the end of their page's section, one per paragraph, before the link definitions.
+- Footnote names are renumbered in order of appearance, whatever mark the page printed.
+- Footnote labels count from 1 in the order the references read and keep counting across the pages of one `Document::markdown` call, so each label is unique in the output whatever mark the page printed.
+- A footnote body is never page furniture, so a note repeated on every page stays on each of them.
 - A link annotation that leads to an http, https, mailto, or ftp address renders as `[text][n]` around the glyphs inside its box, and every other annotation and action is ignored.
 - A page writes each distinct address once, as a `[n]: address` definition after its content and a blank line, numbered in order of first use, so the output grows with the input and not with how often a page repeats an address.
 - Labels keep counting across the pages of one `Document::markdown` call, so no two pages define the same label and each reference resolves to its own page's address.
@@ -55,5 +101,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 
 ## Open
 
+- A heading that differs from body text only by capitals or by the space around it is not found.
 - A list of letters or roman numerals whose items are each one full line without closing punctuation reads as one paragraph, because a sibling letter cannot be told from the initials of two names.
 - Whether to mark a heading that a tagged PDF names as one.
+- A short label set larger or bold inside a drawn diagram can still read as a heading, because the text layer does not say which text lies in a drawn shape.

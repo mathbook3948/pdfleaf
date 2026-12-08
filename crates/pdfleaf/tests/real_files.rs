@@ -100,6 +100,65 @@ fn a_table_without_rulings_is_found_from_its_aligned_text() {
 }
 
 #[test]
+fn three_columns_of_prose_read_down_each_column_and_are_not_a_table() {
+    let document = pdfleaf::Document::open(fixture("three-columns-of-prose.pdf")).unwrap();
+    assert_eq!(document.page_count(), 2);
+    let text = document.markdown(..).unwrap();
+    assert!(!text.contains('|'), "{text}");
+    let order: Vec<usize> = [
+        "Alpha paragraph",
+        "Bravo paragraph",
+        "Charlie paragraph",
+        "Delta paragraph",
+        "Echo paragraph",
+        "Foxtrot paragraph",
+        "Golf paragraph",
+        "Hotel paragraph",
+    ]
+    .iter()
+    .map(|marker| text.find(marker).unwrap())
+    .collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
+    let after_numbers = text.find("service has been extended").unwrap();
+    assert!(
+        text.find("Golf paragraph").unwrap() < after_numbers,
+        "{text}"
+    );
+    assert!(
+        after_numbers < text.find("Hotel paragraph").unwrap(),
+        "{text}"
+    );
+}
+
+#[test]
+fn line_numbers_beside_a_transcript_are_text_before_the_lines_they_number() {
+    let document = pdfleaf::Document::open(fixture("line-numbered-transcript.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(!markdown.contains('|'), "{markdown}");
+    let numbers: Vec<&str> = markdown.split("\n\n").take(13).collect();
+    let expected: Vec<String> = (1..=13).map(|number| number.to_string()).collect();
+    assert_eq!(numbers, expected, "{markdown}");
+    assert!(
+        markdown.contains("the witness said that he had walked along the river road toward the mill just after the church bell struck six"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.ends_with("That is all I remember, he finished.\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_table_of_phrases_in_lower_case_stays_a_table() {
+    let document = pdfleaf::Document::open(fixture("table-of-lowercase-phrases.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert_eq!(
+        markdown,
+        "Lamp settings by mode.\n\n| Mode | Effect on the lamp | Default |\n| --- | --- | --- |\n| dusk | turns the lamp on at sunset | on |\n| night | dims the lamp to a low glow | low |\n| dawn | brightens the lamp before sunrise | off |\n| away | repeats the evening schedule daily | off |\n| guest | keeps the hall light on all night | on |\n| quiet | mutes the chime when it switches | on |\n"
+    );
+}
+
+#[test]
 fn a_bordered_table_with_a_spanning_header_keeps_the_text_around_it() {
     let document =
         pdfleaf::Document::open(fixture("bordered-table-with-colspan-header.pdf")).unwrap();
@@ -509,6 +568,177 @@ That ends the plan.\n";
     assert_eq!(markdown, expected);
 }
 
+#[test]
+fn japanese_and_chinese_list_markers_make_lists_and_prose_stays_prose() {
+    let document = pdfleaf::Document::open(fixture("cjk-list-markers.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "日本語の手順は次のとおりです。\n\n\
+1. ねじ止め端子を使うこと。\n\
+2. ねじなし端子を使うこと。\n\
+3. 工具を用いずに接続すること。\n\n\
+次に条件を示します。\n\n\
+1. 第一の条件を満たすこと。\n\
+2. 第二の条件を満たすこと。\n\
+3. 第三の条件を満たすこと。\n\n\
+続いて操作の順序です。\n\n\
+1. 電源を入れる。\n\
+2. 画面を確認する。\n\
+3. 設定を保存する。\n\n\
+買い物のメモです。\n\n\
+- りんごを買う。\n\
+- みかんを買う。\n\n\
+一年は十二か月あります。\n\n\
+中文说明如下。\n\n\
+1. 总则适用于所有部门。\n\
+2. 分则适用于各个部门。\n\
+3. 附则自公布之日起施行。\n\n\
+下面是具体事项。\n\n\
+1. 新增发行股份。\n\
+2. 回购已发行股份。\n\n\
+结尾只有一个①符号。\n";
+    assert_eq!(markdown, expected);
+}
+
+#[test]
+fn lists_of_different_marker_kinds_stay_apart_and_a_lone_circled_paragraph_stays_prose() {
+    let document = pdfleaf::Document::open(fixture("mixed-list-marker-kinds.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "一は数の始まりであり、多くの文化で特別な意味を持つ。この段落は本文として続く文章である。\n\n\
+二つ目の段落もまた漢数字で始まるが、これは目録ではなく普通の文である。\n\n\
+次の記号①は本文中の参照であって、一つしかない。\n\n\
+① だけで始まる段落がひとつだけある場合も本文である。\n\n\
+1. 最初の項目\n\
+2. 二番目の項目\n\
+3. 三番目の項目\n\n\
+1) 全角の項目一\n\
+2) 全角の項目二\n\n\
+1. 総則について述べる。\n\
+2. 定義について述べる。\n";
+    assert_eq!(markdown, expected);
+}
+
+#[test]
+fn a_list_that_restarts_skips_or_descends_keeps_the_numbers_of_its_source() {
+    let document = pdfleaf::Document::open(fixture("list-marker-restarts.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "1. 一つ目\n2. 二つ目\n\n1) また一つ目\n2) また二つ目\n\n本文の段落。\n\n\
+③ 逆順三\n\n② 逆順二\n\n① 逆順一\n\n本文の段落。\n\n\
+1. one\n2. two\n\n1) again one\n2) again two\n\nBody text.\n\n\
+3. three\n\n2) two\n\n1. one\n\nBody text.\n\n\
+1. one\n2. two\n\n5) five\n6) six\n\nBody text.\n\n\
+1. letter one\n2. letter two\n\n1) roman one\n2) roman two\n\nBody text.\n";
+    assert_eq!(markdown, expected);
+}
+
+const FOOTNOTES_PAGE_ONE: &str = "<!-- page 1 -->\n\
+\n\
+# Field Notes\n\
+\n\
+The survey covered six districts[^1] and every sample was labelled on site. \
+Water was kept in sealed bottles and the reference formula was H<sub>2</sub>O throughout the trial.\n\
+\n\
+Readings were averaged over three days[^2] before they were entered in the log, \
+and the log was checked twice.\n\
+\n\
+[^1]: Districts follow the 2019 boundary map.\n\
+\n\
+[^2]: Days with heavy rain were excluded from the average.\n";
+
+const FOOTNOTES_PAGE_TWO: &str = "<!-- page 2 -->\n\
+\n\
+The second page reports the results of the follow-up visit[^3] \
+and compares them with the first round of readings.\n\
+\n\
+Differences stayed small in every district[^4] and no sample was lost.\n\
+\n\
+[^3]: The follow-up took place in the spring.\n\
+\n\
+[^4]: Small means under two percent of the first reading.\n";
+
+#[test]
+fn footnotes_become_markdown_footnotes_and_a_subscript_keeps_its_place() {
+    let document = pdfleaf::Document::open(fixture("footnotes.pdf")).unwrap();
+    assert_eq!(
+        document.markdown(..).unwrap(),
+        format!("{FOOTNOTES_PAGE_ONE}\n{FOOTNOTES_PAGE_TWO}")
+    );
+}
+
+#[test]
+fn a_page_read_alone_numbers_its_footnotes_from_one() {
+    let document = pdfleaf::Document::open(fixture("footnotes.pdf")).unwrap();
+    let second = document.markdown(1..=1).unwrap();
+    assert!(second.contains("visit[^1]"), "{second}");
+    assert!(second.contains("\n[^1]: The follow-up"), "{second}");
+}
+
+fn text_run(size: u32, rise: i32, text: &str) -> String {
+    format!("/F1 {size} Tf {rise} Ts ({text}) Tj ")
+}
+
+fn page_with_note(note: &str, footer: &str) -> String {
+    let mut content = String::from("BT 72 600 Td ");
+    content.push_str(&text_run(
+        12,
+        0,
+        "A long enough sentence sets the size of the body text on this page",
+    ));
+    content.push_str(&text_run(7, 4, "1"));
+    content.push_str(&text_run(12, 0, " and then it goes on."));
+    content.push_str("ET\n");
+    content.push_str(&format!("BT 72 50 Td /F1 8 Tf (1 {note}) Tj ET\n"));
+    if !footer.is_empty() {
+        content.push_str(&format!("BT 72 20 Td /F1 8 Tf ({footer}) Tj ET\n"));
+    }
+    content
+}
+
+#[test]
+fn a_footnote_repeated_on_every_page_is_not_taken_for_a_running_footer() {
+    let pages: Vec<String> = (0..3)
+        .map(|_| page_with_note("Source: the annual survey.", ""))
+        .collect();
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    for label in 1..=3 {
+        let definition = format!("[^{label}]: Source: the annual survey.\n");
+        assert_eq!(markdown.matches(&definition).count(), 1, "{markdown}");
+    }
+}
+
+#[test]
+fn a_running_footer_set_small_is_still_dropped_beside_a_footnote() {
+    let pages: Vec<String> = (0..3)
+        .map(|page| page_with_note(&format!("Note of page {page}."), "Confidential report"))
+        .collect();
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&pages)).unwrap();
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(
+        markdown.matches("Confidential report").count(),
+        1,
+        "{markdown}"
+    );
+    for page in 0..3 {
+        let note = format!("[^{}]: Note of page {page}.\n", page + 1);
+        assert!(markdown.contains(&note), "{markdown}");
+    }
+}
+
+#[test]
+fn raised_text_with_no_footnote_on_its_page_renders_as_sup() {
+    let content = format!(
+        "BT 72 600 Td {}{}{}ET\n",
+        text_run(12, 0, "E equals mc"),
+        text_run(7, 4, "2"),
+        text_run(12, 0, " in the famous formula.")
+    );
+    let document = pdfleaf::Document::from_bytes(inline_pdf(&[content])).unwrap();
+    assert_eq!(
+        document.markdown(..).unwrap(),
+        "<!-- page 1 -->\n\nE equals mc<sup>2</sup> in the famous formula.\n"
+    );
+}
+
 const LOREM: &str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
 
 fn flush_wrapped_items(name: &str) {
@@ -712,5 +942,129 @@ fn vertical_columns_read_top_to_bottom_and_right_to_left() {
     assert_eq!(
         page_markdown(&document, 0),
         "古池や蛙飛びこむ水の音\n\n春の海終日のたりのたりかな\n\nVertical text sample\n"
+    );
+}
+
+#[test]
+fn vertical_text_set_glyph_by_glyph_in_a_horizontal_font_reads_as_columns() {
+    let document = pdfleaf::Document::open(fixture("vertical-set-glyph-by-glyph.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "古池や、蛙飛びこむ。\n\n春の海、終日のたりのたりかな。\n\n横書きの行\n\nVertical text sample\n"
+    );
+}
+
+#[test]
+fn heading_levels_are_the_same_on_every_page_of_a_document() {
+    let document = pdfleaf::Document::open(fixture("headings-across-pages.pdf")).unwrap();
+    assert_eq!(document.page_count(), 3);
+    let markdown = document.markdown(..).unwrap();
+    let headings: Vec<&str> = markdown
+        .lines()
+        .filter(|line| line.starts_with('#') || line.starts_with("<!--"))
+        .collect();
+    assert_eq!(
+        headings,
+        [
+            "<!-- page 1 -->",
+            "# Annual Field Report",
+            "## Northern District",
+            "### Methods",
+            "<!-- page 2 -->",
+            "## Southern District",
+            "### Findings",
+            "<!-- page 3 -->",
+            "### Appendix Notes",
+        ],
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_page_read_alone_has_the_heading_levels_of_its_whole_document() {
+    let document = pdfleaf::Document::open(fixture("headings-across-pages.pdf")).unwrap();
+    let markdown = page_markdown(&document, 2);
+    assert!(markdown.starts_with("### Appendix Notes\n"), "{markdown}");
+}
+
+fn heading_lines(markdown: &str) -> Vec<String> {
+    markdown
+        .lines()
+        .filter(|line| line.starts_with('#'))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn reading_page_by_page_gives_the_headings_of_reading_the_whole_document() {
+    for name in [
+        "headings-across-pages.pdf",
+        "five-pages.pdf",
+        "report.pdf",
+        "footnotes.pdf",
+        "running-header-and-page-numbers.pdf",
+        "note-repeated-at-top-of-every-page.pdf",
+        "numeral-words-at-page-bottoms.pdf",
+    ] {
+        let whole = pdfleaf::Document::open(fixture(name)).unwrap();
+        let expected = heading_lines(&whole.markdown(..).unwrap());
+        let by_page = pdfleaf::Document::open(fixture(name)).unwrap();
+        let mut found = Vec::new();
+        for index in 0..by_page.page_count() {
+            found.extend(heading_lines(&by_page.markdown(index..=index).unwrap()));
+        }
+        assert_eq!(found, expected, "{name}");
+    }
+}
+
+#[test]
+fn a_section_number_set_apart_from_its_title_is_one_heading() {
+    let document = pdfleaf::Document::open(fixture("section-numbers-set-apart.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    for heading in [
+        "# 1 Introduction\n",
+        "# 2 Materials and Methods\n",
+        "## 2.1 Sampling Design\n",
+        "### 2.1.1 Site Selection\n",
+        "# 3 Results\n",
+    ] {
+        assert!(markdown.contains(heading), "{heading} in {markdown}");
+    }
+}
+
+#[test]
+fn bold_headings_at_the_body_size_rank_by_the_depth_of_their_numbers() {
+    let document = pdfleaf::Document::open(fixture("numbered-bold-headings.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    for heading in [
+        "# 1 Introduction\n",
+        "## 2.1 Sampling Design\n",
+        "### 2.1.1 Site Selection\n",
+    ] {
+        assert!(markdown.contains(heading), "{heading} in {markdown}");
+    }
+}
+
+#[test]
+fn bold_captions_table_headers_and_numbers_are_not_headings() {
+    let document = pdfleaf::Document::open(fixture("bold-captions-and-labels.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let headings: Vec<&str> = markdown
+        .lines()
+        .filter(|line| line.starts_with('#'))
+        .collect();
+    assert_eq!(headings, ["# Results Overview"], "{markdown}");
+    assert!(
+        markdown.contains("Figure 1: Rainfall by district"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn text_overprinted_for_fake_bold_or_a_shadow_reads_once() {
+    let document = pdfleaf::Document::open(fixture("fake-bold-overprinted.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "# Annual Report\n\nHello llama 000 balloon\n\n## Shadowed title\n\nShown twice. Shown twice.\n\nShown twice.\n"
     );
 }

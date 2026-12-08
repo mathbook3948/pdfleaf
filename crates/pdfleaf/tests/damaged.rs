@@ -534,8 +534,23 @@ fn one_font_program_shared_by_many_pages_is_survived() {
 }
 
 #[test]
+fn many_heading_candidates_are_survived() {
+    survives(hostile::many_headings(20_000));
+}
+
+#[test]
 fn many_vertical_columns_are_survived() {
     survives(hostile::many_vertical_columns(5000));
+}
+
+#[test]
+fn many_stacked_columns_are_survived() {
+    survives(hostile::many_stacked_columns(3000));
+}
+
+#[test]
+fn many_overprinted_runs_are_survived() {
+    survives(hostile::many_overprinted_runs(20000));
 }
 
 #[test]
@@ -565,12 +580,25 @@ fn many_links_and_many_emphasis_runs_are_survived() {
 }
 
 #[test]
+fn very_long_columns_of_prose_are_survived() {
+    survives(hostile::prose_columns(20_000));
+    survives(hostile::numbered_prose(20_000));
+}
+
+#[test]
 fn very_long_and_very_deep_lists_are_survived() {
     survives(hostile::long_list(20_000));
     survives(hostile::long_numbered_list(20_000));
     survives(hostile::long_lettered_list(20_000));
     survives(hostile::deepening_list(20_000));
     survives(hostile::sawtooth_list(20_000));
+}
+
+#[test]
+fn very_many_footnote_marks_are_survived() {
+    survives(hostile::many_footnote_marks(20_000));
+    survives(hostile::many_separate_footnotes(20_000));
+    survives(hostile::many_footnotes_with_one_mark(20_000));
 }
 
 #[test]

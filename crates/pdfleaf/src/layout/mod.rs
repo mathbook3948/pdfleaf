@@ -5,34 +5,42 @@ use crate::work;
 
 mod aligned;
 mod blocks;
+mod columns;
 mod inline;
 mod lines;
 mod order;
+mod overprint;
 mod tables;
 
 pub(crate) use blocks::Block;
 pub(crate) use blocks::TextBlock;
 pub(crate) use inline::Inline;
 pub(crate) use inline::Run;
+pub(crate) use inline::Script;
 pub(crate) use inline::Style;
 #[cfg(test)]
 pub(crate) use inline::plain_runs;
+#[cfg(test)]
+pub(crate) use inline::uniform_runs;
 pub(crate) use lines::Line;
 pub(crate) use lines::join_inline;
 #[cfg(test)]
 pub(crate) use tables::Cell;
 pub(crate) use tables::Table;
 
-/// Groups the glyphs of a page into lines and blocks, finds its tables, and puts the blocks
-/// and tables in reading order.
+/// Leaves out glyphs drawn again over an earlier one, groups the glyphs of a page into lines
+/// and blocks, finds its tables, and puts the blocks and tables in reading order.
 ///
 /// Glyphs that run one way are laid out together, in the frame where that way reads left to
 /// right, and the largest such group comes first, so a sideways caption or a rotated page
 /// reads as its own text rather than breaking up the page. Glyphs shown in vertical writing
-/// mode form groups of their own, so each column reads as a line top to bottom and the
-/// columns read right to left. Only upright glyphs that read left to right are put in tables.
+/// mode, and upright glyphs stacked down a column, form groups of their own, so each column
+/// reads as a line top to bottom and the columns read right to left. Only upright glyphs that
+/// read left to right are put in tables.
 pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
     work::add(chars.len() + rulings.len());
+    let mut chars = overprint::dedupe(chars);
+    columns::mark(&mut chars);
     let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = Vec::new();
     for mut char in chars {
         let direction = char.direction;
@@ -56,6 +64,10 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
         .into_iter()
         .flat_map(|((direction, vertical), group)| {
             let horizontal = direction == Direction::Rightward && !vertical;
+            let group = match vertical {
+                true => columns::in_columns(group),
+                false => group,
+            };
             let (tables, group) = match horizontal {
                 true => tables::detect(rulings, group),
                 false => (Vec::new(), group),

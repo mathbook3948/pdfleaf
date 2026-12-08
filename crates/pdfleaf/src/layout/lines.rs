@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::layout::Inline;
 use crate::layout::Rect;
 use crate::layout::Run;
+use crate::layout::Script;
 use crate::layout::Style;
 use crate::layout::median;
 use crate::text::FontStyle;
@@ -14,13 +15,16 @@ const SAME_BASELINE: f64 = 0.4;
 const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
 const BACKSTEP: f64 = 0.5;
-const DUPLICATE_DISTANCE: f64 = 0.1;
-const DUPLICATE_WINDOW: usize = 4;
 const SPACE: f64 = 0.25;
+const SCRIPT_SIZE: f64 = 0.8;
+const SCRIPT_RISE: f64 = 0.06;
+const MAX_SCRIPT_SHIFT: f64 = 0.6;
 
 /// A run of glyphs on one baseline, read left to right.
 ///
-/// `runs` cover `text` from end to end and say which stretches are bold, italic, or a link.
+/// `runs` cover `text` from end to end and say which stretches are bold, italic, raised,
+/// lowered, or a link. `baseline` and `size` are those of the body glyphs, so raised and lowered
+/// glyphs of a smaller size do not move them.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Line {
     pub(crate) text: String,
@@ -52,17 +56,10 @@ struct Builder {
 
 fn continues(last: &TextChar, next: &TextChar) -> bool {
     let size = last.size.max(next.size).max(1.0);
-    let same_baseline = (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size;
+    let shift = (next.origin_y - last.origin_y).abs();
+    let same_baseline = shift <= SAME_BASELINE * size || is_script_shift(last, next, shift);
     let gap = next.x0 - last.x1;
     same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
-}
-
-fn repeats<'a>(recent: impl Iterator<Item = &'a TextChar>, next: &TextChar) -> bool {
-    recent.take(DUPLICATE_WINDOW).any(|seen| {
-        seen.text == next.text
-            && (seen.x0 - next.x0).abs() <= DUPLICATE_DISTANCE * next.size
-            && (seen.origin_y - next.origin_y).abs() <= DUPLICATE_DISTANCE * next.size
-    })
 }
 
 fn has_text(char: &TextChar) -> bool {
@@ -72,7 +69,7 @@ fn has_text(char: &TextChar) -> bool {
 /// Counts the lines `build` would make of the glyphs pushed to it, without building them.
 #[derive(Debug, Default)]
 pub(crate) struct LineCount<'a> {
-    recent: Vec<&'a TextChar>,
+    last: Option<&'a TextChar>,
     finished: usize,
     has_text: bool,
 }
@@ -80,22 +77,11 @@ pub(crate) struct LineCount<'a> {
 impl<'a> LineCount<'a> {
     /// Follows `build` for the next glyph of the content stream.
     pub(crate) fn push(&mut self, next: &'a TextChar) {
-        if repeats(self.recent.iter().rev().copied(), next) {
-            return;
-        }
-        if self
-            .recent
-            .last()
-            .is_some_and(|last| !continues(last, next))
-        {
+        if self.last.is_some_and(|last| !continues(last, next)) {
             self.finished += usize::from(self.has_text);
             self.has_text = false;
-            self.recent.clear();
         }
-        if self.recent.len() == DUPLICATE_WINDOW {
-            self.recent.remove(0);
-        }
-        self.recent.push(next);
+        self.last = Some(next);
         self.has_text |= has_text(next);
     }
 
@@ -110,13 +96,29 @@ impl Builder {
         self.chars.last().is_none_or(|last| continues(last, next))
     }
 
-    fn is_duplicate(&self, next: &TextChar) -> bool {
-        repeats(self.chars.iter().rev(), next)
+    fn body(&self) -> Body {
+        let dominant = dominant_size(&self.chars);
+        let body: Vec<&TextChar> = self
+            .chars
+            .iter()
+            .filter(|char| char.size > SCRIPT_SIZE * dominant)
+            .collect();
+        let body: Vec<&TextChar> = if body.is_empty() {
+            self.chars.iter().collect()
+        } else {
+            body
+        };
+        Body {
+            baseline: median(body.iter().map(|char| char.origin_y)),
+            size: median(body.iter().map(|char| char.size)),
+            floor: SCRIPT_SIZE * dominant,
+        }
     }
 
     fn finish(self) -> Option<Line> {
         work::add(self.chars.len());
         let first = self.chars.first()?;
+        let body = self.body();
         let mut rect = rect_of(first);
         let mut text = Inline::default();
         let mut previous: Option<&TextChar> = None;
@@ -139,7 +141,7 @@ impl Builder {
                     word_end = Some(char.x1);
                 }
             }
-            text.push(&char.text, &style_of(char));
+            text.push(&char.text, &style_of(char, &body));
             rect = rect.union(rect_of(char));
             previous = Some(char);
         }
@@ -147,24 +149,66 @@ impl Builder {
         if trimmed.text.is_empty() {
             return None;
         }
-        let size = median(self.chars.iter().map(|char| char.size));
         let font = dominant_font(&self.chars);
         Some(Line {
             text: trimmed.text,
             runs: trimmed.runs,
             rect,
-            baseline: median(self.chars.iter().map(|char| char.origin_y)),
-            size,
+            baseline: body.baseline,
+            size: body.size,
             font,
             first_word: word_end.unwrap_or(rect.x1) - rect.x0,
         })
     }
 }
 
-fn style_of(char: &TextChar) -> Style {
+struct Body {
+    baseline: f64,
+    size: f64,
+    floor: f64,
+}
+
+fn is_script_shift(last: &TextChar, next: &TextChar, shift: f64) -> bool {
+    let (small, large) = if last.size < next.size {
+        (last.size, next.size)
+    } else {
+        (next.size, last.size)
+    };
+    small <= SCRIPT_SIZE * large && shift <= MAX_SCRIPT_SHIFT * large
+}
+
+fn dominant_size(chars: &[TextChar]) -> f64 {
+    let mut weights: Vec<(f64, usize)> = Vec::new();
+    for char in chars.iter().filter(|char| char.size.is_finite()) {
+        let size = (char.size * 2.0).round() / 2.0;
+        let weight = char.text.chars().count();
+        match weights.iter_mut().find(|(seen, _)| *seen == size) {
+            Some((_, total)) => *total += weight,
+            None => weights.push((size, weight)),
+        }
+    }
+    weights
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0)))
+        .map_or(0.0, |(size, _)| size)
+}
+
+fn script_of(char: &TextChar, body: &Body) -> Script {
+    let rise = char.origin_y - body.baseline;
+    if char.size > body.floor || rise.abs() < SCRIPT_RISE * body.size {
+        Script::Normal
+    } else if rise > 0.0 {
+        Script::Superscript
+    } else {
+        Script::Subscript
+    }
+}
+
+fn style_of(char: &TextChar, body: &Body) -> Style {
     Style {
         bold: char.font.bold,
         italic: char.font.italic,
+        script: script_of(char, body),
         link: char.link.clone(),
     }
 }
@@ -213,9 +257,6 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
     let mut lines = Vec::new();
     let mut current = Builder { chars: Vec::new() };
     for char in chars {
-        if current.is_duplicate(&char) {
-            continue;
-        }
         if !current.accepts(&char) {
             let finished = std::mem::replace(&mut current, Builder { chars: Vec::new() });
             lines.extend(finished.finish());
@@ -227,8 +268,9 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
 }
 
 /// Joins lines into one text with a space between them, a word hyphenated across two lines
-/// joined without the hyphen, and keeps the style of every stretch. A space between two lines
-/// takes the style of the line before it.
+/// joined without the hyphen, two lines of a script written without spaces joined without
+/// one, and keeps the style of every stretch. A space between two lines takes the style of
+/// the line before it.
 pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inline {
     let mut joined = Inline::default();
     for line in lines {
@@ -245,9 +287,11 @@ pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inli
                 .chars()
                 .next()
                 .is_some_and(|char| char.is_lowercase());
+        let unspaced = joined.text.chars().next_back().is_some_and(is_unspaced)
+            && line.text.chars().next().is_some_and(is_unspaced);
         if hyphenated {
             joined.pop();
-        } else if !joined.text.is_empty() {
+        } else if !joined.text.is_empty() && !unspaced {
             joined.push_space();
         }
         joined.append(&line.text, &line.runs);
