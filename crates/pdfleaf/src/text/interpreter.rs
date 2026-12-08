@@ -501,12 +501,12 @@ impl<'a> Interpreter<'a> {
                 }
             }
             b"g" | b"rg" | b"k" | b"sc" | b"scn" | b"cs" => {
-                if let Some(ink) = Ink::from_operator(&operation.operator, operands, &values) {
+                if let Some(ink) = Ink::from_operator(operation.operator, operands, &values) {
                     self.state.fill = ink;
                 }
             }
             b"G" | b"RG" | b"K" | b"SC" | b"SCN" | b"CS" => {
-                if let Some(ink) = Ink::from_operator(&operation.operator, operands, &values) {
+                if let Some(ink) = Ink::from_operator(operation.operator, operands, &values) {
                     self.state.stroke = ink;
                 }
             }
