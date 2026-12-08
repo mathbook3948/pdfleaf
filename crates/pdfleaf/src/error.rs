@@ -16,7 +16,7 @@ pub enum ErrorKind {
     Unsupported,
     /// The page index is not below the page count.
     PageOutOfRange,
-    /// Reading the file would take more memory or nesting than pdfleaf allows.
+    /// Reading the file would take more memory, page content, or nesting than pdfleaf allows.
     LimitExceeded,
 }
 
