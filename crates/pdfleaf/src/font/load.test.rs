@@ -692,3 +692,84 @@ fn to_unicode_wins_over_the_collection() {
     let font = load(&font_entries);
     assert_eq!(texts(&font, &[0x82, 0xA0]), ["X"]);
 }
+
+fn vertical_font(descendant: &[(&str, Object)]) -> Font {
+    let font = dict(descendant);
+    load(&[
+        ("Subtype", name("Type0")),
+        ("Encoding", name("Identity-V")),
+        (
+            "DescendantFonts",
+            Object::Array(vec![Object::Dictionary(font)]),
+        ),
+    ])
+}
+
+#[test]
+fn vertical_glyphs_default_to_a_centered_hang_and_one_em_down() {
+    let font = vertical_font(&[("DW", Object::Integer(600))]);
+    let glyphs = font.glyphs(&[0, 5]);
+    let vertical = glyphs[0].vertical.unwrap();
+    assert_eq!(vertical.advance, -1.0);
+    assert_eq!(vertical.origin_x, 0.3);
+    assert_eq!(vertical.origin_y, 0.88);
+}
+
+#[test]
+fn dw2_and_w2_set_the_vertical_metrics_of_a_cid() {
+    let font = vertical_font(&[
+        ("DW2", ints(&[700, -900])),
+        (
+            "W2",
+            Object::Array(vec![
+                Object::Integer(1),
+                Object::Array(vec![
+                    Object::Integer(-500),
+                    Object::Integer(100),
+                    Object::Integer(200),
+                    Object::Integer(-600),
+                    Object::Integer(110),
+                    Object::Integer(210),
+                ]),
+                Object::Integer(10),
+                Object::Integer(12),
+                Object::Integer(-300),
+                Object::Integer(400),
+                Object::Integer(500),
+            ]),
+        ),
+    ]);
+    let found: Vec<(f64, f64, f64)> = font
+        .glyphs(&[0, 1, 0, 2, 0, 11, 0, 99])
+        .iter()
+        .map(|glyph| {
+            let vertical = glyph.vertical.unwrap();
+            (vertical.advance, vertical.origin_x, vertical.origin_y)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (-0.5, 0.1, 0.2),
+            (-0.6, 0.11, 0.21),
+            (-0.3, 0.4, 0.5),
+            (-0.9, 0.5, 0.7)
+        ]
+    );
+}
+
+#[test]
+fn a_horizontal_font_has_no_vertical_metrics() {
+    let font = identity_font();
+    assert!(
+        font.glyphs(&[0, 1])
+            .iter()
+            .all(|glyph| glyph.vertical.is_none())
+    );
+    assert!(
+        type1(&[])
+            .glyphs(b"a")
+            .iter()
+            .all(|glyph| glyph.vertical.is_none())
+    );
+}

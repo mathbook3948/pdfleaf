@@ -34,9 +34,10 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - The collection of a composite font is the one its `/CIDSystemInfo` names when the registry is Adobe, and otherwise the one its predefined encoding CMap belongs to.
 - The CID to Unicode table of a collection comes from Adobe's `Adobe-<collection>-UCS2` mapping, drops variation selectors, and holds the entries of several characters in a separate list.
 - Both generated tables come from `cargo run -p xtask -- cmap-data`, from Adobe's `cmap-resources` and `mapping-resources-pdf`, and their notice is in `THIRD-PARTY-NOTICES.md`.
+- A composite font whose encoding CMap sets vertical writing mode gives each glyph a vertical advance and a position vector from `/DW2` and `/W2`, and a CID that `/W2` leaves out hangs from half its horizontal width with the default advance and origin height of `/DW2`.
+- A glyph of a simple font or of a horizontal CMap has no vertical metrics.
 - Every table read from a font file is bounded by the file and by a cap on the work it may cause.
 
 ## Open
 
 - The Adobe-KR collection and the UTF-8 and UTF-32 predefined CMaps are not read.
-- Vertical text, such as `Identity-V` pages, yields glyph text but is not yet laid out into lines.

@@ -573,3 +573,12 @@ fn an_adobe_ordering_gives_the_text_of_identity_encoded_identifiers() {
         pdfleaf::Document::open(fixture("identity-h-with-adobe-japan1-ordering.pdf")).unwrap();
     assert!(page_markdown(&document, 0).contains("あいうえお"));
 }
+
+#[test]
+fn vertical_columns_read_top_to_bottom_and_right_to_left() {
+    let document = pdfleaf::Document::open(fixture("vertical-columns.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "古池や蛙飛びこむ水の音\n\n春の海終日のたりのたりかな\n\nVertical text sample\n"
+    );
+}

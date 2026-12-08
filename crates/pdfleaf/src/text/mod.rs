@@ -56,6 +56,11 @@ impl Direction {
 
 /// One shown glyph, placed on the page.
 ///
+/// `direction` is the way the glyphs of its line follow one another. For horizontal text it is
+/// also the way the baseline runs and the glyph is turned with it. A `vertical` glyph is
+/// shown in vertical writing mode, stays upright whichever way its column advances, and has
+/// `origin_x` on the center line of its column.
+///
 /// Coordinates are in points on the page as it is displayed: the origin is the lower left
 /// corner of the crop box after the page's `/Rotate` is applied, x grows to the right and y
 /// grows up. `origin_x` and `origin_y` are where the glyph sits on its baseline.
@@ -70,6 +75,7 @@ pub(crate) struct TextChar {
     pub(crate) origin_y: f64,
     pub(crate) size: f64,
     pub(crate) direction: Direction,
+    pub(crate) vertical: bool,
     pub(crate) font: Arc<FontStyle>,
 }
 
