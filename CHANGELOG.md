@@ -20,7 +20,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - Glyph names such as `a73` in a dvips Type3 font read as their character code rather than as ZapfDingbats symbols, while ZapfDingbats names still resolve in dingbat fonts under any name, such as `Dingbats` or `D050000L`.
-- A font shared by many pages is loaded once per file, and the work of reading a font's `cmap` backwards is bounded by the size of the table, so a small font file no longer costs time on every page.
+- A font shared by many pages is loaded once per file, and a font file or CMap stream shared by fonts written directly on each page is read once per file, and the work of reading a font's `cmap` backwards is bounded by the size of the table, so a small font file no longer costs time on every page.
 
 ### Changed
 

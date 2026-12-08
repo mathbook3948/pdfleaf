@@ -59,3 +59,32 @@ fn fonts_past_the_memory_cap_are_loaded_again_where_used() {
     cache.get_or_load(reference(0), some_font);
     assert_eq!(cache.loads(), before + 1);
 }
+
+#[test]
+fn a_font_file_is_read_once_per_stream_even_when_it_has_no_text() {
+    let cache = FontCache::default();
+    let mut calls = 0;
+    for _ in 0..3 {
+        let shared = cache.program(reference(9), || {
+            calls += 1;
+            None
+        });
+        assert!(shared.is_none());
+    }
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn a_kept_font_file_counts_once_and_a_dropped_one_counts_for_its_holder() {
+    let cache = FontCache::default();
+    let program = || Program::parse(b"%!PS-AdobeFont-1.0\n".to_vec()).map(|program| (program, 7));
+    let first = cache.program(reference(9), program).expect("a program");
+    let again = cache.program(reference(9), program).expect("a program");
+    assert_eq!(first.private_bytes, 0);
+    assert!(Arc::ptr_eq(&first.value, &again.value));
+    assert_eq!(cache.shared_loads(), 1);
+    let huge = cache.program(reference(10), || {
+        Program::parse(b"%!PS-AdobeFont-1.0\n".to_vec()).map(|program| (program, MAX_KEPT_BYTES))
+    });
+    assert_eq!(huge.expect("a program").private_bytes, MAX_KEPT_BYTES);
+}
