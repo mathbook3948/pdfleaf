@@ -108,3 +108,19 @@ fn collapsed_white_space_after_raised_text_sits_on_the_baseline() {
     assert_eq!(collapsed.text, "1 a");
     assert_eq!(collapsed.runs[1].style.script, Script::Normal);
 }
+
+#[test]
+fn slicing_a_range_keeps_the_styles_inside_it() {
+    let mut inline = Inline::default();
+    inline.push("ab", &Style::default());
+    inline.push("cd", &bold());
+    inline.push("ef", &Style::default());
+    let middle = inline.slice(1..5);
+    assert_eq!(middle.text, "bcde");
+    assert_eq!(
+        ranges(&middle),
+        vec![(0, 1, false), (1, 3, true), (3, 4, false)]
+    );
+    assert_eq!(inline.slice(2..2), Inline::default());
+    assert_eq!(inline.slice(0..6), inline);
+}

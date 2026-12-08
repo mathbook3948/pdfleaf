@@ -162,7 +162,7 @@ fn is_roman_letter(letter: u32) -> bool {
     char::from_u32(u32::from('a') + letter - 1).is_some_and(|char| ROMAN_LETTERS.contains(char))
 }
 
-fn is_bare_marker(text: &str) -> bool {
+pub(crate) fn is_bare_marker(text: &str) -> bool {
     let mut chars = text.chars();
     match (chars.next(), chars.next()) {
         (Some(only), None) => {

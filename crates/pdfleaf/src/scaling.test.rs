@@ -29,6 +29,11 @@ fn assert_scales(name: &str, size: usize, file: impl Fn(usize) -> Vec<u8>) -> (u
 }
 
 #[test]
+fn a_line_fused_from_many_cells_costs_in_step_with_their_number() {
+    assert_scales("fused cells", 1_000, hostile::fused_cells);
+}
+
+#[test]
 fn a_hundred_thousand_rectangles_cost_in_step_with_their_number() {
     assert_scales("rectangles", 2_000, hostile::tiny_rectangles);
 }
