@@ -133,6 +133,28 @@ fn kids_repeating_one_page_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn one_large_page_named_many_times_costs_in_step_with_its_number() {
+    assert_scales("large page named often", 100, |count| {
+        hostile::repeated_large_page(count, 5_000)
+    });
+}
+
+#[test]
+fn a_page_named_many_times_costs_the_same_per_name_however_large_its_dictionary_is() {
+    let per_name = |junk: usize| {
+        let once = work_to_read(hostile::repeated_large_page(1, junk));
+        let often = work_to_read(hostile::repeated_large_page(201, junk));
+        (often - once) / 200
+    };
+    let small = per_name(10);
+    let large = per_name(20_000);
+    assert!(
+        large <= small + 10,
+        "{small} per name with a small dictionary, then {large} with a large one"
+    );
+}
+
+#[test]
 fn one_font_shared_by_many_pages_costs_in_step_with_the_pages() {
     assert_scales("shared font", 50, hostile::shared_font_pages);
 }
@@ -158,6 +180,30 @@ fn a_font_program_shared_by_pages_is_read_for_its_text() {
     let document = Document::from_bytes(hostile::shared_font_program_pages(3)).unwrap();
     let text = document.markdown(..).unwrap();
     assert_eq!(text.matches('\u{4E00}').count(), 3, "{text}");
+}
+
+#[test]
+fn many_vertical_columns_cost_in_step_with_their_number() {
+    assert_scales("vertical columns", 100, hostile::many_vertical_columns);
+}
+
+#[test]
+fn vertical_columns_are_read_for_their_text() {
+    let document = Document::from_bytes(hostile::many_vertical_columns(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("あいうえ").count(), 3, "{text}");
+}
+
+#[test]
+fn many_columns_of_stacked_glyphs_cost_in_step_with_their_number() {
+    assert_scales("stacked columns", 100, hostile::many_stacked_columns);
+}
+
+#[test]
+fn stacked_glyphs_are_read_down_each_column() {
+    let document = Document::from_bytes(hostile::many_stacked_columns(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("ああああああ").count(), 3, "{text}");
 }
 
 #[test]
@@ -264,6 +310,28 @@ fn a_long_list_costs_in_step_with_its_items() {
 fn lists_that_deepen_and_close_cost_in_step_with_their_items() {
     assert_scales("deepening", 500, hostile::deepening_list);
     assert_scales("sawtooth", 500, hostile::sawtooth_list);
+}
+
+#[test]
+fn many_footnote_marks_cost_in_step_with_their_number() {
+    assert_scales("footnote marks", 200, hostile::many_footnote_marks);
+    assert_scales("separate footnotes", 200, hostile::many_separate_footnotes);
+    assert_scales(
+        "one repeated mark",
+        200,
+        hostile::many_footnotes_with_one_mark,
+    );
+}
+
+#[test]
+fn the_footnote_files_are_read_as_footnotes() {
+    for (name, file) in [
+        ("marks", hostile::many_footnote_marks(30)),
+        ("separate", hostile::many_separate_footnotes(30)),
+    ] {
+        let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
+        assert_eq!(markdown.matches("]: ").count(), 30, "{name}: {markdown}");
+    }
 }
 
 #[test]

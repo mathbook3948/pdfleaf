@@ -517,6 +517,7 @@ fn page_trees_of_every_hostile_shape_are_survived() {
         hostile::deep_page_tree(1000),
         hostile::shared_node_page_tree(1000),
         hostile::repeated_kids(3000),
+        hostile::repeated_large_page(3000, 2000),
     ] {
         survives(bytes);
     }
@@ -530,6 +531,16 @@ fn one_font_shared_by_many_pages_is_survived() {
 #[test]
 fn one_font_program_shared_by_many_pages_is_survived() {
     survives(hostile::shared_font_program_pages(500));
+}
+
+#[test]
+fn many_vertical_columns_are_survived() {
+    survives(hostile::many_vertical_columns(5000));
+}
+
+#[test]
+fn many_stacked_columns_are_survived() {
+    survives(hostile::many_stacked_columns(3000));
 }
 
 #[test]
@@ -571,6 +582,13 @@ fn very_long_and_very_deep_lists_are_survived() {
     survives(hostile::long_lettered_list(20_000));
     survives(hostile::deepening_list(20_000));
     survives(hostile::sawtooth_list(20_000));
+}
+
+#[test]
+fn very_many_footnote_marks_are_survived() {
+    survives(hostile::many_footnote_marks(20_000));
+    survives(hostile::many_separate_footnotes(20_000));
+    survives(hostile::many_footnotes_with_one_mark(20_000));
 }
 
 #[test]

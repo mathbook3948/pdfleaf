@@ -9,6 +9,17 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 ## Decisions
 
 - Glyphs are grouped by the direction their baseline runs, to the nearest quarter turn, and each group is laid out in the frame where that direction reads left to right.
+- Glyphs shown in vertical writing mode are a group of their own for each direction, apart from rotated text that runs the same way.
+- A vertical column is decided from where the glyphs sit, and the writing mode of a glyph's font does not decide it.
+- Upright glyphs form a vertical column when the content stream shows several of them one after another, each below the last at about one glyph size, in the same place across, each filling its cell.
+- A glyph shown again at the spot of the one before it extends the column and adds nothing to its length.
+- A stack of upright glyphs with horizontal text beside most of its glyphs is a table column or a list, and stays horizontal.
+- A shorter stack of upright glyphs is a column when it lines up with a longer column.
+- Glyphs side by side on a baseline never form a column.
+- An upright glyph a column takes in is laid out as a vertical glyph is, on the center line of its cell and reaching up to the glyph above when the two nearly touch.
+- A glyph in vertical writing mode joins the column it sits in, in order from top to bottom, wherever the stream shows it.
+- A vertical glyph stays upright, hangs from its position vector on the center line of its column, and its box spans its advance along the column, so the column reads as one line top to bottom.
+- A vertical column has no tables and no aligned text, and its columns come out right to left as the lines of its frame come out top to bottom.
 - The group with the most glyphs comes first, so the body of a rotated page reads as text rather than breaking the page up.
 - A glyph whose baseline lies more than 10 degrees from every quarter turn is dropped.
 - Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.
@@ -20,6 +31,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A line keeps its block when the next line is centered on it, with both ends of the next line away from its ends and the margins on either side nearly equal, as in a centered title, unless the next line starts at the block's left edge.
 - A centered title whose third line is as wide as its first splits before the third line, since from positions alone it reads the same as a paragraph whose centered last line is followed by a new paragraph.
 - The first word's width is measured from its glyphs when the line is built, and in a script written without spaces it is one character wide.
+- Lines of a block join with one space, except that two lines whose text meets in a script written without spaces join without one, in rows and in vertical columns alike.
 - Blocks are ordered by a recursive XY cut: a region splits at its leftmost vertical gap that no block crosses and that is wider than four fifths of the font size, giving columns read left to right, and where it has none, at its topmost horizontal gap, giving bands read top to bottom.
 - A table is one unit of the cut, with the box of its grid, so the text around it is cut as it would be around any other block.
 - A region that cannot be cut comes out top to bottom, then left to right.

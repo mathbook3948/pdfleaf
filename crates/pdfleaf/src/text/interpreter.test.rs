@@ -629,6 +629,104 @@ fn direct_fonts_sharing_streams_read_each_stream_once() {
     assert_eq!(shared.fonts.shared_loads(), 2);
 }
 
+fn vertical_resources(descendant: &[(&str, Object)]) -> Dictionary {
+    let mut entries = vec![
+        ("Subtype", name("CIDFontType0")),
+        ("BaseFont", name("Mincho")),
+        (
+            "CIDSystemInfo",
+            Object::Dictionary(dict(&[
+                ("Registry", Object::String(b"Adobe".to_vec())),
+                ("Ordering", Object::String(b"Japan1".to_vec())),
+            ])),
+        ),
+        ("DW", Object::Integer(1000)),
+    ];
+    entries.extend_from_slice(descendant);
+    let font = dict(&[
+        ("Subtype", name("Type0")),
+        ("BaseFont", name("Mincho")),
+        ("Encoding", name("Identity-V")),
+        (
+            "DescendantFonts",
+            Object::Array(vec![Object::Dictionary(dict(&entries))]),
+        ),
+    ]);
+    dict(&[(
+        "Font",
+        Object::Dictionary(dict(&[("F2", Object::Dictionary(font))])),
+    )])
+}
+
+fn run_vertical(content: &str, descendant: &[(&str, Object)]) -> Vec<TextChar> {
+    run_with(
+        HashMap::new(),
+        content,
+        &vertical_resources(descendant),
+        &page(200.0, 300.0),
+    )
+}
+
+#[test]
+fn vertical_glyphs_hang_from_the_text_position_and_advance_down() {
+    let chars = run_vertical("BT /F2 10 Tf 100 250 Td <034b034d034f> Tj ET", &[]);
+    assert_eq!(text_of(&chars), "あいう");
+    for (index, char) in chars.iter().enumerate() {
+        assert!(char.vertical);
+        assert_eq!(char.direction, Direction::Downward);
+        assert!(close(char.origin_x, 100.0));
+        assert!(close(char.origin_y, 250.0 - 10.0 * index as f64));
+        assert!(close(char.x0, 95.0) && close(char.x1, 105.0));
+        assert!(close(char.y1, 250.0 - 10.0 * index as f64));
+        assert!(close(char.y0, 240.0 - 10.0 * index as f64));
+    }
+}
+
+#[test]
+fn vertical_spacing_kerning_and_scale_act_along_the_column() {
+    let chars = run_vertical(
+        "BT /F2 10 Tf 50 Tz 2 Tc 100 250 Td [<034b> 500 <034d>] TJ <034f> Tj ET",
+        &[],
+    );
+    assert!(close(chars[0].origin_y, 250.0));
+    assert!(close(chars[1].origin_y, 250.0 - 10.0 + 2.0 - 5.0));
+    assert!(close(chars[2].origin_y, chars[1].origin_y - 10.0 + 2.0));
+    assert!(chars.iter().all(|char| close(char.origin_x, 100.0)));
+}
+
+#[test]
+fn vertical_metrics_of_a_cid_override_the_defaults() {
+    let metrics = [
+        ("DW2", ints_object(&[800, -500])),
+        ("W2", ints_object(&[843, 843, -1500, 250, 700])),
+    ];
+    let chars = run_vertical("BT /F2 10 Tf 100 250 Td <034b034d> Tj ET", &metrics);
+    assert!(close(chars[0].x0, 97.5) && close(chars[0].x1, 107.5));
+    assert!(close(chars[1].origin_y, 250.0 - 15.0));
+    assert!(close(chars[1].x0, 95.0));
+}
+
+#[test]
+fn a_page_turned_a_quarter_makes_the_columns_advance_sideways() {
+    let content = "BT /F2 10 Tf 100 250 Td <034b034d> Tj ET";
+    let chars = run_with(
+        HashMap::new(),
+        content,
+        &vertical_resources(&[]),
+        &PageGeometry {
+            crop_box: [0.0, 0.0, 200.0, 300.0],
+            rotate: 90,
+        },
+    );
+    assert!(chars.iter().all(|char| char.vertical));
+    assert_eq!(chars[0].direction, Direction::Leftward);
+    assert!(chars[1].origin_x < chars[0].origin_x);
+}
+
+fn ints_object(values: &[i64]) -> Object {
+    Object::Array(values.iter().map(|value| Object::Integer(*value)).collect())
+}
+
 #[test]
 fn a_form_fan_out_that_doubles_at_each_level_stops_at_the_nesting_depth() {
     let levels = 40;

@@ -40,9 +40,10 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - Under an Identity or embedded encoding, `/CIDSystemInfo` is a claim that an embedded font program can contradict.
 - An embedded CFF program that is not CID-keyed under the same Adobe ordering voids the claim, and the collection is not read.
 - An embedded TrueType program keeps the claim, and with a `/CIDToGIDMap` stream the font's own text is tried before the collection, which stays as the fallback.
+- A composite font whose encoding CMap sets vertical writing mode gives each glyph a vertical advance and a position vector from `/DW2` and `/W2`, and a CID that `/W2` leaves out hangs from half its horizontal width with the default advance and origin height of `/DW2`.
+- A glyph of a simple font or of a horizontal CMap has no vertical metrics.
 - Every table read from a font file is bounded by the file and by a cap on the work it may cause.
 
 ## Open
 
 - The Adobe-KR collection and the UTF-8 and UTF-32 predefined CMaps are not read.
-- Vertical text, such as `Identity-V` pages, yields glyph text but is not yet laid out into lines.

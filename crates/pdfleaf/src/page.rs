@@ -1,10 +1,12 @@
 use std::collections::HashSet;
 
+use crate::footnote;
 use crate::furniture;
 use crate::furniture::Candidate;
 use crate::layout::Block;
 use crate::layout::Rect;
 use crate::markdown;
+use crate::markdown::Labels;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Page {
@@ -18,16 +20,19 @@ impl Page {
     }
 
     pub(crate) fn furniture_candidates(&self) -> Vec<Candidate> {
-        furniture::candidates(&self.blocks, self.displayed)
+        let notes = footnote::body_blocks(&self.blocks, self.displayed);
+        let mut candidates = furniture::candidates(&self.blocks, self.displayed);
+        candidates.retain(|candidate| !notes.contains(&candidate.block));
+        candidates
     }
 
     pub(crate) fn markdown_without(
         &self,
         dropped: &HashSet<usize>,
-        first_label: usize,
-    ) -> (String, usize) {
+        labels: Labels,
+    ) -> (String, Labels) {
         if dropped.is_empty() {
-            return markdown::render_from(&self.blocks, first_label);
+            return markdown::render_from(&self.blocks, self.displayed, labels);
         }
         let kept: Vec<Block> = self
             .blocks
@@ -36,6 +41,6 @@ impl Page {
             .filter(|(index, _)| !dropped.contains(index))
             .map(|(_, block)| block.clone())
             .collect();
-        markdown::render_from(&kept, first_label)
+        markdown::render_from(&kept, self.displayed, labels)
     }
 }
