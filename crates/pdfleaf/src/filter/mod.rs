@@ -11,6 +11,7 @@ use crate::error::Result;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Name;
 use crate::syntax::object::Object;
+use crate::work;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Filter {
@@ -74,11 +75,15 @@ pub(crate) fn decode(raw: &[u8], dict: &Dictionary, limit: usize) -> Result<Vec<
             Filter::RunLength => run_length::decode(input, limit)?,
             Filter::Crypt => continue,
         };
+        work::add(output.len());
         decoded = Some(output);
     }
     match decoded {
         Some(bytes) => Ok(bytes),
-        None if raw.len() <= limit => Ok(raw.to_vec()),
+        None if raw.len() <= limit => {
+            work::add(raw.len());
+            Ok(raw.to_vec())
+        }
         None => Err(output::limit_error()),
     }
 }

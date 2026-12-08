@@ -1,4 +1,5 @@
 use crate::syntax::object::Name;
+use crate::work;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Token {
@@ -93,6 +94,13 @@ impl<'a> Lexer<'a> {
     }
 
     pub(crate) fn next_token(&mut self) -> Option<Token> {
+        let start = self.position;
+        let token = self.read_token();
+        work::add(1 + self.position - start);
+        token
+    }
+
+    fn read_token(&mut self) -> Option<Token> {
         self.skip_whitespace_and_comments();
         let byte = self.peek()?;
         self.position += 1;

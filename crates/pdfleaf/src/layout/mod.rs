@@ -1,6 +1,7 @@
 use crate::text::Direction;
 use crate::text::Ruling;
 use crate::text::TextChar;
+use crate::work;
 
 mod aligned;
 mod blocks;
@@ -24,8 +25,10 @@ pub(crate) use tables::Table;
 /// right, and the largest such group comes first, so a sideways caption or a rotated page
 /// reads as its own text rather than breaking up the page. Glyphs shown in vertical writing
 /// mode, and upright glyphs stacked down a column, form groups of their own, so each column
-/// reads as a line top to bottom and the columns read right to left. Only upright glyphs that read left to right are put in tables.
+/// reads as a line top to bottom and the columns read right to left. Only upright glyphs that
+/// read left to right are put in tables.
 pub(crate) fn lay_out(mut chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
+    work::add(chars.len() + rulings.len());
     columns::mark(&mut chars);
     let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = Vec::new();
     for mut char in chars {
