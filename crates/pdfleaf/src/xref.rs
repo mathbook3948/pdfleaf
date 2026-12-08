@@ -395,11 +395,13 @@ fn field(row: &[u8], offset: usize, width: usize) -> u64 {
 
 fn dictionary_at(bytes: &[u8], body: usize, end: usize) -> Option<Dictionary> {
     let rest = bytes.get(body..end)?;
-    let opens = rest.iter().take_while(|byte| is_whitespace(**byte)).count();
+    let mut lexer = Lexer::new(rest, 0);
+    lexer.skip_whitespace_and_comments();
+    let opens = lexer.position();
     if rest.get(opens..opens + 2)? != b"<<" {
         return None;
     }
-    match parse_object(&mut Lexer::new(rest, opens)) {
+    match parse_object(&mut lexer) {
         Ok(Object::Dictionary(dict)) => Some(dict),
         _ => None,
     }

@@ -325,6 +325,33 @@ fn a_catalog_without_pages_falls_back_to_the_page_objects_in_the_file() {
     assert_eq!(page_text(&document.page(1).unwrap()), "Second");
 }
 
+fn commented_file() -> Vec<u8> {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    let objects = [
+        "1 0 obj % entry point\n<< % catalog\n/Type /Catalog /Pages 2 0 R >>\nendobj\n".to_string(),
+        "2 0 obj\n<< /Type /Pages /Count 2 /Kids [ 4 0 R % later\n 3 0 R ] /MediaBox [0 0 612 792] /Resources << /Font << /F1 6 0 R >> >> >>\nendobj\n".to_string(),
+        "3 0 obj % second\n<<\n/Type /Page /Parent 2 0 R % up\n/Contents 5 0 R\n>>\nendobj\n".to_string(),
+        "4 0 obj\n% first\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n".to_string(),
+        format!("5 0 obj  % content\n{}\nendobj\n", showing("Second")),
+        format!("6 0 obj\n{HELVETICA}\nendobj\n"),
+        format!("7 0 obj\n{}\nendobj\n", showing("First")),
+    ];
+    for object in &objects {
+        bytes.extend_from_slice(object.as_bytes());
+    }
+    bytes.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+    bytes
+}
+
+#[test]
+fn comments_around_tokens_of_a_scanned_file_do_not_hide_its_page_tree() {
+    let document = Document::from_bytes(commented_file()).unwrap();
+
+    assert_eq!(document.page_count(), 2);
+    assert_eq!(page_text(&document.page(0).unwrap()), "First");
+    assert_eq!(page_text(&document.page(1).unwrap()), "Second");
+}
+
 #[test]
 fn a_page_tree_that_names_no_readable_page_falls_back_to_the_page_objects() {
     let bytes = file(

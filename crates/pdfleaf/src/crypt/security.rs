@@ -170,23 +170,32 @@ fn hash_v5(revision: i64, salt: &[u8], user_data: &[u8]) -> Option<[u8; 32]> {
     }
 }
 
-fn user_password_from_empty_owner(owner: &[u8], revision: i64, length: usize) -> Vec<u8> {
+fn user_passwords_from_empty_owner(owner: &[u8], revision: i64, length: usize) -> Vec<Vec<u8>> {
     let mut digest = md5(&PADDING);
+    let mut shortened = digest;
     if revision >= 3 {
         for _ in 0..50 {
-            digest = md5(&digest[..length]);
+            digest = md5(&digest);
+            shortened = md5(&shortened[..length]);
         }
     }
-    let key = &digest[..length];
-    if revision == 2 {
-        return rc4(key, owner);
+    let mut keys = vec![digest[..length].to_vec()];
+    if shortened[..length] != digest[..length] {
+        keys.push(shortened[..length].to_vec());
     }
-    let mut password = owner.to_vec();
-    for round in (0..20u8).rev() {
-        let round_key: Vec<u8> = key.iter().map(|byte| byte ^ round).collect();
-        password = rc4(&round_key, &password);
-    }
-    password
+    keys.iter()
+        .map(|key| {
+            if revision == 2 {
+                return rc4(key, owner);
+            }
+            let mut password = owner.to_vec();
+            for round in (0..20u8).rev() {
+                let round_key: Vec<u8> = key.iter().map(|byte| byte ^ round).collect();
+                password = rc4(&round_key, &password);
+            }
+            password
+        })
+        .collect()
 }
 
 impl Security {
@@ -300,7 +309,11 @@ impl Security {
             matches.then_some(key)
         };
         try_user_password(&PADDING)
-            .or_else(|| try_user_password(&user_password_from_empty_owner(owner, revision, length)))
+            .or_else(|| {
+                user_passwords_from_empty_owner(owner, revision, length)
+                    .iter()
+                    .find_map(|password| try_user_password(password))
+            })
             .ok_or_else(|| needs_password("the empty password does not open it"))
     }
 

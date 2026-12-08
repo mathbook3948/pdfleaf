@@ -410,6 +410,62 @@ fn opens_rc4_40_with_the_empty_owner_password() {
 }
 
 #[test]
+fn opens_rc4_r3_40_with_the_empty_owner_password() {
+    let encrypt = legacy_with_user_password(
+        2,
+        3,
+        40,
+        "0d35c33f2c2f584f2b2a56d35d8c11cd3781d6963bac3c7c9e2f19d92efa4cfc",
+        "48d673744e42ff4b636499e59c72784a00000000000000000000000000000000",
+        vec![],
+    );
+    let security = Security::open(&encrypt, &hex("a1b2c3d4e5f60718293a4b5c6d7e8f90")).unwrap();
+    assert_eq!(security.key, hex("167e40ca4e"));
+}
+
+#[test]
+fn opens_rc4_r3_80_with_the_empty_owner_password() {
+    let encrypt = legacy_with_user_password(
+        2,
+        3,
+        80,
+        "eb8b065154676ddf2ab5ade1f4f0091de72f121eeab925c4205000aefe40a786",
+        "802078fb38b50f0e9080ae94dce342d900000000000000000000000000000000",
+        vec![],
+    );
+    let security = Security::open(&encrypt, &hex("a1b2c3d4e5f60718293a4b5c6d7e8f90")).unwrap();
+    assert_eq!(security.key, hex("98738d5da8018b445c26"));
+}
+
+#[test]
+fn opens_rc4_r3_40_whose_owner_entry_was_made_from_a_shortened_digest() {
+    let encrypt = legacy_with_user_password(
+        2,
+        3,
+        40,
+        "4db42bacc6c29c4befff93eb3447dbfd1beb7c4801afe5f27c2fedd15f19c24d",
+        "424df4e182fe81f998921bd2508c8a3b00000000000000000000000000000000",
+        vec![],
+    );
+    let security = Security::open(&encrypt, &hex("a1b2c3d4e5f60718293a4b5c6d7e8f90")).unwrap();
+    assert_eq!(security.key, hex("2c531a394e"));
+}
+
+#[test]
+fn opens_rc4_r3_80_whose_owner_entry_was_made_from_a_shortened_digest() {
+    let encrypt = legacy_with_user_password(
+        2,
+        3,
+        80,
+        "98dbccbad49bd1960e206c6fc895356d0cd25b86478b8ccbffaa61ad98cbf09b",
+        "f15d39374c29a1359712f9ff1ae1176900000000000000000000000000000000",
+        vec![],
+    );
+    let security = Security::open(&encrypt, &hex("a1b2c3d4e5f60718293a4b5c6d7e8f90")).unwrap();
+    assert_eq!(security.key, hex("a858fece6efe2b977b8b"));
+}
+
+#[test]
 fn opens_rc4_128_with_the_empty_owner_password() {
     let encrypt = legacy_with_user_password(
         2,

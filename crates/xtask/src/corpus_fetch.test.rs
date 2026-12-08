@@ -80,6 +80,41 @@ fn git_runs_free_of_the_repository_a_hook_points_it_at() {
         .map(|(key, _)| key.to_os_string())
         .collect();
     for key in inherited {
+        if key == "GIT_CONFIG_GLOBAL" || key == "GIT_CONFIG_NOSYSTEM" {
+            continue;
+        }
         assert!(removed.contains(&key), "{key:?}");
     }
+}
+
+#[test]
+fn git_ignores_the_global_and_system_config() {
+    let value = |name: &str| {
+        git_in(Path::new("/nowhere"))
+            .get_envs()
+            .find(|(key, _)| *key == name)
+            .and_then(|(_, value)| value.map(|value| value.to_os_string()))
+    };
+    assert_eq!(
+        value("GIT_CONFIG_GLOBAL"),
+        Some(std::ffi::OsString::from(NULL_CONFIG))
+    );
+    assert_eq!(
+        value("GIT_CONFIG_NOSYSTEM"),
+        Some(std::ffi::OsString::from("1"))
+    );
+}
+
+#[test]
+fn git_does_not_read_a_global_config() {
+    let root = scratch("global");
+    fs::write(root.join(".gitconfig"), "[user]\n\tname = leaked\n").unwrap();
+    let output = git_in(&root)
+        .args(["config", "--get", "user.name"])
+        .env("HOME", &root)
+        .env("XDG_CONFIG_HOME", &root)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.stdout.is_empty());
 }

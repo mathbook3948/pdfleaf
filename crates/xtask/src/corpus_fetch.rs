@@ -5,6 +5,11 @@ use std::process::Command;
 
 use crate::corpus::Source;
 
+#[cfg(windows)]
+const NULL_CONFIG: &str = "NUL";
+#[cfg(not(windows))]
+const NULL_CONFIG: &str = "/dev/null";
+
 fn git_in(dir: &Path) -> Command {
     let mut command = Command::new("git");
     for (key, _) in std::env::vars_os() {
@@ -12,6 +17,8 @@ fn git_in(dir: &Path) -> Command {
             command.env_remove(key);
         }
     }
+    command.env("GIT_CONFIG_GLOBAL", NULL_CONFIG);
+    command.env("GIT_CONFIG_NOSYSTEM", "1");
     command.arg("-C").arg(dir);
     command
 }

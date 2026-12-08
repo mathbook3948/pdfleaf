@@ -16,6 +16,8 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.
 - A content stream that cannot be decoded, such as one with an image-only filter, is skipped and the other streams of the page still run.
 - A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.
+- The recovery scan treats a comment after `obj`, after `trailer`, or inside a dictionary as white space, so a file with comments there is read through its catalog and page tree instead of its page objects alone.
+- With keys shorter than 128 bits, the empty owner password hashes the full digest 50 times as the standard says, and an owner entry made from the shortened digest, as qpdf writes it, still opens.
 
 ### Changed
 

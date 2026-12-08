@@ -494,6 +494,7 @@ fn files_with_a_user_password_and_an_empty_owner_password_read_like_the_plain_fi
         .unwrap();
     for name in [
         "encrypted-empty-owner-password-rc4-40.pdf",
+        "encrypted-empty-owner-password-rc4-r3-40.pdf",
         "encrypted-empty-owner-password-rc4-128.pdf",
         "encrypted-empty-owner-password-aes-128.pdf",
         "encrypted-empty-owner-password-aes-256.pdf",
