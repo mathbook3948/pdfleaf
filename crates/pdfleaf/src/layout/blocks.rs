@@ -47,11 +47,12 @@ impl Block {
         match self {
             Block::Text(block) => {
                 std::mem::size_of::<TextBlock>()
+                    + (block.lines.capacity() - block.lines.len()) * std::mem::size_of::<Line>()
                     + block.lines.iter().map(Line::weight).sum::<usize>()
             }
             Block::Table(table) => {
                 std::mem::size_of::<Table>()
-                    + std::mem::size_of_val(table.cells.as_slice())
+                    + table.cells.capacity() * std::mem::size_of::<crate::layout::tables::Cell>()
                     + table
                         .cells
                         .iter()

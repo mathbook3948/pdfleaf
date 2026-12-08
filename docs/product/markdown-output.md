@@ -26,6 +26,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A font is bold when its descriptor or its name says so, and the name check includes the demi weight and `Medi`, the bold face of the URW Nimbus fonts, such as `NimbusRomNo9L-Medi`, which carry no weight in their descriptor and stand for Times Bold.
 - A medium weight under any other name is not bold.
 - The first call of `Document::markdown` that does not cover every page lays out each page once, one at a time, to rank the headings of the whole document, keeping the body size of each page and the heading styles it holds, and every later call reads only its own range, so a page has the same heading levels whatever range it is read in.
+- The first partial read costs about one whole read when the pages it keeps fit in its memory allowance, and up to about one and a half whole reads on long files, where the pages that do not fit are laid out again.
 - That first pass keeps each laid-out page until it knows the furniture of the whole document, within a fixed memory allowance, and lays out again a page that does not fit.
 - A page with too little text to tell its body size is kept the same way until the body size of the document is known.
 - That first pass decides page numbers and running headers over the whole document and leaves them out before any heading is decided, and a page that cannot be read adds nothing to it, as it adds only its marker to a range.

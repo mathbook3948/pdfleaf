@@ -290,10 +290,11 @@ impl Document {
             };
             indices.push(index);
             candidates.push(page.furniture_candidates());
+            let page = page.slimmed();
             let weight = page.weight();
             held.push((held_weight + weight <= held_limit).then(|| {
                 held_weight += weight;
-                page.slimmed()
+                page
             }));
         }
         let dropped = dropped_blocks(&candidates, &indices);

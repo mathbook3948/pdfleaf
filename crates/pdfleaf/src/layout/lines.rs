@@ -41,9 +41,9 @@ impl Line {
     /// About how many bytes the line holds.
     pub(crate) fn weight(&self) -> usize {
         std::mem::size_of::<Line>()
-            + self.text.len()
-            + std::mem::size_of_val(self.runs.as_slice())
-            + std::mem::size_of_val(self.words.as_slice())
+            + self.text.capacity()
+            + self.runs.capacity() * std::mem::size_of::<Run>()
+            + self.words.capacity() * std::mem::size_of::<(f64, f64)>()
     }
 
     /// Lets go of the position of each word, which only lays the line out and is of no use to a
