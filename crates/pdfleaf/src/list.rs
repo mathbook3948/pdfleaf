@@ -93,12 +93,52 @@ impl Ordinal {
         (self.delimiter, self.face)
     }
 
+    fn readings(&self) -> Readings {
+        Readings {
+            number: self.number,
+            letter: self.letter,
+            roman: self.roman,
+        }
+    }
+
     fn family(&self) -> Family {
         Family {
             delimiter: self.delimiter,
             face: self.face,
             script: self.script,
             numeric: self.number.is_some(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Readings {
+    number: Option<u32>,
+    letter: Option<u32>,
+    roman: Option<u32>,
+}
+
+impl Readings {
+    fn meet(self, other: Readings) -> Readings {
+        let both =
+            |ours: Option<u32>, theirs: Option<u32>| ours.filter(|value| theirs == Some(*value));
+        Readings {
+            number: both(self.number, other.number),
+            letter: both(self.letter, other.letter),
+            roman: both(self.roman, other.roman),
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        self == Readings::default()
+    }
+
+    fn successor(self) -> Readings {
+        let next = |value: Option<u32>| value.map(|value| value.saturating_add(1));
+        Readings {
+            number: next(self.number),
+            letter: next(self.letter),
+            roman: next(self.roman),
         }
     }
 }
@@ -414,10 +454,8 @@ fn confirm(candidates: &[(usize, Marker)]) -> (Vec<bool>, usize) {
                     lookups += 2;
                     let before = at.checked_sub(1).map(|prior| sequence[prior]);
                     let after = sequence.get(at + 1).copied();
-                    [before, after]
-                        .into_iter()
-                        .flatten()
-                        .any(|near| near.abs_diff(value) == 1)
+                    before.is_some_and(|prior| prior.checked_add(1) == Some(value))
+                        || after.is_some_and(|next| value.checked_add(1) == Some(next))
                 }),
                 _ => true,
             });
@@ -506,6 +544,7 @@ struct Level {
     shape: Option<Shape>,
     parenthesis: bool,
     next: u32,
+    expected: Readings,
 }
 
 /// Where a list item sits: how far it is indented, its marker, and whether it follows the item
@@ -561,7 +600,12 @@ impl Nesting {
             Kind::Bullet => Shape::Bullet,
             Kind::Ordered(ordinal) => Shape::Ordered(ordinal.family()),
         };
-        let same_list = level.shape == Some(shape);
+        let readings = match kind {
+            Kind::Ordered(ordinal) => Some(ordinal.readings()),
+            Kind::Bullet => None,
+        };
+        let hit = readings.map(|readings| level.expected.meet(readings));
+        let same_list = level.shape == Some(shape) && hit.is_none_or(|hit| !hit.is_empty());
         if !same_list {
             level.parenthesis = matches!(
                 (level.shape, shape),
@@ -572,6 +616,9 @@ impl Nesting {
                 Kind::Ordered(ordinal) => ordinal.first_value(),
                 Kind::Bullet => 1,
             };
+        }
+        if let Some(readings) = readings {
+            level.expected = hit.filter(|_| same_list).unwrap_or(readings).successor();
         }
         let label = match kind {
             Kind::Bullet => "- ".to_string(),
@@ -600,6 +647,7 @@ impl Level {
             shape: None,
             parenthesis: false,
             next: 1,
+            expected: Readings::default(),
         }
     }
 }

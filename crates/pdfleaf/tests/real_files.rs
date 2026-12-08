@@ -558,6 +558,19 @@ fn lists_of_different_marker_kinds_stay_apart_and_a_lone_circled_paragraph_stays
     assert_eq!(markdown, expected);
 }
 
+#[test]
+fn a_list_that_restarts_skips_or_descends_keeps_the_numbers_of_its_source() {
+    let document = pdfleaf::Document::open(fixture("list-marker-restarts.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "1. 一つ目\n2. 二つ目\n\n1) また一つ目\n2) また二つ目\n\n本文の段落。\n\n\
+③ 逆順三\n\n② 逆順二\n\n① 逆順一\n\n本文の段落。\n\n\
+1. one\n2. two\n\n1) again one\n2) again two\n\nBody text.\n\n\
+3. three\n\n2) two\n\n1. one\n\nBody text.\n\n\
+1. one\n2. two\n\n5) five\n6) six\n\nBody text.\n\n\
+1. letter one\n2. letter two\n\n1) roman one\n2) roman two\n\nBody text.\n";
+    assert_eq!(markdown, expected);
+}
+
 const FOOTNOTES_PAGE_ONE: &str = "<!-- page 1 -->\n\
 \n\
 # Field Notes\n\

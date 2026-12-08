@@ -122,7 +122,33 @@ fn a_lone_capital_letter_is_not_an_item() {
 #[test]
 fn two_consecutive_letters_are_items() {
     assert_eq!(flags(&[(0, "a. one"), (0, "b. two")]), [true, true]);
-    assert_eq!(flags(&[(0, "B. one"), (1, "A. two")]), [true, true]);
+    assert_eq!(flags(&[(0, "A. one"), (1, "B. two")]), [true, true]);
+}
+
+#[test]
+fn a_descending_pair_does_not_back_each_other() {
+    assert_eq!(flags(&[(0, "B. one"), (1, "A. two")]), [false, false]);
+    assert_eq!(
+        flags(&[(0, "\u{2462} a"), (1, "\u{2461} b"), (2, "\u{2460} c")]),
+        [false, false, false]
+    );
+    assert_eq!(
+        flags(&[(0, "\u{2460} a"), (1, "\u{2462} b")]),
+        [false, false]
+    );
+}
+
+#[test]
+fn a_restart_keeps_every_marker_that_has_an_ascending_neighbour() {
+    assert_eq!(
+        flags(&[
+            (0, "\u{2460} a"),
+            (1, "\u{2461} b"),
+            (2, "\u{2460} c"),
+            (3, "\u{2461} d"),
+        ]),
+        [true, true, true, true]
+    );
 }
 
 #[test]
@@ -242,18 +268,80 @@ fn numbers_count_within_a_level_from_the_first_value() {
         (0, "3. ", false)
     );
     assert_eq!(
-        shape(&numbered_at(&mut nesting, "7. a", 10.0)),
+        shape(&numbered_at(&mut nesting, "4. a", 10.0)),
         (0, "4. ", true)
     );
     numbered_at(&mut nesting, "1. a", 30.0);
     assert_eq!(
-        shape(&numbered_at(&mut nesting, "9. a", 10.0)),
+        shape(&numbered_at(&mut nesting, "5. a", 10.0)),
         (0, "5. ", true)
     );
     assert_eq!(
         shape(&numbered_at(&mut nesting, "1. a", 30.0)),
         (3, "1. ", true)
     );
+}
+
+#[test]
+fn a_number_that_is_not_the_next_one_starts_a_new_list_at_its_value() {
+    assert_eq!(
+        labels(&["1. a", "2. a", "5. a", "6. a"]),
+        ["1. ", "2. ", "5) ", "6) "]
+    );
+    assert_eq!(
+        labels(&["1. a", "2. a", "1. a", "2. a"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+    assert_eq!(labels(&["3. a", "2. a", "1. a"]), ["3. ", "2) ", "1. "]);
+    assert_eq!(
+        labels(&["\u{2460} a", "\u{2461} a", "\u{2460} a", "\u{2461} a"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+}
+
+#[test]
+fn a_restarted_list_is_apart_from_the_list_before_it() {
+    let mut nesting = Nesting::default();
+    let mut put = |text: &str| shape(&numbered_at(&mut nesting, text, 10.0)).2;
+    assert!(!put("1. a"));
+    assert!(put("2. a"));
+    assert!(!put("1. a"));
+    assert!(put("2. a"));
+    assert!(!put("2. a"));
+}
+
+#[test]
+fn letters_and_roman_numerals_never_share_a_list() {
+    assert_eq!(
+        labels(&["a. x", "b. x", "i. x", "ii. x"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+    assert_eq!(
+        labels(&["i. x", "ii. x", "a. x", "b. x"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+}
+
+#[test]
+fn an_ambiguous_token_continues_the_reading_that_gives_the_next_value() {
+    assert_eq!(
+        labels(&["g. x", "h. x", "i. x", "j. x"]),
+        ["7. ", "8. ", "9. ", "10. "]
+    );
+    assert_eq!(
+        labels(&["i. x", "ii. x", "iii. x", "iv. x", "v. x"]),
+        ["1. ", "2. ", "3. ", "4. ", "5. "]
+    );
+    assert_eq!(labels(&["iv. x", "v. x", "vi. x"]), ["4. ", "5. ", "6. "]);
+    assert_eq!(
+        labels(&["u. x", "v. x", "w. x", "x. x"]),
+        ["21. ", "22. ", "23. ", "24. "]
+    );
+}
+
+#[test]
+fn an_ambiguous_token_that_gives_neither_next_value_starts_a_new_list() {
+    assert_eq!(labels(&["a. x", "b. x", "v. x"]), ["1. ", "2. ", "1) "]);
 }
 
 #[test]
