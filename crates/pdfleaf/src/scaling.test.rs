@@ -45,6 +45,15 @@ fn many_empty_ruled_grids_just_under_the_ruling_cap_cost_a_bounded_amount() {
 }
 
 #[test]
+fn a_crowd_of_glyphs_under_nested_ruled_grids_costs_in_step_with_its_size() {
+    assert_scales(
+        "crowd under grids",
+        2_000,
+        hostile::crowd_under_nested_grids,
+    );
+}
+
+#[test]
 fn deep_form_chains_cost_in_step_with_their_depth() {
     assert_scales("deep forms", 40, hostile::deep_forms);
 }
@@ -126,6 +135,29 @@ fn kids_repeating_one_page_cost_in_step_with_their_number() {
 #[test]
 fn one_font_shared_by_many_pages_costs_in_step_with_the_pages() {
     assert_scales("shared font", 50, hostile::shared_font_pages);
+}
+
+#[test]
+fn one_font_program_shared_by_many_pages_is_read_once() {
+    assert_scales(
+        "shared font program",
+        50,
+        hostile::shared_font_program_pages,
+    );
+    let first = work_to_read(hostile::shared_font_program_pages(1));
+    let second = work_to_read(hostile::shared_font_program_pages(2));
+    assert!(first > 10_000, "{first}");
+    assert!(
+        second - first < first / 10,
+        "{first} for one page, {second} for two"
+    );
+}
+
+#[test]
+fn a_font_program_shared_by_pages_is_read_for_its_text() {
+    let document = Document::from_bytes(hostile::shared_font_program_pages(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches('\u{4E00}').count(), 3, "{text}");
 }
 
 #[test]
@@ -239,6 +271,59 @@ fn the_footnote_files_are_read_as_footnotes() {
 #[test]
 fn a_dictionary_with_many_keys_costs_in_step_with_its_keys() {
     assert_scales("dictionary keys", 200, hostile::huge_dictionary);
+}
+
+#[test]
+fn nested_hidden_marked_content_costs_in_step_with_its_depth() {
+    assert_scales("nested marks", 2_000, hostile::nested_hidden_marks);
+}
+
+#[test]
+fn many_distinct_visibility_expressions_cost_in_step_with_their_number() {
+    assert_scales("memberships", 300, hostile::many_memberships);
+}
+
+#[test]
+fn one_huge_membership_drawn_many_times_costs_in_step_with_its_draws() {
+    assert_scales(
+        "one membership",
+        500,
+        hostile::one_membership_drawn_many_times,
+    );
+}
+
+#[test]
+fn long_on_and_off_arrays_cost_in_step_with_their_length() {
+    assert_scales("off array", 2_000, hostile::huge_off_array);
+}
+
+#[test]
+fn self_referencing_expressions_cost_in_step_with_their_draws() {
+    assert_scales("cyclic expressions", 500, hostile::cyclic_expressions);
+}
+
+#[test]
+fn hidden_layers_hide_their_text_in_the_control_files() {
+    for file in [
+        hostile::nested_hidden_marks(5),
+        hostile::many_memberships(3),
+    ] {
+        let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
+        assert!(markdown.contains("kept"), "{markdown}");
+        assert!(!markdown.contains("hidden"), "{markdown}");
+    }
+}
+
+#[test]
+fn expressions_too_big_or_cyclic_to_decide_leave_their_text_shown() {
+    for file in [
+        hostile::one_membership_drawn_many_times(3),
+        hostile::cyclic_expressions(3),
+    ] {
+        let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
+        assert!(markdown.contains("kept"), "{markdown}");
+        assert!(markdown.contains("hidden"), "{markdown}");
+    }
 }
 
 #[test]

@@ -1,12 +1,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::font::cache::Shared;
 use crate::font::cmap::CMap;
 use crate::font::encoding::BaseEncoding;
+use crate::font::glyph_list::unicode_for_dingbat_name;
 use crate::font::glyph_list::unicode_for_glyph_name;
+use crate::font::program::Program;
 use crate::font::unicode::expand_ligature;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
+use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
 use crate::text::FontStyle;
 use crate::work;
@@ -15,12 +19,15 @@ const DEFAULT_WIDTH: f64 = 0.5;
 const DEFAULT_COMPOSITE_WIDTH: f64 = 1.0;
 const DEFAULT_ASCENT: f64 = 0.8;
 const DEFAULT_DESCENT: f64 = -0.2;
+const MAX_CID_TO_GLYPH_BYTES: usize = 1 << 17;
 const MAX_WIDTH_ENTRIES: usize = 1 << 20;
 const FLAG_FIXED_PITCH: i64 = 1;
 const FLAG_SYMBOLIC: i64 = 1 << 2;
 const FLAG_ITALIC: i64 = 1 << 6;
 const FLAG_FORCE_BOLD: i64 = 1 << 18;
+const FONT_OVERHEAD_BYTES: usize = 32 << 10;
 const BOLD_WEIGHT: f64 = 600.0;
+const CMAP_BYTES_PER_INPUT_BYTE: usize = 16;
 
 /// One character code of a shown string, with its text and advance.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,8 +45,10 @@ struct CidWidths {
 
 #[derive(Debug)]
 struct Composite {
-    encoding: CMap,
-    to_unicode: Option<CMap>,
+    encoding: Arc<CMap>,
+    to_unicode: Option<Arc<CMap>>,
+    program: Option<Arc<Program>>,
+    cid_to_glyph: Option<Vec<u8>>,
     single_widths: HashMap<u32, f64>,
     range_widths: Vec<(u32, u32, f64)>,
     default_width: f64,
@@ -57,13 +66,30 @@ impl Composite {
             .map_or(self.default_width, |(_, _, width)| *width)
     }
 
+    fn program_text(&self, cid: u32) -> Option<String> {
+        let program = self.program.as_ref()?;
+        let glyph = program.glyph_for_cid(cid, self.cid_to_glyph.as_deref())?;
+        let text = clean_text(&program.text_for_glyph(glyph)?);
+        Some(text).filter(|text| !text.is_empty())
+    }
+
     fn glyph(&self, code: u32, length: usize) -> Glyph {
-        let cid = self.encoding.cid(code).unwrap_or(code);
+        let cid = self
+            .encoding
+            .cid(code)
+            .or_else(|| self.encoding.bf_cid(code))
+            .unwrap_or(code);
         let text = self
             .to_unicode
             .as_ref()
             .and_then(|cmap| cmap.unicode(code))
             .map(|text| clean_text(&text))
+            .filter(|text| !text.is_empty())
+            .or_else(|| {
+                let text = clean_text(&self.encoding.coded_unicode(code)?);
+                Some(text).filter(|text| !text.is_empty())
+            })
+            .or_else(|| self.program_text(cid))
             .unwrap_or_default();
         Glyph {
             code,
@@ -88,6 +114,7 @@ pub(crate) struct Font {
     ascent: f64,
     descent: f64,
     vertical: bool,
+    retained_bytes: usize,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -144,38 +171,72 @@ fn strip_subset_prefix(name: &str) -> &str {
     }
 }
 
-fn read_to_unicode(resolver: &dyn Resolve, dict: &Dictionary) -> Option<CMap> {
-    let Object::Stream(stream) = entry(resolver, dict, "ToUnicode")? else {
+fn shared_cmap(
+    resolver: &dyn Resolve,
+    raw: Option<&Object>,
+    read: impl FnOnce(&Stream) -> Option<(CMap, usize)>,
+) -> Option<Shared<CMap>> {
+    let raw = raw?;
+    let Object::Stream(stream) = resolver.resolve(raw).ok()? else {
         return None;
     };
-    let bytes = resolver.decode(&stream).ok()?;
-    CMap::parse(&bytes).ok()
+    let read = || read(&stream);
+    match (raw.as_reference(), resolver.font_cache()) {
+        (Some(reference), Some(cache)) => cache.cmap(reference, read),
+        _ => read().map(|(cmap, bytes)| Shared::private(cmap, bytes)),
+    }
 }
 
-fn read_encoding_cmap(resolver: &dyn Resolve, dict: &Dictionary) -> CMap {
-    let identity = CMap::identity(false);
-    let mut cmap = match entry(resolver, dict, "Encoding") {
-        Some(Object::Name(name)) => CMap::predefined(name.as_bytes()).unwrap_or(identity),
-        Some(Object::Stream(stream)) => {
-            let parsed = resolver
-                .decode(&stream)
-                .ok()
-                .and_then(|bytes| CMap::parse(&bytes).ok());
-            let mut parsed = parsed.unwrap_or_default();
-            if let Some(parent) = parsed.use_cmap().and_then(CMap::predefined) {
-                parsed.merge_parent(&parent);
-            }
-            if !parsed.has_codespace() {
-                parsed.merge_parent(&identity);
-            }
-            parsed
+fn cmap_bytes(decoded: usize) -> usize {
+    decoded.saturating_mul(CMAP_BYTES_PER_INPUT_BYTE)
+}
+
+fn read_to_unicode(resolver: &dyn Resolve, dict: &Dictionary) -> Option<Shared<CMap>> {
+    shared_cmap(resolver, dict.get("ToUnicode"), |stream| {
+        let bytes = resolver.decode(stream).ok()?;
+        let cmap = CMap::parse(&bytes).ok()?;
+        Some((cmap, cmap_bytes(bytes.len())))
+    })
+}
+
+fn read_encoding_cmap(resolver: &dyn Resolve, dict: &Dictionary) -> Shared<CMap> {
+    let raw = dict.get("Encoding");
+    let mut cmap = match raw.map(|object| resolved(resolver, object)) {
+        Some(Object::Name(name)) => {
+            CMap::predefined(name.as_bytes()).unwrap_or_else(|| CMap::identity(false))
         }
-        _ => identity,
+        Some(Object::Stream(_)) => {
+            let shared = shared_cmap(resolver, raw, |stream| {
+                let bytes = resolver.decode(stream).ok();
+                let size = cmap_bytes(bytes.as_ref().map_or(0, Vec::len));
+                let parsed = bytes.and_then(|bytes| CMap::parse(&bytes).ok());
+                let mut parsed = parsed.unwrap_or_default();
+                if let Some(parent) = parsed.use_cmap().and_then(CMap::predefined) {
+                    parsed.merge_parent(&parent);
+                }
+                if !parsed.has_codespace() {
+                    parsed.merge_parent(&CMap::identity(false));
+                }
+                Some((parsed, size))
+            });
+            return shared.unwrap_or_else(|| Shared::private(CMap::identity(false), 0));
+        }
+        _ => CMap::identity(false),
     };
     if !cmap.has_codespace() {
         cmap.merge_parent(&CMap::identity(false));
     }
-    cmap
+    Shared::private(cmap, 0)
+}
+
+fn read_cid_to_glyph(resolver: &dyn Resolve, descendant: &Dictionary) -> Option<Vec<u8>> {
+    let Object::Stream(stream) = entry(resolver, descendant, "CIDToGIDMap")? else {
+        return None;
+    };
+    resolver
+        .decode(&stream)
+        .ok()
+        .filter(|map| map.len() <= MAX_CID_TO_GLYPH_BYTES)
 }
 
 fn read_composite_widths(resolver: &dyn Resolve, descendant: &Dictionary) -> CidWidths {
@@ -295,6 +356,14 @@ fn apply_differences(names: &mut [Option<String>], differences: &[Object]) {
     }
 }
 
+fn code_named_text(name: &str, code: u8) -> Option<String> {
+    let digits = name.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let named_code = digits.parse::<u8>().ok()?;
+    let printable = is_printable_latin1(code);
+    (named_code == code && printable && digits.len() < name.len())
+        .then(|| char::from(code).to_string())
+}
+
 fn is_printable_latin1(code: u8) -> bool {
     matches!(code, 0x20..=0x7E | 0xA0..=0xFF)
 }
@@ -305,6 +374,7 @@ struct SimpleSource<'a> {
     descriptor: Option<&'a Dictionary>,
     base_font: &'a str,
     subtype: &'a [u8],
+    program: Option<&'a Program>,
 }
 
 fn glyph_names(source: &SimpleSource) -> Vec<Option<String>> {
@@ -328,9 +398,16 @@ fn glyph_names(source: &SimpleSource) -> Vec<Option<String>> {
         }
         _ => (None, Vec::new()),
     };
-    let base = builtin.or(named).unwrap_or(BaseEncoding::Standard);
+    let base = builtin.or(named);
+    let standard = |code: u8| BaseEncoding::Standard.glyph_name(code).map(str::to_string);
     let mut names: Vec<Option<String>> = (0..=255u8)
-        .map(|code| base.glyph_name(code).map(str::to_string))
+        .map(|code| match base {
+            Some(base) => base.glyph_name(code).map(str::to_string),
+            None => source
+                .program
+                .and_then(|program| program.builtin_name(code))
+                .or_else(|| standard(code)),
+        })
         .collect();
     apply_differences(&mut names, &differences);
     names
@@ -338,7 +415,7 @@ fn glyph_names(source: &SimpleSource) -> Vec<Option<String>> {
 
 fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
     let resolver = source.resolver;
-    let to_unicode = read_to_unicode(resolver, source.dict);
+    let to_unicode = read_to_unicode(resolver, source.dict).map(|shared| shared.value);
     let names = glyph_names(source);
     let first = number_entry(resolver, source.dict, "FirstChar").map_or(0, |first| first as i64);
     let widths = entry(resolver, source.dict, "Widths")
@@ -353,6 +430,7 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
         .and_then(|descriptor| number_entry(resolver, descriptor, "Flags"))
         .is_none_or(|flags| flags as i64 & FLAG_SYMBOLIC != 0);
     let latin1_fallback = source.subtype == b"TrueType" && symbolic;
+    let type3 = source.subtype == b"Type3";
     work::add(256 + widths.len());
     (0..=255u8)
         .map(|byte| {
@@ -363,12 +441,20 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 .map(|text| clean_text(&text))
                 .filter(|text| !text.is_empty());
             let from_name = || {
-                names
-                    .get(usize::from(byte))
-                    .and_then(Option::as_deref)
-                    .and_then(unicode_for_glyph_name)
-                    .map(|text| clean_text(&text))
+                let name = names.get(usize::from(byte)).and_then(Option::as_deref)?;
+                let text = if type3 {
+                    unicode_for_glyph_name(name)
+                        .or_else(|| code_named_text(name, byte))
+                        .or_else(|| unicode_for_dingbat_name(name))
+                } else {
+                    unicode_for_dingbat_name(name)
+                };
+                text.map(|text| clean_text(&text))
                     .filter(|text| !text.is_empty())
+            };
+            let from_program = || {
+                let text = source.program?.text_for_code(byte)?;
+                Some(clean_text(&text)).filter(|text| !text.is_empty())
             };
             let from_latin1 = || {
                 (latin1_fallback && is_printable_latin1(byte))
@@ -376,6 +462,7 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
             };
             let text = from_cmap
                 .or_else(from_name)
+                .or_else(from_program)
                 .or_else(from_latin1)
                 .unwrap_or_default();
             let index = i64::from(byte) - first;
@@ -395,12 +482,32 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
         .collect()
 }
 
-fn type3_scale(resolver: &dyn Resolve, dict: &Dictionary) -> f64 {
-    entry(resolver, dict, "FontMatrix")
-        .map(|matrix| numbers(resolver, &matrix))
-        .and_then(|matrix| matrix.first().copied().flatten())
-        .filter(|scale| scale.is_finite() && *scale != 0.0)
-        .unwrap_or(0.001)
+fn type3_matrix(resolver: &dyn Resolve, dict: &Dictionary) -> (f64, f64) {
+    let matrix = entry(resolver, dict, "FontMatrix").map(|matrix| numbers(resolver, &matrix));
+    let component = |index: usize| {
+        matrix
+            .as_ref()
+            .and_then(|matrix| matrix.get(index).copied().flatten())
+            .filter(|scale| scale.is_finite() && *scale != 0.0)
+            .unwrap_or(0.001)
+    };
+    (component(0), component(3))
+}
+
+fn type3_extents(resolver: &dyn Resolve, dict: &Dictionary, scale_y: f64) -> (f64, f64) {
+    let bbox = entry(resolver, dict, "FontBBox").map(|bbox| numbers(resolver, &bbox));
+    let corner = |index: usize| {
+        bbox.as_ref()
+            .and_then(|bbox| bbox.get(index).copied().flatten())
+            .map(|value| value * scale_y)
+            .filter(|value| value.is_finite())
+    };
+    match (corner(1), corner(3)) {
+        (Some(low), Some(high)) if high > 0.0 && high <= 2.0 && (-1.5..=0.0).contains(&low) => {
+            (high, low)
+        }
+        _ => (DEFAULT_ASCENT, DEFAULT_DESCENT),
+    }
 }
 
 impl Font {
@@ -421,26 +528,36 @@ impl Font {
             return Font::load_composite(resolver, dict, &base_font);
         }
         let descriptor = dictionary_entry(resolver, dict, "FontDescriptor");
-        let scale = if subtype == b"Type3" {
-            type3_scale(resolver, dict)
+        let (scale, scale_y) = if subtype == b"Type3" {
+            type3_matrix(resolver, dict)
         } else {
-            0.001
+            (0.001, 0.001)
         };
+        let program = descriptor
+            .as_ref()
+            .and_then(|descriptor| Program::load(resolver, descriptor))
+            .map(|shared| shared.value);
         let source = SimpleSource {
             resolver,
             dict,
             descriptor: descriptor.as_ref(),
             base_font: &base_font,
             subtype: &subtype,
+            program: program.as_deref(),
         };
         let glyphs = simple_glyphs(&source, scale);
-        let (ascent, descent) = read_extents(resolver, descriptor.as_ref());
+        let (ascent, descent) = if subtype == b"Type3" {
+            type3_extents(resolver, dict, scale_y)
+        } else {
+            read_extents(resolver, descriptor.as_ref())
+        };
         Font {
             kind: Kind::Simple(glyphs),
             style: Arc::new(read_style(&base_font, descriptor.as_ref(), resolver)),
             ascent,
             descent,
             vertical: false,
+            retained_bytes: FONT_OVERHEAD_BYTES,
         }
     }
 
@@ -453,15 +570,25 @@ impl Font {
         let descriptor = dictionary_entry(resolver, &descendant, "FontDescriptor")
             .or_else(|| dictionary_entry(resolver, dict, "FontDescriptor"));
         let encoding = read_encoding_cmap(resolver, dict);
-        let vertical = encoding.is_vertical();
+        let vertical = encoding.value.is_vertical();
         let widths = read_composite_widths(resolver, &descendant);
         let default_width = number_entry(resolver, &descendant, "DW")
             .map_or(DEFAULT_COMPOSITE_WIDTH, |width| width / 1000.0);
         let (ascent, descent) = read_extents(resolver, descriptor.as_ref());
+        let program = descriptor
+            .as_ref()
+            .and_then(|descriptor| Program::load(resolver, descriptor));
+        let to_unicode = read_to_unicode(resolver, dict);
+        let retained_bytes = FONT_OVERHEAD_BYTES
+            + encoding.private_bytes
+            + program.as_ref().map_or(0, |shared| shared.private_bytes)
+            + to_unicode.as_ref().map_or(0, |shared| shared.private_bytes);
         Font {
             kind: Kind::Composite(Box::new(Composite {
-                encoding,
-                to_unicode: read_to_unicode(resolver, dict),
+                encoding: encoding.value,
+                to_unicode: to_unicode.map(|shared| shared.value),
+                program: program.map(|shared| shared.value),
+                cid_to_glyph: read_cid_to_glyph(resolver, &descendant),
                 single_widths: widths.singles,
                 range_widths: widths.ranges,
                 default_width,
@@ -470,6 +597,7 @@ impl Font {
             ascent,
             descent,
             vertical,
+            retained_bytes,
         }
     }
 
@@ -495,6 +623,11 @@ impl Font {
                 glyphs
             }
         }
+    }
+
+    /// The memory a kept copy of the font holds, counting its font file.
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.retained_bytes
     }
 
     /// The name and style of the font.

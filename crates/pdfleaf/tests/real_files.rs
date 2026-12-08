@@ -756,3 +756,45 @@ fn a_stream_with_its_own_crypt_filter_reads_like_the_plain_file() {
         pdfleaf::Document::open(fixture("encrypted-stream-with-its-own-crypt-filter.pdf")).unwrap();
     assert_eq!(document.markdown(..).unwrap(), plain);
 }
+
+#[test]
+fn a_type3_font_whose_glyph_names_carry_their_codes_reads_as_text() {
+    let document = pdfleaf::Document::open(fixture("type3-glyph-names-carry-codes.pdf")).unwrap();
+    assert_eq!(page_markdown(&document, 0).trim(), "Ideology as ritual");
+}
+
+#[test]
+fn a_composite_truetype_font_without_to_unicode_reads_through_its_cmap() {
+    let document =
+        pdfleaf::Document::open(fixture("identity-h-truetype-without-to-unicode.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0).trim(),
+        "Faktura sprzeda\u{17C}y 2021"
+    );
+}
+
+#[test]
+fn a_cff_font_without_an_encoding_entry_reads_through_its_own_encoding() {
+    let document =
+        pdfleaf::Document::open(fixture("cff-glyph-names-without-encoding.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0).trim(),
+        "\u{416}\u{443}\u{440}\u{43D}\u{430}\u{43B}"
+    );
+}
+
+#[test]
+fn text_in_a_layer_the_file_hides_by_default_is_left_out() {
+    let document = pdfleaf::Document::open(fixture("optional-content-hidden-layer.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(
+        markdown.contains("The visible layer says the report is final."),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("A second visible paragraph follows the hidden one."),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("hidden layer"), "{markdown}");
+    assert!(!markdown.contains("confidential"), "{markdown}");
+}

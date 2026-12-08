@@ -14,7 +14,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `crypt` holds MD5, RC4, AES, and SHA-2 and the Standard security handler, and opens a file protected with the empty user password, or failing that the empty owner password, to decrypt its strings and streams by object.
 - `store` owns the bytes of one file and hands out objects by reference, caching what it parsed, and implements the `Resolve` trait that every layer above uses to follow references and decode streams.
 - `font` turns a font dictionary into the text and the width of each character code.
-- `text` runs a page's content streams and places each glyph and each horizontal or vertical ruling on the page as it is displayed, with the direction a glyph's baseline runs, and gives each glyph the address of the link annotation whose box holds the glyph's center.
+- `text` runs a page's content streams and places each glyph and each horizontal or vertical ruling on the page as it is displayed, with the direction a glyph's baseline runs, leaving out what the document's default configuration hides as optional content, and gives each glyph the address of the link annotation whose box holds the glyph's center.
 - `layout` groups glyphs into lines, lines into blocks, finds the tables the rulings draw and the tables that aligned text implies, and puts blocks and tables in reading order, in the frame where their direction reads left to right.
 - A link annotation's box is mapped into the displayed page with the same transform as the glyphs, and a glyph in several boxes takes the smallest.
 - Link boxes are bucketed by horizontal band of the page, so a glyph only meets the boxes that reach its band.

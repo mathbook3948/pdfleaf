@@ -81,7 +81,7 @@ fn every_defined_name_resolves_to_unicode() {
     for encoding in encodings {
         for code in 0..=255u8 {
             if let Some(name) = encoding.glyph_name(code) {
-                let resolved = crate::font::glyph_list::unicode_for_glyph_name(name);
+                let resolved = crate::font::glyph_list::unicode_for_dingbat_name(name);
                 let known_gap = matches!(encoding, BaseEncoding::MacRoman) && name == "apple";
                 assert!(
                     resolved.is_some() || known_gap || matches!(encoding, BaseEncoding::MacExpert),
