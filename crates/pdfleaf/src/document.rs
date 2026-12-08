@@ -21,6 +21,7 @@ use crate::syntax::resolve::Resolve;
 use crate::text::interpreter::MAX_CONTENT_BYTES;
 use crate::text::interpreter::PageGeometry;
 use crate::text::interpreter::extract_page;
+use crate::text::links;
 use crate::text::optional::OptionalContent;
 use crate::work;
 
@@ -216,12 +217,15 @@ impl Document {
         let mut running = furniture::running(&candidates, &numbered).into_iter();
         let mut numbered = numbered.into_iter();
         let mut sections = Vec::with_capacity(pages.len());
+        let mut next_label = 1;
         for (index, page) in &pages {
             let body = match page {
                 Some(page) => {
                     let mut dropped = running.next().unwrap_or_default();
                     dropped.extend(numbered.next().unwrap_or_default());
-                    page.markdown_without(&dropped)
+                    let (body, next) = page.markdown_without(&dropped, next_label);
+                    next_label = next;
+                    body
                 }
                 None => String::new(),
             };
@@ -271,7 +275,10 @@ impl Document {
         let reader = self.store.page_reader();
         let contents = contents(&reader, page.get("Contents"), MAX_CONTENT_BYTES)?;
         let content = extract_page(&reader, &contents, resources, &geometry, &self.optional)?;
-        let blocks = layout::lay_out(content.chars, &content.rulings);
+        let mut chars = content.chars;
+        let areas = links::read(&reader, page.get("Annots"), &geometry);
+        links::assign(&mut chars, &areas);
+        let blocks = layout::lay_out(chars, &content.rulings);
         let displayed = furniture::displayed_box(crop_box, rotate);
         Ok(Page::new(blocks, displayed))
     }

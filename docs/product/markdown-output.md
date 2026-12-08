@@ -4,7 +4,7 @@ Decides what the Markdown of a page holds.
 
 ## Background
 
-A host that feeds a PDF to a language model or an index wants the structure of the page, not its coordinates. Markdown carries headings, lists, and tables, and a reader can still read it as plain text.
+A host that feeds a PDF to a language model or an index wants the structure of the page, not its coordinates. Markdown carries headings, lists, tables, emphasis, and links, and a reader can still read it as plain text.
 
 ## Decisions
 
@@ -17,7 +17,22 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - The lines that wrap under a list item join that item.
 - Consecutive items of the same kind are one list, and a different kind starts a new one.
 - A word hyphenated across a line break is joined without the hyphen.
-- Text that Markdown would read as structure is escaped, so a page renders as what it says.
+- Text that Markdown would read as structure is escaped, underscores and entity lookalikes included, so a page renders as what it says.
+- Bold text renders between double asterisks, italic between single ones, and both between triple ones.
+- Emphasis markers never touch white space, so spaces at the edge of an emphasized stretch move outside them.
+- A stretch gets `*` markers only where the opening run is left-flanking and the closing run is right-flanking in the final text, as CommonMark defines them, and otherwise it renders as `<strong>` or `<em>` tags.
+- Two emphasized stretches that touch each other both render as tags, so two delimiter runs never meet.
+- A neighbor whose character class is not known for certain, such as a non-ASCII symbol, counts as not flanking.
+- A stretch of only white space or punctuation gets no emphasis markers.
+- A white space only stretch between two stretches of the same style takes that style, so a space set in another font does not split a phrase.
+- Emphasis that covers a whole paragraph or list item is left out, since it says nothing about any one word.
+- A link annotation that leads to an http, https, mailto, or ftp address renders as `[text][n]` around the glyphs inside its box, and every other annotation and action is ignored.
+- A page writes each distinct address once, as a `[n]: address` definition after its content and a blank line, numbered in order of first use, so the output grows with the input and not with how often a page repeats an address.
+- Labels keep counting across the pages of one `Document::markdown` call, so no two pages define the same label and each reference resolves to its own page's address.
+- An address with spaces or parentheses is wrapped in angle brackets, an entity lookalike in it has its ampersand escaped, and angle brackets, backslashes, and line breaks in it are percent-encoded.
+- A bang before a link is escaped, so the link never reads as an image.
+- A link that wraps across lines is one link.
+- Headings and table cells carry links but no emphasis.
 - A table renders as a GitHub table, as table-detection decides, and its cells count toward neither the body size nor the headings.
 - `Document::markdown` joins a range of pages, each after a `<!-- page N -->` marker that counts from 1.
 - Markdown leaves out page numbers, running headers, and running footers, as page furniture decides.

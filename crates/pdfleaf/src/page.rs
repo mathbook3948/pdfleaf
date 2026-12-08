@@ -21,9 +21,13 @@ impl Page {
         furniture::candidates(&self.blocks, self.displayed)
     }
 
-    pub(crate) fn markdown_without(&self, dropped: &HashSet<usize>) -> String {
+    pub(crate) fn markdown_without(
+        &self,
+        dropped: &HashSet<usize>,
+        first_label: usize,
+    ) -> (String, usize) {
         if dropped.is_empty() {
-            return markdown::render(&self.blocks);
+            return markdown::render_from(&self.blocks, first_label);
         }
         let kept: Vec<Block> = self
             .blocks
@@ -32,6 +36,6 @@ impl Page {
             .filter(|(index, _)| !dropped.contains(index))
             .map(|(_, block)| block.clone())
             .collect();
-        markdown::render(&kept)
+        markdown::render_from(&kept, first_label)
     }
 }

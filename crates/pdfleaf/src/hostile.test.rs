@@ -551,6 +551,58 @@ pub fn huge_dictionary(keys: usize) -> Vec<u8> {
     })
 }
 
+pub fn many_links(count: usize) -> Vec<u8> {
+    let links: String = (0..count)
+        .map(|index| {
+            format!(
+                "<< /Type /Annot /Subtype /Link /Rect [72 690 300 710] /A << /S /URI /URI (http://link.test/{index}) >> >> "
+            )
+        })
+        .collect();
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{links}] >>").into_bytes();
+        objects[3] = stream_object("", "BT /F1 12 Tf 72 695 Td (Hello damaged world) Tj ET");
+    })
+}
+
+pub fn alternating_emphasis(runs: usize) -> Vec<u8> {
+    let mut content = String::from("BT 1 0 0 1 0 700 Tm\n");
+    for index in 0..runs {
+        let font = if index % 2 == 0 { "F1" } else { "F2" };
+        content.push_str(&format!("/{font} 1 Tf (ab ) Tj\n"));
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".as_bytes().to_vec();
+        objects[3] = stream_object("", &content);
+        objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".to_vec());
+    })
+}
+
+pub fn many_marked_lines(lines: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..lines {
+        let y = 12 * (lines - row) + 20;
+        content.push_str(&format!("1 0 0 1 72 {y} Tm (line {row} of text) Tj\n"));
+    }
+    content.push_str("ET\n");
+    let links: String = (0..lines)
+        .map(|row| {
+            let y = 12 * (lines - row) + 20;
+            format!(
+                "<< /Type /Annot /Subtype /Link /Rect [72 {} 200 {}] /A << /S /URI /URI (http://link.test/{row}) >> >> ",
+                y - 2,
+                y + 9
+            )
+        })
+        .collect();
+    let media_height = 12 * lines + 60;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{links}] >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 const LAYER_PAGE: &str = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /Properties << /L 6 0 R >> >> >>";
 
 pub fn layered_pdf(

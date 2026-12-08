@@ -2,6 +2,7 @@ use super::*;
 use crate::layout::Line;
 use crate::layout::Table;
 use crate::layout::TextBlock;
+use crate::layout::plain_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -25,6 +26,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
     let rect = rect(y0, y1);
     let line = Line {
         text: text.to_string(),
+        runs: plain_runs(text),
         rect,
         baseline: y0,
         size: 10.0,

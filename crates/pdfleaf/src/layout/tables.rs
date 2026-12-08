@@ -1,6 +1,7 @@
+use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Rect;
-use crate::layout::join_lines;
+use crate::layout::join_inline;
 use crate::layout::lines;
 use crate::layout::lines::LineCount;
 use crate::text::Orientation;
@@ -38,11 +39,11 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    /// The text of each grid cell, row by row, with the cells a spanning cell covers empty.
-    pub(crate) fn rows(&self) -> Vec<Vec<String>> {
-        let mut grid = vec![vec![String::new(); self.cols]; self.rows];
+    /// The text and styles of each grid cell, row by row, with the cells a spanning cell covers empty.
+    pub(crate) fn rows(&self) -> Vec<Vec<Inline>> {
+        let mut grid = vec![vec![Inline::default(); self.cols]; self.rows];
         for cell in &self.cells {
-            grid[cell.row][cell.col] = join_lines(&cell.lines);
+            grid[cell.row][cell.col] = join_inline(&cell.lines);
         }
         grid
     }
