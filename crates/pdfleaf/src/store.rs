@@ -88,7 +88,7 @@ struct ObjectStream {
 pub(crate) struct Store {
     bytes: Arc<[u8]>,
     xref: Xref,
-    cache: Mutex<HashMap<u32, Object>>,
+    cache: Mutex<HashMap<u32, Arc<Object>>>,
     streams: Mutex<HashMap<u32, Arc<ObjectStream>>>,
     decoded: Mutex<DecodedStreams>,
     fonts: FontCache,
@@ -212,10 +212,61 @@ impl Store {
     pub(crate) fn object(&self, reference: ObjRef) -> Result<Object> {
         let object = self.object_unweighed(reference)?;
         work::add_with(|| object.weight().saturating_add(1));
-        Ok(object)
+        Ok((*object).clone())
     }
 
-    fn object_unweighed(&self, reference: ObjRef) -> Result<Object> {
+    /// The object a reference names, followed through any chain of references, and kept in the
+    /// cache only when it was there already.
+    ///
+    /// Nothing is copied and nothing is kept, so the work it counts does not grow with the size
+    /// of the object and a walk over many objects leaves the cache as it was.
+    pub(crate) fn peek(&self, reference: ObjRef) -> Result<Arc<Object>> {
+        let mut current = self.peek_one(reference)?;
+        for _ in 1..MAX_REFERENCE_CHAIN {
+            let Object::Reference(next) = *current else {
+                return Ok(current);
+            };
+            current = self.peek_one(next)?;
+        }
+        match *current {
+            Object::Reference(_) => Err(Error::damaged("reference chain is too long or loops")),
+            _ => Ok(current),
+        }
+    }
+
+    /// The object a reference names, followed through any chain of references, shared with the
+    /// cache and kept there.
+    ///
+    /// Nothing is copied, so the work it counts is the parse of an object not yet cached and
+    /// nothing after that, however large the object is or however often it is asked for.
+    pub(crate) fn shared(&self, reference: ObjRef) -> Result<Arc<Object>> {
+        let mut current = self.object_unweighed(reference)?;
+        for _ in 1..MAX_REFERENCE_CHAIN {
+            let Object::Reference(next) = *current else {
+                return Ok(current);
+            };
+            current = self.object_unweighed(next)?;
+        }
+        match *current {
+            Object::Reference(_) => Err(Error::damaged("reference chain is too long or loops")),
+            _ => Ok(current),
+        }
+    }
+
+    fn peek_one(&self, reference: ObjRef) -> Result<Arc<Object>> {
+        let cached = self
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&reference.number)
+            .cloned();
+        match cached {
+            Some(object) => Ok(object),
+            None => self.load(reference.number).map(Arc::new),
+        }
+    }
+
+    fn object_unweighed(&self, reference: ObjRef) -> Result<Arc<Object>> {
         let number = reference.number;
         let cached = self
             .cache
@@ -226,11 +277,11 @@ impl Store {
         if let Some(object) = cached {
             return Ok(object);
         }
-        let object = self.load(number)?;
+        let object = Arc::new(self.load(number)?);
         self.cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(number, object.clone());
+            .insert(number, Arc::clone(&object));
         Ok(object)
     }
 

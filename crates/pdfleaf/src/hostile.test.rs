@@ -346,6 +346,22 @@ pub fn repeated_kids(count: usize) -> Vec<u8> {
     })
 }
 
+pub fn repeated_large_page(count: usize, junk: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        let numbers: Vec<String> = (0..junk).map(|number| number.to_string()).collect();
+        objects[1] = format!(
+            "<< /Type /Pages /Kids [{}] /Count {count} >>",
+            "3 0 R ".repeat(count)
+        )
+        .into_bytes();
+        objects[2] = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Junk [{}] >>",
+            numbers.join(" ")
+        )
+        .into_bytes();
+    })
+}
+
 pub fn shared_font_pages(pages: usize) -> Vec<u8> {
     let entries = 200;
     let mut objects = tree_objects(pages, 8);
