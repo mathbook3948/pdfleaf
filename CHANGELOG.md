@@ -13,6 +13,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A page tree no longer keeps a copy of each page dictionary while the document is open, so a file whose page tree names one page many times, or a tree of many pages, opens in memory that grows with the page count and not with the size of the page dictionaries.
 - A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
 - A dictionary with many keys, a page that names many fonts or forms, and a line set in many fonts no longer cost time that grows with the square of their number.
 - Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.

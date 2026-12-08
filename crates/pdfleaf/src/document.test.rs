@@ -490,3 +490,56 @@ fn contents_within_the_allowance_are_all_read() {
         10_000
     );
 }
+
+fn repeated_kid_file(extra_keys: usize, kids: usize) -> Vec<u8> {
+    let extra: String = (0..extra_keys)
+        .map(|index| format!("/Key{index} (value {index}) "))
+        .collect();
+    file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            &format!(
+                "<< /Type /Pages /Count {kids} /MediaBox [0 0 612 792] /Kids [{}] >>",
+                "3 0 R ".repeat(kids)
+            ),
+            &format!("<< /Type /Page /Parent 2 0 R /Resources << >> {extra} >>"),
+        ],
+        1,
+    )
+}
+
+fn walk_work(extra_keys: usize, kids: usize) -> (usize, u64) {
+    let store = Store::open(Arc::from(repeated_kid_file(extra_keys, kids))).unwrap();
+    let root = Object::Reference(ObjRef {
+        number: 2,
+        generation: 0,
+    });
+    let (entries, counted) = crate::work::measure(|| flatten(&store, &root));
+    (entries.len(), counted)
+}
+
+#[test]
+fn a_page_entry_holds_a_reference_and_not_a_dictionary() {
+    assert!(std::mem::size_of::<PageEntry>() <= 32);
+}
+
+#[test]
+fn each_extra_kid_costs_the_same_whatever_the_size_of_its_page() {
+    let (_, small_few) = walk_work(20, 100);
+    let (small_entries, small_many) = walk_work(20, 500);
+    let (_, large_few) = walk_work(400, 100);
+    let (large_entries, large_many) = walk_work(400, 500);
+
+    assert_eq!(small_entries, 500);
+    assert_eq!(large_entries, 500);
+    assert_eq!(small_many - small_few, large_many - large_few);
+}
+
+#[test]
+fn a_page_named_many_times_is_read_from_its_object_each_time() {
+    let document = Document::from_bytes(repeated_kid_file(30, 40)).unwrap();
+
+    assert_eq!(document.page_count(), 40);
+    assert!(document.page(39).is_ok());
+    assert!(document.page(40).is_err());
+}
