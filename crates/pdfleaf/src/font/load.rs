@@ -64,6 +64,7 @@ struct VerticalMetrics {
 
 impl VerticalMetrics {
     fn placement(&self, cid: u32, width: f64) -> Vertical {
+        work::add(self.ranges.len() + 1);
         let listed = self.singles.get(&cid).copied().or_else(|| {
             self.ranges
                 .iter()
@@ -347,6 +348,7 @@ fn read_vertical_metrics(resolver: &dyn Resolve, descendant: &Dictionary) -> Ver
     let Some(Object::Array(items)) = entry(resolver, descendant, "W2") else {
         return metrics;
     };
+    work::add(items.len());
     let items: Vec<Object> = items.iter().map(|item| resolved(resolver, item)).collect();
     let mut index = 0;
     while let Some(first) = items.get(index).and_then(Object::as_integer) {
@@ -355,6 +357,7 @@ fn read_vertical_metrics(resolver: &dyn Resolve, descendant: &Dictionary) -> Ver
         };
         match items.get(index + 1) {
             Some(Object::Array(values)) => {
+                work::add(values.len());
                 let values = numbers(resolver, &Object::Array(values.clone()));
                 for (offset, triple) in values.as_chunks::<3>().0.iter().enumerate() {
                     let cid = u32::try_from(offset)
