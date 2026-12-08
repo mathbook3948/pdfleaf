@@ -977,3 +977,152 @@ fn a_list_item_keeps_its_inline_styles_when_nested() {
         "- parent\n  - **one** [two][1]\n\n[1]: https://a.test/\n"
     );
 }
+
+fn set(text: &str, x: f64) -> Line {
+    let mut line = styled(text, 10.0, false);
+    line.rect.x0 = x;
+    line.rect.x1 = x + 5.0 * text.chars().count() as f64;
+    line.first_word = 5.0
+        * text
+            .split(' ')
+            .next()
+            .map_or(0, |word| word.chars().count()) as f64;
+    line
+}
+
+fn set_block(items: &[(&str, f64)]) -> Block {
+    block_of(items.iter().map(|(text, x)| set(text, *x)).collect())
+}
+
+const FULL: &str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
+
+#[test]
+fn numbered_items_that_wrap_flush_with_their_marker_stay_one_list() {
+    let first = format!("1. {FULL}");
+    let second = format!("2. {FULL}");
+    let rendered = page(vec![set_block(&[
+        (&first, 36.0),
+        ("ut labore et dolore magna", 36.0),
+        (&second, 36.0),
+        ("ut labore et dolore", 36.0),
+        (
+            "After the list a closing paragraph that is plain text and is long enough",
+            36.0,
+        ),
+    ])]);
+    assert_eq!(
+        rendered,
+        format!(
+            "1. {FULL} ut labore et dolore magna\n2. {FULL} ut labore et dolore\n\n\
+             After the list a closing paragraph that is plain text and is long enough\n"
+        )
+    );
+}
+
+#[test]
+fn lettered_items_that_wrap_flush_with_their_marker_stay_one_list() {
+    let first = format!("a) {FULL}");
+    let second = format!("b) {FULL}");
+    let third = format!("c) {FULL}");
+    let rendered = page(vec![set_block(&[
+        (&first, 36.0),
+        ("ut labore", 36.0),
+        (&second, 36.0),
+        ("ut labore", 36.0),
+        (&third, 36.0),
+        ("ut labore", 36.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        format!("1. {FULL} ut labore\n2. {FULL} ut labore\n3. {FULL} ut labore\n")
+    );
+}
+
+#[test]
+fn a_flush_line_that_would_have_fitted_ends_the_list() {
+    let first = format!("1. {FULL}");
+    let rendered = page(vec![set_block(&[
+        (&first, 36.0),
+        ("ut labore", 36.0),
+        ("It", 36.0),
+    ])]);
+    assert_eq!(rendered, format!("1. {FULL} ut labore\n\nIt\n"));
+}
+
+#[test]
+fn a_flush_wrap_left_of_the_marker_ends_the_list() {
+    let first = format!("1. {FULL}");
+    let rendered = page(vec![set_block(&[(&first, 56.0), ("ut labore", 20.0)])]);
+    assert_eq!(rendered, format!("1. {FULL}\n\nut labore\n"));
+}
+
+#[test]
+fn two_lines_that_start_with_initials_stay_a_paragraph() {
+    let rendered = page(vec![set_block(&[
+        (
+            "A. Smith wrote the first draft of this report in the spring of that year and",
+            36.0,
+        ),
+        ("B. Jones replied with a long list of questions.", 36.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        "A. Smith wrote the first draft of this report in the spring of that year and B. Jones \
+         replied with a long list of questions.\n"
+    );
+}
+
+#[test]
+fn a_number_that_starts_a_wrapped_line_of_prose_stays_in_the_paragraph() {
+    let rendered = page(vec![set_block(&[
+        (
+            "The committee met on several occasions and the vote was finally recorded on page",
+            36.0,
+        ),
+        (
+            "3. The result was then published for everyone to read.",
+            36.0,
+        ),
+    ])]);
+    assert_eq!(
+        rendered,
+        "The committee met on several occasions and the vote was finally recorded on page 3. \
+         The result was then published for everyone to read.\n"
+    );
+}
+
+#[test]
+fn a_number_after_a_line_that_ends_a_sentence_still_starts_an_item() {
+    let rendered = page(vec![set_block(&[
+        (
+            "The committee met on several occasions and recorded three outcomes below.",
+            36.0,
+        ),
+        ("1. The first outcome.", 36.0),
+        ("2. The second outcome.", 36.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        "The committee met on several occasions and recorded three outcomes below.\n\n\
+         1. The first outcome.\n2. The second outcome.\n"
+    );
+}
+
+#[test]
+fn short_numbered_items_of_equal_width_stay_a_list() {
+    let rendered = page(vec![set_block(&[
+        ("1. sub one", 36.0),
+        ("2. sub two", 36.0),
+    ])]);
+    assert_eq!(rendered, "1. sub one\n2. sub two\n");
+}
+
+#[test]
+fn a_list_that_starts_at_a_letter_or_roman_numeral_counts_from_it() {
+    let rendered = page(vec![lines_block(&["iii. third", "iv. fourth", "v. fifth"])]);
+    assert_eq!(rendered, "3. third\n4. fourth\n5. fifth\n");
+    let rendered = page(vec![lines_block(&["c) third", "d) fourth"])]);
+    assert_eq!(rendered, "1. third\n2. fourth\n");
+    let rendered = page(vec![lines_block(&["B. second", "C. third"])]);
+    assert_eq!(rendered, "2. second\n3. third\n");
+}

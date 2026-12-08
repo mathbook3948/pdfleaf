@@ -169,8 +169,15 @@ fn list_markers(blocks: &[Block], levels: &HeadingLevels) -> Vec<Vec<Option<Mark
         else {
             continue;
         };
+        let edge = |line: &Line| text.rect.x1.max(line.rect.x1);
         for (line_at, line) in text.lines.iter().enumerate() {
             if let Some(marker) = Marker::parse(&line.text) {
+                let mid_sentence = marker.kind() != Kind::Bullet
+                    && line_at > 0
+                    && crate::list::continues_sentence(&text.lines[line_at - 1], line, edge(line));
+                if mid_sentence {
+                    continue;
+                }
                 places.push((at, line_at));
                 candidates.push((at, marker));
             }
@@ -196,16 +203,21 @@ fn text_markup(
     let mut items = Vec::new();
     let mut pending: Vec<&Line> = Vec::new();
     let mut open: Option<(Marker, &Line)> = None;
+    let mut above: Option<&Line> = None;
     for (line, marker) in block.lines.iter().zip(markers) {
         if let Some(marker) = marker {
             flush(&mut items, &mut pending, open.take());
             open = Some((*marker, line));
         } else if let Some((_, first)) = open
-            && !crate::list::wraps_under(first.rect.x0, first.size, line.rect.x0)
+            && !above.is_some_and(|above| {
+                let edge = block.rect.x1.max(line.rect.x1);
+                crate::list::joins_item(first, above, line, edge)
+            })
         {
             flush(&mut items, &mut pending, open.take());
         }
         pending.push(line);
+        above = Some(line);
     }
     flush(&mut items, &mut pending, open);
     items

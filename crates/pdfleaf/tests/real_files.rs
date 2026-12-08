@@ -508,3 +508,58 @@ The plan has three parts.\n\n\
 That ends the plan.\n";
     assert_eq!(markdown, expected);
 }
+
+const LOREM: &str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
+
+fn flush_wrapped_items(name: &str) {
+    let document = pdfleaf::Document::open(fixture(name)).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let lines: Vec<&str> = markdown.lines().collect();
+    assert_eq!(lines.len(), 5, "{markdown}");
+    for (index, line) in lines[..3].iter().enumerate() {
+        assert!(
+            line.starts_with(&format!("{}. {LOREM}", index + 1)),
+            "{markdown}"
+        );
+        assert!(
+            line.contains(" ut labore et dolore magna aliqua "),
+            "{markdown}"
+        );
+    }
+    assert_eq!(lines[3], "");
+    assert_eq!(
+        lines[4],
+        "After the list comes a closing paragraph that is plain."
+    );
+}
+
+#[test]
+fn numbered_items_wrapped_flush_with_their_marker_stay_one_list() {
+    flush_wrapped_items("numbered-items-wrapped-flush-with-marker.pdf");
+}
+
+#[test]
+fn lettered_items_wrapped_flush_with_their_marker_stay_one_list() {
+    flush_wrapped_items("lettered-items-wrapped-flush-with-marker.pdf");
+}
+
+#[test]
+fn prose_lines_that_start_with_initials_stay_a_paragraph() {
+    let document =
+        pdfleaf::Document::open(fixture("prose-lines-starting-with-initials.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "A. Smith wrote the first draft of this report in the spring of that year and B. Jones \
+         replied with a long list of questions about the method used.\n"
+    );
+}
+
+#[test]
+fn a_wrapped_line_that_starts_with_a_number_stays_in_its_paragraph() {
+    let document = pdfleaf::Document::open(fixture("prose-wrapped-before-a-number.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "The committee met on several occasions and the vote was finally recorded on page 3. \
+         The result was then published for everyone to read in the annual bulletin.\n"
+    );
+}
