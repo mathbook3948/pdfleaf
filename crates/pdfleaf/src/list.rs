@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use crate::layout::Line;
+use crate::work;
 
 const ROMAN_LETTERS: &str = "ivxlcdm";
 const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
@@ -219,6 +220,7 @@ fn confirm(candidates: &[(usize, Marker)]) -> (Vec<bool>, usize) {
         }
         start = end;
     }
+    work::add(candidates.len() + lookups);
     (keep, lookups)
 }
 
@@ -319,6 +321,7 @@ impl Nesting {
     /// Puts the next item of the run, whose marker sits at `x` in text of size `size`, at the
     /// level that its position names.
     pub(crate) fn place(&mut self, kind: Kind, x: f64, size: f64) -> Placed {
+        work::add(1);
         let margin = INDENT_STEP * size;
         let first = self.levels.is_empty();
         if first {
@@ -338,6 +341,7 @@ impl Nesting {
             while self.levels.len() > 1 && self.levels.last().is_some_and(|top| x < top.x - margin)
             {
                 self.levels.pop();
+                work::add(1);
             }
         }
         let depth = self.levels.len() - 1;

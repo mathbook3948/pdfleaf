@@ -170,6 +170,7 @@ fn list_markers(blocks: &[Block], levels: &HeadingLevels) -> Vec<Vec<Option<Mark
         else {
             continue;
         };
+        work::add(text.lines.len());
         let edge = |line: &Line| text.rect.x1.max(line.rect.x1);
         let mut open: Option<(Marker, f64)> = None;
         for (line_at, line) in text.lines.iter().enumerate() {
@@ -209,6 +210,7 @@ fn text_markup(
     }
     let mut items = Vec::new();
     let mut pending: Vec<&Line> = Vec::new();
+    work::add(block.lines.len());
     let mut open: Option<(Marker, &Line, bool)> = None;
     let mut above: Option<&Line> = None;
     for (line, marker) in block.lines.iter().zip(markers) {
