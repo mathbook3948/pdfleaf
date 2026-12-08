@@ -18,6 +18,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - The predefined legacy CMaps of ISO 32000-1 Table 118, such as `GBK-EUC-H`, `B5pc-H`, `ETen-B5-H`, `90ms-RKSJ-H`, `EUC-H`, `KSCms-UHC-H`, and their `-V` forms, read their multibyte codes, and the `UniGB`, `UniCNS`, `UniJIS`, and `UniKS` `UTF16` CMaps give text.
 - A CIDFont of the Adobe GB1, CNS1, Japan1, or Korea1 collection with no `/ToUnicode` map reads its text through the collection's CID to Unicode table, with `Identity-H` or any legacy CMap.
 - Text in vertical writing mode, such as `Identity-V` or `UniJIS-UCS2-V` fonts, reads as one line per column from top to bottom with the columns right to left, using the `/DW2` and `/W2` vertical metrics and position vectors.
+- Vertical text set one upright glyph at a time down a column, with a vertical font only for its punctuation and brackets, reads as one line per column, decided from where the glyphs sit and not from the writing mode of their font.
 
 ### Fixed
 

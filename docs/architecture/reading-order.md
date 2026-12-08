@@ -10,6 +10,14 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 
 - Glyphs are grouped by the direction their baseline runs, to the nearest quarter turn, and each group is laid out in the frame where that direction reads left to right.
 - Glyphs shown in vertical writing mode are a group of their own for each direction, apart from rotated text that runs the same way.
+- A vertical column is decided from where the glyphs sit, and the writing mode of a glyph's font does not decide it.
+- Upright glyphs form a vertical column when the content stream shows several of them one after another, each below the last at about one glyph size, in the same place across, each filling its cell.
+- A glyph shown again at the spot of the one before it extends the column and adds nothing to its length.
+- A stack of upright glyphs with horizontal text beside most of its glyphs is a table column or a list, and stays horizontal.
+- A shorter stack of upright glyphs is a column when it lines up with a longer column.
+- Glyphs side by side on a baseline never form a column.
+- An upright glyph a column takes in is laid out as a vertical glyph is, on the center line of its cell and reaching up to the glyph above when the two nearly touch.
+- A glyph in vertical writing mode joins the column it sits in, in order from top to bottom, wherever the stream shows it.
 - A vertical glyph stays upright, hangs from its position vector on the center line of its column, and its box spans its advance along the column, so the column reads as one line top to bottom.
 - A vertical column has no tables and no aligned text, and its columns come out right to left as the lines of its frame come out top to bottom.
 - The group with the most glyphs comes first, so the body of a rotated page reads as text rather than breaking the page up.
