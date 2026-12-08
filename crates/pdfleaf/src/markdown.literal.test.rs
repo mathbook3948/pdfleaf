@@ -412,6 +412,7 @@ fn emphasis_around(before: &str, text: &str, after: &str, bold: bool, italic: bo
             bold,
             italic,
             link: None,
+            ..Style::default()
         },
     );
     inline.push(after, &Style::default());
