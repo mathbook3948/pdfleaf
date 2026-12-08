@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 use crate::font::encoding::BaseEncoding;
 use crate::font::glyph_list::unicode_for_glyph_name;
 use crate::font::sfnt_data::MAC_GLYPH_NAMES;
+use crate::work;
 
 const MAX_TABLES: usize = 512;
 const MAX_REVERSE_STEPS: usize = 1 << 20;
@@ -110,7 +111,10 @@ fn group_count(sub: &[u8]) -> usize {
 fn lookup(sub: &[u8], code: u32) -> Option<u32> {
     let glyph = match u16_at(sub, 0)? {
         0 if code < 256 => sub.get(6 + code as usize).copied().map(u32::from),
-        4 => lookup_format4(sub, code),
+        4 => {
+            work::add(usize::from(u16_at(sub, 6)?) / 2);
+            lookup_format4(sub, code)
+        }
         6 => {
             let first = u32::from(u16_at(sub, 6)?);
             let count = u32::from(u16_at(sub, 8)?);
@@ -118,10 +122,13 @@ fn lookup(sub: &[u8], code: u32) -> Option<u32> {
             let at = 10usize.checked_add(usize::try_from(offset).ok()?.checked_mul(2)?)?;
             Some(u32::from(u16_at(sub, at)?))
         }
-        12 => (0..group_count(sub))
-            .filter_map(|index| group_at(sub, index))
-            .find(|(start, end, _)| (*start..=*end).contains(&code))
-            .and_then(|(start, _, glyph)| glyph.checked_add(code - start)),
+        12 => {
+            work::add(group_count(sub));
+            (0..group_count(sub))
+                .filter_map(|index| group_at(sub, index))
+                .find(|(start, end, _)| (*start..=*end).contains(&code))
+                .and_then(|(start, _, glyph)| glyph.checked_add(code - start))
+        }
         _ => None,
     }?;
     (glyph != 0).then_some(glyph)
@@ -139,6 +146,7 @@ fn emit(budget: &mut usize, visit: &mut dyn FnMut(u32, u32), code: u32, glyph: O
         return;
     }
     *budget -= 1;
+    work::add(1);
     if let Some(glyph) = glyph.filter(|glyph| *glyph != 0) {
         visit(code, glyph);
     }
@@ -222,6 +230,7 @@ impl Sfnt {
             return None;
         }
         let count = usize::from(u16_at(&data, base.checked_add(4)?)?).min(MAX_TABLES);
+        work::add(count);
         let mut tables = Vec::new();
         for index in 0..count {
             let Some(at) = index
@@ -269,6 +278,7 @@ impl Sfnt {
             return Vec::new();
         };
         let count = usize::from(u16_at(cmap, 2).unwrap_or(0));
+        work::add(count);
         (0..count)
             .filter_map(|index| {
                 let at = 4 + index * 8;
@@ -338,6 +348,7 @@ impl Sfnt {
                         found.push((glyph, c));
                     }
                 });
+                work::add(found.len());
                 found.sort_by_key(|(_, c)| *c);
                 for (glyph, c) in found {
                     map.entry(glyph).or_insert(c);
@@ -362,6 +373,7 @@ impl Sfnt {
                         found.push((glyph, c));
                     }
                 });
+                work::add(found.len());
                 found.sort_by_key(|(_, c)| *c);
                 for (glyph, c) in found {
                     map.entry(glyph).or_insert(c);
@@ -391,6 +403,7 @@ impl Sfnt {
                 strings.push(String::from_utf8_lossy(bytes).into_owned());
                 at += 1 + length;
             }
+            work::add(strings.len());
             strings
         })
     }

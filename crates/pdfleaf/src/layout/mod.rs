@@ -1,6 +1,7 @@
 use crate::text::Direction;
 use crate::text::Ruling;
 use crate::text::TextChar;
+use crate::work;
 
 mod aligned;
 mod blocks;
@@ -25,6 +26,7 @@ pub(crate) use tables::Table;
 /// mode form groups of their own, so each column reads as a line top to bottom and the
 /// columns read right to left. Only upright glyphs that read left to right are put in tables.
 pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
+    work::add(chars.len() + rulings.len());
     let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = Vec::new();
     for mut char in chars {
         let direction = char.direction;

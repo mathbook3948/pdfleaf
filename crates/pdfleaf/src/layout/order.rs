@@ -1,4 +1,5 @@
 use crate::layout::Block;
+use crate::work;
 
 const MIN_COLUMN_GAP: f64 = 0.8;
 const MAX_DEPTH: usize = 64;
@@ -14,6 +15,7 @@ pub(crate) fn reading_order(blocks: Vec<Block>) -> Vec<Block> {
 }
 
 fn cut(blocks: Vec<Block>, depth: usize, ordered: &mut Vec<Block>) {
+    work::add(blocks.len());
     if blocks.len() <= 1 || depth >= MAX_DEPTH {
         ordered.extend(sorted(blocks));
         return;

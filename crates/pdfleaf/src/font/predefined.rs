@@ -1,6 +1,7 @@
 use crate::font::cmap_tables::LegacyCMap;
 use crate::font::cmap_tables::cid_unicode;
 use crate::font::cmap_tables::legacy_cmaps;
+use crate::work;
 
 const MAX_PARENT_DEPTH: usize = 4;
 
@@ -22,6 +23,7 @@ pub(crate) struct LegacyChain {
 /// The value a sorted table of `(first, last, start)` triples gives `key`: `start` plus the
 /// distance of `key` from `first`.
 pub(crate) fn lookup_range(ranges: &[u32], key: u32) -> Option<u32> {
+    work::add(1);
     let triples = ranges.as_chunks::<3>().0;
     let after = triples.partition_point(|[first, _, _]| *first <= key);
     let [first, last, start] = triples.get(after.checked_sub(1)?)?;
@@ -52,6 +54,7 @@ impl Collection {
 
     /// The Unicode text of a character identifier of this collection.
     pub(crate) fn unicode(self, cid: u32) -> Option<String> {
+        work::add(1);
         let table = cid_unicode(self)?;
         let code = table.table.get(usize::try_from(cid).ok()?).copied();
         if let Some(code) = code.filter(|code| *code != 0) {
@@ -75,6 +78,7 @@ impl LegacyChain {
                 break;
             }
             let cmaps = legacy_cmaps();
+            work::add(1);
             let index = cmaps
                 .binary_search_by(|cmap| cmap.name.as_str().cmp(name))
                 .ok()?;
@@ -94,6 +98,7 @@ impl LegacyChain {
     }
 
     pub(crate) fn codespaces(&self) -> impl Iterator<Item = (usize, u32, u32)> + '_ {
+        work::add_with(|| self.members.iter().map(|cmap| cmap.codespaces.len()).sum());
         self.members
             .iter()
             .flat_map(|cmap| cmap.codespaces.iter())
@@ -101,6 +106,7 @@ impl LegacyChain {
     }
 
     pub(crate) fn layers(&self) -> Vec<&'static [u32]> {
+        work::add(self.members.len());
         self.members
             .iter()
             .map(|cmap| cmap.ranges.as_slice())
