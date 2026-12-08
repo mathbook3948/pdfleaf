@@ -82,6 +82,9 @@ const PIECES: &[&str] = &[
     "# ",
     "```",
     "~~~",
+    "~~",
+    "~a~",
+    "a~b",
     "***",
     "___",
     "===",
@@ -95,6 +98,47 @@ const PIECES: &[&str] = &[
     "\\*",
     "C#",
     "##",
+    "#b79",
+    "#######",
+    "####### a",
+    "#\ta",
+    "[24]",
+    "[1]",
+    "[ 7 ]",
+    "[07]",
+    "[a b]",
+    "[x]",
+    "[ ]",
+    "[^1]",
+    "[^24]",
+    "[^a]",
+    "[^01]",
+    "[a][24]",
+    "[24][]",
+    "[[a]]",
+    "[a](b)",
+    "[a][b]",
+    "] [",
+    "js_Array_set",
+    "snake_case_name",
+    "_a_",
+    "*a*",
+    "a*b*c",
+    "(*)",
+    "a < b",
+    "x<=y",
+    "<1@x.y>",
+    "<a b>",
+    "a<b>c",
+    "</b>",
+    "<!-- x",
+    "`a`",
+    "a`b`",
+    "``a``",
+    "a ` b",
+    "&lt",
+    "&#x;",
+    "\\_",
 ];
 
 const NEIGHBORS: &[&str] = &[
@@ -145,25 +189,208 @@ fn entity_follows(rest: &str) -> bool {
     end > 0 && name[end..].starts_with(';')
 }
 
-fn literal(rendered: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut chars = rendered.char_indices().peekable();
-    while let Some((index, char)) = chars.next() {
-        match char {
-            '\\' => match chars.peek() {
-                Some((_, next)) if next.is_ascii_punctuation() => {
-                    out.push(*next);
-                    chars.next();
-                }
-                Some(_) => out.push('\\'),
-                None => return None,
-            },
-            '*' | '_' | '`' | '<' | '[' | ']' => return None,
-            '&' if entity_follows(&rendered[index + 1..]) => return None,
-            _ => out.push(char),
+const SYNTAX_OPEN: char = '\u{E001}';
+const SYNTAX_CLOSE: char = '\u{E002}';
+const SYNTAX_MARK: char = '\u{E003}';
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Space,
+    Punctuation,
+    Word,
+}
+
+fn class_of(char: Option<char>) -> Class {
+    match char {
+        None => Class::Space,
+        Some(char) if crate::punctuation::is_space(char) => Class::Space,
+        Some(char)
+            if crate::punctuation::is_punctuation(char)
+                || ('\u{E000}'..='\u{E0FF}').contains(&char) =>
+        {
+            Class::Punctuation
+        }
+        Some(_) => Class::Word,
+    }
+}
+
+fn decode(rendered: &str) -> Vec<(char, bool)> {
+    let mut cells = Vec::new();
+    let mut chars = rendered.chars().peekable();
+    while let Some(char) = chars.next() {
+        match chars.peek() {
+            Some(next) if char == '\\' && next.is_ascii_punctuation() => {
+                cells.push((*next, true));
+                chars.next();
+            }
+            _ => cells.push((char, false)),
         }
     }
-    Some(out)
+    cells
+}
+
+fn is_label_number(inside: &[(char, bool)]) -> bool {
+    let text: String = inside.iter().map(|(char, _)| *char).collect();
+    let text = text.trim_matches([' ', '\t']);
+    text.starts_with(|char: char| ('1'..='9').contains(&char))
+        && text.chars().all(|char| char.is_ascii_digit())
+}
+
+fn bracket_pair_reads_as_syntax(cells: &[(char, bool)], open: usize, close: usize) -> bool {
+    let next = cells.get(close + 1).map(|cell| cell.0);
+    let starts_line = cells[..open]
+        .iter()
+        .all(|cell| matches!(cell.0, ' ' | '\t') && !cell.1);
+    let inside = &cells[open + 1..close];
+    next == Some('(')
+        || is_label_number(inside)
+        || inside.first().is_some_and(|cell| cell.0 == '^')
+        || starts_line && (next == Some(':') || matches!(inside, [(' ' | 'x' | 'X', _)]))
+}
+
+fn could_start_markup(cells: &[(char, bool)], at: usize) -> bool {
+    let first = cells.get(at + 1).map(|cell| cell.0);
+    if first.is_some_and(|char| char.is_ascii_alphabetic() || matches!(char, '/' | '!' | '?')) {
+        return cells[at + 1..].iter().any(|cell| cell.0 == '>')
+            || cells[..at].iter().all(|cell| matches!(cell.0, ' ' | '\t'));
+    }
+    let local = cells[at + 1..]
+        .iter()
+        .take_while(|cell| {
+            cell.0.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(cell.0)
+        })
+        .count();
+    local > 0
+        && cells.get(at + 1 + local).map(|cell| cell.0) == Some('@')
+        && cells[at + 1..].iter().any(|cell| cell.0 == '>')
+}
+
+fn literal(rendered: &str) -> Option<String> {
+    let cells = decode(rendered);
+    let chars: Vec<char> = cells.iter().map(|cell| cell.0).collect();
+    let closes = |from: usize| {
+        cells[from..]
+            .iter()
+            .any(|cell| !cell.1 && matches!(cell.0, ']' | SYNTAX_CLOSE))
+    };
+    for at in 1..cells.len() {
+        let opens = matches!(cells[at - 1], ('[', false) | (SYNTAX_OPEN, _));
+        if opens && cells[at] == ('^', false) && closes(at) {
+            return None;
+        }
+    }
+    let mut brackets: Vec<usize> = Vec::new();
+    let mut backtick_runs: Vec<(usize, bool)> = Vec::new();
+    let mut tilde_runs: Vec<(bool, bool)> = Vec::new();
+    let mut index = 0;
+    while index < cells.len() {
+        let (char, escaped) = cells[index];
+        if escaped {
+            if char == '`' {
+                backtick_runs.push((1, true));
+            }
+            index += 1;
+            continue;
+        }
+        let run = cells[index..]
+            .iter()
+            .take_while(|cell| cell.0 == char && !cell.1)
+            .count();
+        let before = index.checked_sub(1).map(|before| chars[before]);
+        let after = chars.get(index + run).copied();
+        match char {
+            '*' => {
+                if (class_of(before), class_of(after)) != (Class::Space, Class::Space) {
+                    return None;
+                }
+            }
+            '_' => {
+                let sides = (class_of(before), class_of(after));
+                if sides != (Class::Space, Class::Space) && sides != (Class::Word, Class::Word) {
+                    return None;
+                }
+            }
+            '`' => backtick_runs.push((run, false)),
+            '~' => {
+                let emphasis = |char: Option<char>| matches!(char, Some('*' | '_'));
+                let (emphasis_before, emphasis_after) = (emphasis(before), emphasis(after));
+                let (before, after) = (class_of(before), class_of(after));
+                let opens =
+                    after != Class::Space && (after != Class::Punctuation || before != Class::Word);
+                let closes = before != Class::Space
+                    && (before != Class::Punctuation || after != Class::Word);
+                if opens && emphasis_after || closes && emphasis_before {
+                    return None;
+                }
+                tilde_runs.push((opens, closes));
+            }
+            '<' => {
+                if could_start_markup(&cells, index) {
+                    return None;
+                }
+            }
+            '&' => {
+                let rest: String = chars[index + 1..].iter().collect();
+                if entity_follows(&rest) {
+                    return None;
+                }
+            }
+            '!' => {
+                if after == Some(SYNTAX_OPEN) {
+                    return None;
+                }
+            }
+            SYNTAX_OPEN => brackets.push(index),
+            SYNTAX_CLOSE => {
+                if brackets
+                    .pop()
+                    .is_some_and(|open| chars[open] != SYNTAX_OPEN)
+                {
+                    return None;
+                }
+            }
+            '[' => brackets.push(index),
+            ']' => match brackets.last().copied() {
+                None => {}
+                Some(open) if chars[open] == SYNTAX_OPEN => return None,
+                Some(open) => {
+                    brackets.pop();
+                    if bracket_pair_reads_as_syntax(&cells, open, index) {
+                        return None;
+                    }
+                }
+            },
+            _ => {}
+        }
+        index += if matches!(
+            char,
+            '[' | ']' | '<' | '!' | '&' | SYNTAX_OPEN | SYNTAX_CLOSE
+        ) {
+            1
+        } else {
+            run
+        };
+    }
+    for (position, (opens, _)) in tilde_runs.iter().enumerate() {
+        if *opens && tilde_runs[position + 1..].iter().any(|(_, closes)| *closes) {
+            return None;
+        }
+    }
+    for (position, (length, escaped)) in backtick_runs.iter().enumerate() {
+        if !escaped
+            && backtick_runs[position + 1..]
+                .iter()
+                .any(|(other, _)| other == length)
+        {
+            return None;
+        }
+    }
+    Some(
+        chars
+            .iter()
+            .filter(|char| !('\u{E000}'..='\u{E0FF}').contains(char))
+            .collect(),
+    )
 }
 
 fn unescaped(rendered: &str, wanted: char) -> Vec<usize> {
@@ -221,12 +448,6 @@ fn block_start(line: &str) -> Option<&'static str> {
     if line.starts_with("```") || line.starts_with("~~~") {
         return Some("fence");
     }
-    let own_tag = ["<strong>", "<em>"]
-        .into_iter()
-        .any(|tag| line.starts_with(tag) && !line[tag.len()..].trim().is_empty());
-    if line.starts_with(['<', '[']) && !own_tag {
-        return Some("html or reference definition");
-    }
     None
 }
 
@@ -265,6 +486,28 @@ fn a_paragraph_comes_out_as_its_own_text() {
             Some(text.as_str()),
             "{text:?} gave {line:?}"
         );
+    }
+}
+
+#[test]
+fn a_hash_that_cannot_start_a_heading_is_left_as_it_is() {
+    let texts: Vec<String> = generated()
+        .into_iter()
+        .filter(|text| text.starts_with('#') && block_start(text).is_none())
+        .collect();
+    assert!(texts.iter().any(|text| text == "#b79"));
+    assert!(texts.iter().any(|text| text == "#######"));
+    for text in &texts {
+        let rendered = page_of(vec![text_block(text, 10.0)]);
+        assert!(rendered.starts_with('#'), "{text:?} gave {rendered:?}");
+    }
+}
+
+#[test]
+fn a_hash_that_starts_a_heading_is_escaped() {
+    for text in ["#", "# a", "###### a", "#\ta", "  # a"] {
+        let rendered = page_of(vec![text_block(text, 10.0)]);
+        assert!(rendered.starts_with("\\#"), "{text:?} gave {rendered:?}");
     }
 }
 
@@ -336,7 +579,14 @@ fn link_around(before: &str, text: &str, after: &str) -> String {
         },
     );
     inline.push(after, &Style::default());
-    render_inline(&inline, true).text
+    let rendered = render_inline(&inline, true);
+    let mut text = rendered.text;
+    for (at, slot) in rendered.slots.iter().rev() {
+        if matches!(slot, Slot::Link(_)) {
+            text.insert_str(*at, "1");
+        }
+    }
+    text
 }
 
 #[test]
@@ -344,26 +594,20 @@ fn link_text_comes_out_as_its_own_text() {
     for text in generated().iter().filter(|text| !text.trim().is_empty()) {
         for (before, after) in [("a ", " b"), ("!", ""), ("", "(c)")] {
             let rendered = link_around(before, text, after);
-            let opens = unescaped(&rendered, '[');
-            let closes = unescaped(&rendered, ']');
-            assert_eq!(
-                (opens.len(), closes.len()),
-                (2, 2),
-                "{text:?} gave {rendered:?}"
-            );
-            let stripped = format!(
-                "{}{}{}",
-                &rendered[..opens[0]],
-                &rendered[opens[0] + 1..closes[0]],
-                &rendered[closes[1] + 1..]
+            let open = rendered.find('[').unwrap();
+            let close = rendered.rfind("][1]").unwrap();
+            let marked = format!(
+                "{}{SYNTAX_OPEN}{}{SYNTAX_CLOSE}{}",
+                &rendered[..open],
+                &rendered[open + 1..close],
+                &rendered[close + "][1]".len()..]
             );
             let expected = format!("{before}{text}{after}");
             assert_eq!(
-                literal(&stripped).as_deref(),
+                literal(&marked).as_deref(),
                 Some(expected.as_str()),
                 "{text:?} gave {rendered:?}"
             );
-            assert!(!rendered[..opens[0]].ends_with('!') || rendered[..opens[0]].ends_with("\\!"));
         }
     }
 }
@@ -378,14 +622,27 @@ fn markers(rendered: &str) -> Option<(String, Vec<(usize, usize)>)> {
             .into_iter()
             .find(|tag| rest.starts_with(tag));
         if let Some(tag) = tag {
+            plain.push(SYNTAX_MARK);
             at += tag.len();
         } else if let Some(escaped) = rest.strip_prefix('\\') {
-            let width = 1 + escaped.chars().next().map_or(0, char::len_utf8);
+            let next = escaped.chars().next();
+            let width = 1 + if next.is_some_and(|next| next.is_ascii_punctuation()) {
+                1
+            } else {
+                0
+            };
             plain.push_str(&rest[..width]);
             at += width;
         } else if rest.starts_with('*') {
             let length = rest.bytes().take_while(|byte| *byte == b'*').count();
-            runs.push((at, length));
+            let before = rendered[..at].chars().next_back();
+            let after = rendered[at + length..].chars().next();
+            if flanks(before, after) == (false, false) {
+                plain.push_str(&rest[..length]);
+            } else {
+                runs.push((at, length));
+                plain.push(SYNTAX_MARK);
+            }
             at += length;
         } else {
             let char = rest.chars().next()?;
@@ -463,9 +720,13 @@ fn plain_prose_stays_readable() {
         "The C# language and the #1 team, 2 + 2 = 4",
         "Prices rose 3.5% > last year; see [1] or www.example.com",
         "Version 1.2.3 of the tool, item 4) and a > b",
+        "See [24] and [25], then js_Array_set for a < b and x<=y, 2 * 3",
     ] {
         let rendered = page_of(vec![text_block(text, 10.0)]);
-        let expected = text.replace('[', "\\[").replace(']', "\\]");
+        let expected = text
+            .replace("[1]", "\\[1\\]")
+            .replace("[24]", "\\[24\\]")
+            .replace("[25]", "\\[25\\]");
         assert_eq!(rendered, format!("{expected}\n"));
     }
 }
