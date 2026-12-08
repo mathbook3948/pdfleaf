@@ -545,7 +545,7 @@ fn a_paragraph_that_is_all_bold_or_all_italic_renders_plain() {
 #[test]
 fn a_paragraph_that_is_all_bold_but_for_a_link_keeps_the_link() {
     let rendered = rich_page(&[&[bold("see "), ("here", true, false, Some("https://a.test/"))]]);
-    assert_eq!(rendered, "see [here](https://a.test/)\n");
+    assert_eq!(rendered, "see [here][1]\n\n[1]: https://a.test/\n");
 }
 
 #[test]
@@ -561,7 +561,7 @@ fn a_link_renders_as_text_and_address() {
         linked("there", "https://a.test/x?y=1"),
         plain(" now"),
     ]]);
-    assert_eq!(rendered, "go [there](https://a.test/x?y=1) now\n");
+    assert_eq!(rendered, "go [there][1] now\n\n[1]: https://a.test/x?y=1\n");
 }
 
 #[test]
@@ -570,13 +570,16 @@ fn a_link_across_two_lines_is_one_link() {
         &[plain("go "), linked("to the", "https://a.test/")],
         &[linked("other place", "https://a.test/"), plain(" now")],
     ]);
-    assert_eq!(rendered, "go [to the other place](https://a.test/) now\n");
+    assert_eq!(
+        rendered,
+        "go [to the other place][1] now\n\n[1]: https://a.test/\n"
+    );
 }
 
 #[test]
 fn white_space_at_the_edge_of_a_link_moves_outside_it() {
     let rendered = rich_page(&[&[plain("a"), linked(" b ", "https://a.test/"), plain("c")]]);
-    assert_eq!(rendered, "a [b](https://a.test/) c\n");
+    assert_eq!(rendered, "a [b][1] c\n\n[1]: https://a.test/\n");
 }
 
 #[test]
@@ -587,21 +590,21 @@ fn emphasis_inside_a_link_stays_inside_its_text() {
         ("two", true, false, Some("https://a.test/")),
         plain(" y"),
     ]]);
-    assert_eq!(rendered, "x [one **two**](https://a.test/) y\n");
+    assert_eq!(rendered, "x [one **two**][1] y\n\n[1]: https://a.test/\n");
 }
 
 #[test]
 fn an_address_with_spaces_or_parentheses_is_wrapped_in_angle_brackets() {
     let spaced = rich_page(&[&[linked("a", "https://a.test/x y")]]);
-    assert_eq!(spaced, "[a](<https://a.test/x y>)\n");
+    assert_eq!(spaced, "[a][1]\n\n[1]: <https://a.test/x y>\n");
     let bracketed = rich_page(&[&[linked("b", "https://a.test/f_(g)")]]);
-    assert_eq!(bracketed, "[b](<https://a.test/f_(g)>)\n");
+    assert_eq!(bracketed, "[b][1]\n\n[1]: <https://a.test/f_(g)>\n");
 }
 
 #[test]
 fn an_address_never_holds_an_angle_bracket_or_a_line_break() {
     let rendered = rich_page(&[&[linked("a", "https://a.test/<x>\ny\\")]]);
-    assert_eq!(rendered, "[a](https://a.test/%3Cx%3E%0Ay%5C)\n");
+    assert_eq!(rendered, "[a][1]\n\n[1]: https://a.test/%3Cx%3E%0Ay%5C\n");
 }
 
 #[test]
@@ -612,7 +615,10 @@ fn text_is_escaped_inside_markers_and_link_text() {
         linked("[c]", "https://a.test/"),
         plain(" d_e"),
     ]]);
-    assert_eq!(rendered, "**a\\*b** [\\[c\\]](https://a.test/) d_e\n");
+    assert_eq!(
+        rendered,
+        "**a\\*b** [\\[c\\]][1] d\\_e\n\n[1]: https://a.test/\n"
+    );
 }
 
 #[test]
@@ -635,7 +641,7 @@ fn a_list_item_renders_emphasis_and_links_after_its_marker() {
         linked("this", "https://a.test/"),
     ]);
     let rendered = page(vec![block_of(vec![marker])]);
-    assert_eq!(rendered, "- Read [this](https://a.test/)\n");
+    assert_eq!(rendered, "- Read [this][1]\n\n[1]: https://a.test/\n");
 }
 
 #[test]
@@ -655,7 +661,7 @@ fn a_heading_carries_links_but_no_emphasis() {
     let rendered = render(&[block_of(vec![title]), body()]);
     assert_eq!(
         rendered,
-        format!("# Big [link](https://a.test/)\n\n{BODY}\n")
+        format!("# Big [link][1]\n\n{BODY}\n\n[1]: https://a.test/\n")
     );
 }
 
@@ -681,14 +687,146 @@ fn a_table_cell_carries_links_but_no_emphasis() {
     let rendered = render(&[Block::Table(table)]);
     assert_eq!(
         rendered,
-        "| Name | a\\|b [site](https://a.test/\\|x) |\n| --- | --- |\n"
+        "| Name | a\\|b [site][1] |\n| --- | --- |\n\n[1]: https://a.test/|x\n"
     );
 }
 
 #[test]
 fn text_without_styles_or_links_renders_as_it_always_did() {
     let rendered = rich_page(&[&[plain("a * b [c] <d> `e` _f_")]]);
-    assert_eq!(rendered, "a \\* b \\[c\\] \\<d> \\`e\\` _f_\n");
+    assert_eq!(rendered, "a \\* b \\[c\\] \\<d> \\`e\\` \\_f\\_\n");
+}
+
+#[test]
+fn a_bold_stretch_that_ends_in_punctuation_before_a_letter_uses_html() {
+    let rendered = rich_page(&[&[plain("a "), bold("(note)"), plain("s b")]]);
+    assert_eq!(rendered, "a <strong>(note)</strong>s b\n");
+}
+
+#[test]
+fn a_bold_stretch_that_starts_with_punctuation_after_a_letter_uses_html() {
+    let rendered = rich_page(&[&[plain("a"), bold("(note)"), plain(" b")]]);
+    assert_eq!(rendered, "a<strong>(note)</strong> b\n");
+}
+
+#[test]
+fn emphasis_next_to_punctuation_keeps_markers_where_they_can_open_and_close() {
+    let rendered = rich_page(&[&[
+        plain("a ("),
+        bold("note"),
+        plain("). "),
+        italic("(it)"),
+        plain(", "),
+        bold("(x)"),
+        plain("."),
+    ]]);
+    assert_eq!(rendered, "a (**note**). *(it)*, **(x)**.\n");
+}
+
+#[test]
+fn differently_styled_runs_that_touch_never_share_a_delimiter_run() {
+    let rendered = rich_page(&[&[plain("a "), italic("it"), bold("bold"), plain(" b")]]);
+    assert_eq!(rendered, "a <em>it</em><strong>bold</strong> b\n");
+    let both = rich_page(&[&[plain("a "), ("x", true, true, None), bold("y"), plain(" b")]]);
+    assert_eq!(both, "a <strong><em>x</em></strong><strong>y</strong> b\n");
+}
+
+#[test]
+fn emphasis_inside_a_word_keeps_its_markers_when_both_sides_are_letters() {
+    let rendered = rich_page(&[&[plain("un"), bold("believ"), plain("able")]]);
+    assert_eq!(rendered, "un**believ**able\n");
+}
+
+#[test]
+fn emphasis_beside_a_link_edge_keeps_its_markers() {
+    let rendered = rich_page(&[&[
+        bold("see"),
+        plain(" "),
+        ("here", true, false, Some("https://a.test/")),
+        plain(" and"),
+    ]]);
+    assert_eq!(
+        rendered,
+        "**see** [**here**][1] and\n\n[1]: https://a.test/\n"
+    );
+}
+
+#[test]
+fn emphasis_of_a_symbol_neighbor_that_cannot_be_classified_uses_html() {
+    let rendered = rich_page(&[&[plain("a "), bold("x"), plain("\u{20ac}b")]]);
+    assert_eq!(rendered, "a <strong>x</strong>\u{20ac}b\n");
+}
+
+#[test]
+fn an_underscore_is_escaped_so_it_stays_text() {
+    let rendered = rich_page(&[&[plain("_under_ and a_b "), bold("c_d")]]);
+    assert_eq!(rendered, "\\_under\\_ and a\\_b **c\\_d**\n");
+}
+
+#[test]
+fn a_bang_before_a_link_cannot_make_an_image() {
+    let rendered = rich_page(&[&[plain("wow!"), linked("x", "https://a.test/")]]);
+    assert_eq!(rendered, "wow\\![x][1]\n\n[1]: https://a.test/\n");
+}
+
+#[test]
+fn an_entity_lookalike_is_escaped_in_text_and_in_an_address() {
+    let rendered = rich_page(&[&[
+        plain("a &amp; b "),
+        linked("c", "https://a.test/?x=1&y=2&copy;"),
+    ]]);
+    assert_eq!(
+        rendered,
+        "a \\&amp; b [c][1]\n\n[1]: https://a.test/?x=1&y=2\\&copy;\n"
+    );
+}
+
+#[test]
+fn a_link_used_twice_is_defined_once_and_labels_follow_first_use() {
+    let rendered = rich_page(&[&[
+        linked("a", "https://a.test/one"),
+        plain(" "),
+        linked("b", "https://a.test/two"),
+        plain(" "),
+        linked("c", "https://a.test/one"),
+    ]]);
+    assert_eq!(
+        rendered,
+        "[a][1] [b][2] [c][1]\n\n[1]: https://a.test/one\n[2]: https://a.test/two\n"
+    );
+}
+
+#[test]
+fn labels_continue_from_the_number_a_page_is_given() {
+    let block = block_of(vec![rich(&[linked("a", "https://a.test/")])]);
+    let (rendered, next) = render_from(&[block], 5);
+    assert_eq!(rendered, "[a][5]\n\n[5]: https://a.test/\n");
+    assert_eq!(next, 6);
+}
+
+#[test]
+fn a_page_without_links_leaves_the_label_number_alone() {
+    let (rendered, next) = render_from(&[body()], 3);
+    assert_eq!(rendered, format!("{BODY}\n"));
+    assert_eq!(next, 3);
+}
+
+#[test]
+fn a_reference_lookalike_in_text_is_escaped() {
+    let rendered = rich_page(&[&[plain("see [1] and [1]: x "), linked("y", "https://a.test/")]]);
+    assert_eq!(
+        rendered,
+        "see \\[1\\] and \\[1\\]: x [y][1]\n\n[1]: https://a.test/\n"
+    );
+}
+
+#[test]
+fn many_runs_of_one_link_write_its_address_once() {
+    let parts: Vec<Part> = (0..50)
+        .flat_map(|_| [linked("a", "https://a.test/long"), plain("b")])
+        .collect();
+    let rendered = rich_page(&[&parts]);
+    assert_eq!(rendered.matches("https://a.test/long").count(), 1);
 }
 
 fn at(text: &str, x: f64) -> Line {
@@ -834,5 +972,8 @@ fn a_list_item_keeps_its_inline_styles_when_nested() {
         ..at("- one two", 30.0)
     };
     let rendered = page(vec![block_of(vec![parent, child])]);
-    assert_eq!(rendered, "- parent\n  - **one** [two](https://a.test/)\n");
+    assert_eq!(
+        rendered,
+        "- parent\n  - **one** [two][1]\n\n[1]: https://a.test/\n"
+    );
 }

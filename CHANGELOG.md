@@ -7,13 +7,14 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Added
 
 - Markdown keeps the nesting of lists, and reads bullets, `1.`, `1)`, `(1)`, lettered, and roman numeral markers, rendering ordered items as numbers.
-- Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, and web, mail, and FTP link annotations as `[text](address)`.
+- Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, falling back to `<strong>` and `<em>` where CommonMark would not read the markers, and keeps web, mail, and FTP link annotations as `[text][n]` with each page's `[n]: address` definitions after its content.
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
 
 ### Changed
 
+- Markdown escapes underscores, so `_text_` in a page stays text and not italics.
 - The public API is now `Document` with `open`, `from_bytes`, `page_count`, and `markdown`, plus `Error`, `ErrorKind`, and `Result`. `Page`, `TextLine`, and `Document::page` are no longer public.
 - `Document::markdown` returns `ErrorKind::PageOutOfRange` when a bound of its range names a page past the end, instead of cutting the range to the pages that exist.
 - A line ends its paragraph when the first word of the next line would have fit after it, so a short line followed by a flush line, such as a source note above a sentence, is no longer merged into one paragraph.
