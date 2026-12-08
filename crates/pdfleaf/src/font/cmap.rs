@@ -224,6 +224,7 @@ impl CMap {
             .codespaces()
             .map(|(length, low, high)| Codespace { length, low, high })
             .collect();
+        work::add(codespaces.len());
         codespaces.sort_by_key(|codespace| (codespace.length, codespace.low, codespace.high));
         codespaces.dedup();
         CMap {
