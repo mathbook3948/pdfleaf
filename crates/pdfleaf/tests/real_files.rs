@@ -502,3 +502,14 @@ fn a_file_that_needs_a_user_password_is_refused_as_encrypted() {
     let error = pdfleaf::Document::open(fixture("encrypted-with-user-password.pdf")).unwrap_err();
     assert_eq!(error.kind(), pdfleaf::ErrorKind::Encrypted);
 }
+
+#[test]
+fn a_stream_with_its_own_crypt_filter_reads_like_the_plain_file() {
+    let plain = pdfleaf::Document::open(fixture("bold-heading-and-body.pdf"))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    let document =
+        pdfleaf::Document::open(fixture("encrypted-stream-with-its-own-crypt-filter.pdf")).unwrap();
+    assert_eq!(document.markdown(..).unwrap(), plain);
+}

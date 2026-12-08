@@ -19,6 +19,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `markdown` turns laid-out blocks into Markdown.
 - `store` decrypts each object as it parses it from the file, so an object stream is decrypted once and the objects inside it are not decrypted again.
 - Cross-reference streams, the encryption dictionary, and metadata the file leaves in the clear are not decrypted.
+- A stream that names its own crypt filter is decrypted by `store` with that filter, and `filter` passes every crypt filter through.
 - `document` and `page` are the public API, and nothing below them is public.
 - A layer never reaches around the one below it, so a page's text depends on the file's bytes only through `store`.
 - Every layer tolerates damage: it returns what it could read, or an error, and never panics.
