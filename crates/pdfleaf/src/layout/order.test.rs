@@ -22,13 +22,14 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
             size: 10.0,
             font: Arc::new(FontStyle::default()),
             first_word: 0.0,
+            words: Vec::new(),
         }],
         rect,
     })
 }
 
 fn order(blocks: Vec<Block>) -> Vec<String> {
-    reading_order(blocks)
+    reading_order(blocks, true)
         .into_iter()
         .map(|block| block.lines()[0].text.clone())
         .collect()
@@ -122,11 +123,11 @@ fn blocks_that_overlap_vertically_and_horizontally_still_come_out_top_first() {
 
 #[test]
 fn an_empty_input_gives_nothing() {
-    assert!(reading_order(Vec::new()).is_empty());
+    assert!(reading_order(Vec::new(), true).is_empty());
 }
 
 #[test]
 fn a_single_block_comes_back_unchanged() {
     let only = block("only", 5.0, 50.0, 70.0);
-    assert_eq!(reading_order(vec![only.clone()]), vec![only]);
+    assert_eq!(reading_order(vec![only.clone()], true), vec![only]);
 }

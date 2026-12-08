@@ -5,6 +5,17 @@ use std::sync::Arc;
 
 const SIZE: f64 = 10.0;
 
+fn words_of(text: &str, x: f64) -> Vec<(f64, f64)> {
+    let mut at = x;
+    text.split(' ')
+        .map(|word| {
+            let span = (at, at + 5.0 * word.chars().count() as f64);
+            at = span.1 + 5.0;
+            span
+        })
+        .collect()
+}
+
 fn line(text: &str, x: f64, baseline: f64) -> Line {
     let width = 5.0 * text.chars().count() as f64;
     Line {
@@ -20,6 +31,7 @@ fn line(text: &str, x: f64, baseline: f64) -> Line {
         size: SIZE,
         font: Arc::new(FontStyle::default()),
         first_word: 5.0 * text.split(' ').next().unwrap_or("").chars().count() as f64,
+        words: words_of(text, x),
     }
 }
 
@@ -274,6 +286,7 @@ fn description_grid() -> (Vec<Line>, Grid) {
         rows: 6,
         aligned: 6,
         cols: 3,
+        set_apart: false,
         cells,
     };
     (lines, grid)
@@ -430,4 +443,252 @@ fn the_work_on_scattered_lines_grows_in_step_with_their_number() {
     assert!(grown.0.is_empty());
     assert_eq!(grown.1.len(), 12_000);
     assert!(large <= 4 * small + 100, "{small} then {large}");
+}
+
+const DESCRIPTION: [&str; 3] = [
+    "the module reads each record from the input",
+    "stream and writes a summary of the fields it",
+    "found along with any warnings",
+];
+
+fn described(name: &str, number: &str, top: f64, lines: usize) -> Vec<Line> {
+    let mut rows = row(&[name, number], &[72.0, 480.0], top);
+    for (step, text) in DESCRIPTION.iter().take(lines).enumerate() {
+        rows.push(line(text, 200.0, top - 12.0 * step as f64));
+    }
+    rows
+}
+
+fn described_table(rows: usize, air: f64) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut top = 700.0;
+    for index in 0..rows {
+        let count = 1 + index % 3;
+        lines.extend(described(
+            &format!("Name{index}"),
+            &format!("{}", 10 + index),
+            top,
+            count,
+        ));
+        top -= 12.0 * (count - 1) as f64 + air;
+    }
+    lines
+}
+
+#[test]
+fn rows_set_apart_with_a_wrapped_description_beside_short_cells_are_a_table() {
+    let (tables, rest) = detect(described_table(5, 30.0));
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    let rows = tables[0].rows();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(
+        rows[0],
+        vec!["Name0", "the module reads each record from the input", "10"]
+    );
+    assert_eq!(
+        rows[2][1],
+        "the module reads each record from the input stream and writes a summary of the fields it found along with any warnings"
+    );
+}
+
+#[test]
+fn a_gap_between_rows_wider_than_a_few_lines_does_not_end_a_table_whose_rows_keep_it() {
+    let (tables, rest) = detect(described_table(5, 38.0));
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 5);
+}
+
+#[test]
+fn a_row_far_beyond_the_gaps_the_table_kept_starts_another() {
+    let mut lines = described_table(4, 30.0);
+    lines.extend(described("Late", "99", 330.0, 1));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4);
+    assert_eq!(rest.len(), 3);
+}
+
+#[test]
+fn wrapped_lines_of_two_columns_that_share_baselines_join_the_row_above() {
+    let left = [
+        "the module reads each record from the input",
+        "stream and writes a summary of the fields it",
+        "found along with any warnings",
+    ];
+    let right = [
+        "a second column describes how the parser",
+        "treats each field and what it does when a",
+        "value is missing",
+    ];
+    let mut lines = Vec::new();
+    for row_index in 0..4 {
+        let top = 700.0 - 54.0 * f64::from(row_index);
+        for (step, a) in left.iter().enumerate() {
+            lines.push(line(a, 72.0, top - 12.0 * step as f64));
+        }
+        for (step, b) in right.iter().take(2).enumerate() {
+            lines.push(line(b, 330.0, top - 12.0 * step as f64));
+        }
+    }
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4);
+}
+
+#[test]
+fn dense_rows_of_long_cells_with_no_short_column_stay_text() {
+    let mut lines = Vec::new();
+    for index in 0..5 {
+        let baseline = 700.0 - 12.0 * f64::from(index);
+        lines.extend(row(
+            &[
+                "the module reads each record",
+                "and writes a summary of fields",
+            ],
+            &[72.0, 330.0],
+            baseline,
+        ));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 10);
+}
+
+#[test]
+fn a_column_of_list_markers_beside_text_is_a_list_not_a_table() {
+    let mut lines = Vec::new();
+    for index in 0..4 {
+        let baseline = 700.0 - 30.0 * f64::from(index);
+        lines.push(line(&format!("{}.", index + 1), 72.0, baseline));
+        lines.extend(described("", "", baseline, 0));
+        lines.push(line(DESCRIPTION[0], 100.0, baseline));
+        lines.push(line(DESCRIPTION[1], 100.0, baseline - 12.0));
+    }
+    let (tables, _) = detect(lines);
+    assert!(tables.is_empty());
+}
+
+#[test]
+fn rows_closer_than_a_line_are_the_parts_of_one_formula_not_rows() {
+    let mut lines = Vec::new();
+    for (index, cells) in [["d", "dL", "dL"], ["", "-", "= 0"], ["dt", "dq", "dq"]]
+        .iter()
+        .enumerate()
+    {
+        let baseline = 700.0 - 6.0 * index as f64;
+        for (cell, x) in cells.iter().zip(XS) {
+            if !cell.is_empty() {
+                lines.push(line(cell, x, baseline));
+            }
+        }
+    }
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 8);
+}
+
+#[test]
+fn rows_that_share_no_shape_are_not_a_table() {
+    let mut lines = row(&["Name", "Date"], &XS, 700.0);
+    lines.extend(row(&["Date", "12"], &XS[1..], 680.0));
+    lines.extend(row(&["Name", "12"], &[XS[0], XS[2]], 660.0));
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 6);
+}
+
+fn with_words(mut line: Line, words: &[(f64, f64)], x1: f64) -> Line {
+    line.words = words.to_vec();
+    line.rect.x1 = x1;
+    line
+}
+
+#[test]
+fn a_line_that_fuses_two_cells_is_cut_where_a_word_starts_at_the_next_column() {
+    let mut lines = sales();
+    let fused = with_words(
+        line("South 950", 200.0, 660.0),
+        &[(200.0, 225.0), (330.0, 345.0)],
+        345.0,
+    );
+    lines.retain(|line| !(line.baseline == 660.0 && line.rect.x0 > 100.0));
+    lines.push(fused);
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[2], vec!["Gadget", "South", "950"]);
+}
+
+#[test]
+fn a_first_row_that_fuses_two_cells_is_cut_once_the_rows_below_show_the_columns() {
+    let mut lines = Vec::new();
+    lines.push(line("Item", 72.0, 700.0));
+    lines.push(with_words(
+        line("Region 5", 200.0, 700.0),
+        &[(200.0, 230.0), (330.0, 360.0)],
+        360.0,
+    ));
+    lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
+    lines.extend(row(&["Gadget", "South", "950"], &XS, 660.0));
+    lines.extend(row(&["Gizmo", "East", "40"], &XS, 640.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[0], vec!["Item", "Region", "5"]);
+}
+
+#[test]
+fn fragments_of_one_justified_line_join_when_the_lines_above_bridge_their_gap() {
+    let mut lines = Vec::new();
+    for row_index in 0..4 {
+        let top = 700.0 - 44.0 * f64::from(row_index);
+        lines.push(line(&format!("Name{row_index}"), 72.0, top));
+        lines.push(line("n", 480.0, top));
+        lines.push(line(DESCRIPTION[0], 200.0, top));
+        let second = line(DESCRIPTION[1], 200.0, top - 12.0);
+        if row_index < 2 {
+            lines.push(second);
+            continue;
+        }
+        let (left, mut right) = second.split_before(4).unwrap();
+        right.rect.x0 += 20.0;
+        right.rect.x1 += 20.0;
+        lines.push(left);
+        lines.push(right);
+    }
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(
+        tables[0].rows()[3][1].text,
+        "the module reads each record from the input stream and writes a summary of the fields it"
+    );
+}
+
+fn fused_rows(count: u32) -> Vec<Line> {
+    let mut lines = row(&["Name", "Date", "12"], &XS, 100_000.0);
+    lines.extend(row(&["Name", "Date", "12"], &XS, 99_980.0));
+    for index in 2..count {
+        let baseline = 100_000.0 - 20.0 * f64::from(index);
+        lines.push(line("Name", 72.0, baseline));
+        lines.push(with_words(
+            line("Date 12", 200.0, baseline),
+            &[(200.0, 220.0), (330.0, 340.0)],
+            340.0,
+        ));
+    }
+    lines
+}
+
+#[test]
+fn the_work_on_rows_with_fused_cells_grows_in_step_with_their_number() {
+    let (found, small) = crate::work::measure(|| detect(fused_rows(1_000)));
+    let (grown, large) = crate::work::measure(|| detect(fused_rows(4_000)));
+
+    assert_eq!(found.0[0].rows, 1_000);
+    assert_eq!(grown.0[0].rows, 4_000);
+    assert!(large <= 4 * small + 1_000, "{small} then {large}");
 }

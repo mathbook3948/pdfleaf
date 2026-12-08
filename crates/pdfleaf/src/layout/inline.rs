@@ -94,6 +94,18 @@ impl Inline {
         }
     }
 
+    /// The text before byte `end`, which must fall on a character boundary.
+    pub(crate) fn slice_to(&self, end: usize) -> Inline {
+        let mut head = Inline::default();
+        for run in &self.runs {
+            let range = run.range.start..run.range.end.min(end);
+            if range.start < range.end {
+                head.push(&self.text[range], &run.style);
+            }
+        }
+        head
+    }
+
     /// The text from byte `start` on, which must fall on a character boundary.
     pub(crate) fn slice_from(&self, start: usize) -> Inline {
         let mut tail = Inline::default();

@@ -370,6 +370,7 @@ fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
         size: 10.0,
         font: Default::default(),
         first_word,
+        words: Vec::new(),
     }
 }
 
