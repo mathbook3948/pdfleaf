@@ -420,3 +420,16 @@ fn a_stream_names_its_own_crypt_filter_from_its_decode_parameters() {
         Some(b"Mine".to_vec())
     );
 }
+
+#[test]
+fn peeking_follows_references_and_keeps_nothing() {
+    let store = simple(&[(3, "4 0 R"), (4, "<< /Kind 7 >>")]);
+
+    let peeked = store.peek(reference(3)).unwrap();
+
+    assert_eq!(
+        peeked.as_dictionary().and_then(|dict| dict.get("Kind")),
+        Some(&Object::Integer(7))
+    );
+    assert!(store.cache.lock().unwrap().is_empty());
+}

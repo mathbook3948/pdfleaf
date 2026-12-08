@@ -20,9 +20,13 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Predefined Unicode-coded CMaps such as `UniJIS-UCS2-H` give the text of non-embedded Japanese, Chinese, and Korean fonts.
 - An encoding CMap that writes character identifiers with `bfchar` entries finds its glyphs.
 - Text and lines in optional content that the document's default configuration hides, through `/OC` marked content, form XObjects, and membership dictionaries with policies and visibility expressions (groups whose intent does not match the configuration's have no effect), are left out of the Markdown.
+- The predefined legacy CMaps of ISO 32000-1 Table 118, such as `GBK-EUC-H`, `B5pc-H`, `ETen-B5-H`, `90ms-RKSJ-H`, `EUC-H`, `KSCms-UHC-H`, and their `-V` forms, read their multibyte codes, and the `UniGB`, `UniCNS`, `UniJIS`, and `UniKS` `UTF16` CMaps give text.
+- A CIDFont of the Adobe GB1, CNS1, Japan1, or Korea1 collection with no `/ToUnicode` map reads its text through the collection's CID to Unicode table, with `Identity-H` or any legacy CMap.
+- Text in vertical writing mode, such as `Identity-V` or `UniJIS-UCS2-V` fonts, reads as one line per column from top to bottom with the columns right to left, using the `/DW2` and `/W2` vertical metrics and position vectors.
 
 ### Fixed
 
+- A page tree no longer keeps a copy of each page dictionary while the document is open, so a file whose page tree names one page many times, or a tree of many pages, opens in memory that grows with the page count and not with the size of the page dictionaries.
 - A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
 - A page with a crowd of glyphs under many nested ruled grids no longer reads the crowd once per grid, so ruled tables are still found on such a page instead of detection stopping at its budget.
 - A dictionary with many keys, a page that names many fonts or forms, and a line set in many fonts no longer cost time that grows with the square of their number.

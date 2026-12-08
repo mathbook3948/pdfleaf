@@ -29,13 +29,15 @@ pub(crate) use tables::Table;
 ///
 /// Glyphs that run one way are laid out together, in the frame where that way reads left to
 /// right, and the largest such group comes first, so a sideways caption or a rotated page
-/// reads as its own text rather than breaking up the page. Only glyphs that read left to
-/// right are put in tables.
+/// reads as its own text rather than breaking up the page. Glyphs shown in vertical writing
+/// mode form groups of their own, so each column reads as a line top to bottom and the
+/// columns read right to left. Only upright glyphs that read left to right are put in tables.
 pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
     work::add(chars.len() + rulings.len());
-    let mut groups: Vec<(Direction, Vec<TextChar>)> = Vec::new();
+    let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = Vec::new();
     for mut char in chars {
         let direction = char.direction;
+        let key = (direction, char.vertical);
         (char.x0, char.y0) = direction.upright(char.x0, char.y0);
         (char.x1, char.y1) = direction.upright(char.x1, char.y1);
         if char.x1 < char.x0 {
@@ -45,22 +47,23 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
             std::mem::swap(&mut char.y0, &mut char.y1);
         }
         (char.origin_x, char.origin_y) = direction.upright(char.origin_x, char.origin_y);
-        match groups.iter_mut().find(|(seen, _)| *seen == direction) {
+        match groups.iter_mut().find(|(seen, _)| *seen == key) {
             Some((_, group)) => group.push(char),
-            None => groups.push((direction, vec![char])),
+            None => groups.push((key, vec![char])),
         }
     }
     groups.sort_by_key(|(_, group)| std::cmp::Reverse(group.len()));
     groups
         .into_iter()
-        .flat_map(|(direction, group)| {
-            let (tables, group) = match direction {
-                Direction::Rightward => tables::detect(rulings, group),
-                _ => (Vec::new(), group),
+        .flat_map(|((direction, vertical), group)| {
+            let horizontal = direction == Direction::Rightward && !vertical;
+            let (tables, group) = match horizontal {
+                true => tables::detect(rulings, group),
+                false => (Vec::new(), group),
             };
-            let (aligned, lines) = match direction {
-                Direction::Rightward => aligned::detect(lines::build(group)),
-                _ => (Vec::new(), lines::build(group)),
+            let (aligned, lines) = match horizontal {
+                true => aligned::detect(lines::build(group)),
+                false => (Vec::new(), lines::build(group)),
             };
             let tables = tables.into_iter().chain(aligned);
             let text = blocks::build(lines);

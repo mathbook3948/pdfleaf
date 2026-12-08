@@ -860,3 +860,28 @@ fn text_in_a_layer_the_file_hides_by_default_is_left_out() {
     assert!(!markdown.contains("hidden layer"), "{markdown}");
     assert!(!markdown.contains("confidential"), "{markdown}");
 }
+
+#[test]
+fn legacy_cmaps_without_to_unicode_give_the_text_of_their_character_collection() {
+    let document = pdfleaf::Document::open(fixture("legacy-cmaps-without-to-unicode.pdf")).unwrap();
+    let text = page_markdown(&document, 0);
+    for expected in ["你好世界", "日本語のテキスト", "한국어", "中文字"] {
+        assert!(text.contains(expected), "{expected} in {text}");
+    }
+}
+
+#[test]
+fn an_adobe_ordering_gives_the_text_of_identity_encoded_identifiers() {
+    let document =
+        pdfleaf::Document::open(fixture("identity-h-with-adobe-japan1-ordering.pdf")).unwrap();
+    assert!(page_markdown(&document, 0).contains("あいうえお"));
+}
+
+#[test]
+fn vertical_columns_read_top_to_bottom_and_right_to_left() {
+    let document = pdfleaf::Document::open(fixture("vertical-columns.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "古池や蛙飛びこむ水の音\n\n春の海終日のたりのたりかな\n\nVertical text sample\n"
+    );
+}
