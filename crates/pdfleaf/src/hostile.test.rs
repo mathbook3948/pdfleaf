@@ -452,6 +452,25 @@ pub fn shared_font_program_pages(pages: usize) -> Vec<u8> {
 }
 
 const VERTICAL_RANGES: usize = 100;
+pub fn many_headings(count: usize) -> Vec<u8> {
+    let mut content = String::from("BT\n");
+    for index in 0..count {
+        let size = [10, 14, 18, 12][index % 4];
+        content.push_str(&format!(
+            "/F1 {size} Tf 1 0 0 1 {} {} Tm ({index}.{} Heading) Tj\n",
+            20 + 7 * (index % 5),
+            30 + 30 * index,
+            index % 3,
+        ));
+    }
+    content.push_str("ET\n");
+    let height = 60 + 30 * count;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 const VERTICAL_SHOWN: &str = "034B034D034F0351";
 
 pub fn many_vertical_columns(columns: usize) -> Vec<u8> {
@@ -492,6 +511,19 @@ pub fn many_stacked_columns(columns: usize) -> Vec<u8> {
         objects[3] = stream_object("", &content);
         objects[4] = b"<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /DW 1000 >>] >>".to_vec();
     })
+}
+
+pub fn many_overprinted_runs(runs: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for run in 0..runs {
+        let x = 20 + 6 * (run % 80);
+        let y = 700 - 12 * (run / 80 % 50);
+        for _ in 0..3 {
+            content.push_str(&format!("1 0 0 1 {x} {y} Tm (Bold) Tj\n"));
+        }
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| objects[3] = stream_object("", &content))
 }
 
 pub fn repeated_contents(references: usize) -> Vec<u8> {
@@ -655,6 +687,51 @@ fn list_page(items: usize, line: impl Fn(usize) -> (usize, String)) -> Vec<u8> {
     }
     content.push_str("ET\n");
     let media_height = 12 * items + 60;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+const PROSE_WORDS: [&str; 7] = [
+    "lantern", "river", "quiet", "window", "harbor", "copper", "meadow",
+];
+
+fn prose_line(row: usize, column: usize) -> String {
+    (0..5)
+        .map(|word| PROSE_WORDS[(row * 3 + column * 2 + word) % PROSE_WORDS.len()])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn prose_columns(rows: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..rows {
+        let y = 12 * (rows - row) + 20;
+        for column in 0..3 {
+            let x = 40 + 190 * column;
+            let text = prose_line(row, column);
+            content.push_str(&format!("1 0 0 1 {x} {y} Tm ({text}) Tj\n"));
+        }
+    }
+    content.push_str("ET\n");
+    let media_height = 12 * rows + 60;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+pub fn numbered_prose(rows: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..rows {
+        let y = 12 * (rows - row) + 20;
+        let text = prose_line(row, 0);
+        content.push_str(&format!("1 0 0 1 40 {y} Tm ({}) Tj\n", row % 25 + 1));
+        content.push_str(&format!("1 0 0 1 100 {y} Tm ({text}) Tj\n"));
+    }
+    content.push_str("ET\n");
+    let media_height = 12 * rows + 60;
     with_objects(|objects| {
         objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
         objects[3] = stream_object("", &content);

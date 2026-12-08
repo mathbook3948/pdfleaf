@@ -1,4 +1,5 @@
 use super::tests::body;
+use super::tests::heading_of;
 use super::tests::lines_block;
 use super::tests::table_of;
 use super::tests::text_block;
@@ -97,6 +98,10 @@ const PIECES: &[&str] = &[
     "\\*",
     "C#",
     "##",
+    "#b79",
+    "#######",
+    "####### a",
+    "#\ta",
     "[24]",
     "[1]",
     "[ 7 ]",
@@ -485,12 +490,34 @@ fn a_paragraph_comes_out_as_its_own_text() {
 }
 
 #[test]
+fn a_hash_that_cannot_start_a_heading_is_left_as_it_is() {
+    let texts: Vec<String> = generated()
+        .into_iter()
+        .filter(|text| text.starts_with('#') && block_start(text).is_none())
+        .collect();
+    assert!(texts.iter().any(|text| text == "#b79"));
+    assert!(texts.iter().any(|text| text == "#######"));
+    for text in &texts {
+        let rendered = page_of(vec![text_block(text, 10.0)]);
+        assert!(rendered.starts_with('#'), "{text:?} gave {rendered:?}");
+    }
+}
+
+#[test]
+fn a_hash_that_starts_a_heading_is_escaped() {
+    for text in ["#", "# a", "###### a", "#\ta", "  # a"] {
+        let rendered = page_of(vec![text_block(text, 10.0)]);
+        assert!(rendered.starts_with("\\#"), "{text:?} gave {rendered:?}");
+    }
+}
+
+#[test]
 fn a_heading_comes_out_as_its_own_text() {
     for text in generated()
         .iter()
         .filter(|text| !text.ends_with(['.', ',', ';']))
     {
-        let rendered = render(&[text_block(text, 20.0), body()]);
+        let rendered = heading_of(text);
         let line = rendered.lines().next().unwrap();
         let content = line
             .strip_prefix("# ")

@@ -73,7 +73,7 @@ fn a_long_number_is_not_a_marker() {
 fn letters_read_in_both_cases_and_all_delimiters() {
     assert_eq!(ordered("a. x").letter, Some(1));
     assert_eq!(ordered("C) x").letter, Some(3));
-    assert!(ordered("C) x").upper);
+    assert_eq!(ordered("C) x").face, Face::Upper);
     assert_eq!(ordered("(z) x").letter, Some(26));
 }
 
@@ -122,7 +122,33 @@ fn a_lone_capital_letter_is_not_an_item() {
 #[test]
 fn two_consecutive_letters_are_items() {
     assert_eq!(flags(&[(0, "a. one"), (0, "b. two")]), [true, true]);
-    assert_eq!(flags(&[(0, "B. one"), (1, "A. two")]), [true, true]);
+    assert_eq!(flags(&[(0, "A. one"), (1, "B. two")]), [true, true]);
+}
+
+#[test]
+fn a_descending_pair_does_not_back_each_other() {
+    assert_eq!(flags(&[(0, "B. one"), (1, "A. two")]), [false, false]);
+    assert_eq!(
+        flags(&[(0, "\u{2462} a"), (1, "\u{2461} b"), (2, "\u{2460} c")]),
+        [false, false, false]
+    );
+    assert_eq!(
+        flags(&[(0, "\u{2460} a"), (1, "\u{2462} b")]),
+        [false, false]
+    );
+}
+
+#[test]
+fn a_restart_keeps_every_marker_that_has_an_ascending_neighbour() {
+    assert_eq!(
+        flags(&[
+            (0, "\u{2460} a"),
+            (1, "\u{2461} b"),
+            (2, "\u{2460} c"),
+            (3, "\u{2461} d"),
+        ]),
+        [true, true, true, true]
+    );
 }
 
 #[test]
@@ -242,18 +268,80 @@ fn numbers_count_within_a_level_from_the_first_value() {
         (0, "3. ", false)
     );
     assert_eq!(
-        shape(&numbered_at(&mut nesting, "7) a", 10.0)),
+        shape(&numbered_at(&mut nesting, "4. a", 10.0)),
         (0, "4. ", true)
     );
     numbered_at(&mut nesting, "1. a", 30.0);
     assert_eq!(
-        shape(&numbered_at(&mut nesting, "9. a", 10.0)),
+        shape(&numbered_at(&mut nesting, "5. a", 10.0)),
         (0, "5. ", true)
     );
     assert_eq!(
         shape(&numbered_at(&mut nesting, "1. a", 30.0)),
         (3, "1. ", true)
     );
+}
+
+#[test]
+fn a_number_that_is_not_the_next_one_starts_a_new_list_at_its_value() {
+    assert_eq!(
+        labels(&["1. a", "2. a", "5. a", "6. a"]),
+        ["1. ", "2. ", "5) ", "6) "]
+    );
+    assert_eq!(
+        labels(&["1. a", "2. a", "1. a", "2. a"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+    assert_eq!(labels(&["3. a", "2. a", "1. a"]), ["3. ", "2) ", "1. "]);
+    assert_eq!(
+        labels(&["\u{2460} a", "\u{2461} a", "\u{2460} a", "\u{2461} a"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+}
+
+#[test]
+fn a_restarted_list_is_apart_from_the_list_before_it() {
+    let mut nesting = Nesting::default();
+    let mut put = |text: &str| shape(&numbered_at(&mut nesting, text, 10.0)).2;
+    assert!(!put("1. a"));
+    assert!(put("2. a"));
+    assert!(!put("1. a"));
+    assert!(put("2. a"));
+    assert!(!put("2. a"));
+}
+
+#[test]
+fn letters_and_roman_numerals_never_share_a_list() {
+    assert_eq!(
+        labels(&["a. x", "b. x", "i. x", "ii. x"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+    assert_eq!(
+        labels(&["i. x", "ii. x", "a. x", "b. x"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+}
+
+#[test]
+fn an_ambiguous_token_continues_the_reading_that_gives_the_next_value() {
+    assert_eq!(
+        labels(&["g. x", "h. x", "i. x", "j. x"]),
+        ["7. ", "8. ", "9. ", "10. "]
+    );
+    assert_eq!(
+        labels(&["i. x", "ii. x", "iii. x", "iv. x", "v. x"]),
+        ["1. ", "2. ", "3. ", "4. ", "5. "]
+    );
+    assert_eq!(labels(&["iv. x", "v. x", "vi. x"]), ["4. ", "5. ", "6. "]);
+    assert_eq!(
+        labels(&["u. x", "v. x", "w. x", "x. x"]),
+        ["21. ", "22. ", "23. ", "24. "]
+    );
+}
+
+#[test]
+fn an_ambiguous_token_that_gives_neither_next_value_starts_a_new_list() {
+    assert_eq!(labels(&["a. x", "b. x", "v. x"]), ["1. ", "2. ", "1) "]);
 }
 
 #[test]
@@ -465,4 +553,378 @@ fn letters_and_bullets_are_never_siblings() {
     assert!(!sibling("i. x", 36.0, "ii. y", 36.0));
     assert!(!sibling("- x", 36.0, "- y", 36.0));
     assert!(!sibling("1. x", 36.0, "- y", 36.0));
+}
+
+fn number_of(text: &str) -> Option<u32> {
+    ordered(text).number
+}
+
+#[test]
+fn fullwidth_digits_and_letters_read_as_their_ascii_values() {
+    assert_eq!(number_of("\u{FF11}\u{FF0E} a"), Some(1));
+    assert_eq!(number_of("\u{FF12}\u{FF09} a"), Some(2));
+    assert_eq!(number_of("\u{FF08}\u{FF13}\u{FF09} a"), Some(3));
+    assert_eq!(number_of("(\u{FF14}) a"), Some(4));
+    assert_eq!(number_of("\u{FF11}\u{FF10}. a"), Some(10));
+    assert_eq!(ordered("\u{FF41}\u{FF09} x").letter, Some(1));
+    assert_eq!(ordered("\u{FF08}\u{FF22}\u{FF09} x").face, Face::Upper);
+    assert_eq!(
+        ordered("\u{FF11}\u{FF0E} a").style(),
+        ordered("1. a").style()
+    );
+}
+
+#[test]
+fn a_bare_fullwidth_letter_or_digit_is_a_marker_when_a_space_follows() {
+    assert_eq!(ordered("\u{FF41} x").delimiter, Delimiter::Bare);
+    assert_eq!(ordered("\u{FF41}\u{3000}x").letter, Some(1));
+    assert_eq!(number_of("\u{FF12} x"), Some(2));
+    assert_eq!(kind("\u{FF41}x"), None);
+    assert_eq!(kind("a x"), None);
+    assert_eq!(kind("\u{FF41}\u{FF42} x"), None);
+}
+
+#[test]
+fn the_ideographic_space_ends_a_marker_like_a_space() {
+    assert_eq!(
+        marker("1.\u{3000}\u{3000}item").len(),
+        "1.\u{3000}\u{3000}".len()
+    );
+    assert_eq!(
+        marker("\u{25CF}\u{3000}item").len(),
+        "\u{25CF}\u{3000}".len()
+    );
+}
+
+#[test]
+fn circled_numbers_read_their_value_from_one_to_fifty() {
+    assert_eq!(number_of("\u{2460} a"), Some(1));
+    assert_eq!(number_of("\u{2473} a"), Some(20));
+    assert_eq!(number_of("\u{3251} a"), Some(21));
+    assert_eq!(number_of("\u{325F} a"), Some(35));
+    assert_eq!(number_of("\u{32B1} a"), Some(36));
+    assert_eq!(number_of("\u{32BF} a"), Some(50));
+    assert_eq!(ordered("\u{2460} a").delimiter, Delimiter::Circled);
+}
+
+#[test]
+fn parenthesized_and_full_stop_numbers_read_as_wrapped_and_dotted() {
+    assert_eq!(number_of("\u{2474} a"), Some(1));
+    assert_eq!(ordered("\u{2487} a").delimiter, Delimiter::Wrapped);
+    assert_eq!(number_of("\u{2487} a"), Some(20));
+    assert_eq!(number_of("\u{2488} a"), Some(1));
+    assert_eq!(ordered("\u{249B} a").delimiter, Delimiter::Dot);
+    assert_eq!(number_of("\u{249B} a"), Some(20));
+}
+
+#[test]
+fn cjk_numerals_read_up_to_ninety_nine() {
+    for (text, value) in [
+        ("\u{4E00}\u{3001} a", 1),
+        ("\u{4E5D}\u{3001} a", 9),
+        ("\u{5341}\u{3001} a", 10),
+        ("\u{5341}\u{4E00}\u{3001} a", 11),
+        ("\u{4E8C}\u{5341}\u{3001} a", 20),
+        ("\u{4E8C}\u{5341}\u{4E09}\u{3001} a", 23),
+        ("\u{FF08}\u{4E94}\u{FF09} a", 5),
+        ("(\u{4E09}) a", 3),
+    ] {
+        assert_eq!(number_of(text), Some(value), "{text}");
+    }
+    assert_eq!(kind("\u{3007}\u{3001} a"), None);
+    assert_eq!(kind("\u{4E00}\u{4E00}\u{3001} a"), None);
+    assert_eq!(kind("\u{5341}\u{5341}\u{3001} a"), None);
+    assert_eq!(kind("\u{4E8C}\u{5341}\u{4E09}\u{5341}\u{3001} a"), None);
+}
+
+#[test]
+fn cjk_markers_may_be_followed_by_text_without_a_space() {
+    assert_eq!(number_of("\u{4E00}\u{3001}is"), Some(1));
+    assert_eq!(number_of("1\u{3001}is"), Some(1));
+    assert_eq!(number_of("\u{FF11}\u{FF0E}is"), Some(1));
+    assert_eq!(number_of("\u{FF08}\u{4E00}\u{FF09}is"), Some(1));
+    assert_eq!(number_of("\u{2460}is"), Some(1));
+    assert_eq!(marker("\u{2460}is").len(), "\u{2460}".len());
+    assert_eq!(marker("\u{4E00}\u{3001}is").len(), "\u{4E00}\u{3001}".len());
+}
+
+#[test]
+fn ascii_markers_and_section_numbers_still_need_their_space() {
+    assert_eq!(kind("1.is"), None);
+    assert_eq!(kind("(1)is"), None);
+    assert_eq!(kind("\u{FF11}\u{FF0E}\u{FF11} a"), None);
+    assert_eq!(kind("\u{FF11}\u{FF0E}\u{FF11}"), None);
+    assert_eq!(kind("\u{FF11}\u{3001}\u{FF12}\u{3001}\u{FF13}"), None);
+    assert_eq!(kind("\u{4E00}\u{3001}\u{4E8C}\u{3001}\u{4E09}"), None);
+    assert_eq!(kind("\u{4E00}\u{5E74}\u{306F}"), None);
+    assert_eq!(kind("\u{FF08}\u{6CE8}\u{FF09}is"), None);
+    assert_eq!(kind("\u{2460}\u{2461}"), None);
+}
+
+#[test]
+fn a_sequence_of_fullwidth_letters_is_confirmed() {
+    assert_eq!(
+        flags(&[(0, "\u{FF41} x"), (1, "\u{FF42} y"), (1, "\u{FF43} z"),]),
+        [true, true, true]
+    );
+    assert_eq!(flags(&[(0, "\u{FF41} x")]), [false]);
+    assert_eq!(
+        flags(&[(0, "\u{FF41} x"), (0, "\u{FF43} z")]),
+        [false, false]
+    );
+}
+
+#[test]
+fn fullwidth_and_ascii_digits_back_each_other() {
+    assert_eq!(
+        flags(&[(0, "\u{FF11}\u{FF09} x"), (0, "2) y")]),
+        [true, true]
+    );
+    assert_eq!(flags(&[(0, "\u{FF11}\u{FF09} x")]), [false]);
+    assert_eq!(flags(&[(0, "\u{FF11}\u{FF0E} x")]), [true]);
+}
+
+#[test]
+fn a_single_circled_number_is_not_an_item_whatever_its_value() {
+    assert_eq!(flags(&[(0, "\u{2460} x")]), [false]);
+    assert_eq!(flags(&[(0, "\u{2473} x")]), [false]);
+    assert_eq!(flags(&[(0, "\u{2460}x")]), [false]);
+}
+
+#[test]
+fn circled_numbers_in_sequence_are_items() {
+    assert_eq!(
+        flags(&[(0, "\u{2460} x"), (0, "\u{2461} y"), (0, "\u{2462} z")]),
+        [true, true, true]
+    );
+    assert_eq!(
+        flags(&[(0, "\u{2460} x"), (0, "\u{2462} z")]),
+        [false, false]
+    );
+    assert_eq!(
+        flags(&[(0, "\u{2460} x"), (0, "\u{2474} y")]),
+        [false, false]
+    );
+    assert_eq!(flags(&[(0, "\u{2474} x"), (0, "\u{2475} y")]), [true, true]);
+    assert_eq!(flags(&[(0, "\u{2488} x"), (0, "\u{2489} y")]), [true, true]);
+}
+
+#[test]
+fn cjk_numerals_need_a_neighbour_even_when_large() {
+    assert_eq!(flags(&[(0, "\u{4E00}\u{3001}is")]), [false]);
+    assert_eq!(flags(&[(0, "\u{5341}\u{3001}is")]), [false]);
+    assert_eq!(
+        flags(&[(0, "\u{4E00}\u{3001}x"), (0, "\u{4E8C}\u{3001}y")]),
+        [true, true]
+    );
+    assert_eq!(
+        flags(&[(0, "\u{5341}\u{3001}x"), (0, "\u{5341}\u{4E00}\u{3001}y")]),
+        [true, true]
+    );
+    assert_eq!(
+        flags(&[
+            (0, "\u{FF08}\u{4E00}\u{FF09}x"),
+            (0, "\u{FF08}\u{4E8C}\u{FF09}y")
+        ]),
+        [true, true]
+    );
+}
+
+#[test]
+fn cjk_numerals_and_digits_do_not_back_each_other() {
+    assert_eq!(
+        flags(&[(0, "\u{4E00}\u{3001}x"), (0, "2\u{3001}y")]),
+        [false, false]
+    );
+}
+
+#[test]
+fn fullwidth_bullets_are_bullets_with_or_without_a_space() {
+    for glyph in ['\u{30FB}', '\u{25C6}', '\u{25C7}', '\u{203B}', '\u{25CE}'] {
+        assert!(is_bullet(&format!("{glyph} item")), "{glyph:?}");
+        assert!(is_bullet(&format!("{glyph}item")), "{glyph:?}");
+    }
+    for glyph in ['\u{25CF}', '\u{25CB}', '\u{25A0}', '\u{25A1}'] {
+        assert!(is_bullet(&format!("{glyph}item")), "{glyph:?}");
+    }
+    assert_eq!(marker("\u{30FB}item").len(), "\u{30FB}".len());
+}
+
+#[test]
+fn a_glyph_that_repeats_is_not_a_bullet() {
+    assert_eq!(
+        kind("\u{25CB}\u{25CB}\u{682A}\u{5F0F}\u{4F1A}\u{793E}"),
+        None
+    );
+    assert_eq!(kind("\u{30FB}"), None);
+    assert_eq!(kind("\u{30FB} "), None);
+}
+
+#[test]
+fn a_loose_bullet_needs_another_of_its_glyph_beside_it() {
+    assert_eq!(flags(&[(0, "\u{30FB}item")]), [false]);
+    assert_eq!(flags(&[(0, "\u{203B} note")]), [false]);
+    assert_eq!(
+        flags(&[(0, "\u{30FB}one"), (0, "\u{30FB}two")]),
+        [true, true]
+    );
+    assert_eq!(
+        flags(&[(0, "\u{30FB}one"), (1, "\u{30FB}two")]),
+        [true, true]
+    );
+    assert_eq!(
+        flags(&[(0, "\u{30FB}one"), (0, "\u{25C6}two")]),
+        [false, false]
+    );
+    assert_eq!(
+        flags(&[(0, "\u{30FB}one"), (3, "\u{30FB}two")]),
+        [false, false]
+    );
+    assert_eq!(flags(&[(0, "\u{25CF}one")]), [false]);
+    assert_eq!(flags(&[(0, "\u{25CF} one")]), [true]);
+}
+
+#[test]
+fn a_bare_fullwidth_marker_line_is_a_marker_only_line() {
+    assert!(is_bare_marker("\u{FF41}"));
+    assert!(is_bare_marker("\u{2460}"));
+    assert!(is_bare_marker("\u{30FB}"));
+    assert!(!is_bare_marker("\u{4E00}\u{5E74}"));
+}
+
+#[test]
+fn loose_bullets_cost_one_lookup_per_glyph() {
+    let run: Vec<(usize, Marker)> = (0..1000).map(|_| (0, marker("\u{30FB}x"))).collect();
+    let (keep, lookups) = confirm(&run);
+    assert!(keep.iter().all(|kept| *kept));
+    assert_eq!(lookups, 1);
+}
+
+#[test]
+fn the_next_circled_or_fullwidth_number_in_the_same_place_is_a_sibling() {
+    assert!(sibling("\u{2460}a", 72.0, "\u{2461}b", 72.0));
+    assert!(sibling(
+        "\u{FF11}\u{FF0E}a",
+        72.0,
+        "\u{FF12}\u{FF0E}b",
+        72.0
+    ));
+    assert!(!sibling(
+        "\u{4E00}\u{3001}a",
+        72.0,
+        "\u{FF12}\u{FF0E}b",
+        72.0
+    ));
+}
+
+fn labels(texts: &[&str]) -> Vec<String> {
+    let mut nesting = Nesting::default();
+    texts
+        .iter()
+        .map(|text| numbered_at(&mut nesting, text, 10.0).label)
+        .collect()
+}
+
+#[test]
+fn a_change_of_marker_kind_starts_a_new_list() {
+    let mut nesting = Nesting::default();
+    let mut put = |text: &str| shape(&numbered_at(&mut nesting, text, 10.0)).2;
+    assert!(!put("\u{2461} a"));
+    assert!(put("\u{2462} a"));
+    assert!(!put("\u{FF41} a"));
+    assert!(put("\u{FF42} a"));
+    assert!(!put("\u{4E00}\u{3001} a"));
+    assert!(put("\u{4E8C}\u{3001} a"));
+    assert!(!put("1. a"));
+    assert!(!put("a. a"));
+    assert!(!put("b) a"));
+    assert!(!put("(c) a"));
+    assert!(!put("\u{FF11}\u{FF0E} a"));
+    assert!(!put("1. a"));
+}
+
+#[test]
+fn a_new_list_counts_from_its_own_first_marker() {
+    assert_eq!(
+        labels(&[
+            "\u{2461} a",
+            "\u{2462} a",
+            "\u{FF42} a",
+            "\u{FF43} a",
+            "\u{4E8C}\u{3001} a",
+            "\u{4E09}\u{3001} a",
+        ]),
+        ["2. ", "3. ", "2) ", "3) ", "2. ", "3. "]
+    );
+    assert_eq!(
+        labels(&["a) x", "b) y", "1) z", "2) w"]),
+        ["1. ", "2. ", "1) ", "2) "]
+    );
+}
+
+#[test]
+fn a_repeated_value_starts_a_new_run_for_weak_markers() {
+    assert_eq!(
+        flags(&[
+            (0, "\u{2460} x"),
+            (1, "\u{2460} y"),
+            (1, "\u{2461} z"),
+            (1, "\u{2462} w"),
+        ]),
+        [false, true, true, true]
+    );
+    assert_eq!(
+        flags(&[(0, "a) x"), (0, "a) y"), (0, "b) z")]),
+        [false, true, true]
+    );
+}
+
+#[test]
+fn weak_markers_need_a_neighbour_one_step_away_not_a_repeat() {
+    assert_eq!(flags(&[(0, "b) x"), (0, "b) y")]), [false, false]);
+    assert_eq!(
+        flags(&[(0, "a) x"), (0, "b) y"), (0, "a) z"), (0, "b) w")]),
+        [true, true, true, true]
+    );
+}
+
+fn list_count(labels: &[String]) -> usize {
+    let mut count = 0;
+    let mut open: Option<char> = None;
+    for label in labels {
+        let closer = label.trim_end().chars().last();
+        if open != closer {
+            count += 1;
+            open = closer;
+        }
+    }
+    count
+}
+
+#[test]
+fn ordered_lists_that_follow_each_other_close_with_alternating_delimiters() {
+    let result = labels(&["1. a", "2. a", "a) a", "b) a", "(1) a", "(2) a", "I. a"]);
+    assert_eq!(result, ["1. ", "2. ", "1) ", "2) ", "1. ", "2. ", "1) "]);
+    assert_eq!(list_count(&result), 4);
+}
+
+#[test]
+fn a_bullet_list_between_ordered_lists_resets_the_delimiter() {
+    let mut nesting = Nesting::default();
+    let put = |nesting: &mut Nesting, text: &str| numbered_at(nesting, text, 10.0).label;
+    assert_eq!(put(&mut nesting, "1. a"), "1. ");
+    assert_eq!(put(&mut nesting, "a) a"), "1) ");
+    assert_eq!(bullet_at(&mut nesting, 10.0).label, "- ");
+    assert_eq!(put(&mut nesting, "1. a"), "1. ");
+}
+
+#[test]
+fn a_sibling_list_at_a_deeper_level_alternates_too() {
+    let mut nesting = Nesting::default();
+    let mut put = |text: &str, x: f64| numbered_at(&mut nesting, text, x).label;
+    assert_eq!(put("1. a", 10.0), "1. ");
+    assert_eq!(put("a. a", 30.0), "1. ");
+    assert_eq!(put("b. a", 30.0), "2. ");
+    assert_eq!(put("I. a", 30.0), "1) ");
+    assert_eq!(put("2. a", 10.0), "2. ");
 }

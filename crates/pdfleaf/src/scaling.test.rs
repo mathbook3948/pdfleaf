@@ -188,6 +188,19 @@ fn many_vertical_columns_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_heading_candidates_cost_in_step_with_their_number() {
+    assert_scales("headings", 500, hostile::many_headings);
+}
+
+#[test]
+fn heading_candidates_are_ranked_into_levels() {
+    let document = Document::from_bytes(hostile::many_headings(40)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert!(text.contains("\n# 38.2 Heading\n"), "{text}");
+    assert!(text.contains("\n## 37.1 Heading\n"), "{text}");
+}
+
+#[test]
 fn vertical_columns_are_read_for_their_text() {
     let document = Document::from_bytes(hostile::many_vertical_columns(3)).unwrap();
     let text = document.markdown(..).unwrap();
@@ -204,6 +217,18 @@ fn stacked_glyphs_are_read_down_each_column() {
     let document = Document::from_bytes(hostile::many_stacked_columns(3)).unwrap();
     let text = document.markdown(..).unwrap();
     assert_eq!(text.matches("ああああああ").count(), 3, "{text}");
+}
+
+#[test]
+fn many_overprinted_runs_cost_in_step_with_their_number() {
+    assert_scales("overprinted runs", 200, hostile::many_overprinted_runs);
+}
+
+#[test]
+fn an_overprinted_run_is_read_once() {
+    let document = Document::from_bytes(hostile::many_overprinted_runs(1)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("Bold").count(), 1, "{text}");
 }
 
 #[test]
@@ -272,6 +297,26 @@ fn many_link_annotations_over_one_line_cost_in_step_with_their_number() {
 #[test]
 fn many_links_down_a_page_cost_in_step_with_their_number() {
     assert_scales("links down a page", 500, hostile::many_marked_lines);
+}
+
+#[test]
+fn many_rows_of_prose_columns_cost_in_step_with_their_number() {
+    let markdown = Document::from_bytes(hostile::prose_columns(40))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert!(!markdown.contains('|'), "{markdown}");
+    assert_scales("prose columns", 400, hostile::prose_columns);
+}
+
+#[test]
+fn many_numbered_lines_of_prose_cost_in_step_with_their_number() {
+    let markdown = Document::from_bytes(hostile::numbered_prose(40))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert!(!markdown.contains('|'), "{markdown}");
+    assert_scales("numbered prose", 400, hostile::numbered_prose);
 }
 
 #[test]
@@ -380,12 +425,12 @@ fn the_control_file_is_read_with_its_text() {
 
 #[test]
 fn the_list_files_are_read_as_lists() {
-    for file in [
-        hostile::long_list(30),
-        hostile::long_numbered_list(30),
-        hostile::long_lettered_list(30),
-        hostile::deepening_list(30),
-        hostile::sawtooth_list(30),
+    for (file, breaks) in [
+        (hostile::long_list(30), 0),
+        (hostile::long_numbered_list(30), 0),
+        (hostile::long_lettered_list(30), 1),
+        (hostile::deepening_list(30), 0),
+        (hostile::sawtooth_list(30), 0),
     ] {
         let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
         let items = markdown
@@ -393,10 +438,12 @@ fn the_list_files_are_read_as_lists() {
             .filter(|line| line.contains("item number"))
             .count();
         assert_eq!(items, 30, "{markdown}");
-        assert!(
-            !markdown
+        assert_eq!(
+            markdown
                 .trim_start_matches("<!-- page 1 -->\n\n")
-                .contains("\n\n"),
+                .matches("\n\n")
+                .count(),
+            breaks,
             "{markdown}"
         );
     }
@@ -407,5 +454,38 @@ fn the_list_files_are_read_as_lists() {
     assert!(
         markdown.lines().any(|line| line.starts_with("      - ")),
         "{markdown}"
+    );
+}
+
+fn work_to_read_each_page_alone(pages: usize) -> u64 {
+    let bytes = hostile::page_tree(pages, 8);
+    work::measure(|| {
+        let document = Document::from_bytes(bytes).unwrap();
+        for index in 0..pages {
+            document.markdown(index..=index).unwrap();
+        }
+    })
+    .1
+}
+
+#[test]
+fn reading_every_page_alone_costs_in_step_with_the_pages_and_not_their_square() {
+    let small = work_to_read_each_page_alone(50);
+    let large = work_to_read_each_page_alone(50 * GROWTH);
+    assert!(
+        large <= ALLOWED_GROWTH * small + SLACK,
+        "{small} for 50 pages, then {large}"
+    );
+}
+
+#[test]
+fn a_page_read_after_the_first_costs_only_its_own_work() {
+    let pages = 200;
+    let document = Document::from_bytes(hostile::page_tree(pages, 8)).unwrap();
+    let (_, first) = work::measure(|| document.markdown(0..=0).unwrap());
+    let (_, second) = work::measure(|| document.markdown(1..=1).unwrap());
+    assert!(
+        second * (pages as u64 / 10) <= first,
+        "{first} then {second}"
     );
 }

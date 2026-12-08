@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use crate::heading::HEADING_RATIO;
 use crate::layout::Block;
 use crate::layout::Rect;
 use crate::markdown;
-use crate::markdown::HEADING_RATIO;
 
 const EDGE_FRACTION: f64 = 0.1;
 const HEIGHT_TOLERANCE: f64 = 3.0;

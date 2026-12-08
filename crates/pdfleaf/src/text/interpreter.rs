@@ -216,6 +216,7 @@ struct Interpreter<'a> {
     hidden: usize,
     hidden_by_reference: HashMap<ObjRef, bool>,
     chars: Vec<TextChar>,
+    run: usize,
     path: Path,
     rulings: Rulings,
     state: GraphicsState,
@@ -267,6 +268,7 @@ impl<'a> Interpreter<'a> {
             hidden: 0,
             hidden_by_reference: HashMap::new(),
             chars: Vec::new(),
+            run: 0,
             path: Path::default(),
             rulings: Rulings::default(),
             state: GraphicsState {
@@ -436,13 +438,18 @@ impl<'a> Interpreter<'a> {
                 }
             }
             b"T*" => self.next_line(),
-            b"Tj" => self.show_operand(operands.first()),
+            b"Tj" => {
+                self.run += 1;
+                self.show_operand(operands.first());
+            }
             b"'" => {
+                self.run += 1;
                 self.next_line();
                 self.show_operand(operands.first());
             }
             b"\"" => {
                 if let [word, character, text] = operands.as_slice() {
+                    self.run += 1;
                     if let Some(word) = word.as_number() {
                         self.state.word_space = word;
                     }
@@ -454,6 +461,7 @@ impl<'a> Interpreter<'a> {
                 }
             }
             b"TJ" => {
+                self.run += 1;
                 if let Some(items) = operands.first().and_then(Object::as_array) {
                     work::add(items.len());
                     for item in items {
@@ -650,6 +658,7 @@ impl<'a> Interpreter<'a> {
                     vertical: placed.vertical,
                     font: Arc::clone(&style),
                     link: None,
+                    run: self.run,
                 });
             }
             let step = match glyph.vertical {

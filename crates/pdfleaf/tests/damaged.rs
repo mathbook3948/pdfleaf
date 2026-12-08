@@ -534,6 +534,11 @@ fn one_font_program_shared_by_many_pages_is_survived() {
 }
 
 #[test]
+fn many_heading_candidates_are_survived() {
+    survives(hostile::many_headings(20_000));
+}
+
+#[test]
 fn many_vertical_columns_are_survived() {
     survives(hostile::many_vertical_columns(5000));
 }
@@ -541,6 +546,11 @@ fn many_vertical_columns_are_survived() {
 #[test]
 fn many_stacked_columns_are_survived() {
     survives(hostile::many_stacked_columns(3000));
+}
+
+#[test]
+fn many_overprinted_runs_are_survived() {
+    survives(hostile::many_overprinted_runs(20000));
 }
 
 #[test]
@@ -567,6 +577,12 @@ fn many_links_and_many_emphasis_runs_are_survived() {
     survives(hostile::many_links(20_000));
     survives(hostile::alternating_emphasis(100_000));
     survives(hostile::many_marked_lines(20_000));
+}
+
+#[test]
+fn very_long_columns_of_prose_are_survived() {
+    survives(hostile::prose_columns(20_000));
+    survives(hostile::numbered_prose(20_000));
 }
 
 #[test]
