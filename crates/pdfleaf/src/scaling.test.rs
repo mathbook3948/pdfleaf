@@ -29,6 +29,11 @@ fn assert_scales(name: &str, size: usize, file: impl Fn(usize) -> Vec<u8>) -> (u
 }
 
 #[test]
+fn a_line_fused_from_many_cells_costs_in_step_with_their_number() {
+    assert_scales("fused cells", 1_000, hostile::fused_cells);
+}
+
+#[test]
 fn a_hundred_thousand_rectangles_cost_in_step_with_their_number() {
     assert_scales("rectangles", 2_000, hostile::tiny_rectangles);
 }
@@ -332,6 +337,26 @@ fn a_long_list_costs_in_step_with_its_items() {
 }
 
 #[test]
+fn bullets_drawn_as_shapes_cost_in_step_with_their_items() {
+    assert_scales("vector bullets", 500, hostile::vector_bullet_list);
+}
+
+#[test]
+fn checked_boxes_before_lines_cost_in_step_with_their_rows() {
+    assert_scales("checked boxes", 500, hostile::checked_box_list);
+}
+
+#[test]
+fn markers_set_apart_from_their_text_cost_in_step_with_their_items() {
+    assert_scales("set apart markers", 500, hostile::marker_set_apart_list);
+}
+
+#[test]
+fn a_list_in_two_columns_costs_in_step_with_its_items() {
+    assert_scales("two columns", 500, hostile::list_in_two_columns);
+}
+
+#[test]
 fn lists_that_deepen_and_close_cost_in_step_with_their_items() {
     assert_scales("deepening", 500, hostile::deepening_list);
     assert_scales("sawtooth", 500, hostile::sawtooth_list);
@@ -431,6 +456,9 @@ fn the_list_files_are_read_as_lists() {
         (hostile::long_lettered_list(30), 1),
         (hostile::deepening_list(30), 0),
         (hostile::sawtooth_list(30), 0),
+        (hostile::vector_bullet_list(30), 0),
+        (hostile::marker_set_apart_list(30), 0),
+        (hostile::list_in_two_columns(30), 1),
     ] {
         let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
         let items = markdown

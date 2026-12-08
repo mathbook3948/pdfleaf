@@ -17,6 +17,8 @@ fn line(text: &str, x0: f64, x1: f64, baseline: f64, size: f64) -> Line {
         size,
         font: Arc::new(FontStyle::default()),
         first_word: (x1 - x0) * first_word_share(text),
+        bullet: 0,
+        words: Vec::new(),
     }
 }
 

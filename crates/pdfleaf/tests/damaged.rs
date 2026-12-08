@@ -592,6 +592,10 @@ fn very_long_and_very_deep_lists_are_survived() {
     survives(hostile::long_lettered_list(20_000));
     survives(hostile::deepening_list(20_000));
     survives(hostile::sawtooth_list(20_000));
+    survives(hostile::vector_bullet_list(20_000));
+    survives(hostile::checked_box_list(20_000));
+    survives(hostile::marker_set_apart_list(20_000));
+    survives(hostile::list_in_two_columns(20_000));
 }
 
 #[test]
@@ -614,4 +618,10 @@ fn hostile_optional_content_is_survived() {
     survives(hostile::one_membership_drawn_many_times(20_000));
     survives(hostile::huge_off_array(100_000));
     survives(hostile::cyclic_expressions(20_000));
+}
+
+#[test]
+fn a_line_fused_from_very_many_cells_is_survived() {
+    survives(hostile::fused_cells(16_000));
+    survives(hostile::fused_cells(32_000));
 }

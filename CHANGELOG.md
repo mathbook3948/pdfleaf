@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Markdown reads bullets that a page draws as shapes, as browsers do for the bullets of a list, a bullet or number set far from its text by a hanging indent, and the Wingdings arrow, check, and square bullets, and a list that goes on in the next column stays at its first level. A check box or a radio button before a line is no bullet, and a lone number in brackets stays apart from the text beside it.
 - Markdown reads fullwidth letters and digits, circled and parenthesized numbers, and CJK numerals such as `一、` and `（一）` as list markers, and the fullwidth bullets katakana middle dot, `◆`, `◇`, `※`, and `◎`. A marker that could start a sentence becomes an item only beside a neighbour of its own style.
 - Markdown keeps footnotes as `[^n]` references with `[^n]: text` definitions at the end of each page, and raised and lowered text as `<sup>` and `<sub>`.
 - Markdown finds headings by the evidence of the whole document: heading levels are ranked across all pages, sparse pages take the body size most full pages share, bold headings at body size rank by the depth of their section numbers, a section number set apart from its title joins it, and captions, numbers, bullet lines, bold lines set under one another, and bold table cells are no longer headings. A page has the same heading levels whatever range of pages is read, bold text followed by regular text in one line and sentences that end with Chinese or Japanese stops are no longer headings, and a heading at the top of a column beside a table is kept.
@@ -13,7 +14,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, falling back to `<strong>` and `<em>` where CommonMark would not read the markers, and keeps web, mail, and FTP link annotations as `[text][n]` with each page's `[n]: address` definitions after its content.
 - Files encrypted with the Standard security handler open when the empty user password opens them, with RC4 or AES keys of 40 to 256 bits.
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
-- Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
+- Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables, including tables with padded cells, wrapped descriptions beside short entries, and cells that a justified line fuses together.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
 - Type3 fonts read as text: glyph names that carry their own character code, such as `a73` or `g100`, give that character, and the glyph box follows the font matrix and the font bounding box.
 - A composite font with no usable `/ToUnicode` map reads its text from the embedded TrueType, OpenType, or CFF file, through `/CIDToGIDMap`, the Unicode `cmap`, and the `post` or charset glyph names.
