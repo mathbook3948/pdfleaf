@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Markdown reads bullets that a page draws as shapes, as browsers do for the bullets of a list, a bullet or number set far from its text by a hanging indent, and the Wingdings arrow, check, and square bullets, and a list that goes on in the next column stays at its first level.
 - Markdown reads fullwidth letters and digits, circled and parenthesized numbers, and CJK numerals such as `一、` and `（一）` as list markers, and the fullwidth bullets katakana middle dot, `◆`, `◇`, `※`, and `◎`. A marker that could start a sentence becomes an item only beside a neighbour of its own style.
 - Markdown keeps footnotes as `[^n]` references with `[^n]: text` definitions at the end of each page, and raised and lowered text as `<sup>` and `<sub>`.
 - Markdown keeps the nesting of lists, and reads bullets, `1.`, `1)`, `(1)`, lettered, and roman numeral markers, rendering ordered items as numbers.

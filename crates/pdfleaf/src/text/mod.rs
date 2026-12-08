@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use crate::text::ink::Ink;
+
+pub(crate) mod ink;
 pub(crate) mod interpreter;
 pub(crate) mod links;
 pub(crate) mod optional;
@@ -106,9 +109,29 @@ pub(crate) struct Ruling {
     pub(crate) to: f64,
 }
 
-/// What a page's content streams show: its glyphs and its rulings.
+/// A small shape of one closed outline that the page paints, such as the dot in front of a list
+/// item, with the box it fits in on the upright page, y growing up.
+///
+/// A `round` dot has a curve in its outline, and a `filled` one is painted solid. `ink` is the
+/// color it is painted in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Dot {
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) x1: f64,
+    pub(crate) y1: f64,
+    pub(crate) round: bool,
+    pub(crate) filled: bool,
+    pub(crate) ink: Ink,
+}
+
+/// What a page's content streams show: its glyphs, its rulings, and its small shapes.
+///
+/// `inks` holds the color of each glyph of `chars`, in the same order.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PageContent {
     pub(crate) chars: Vec<TextChar>,
+    pub(crate) inks: Vec<Ink>,
     pub(crate) rulings: Vec<Ruling>,
+    pub(crate) dots: Vec<Dot>,
 }

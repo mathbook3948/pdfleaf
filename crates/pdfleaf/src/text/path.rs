@@ -1,7 +1,11 @@
+use crate::text::Dot;
 use crate::text::Orientation;
 use crate::text::Ruling;
+use crate::text::ink::Ink;
 
 pub(super) const MAX_RAW_RULINGS: usize = 4_000;
+const MAX_DOTS: usize = 4_000;
+const MAX_DOT_SIDE: f64 = 40.0;
 const AXIS_TOLERANCE: f64 = 1.0;
 const MIN_LENGTH: f64 = 2.0;
 const MAX_THIN_SIDE: f64 = 3.0;
@@ -101,6 +105,23 @@ impl Rulings {
     }
 }
 
+#[derive(Debug, Default)]
+pub(super) struct Dots {
+    found: Vec<Dot>,
+}
+
+impl Dots {
+    pub(super) fn into_found(self) -> Vec<Dot> {
+        self.found
+    }
+
+    fn add(&mut self, dot: Dot) {
+        if self.found.len() < MAX_DOTS {
+            self.found.push(dot);
+        }
+    }
+}
+
 fn min_of(values: &[f64; 4]) -> f64 {
     values.iter().copied().fold(f64::INFINITY, f64::min)
 }
@@ -118,6 +139,9 @@ pub(super) struct Path {
     lines: Vec<(Point, Point)>,
     rects: Vec<[Point; 4]>,
     full: bool,
+    bounds: Option<[f64; 4]>,
+    subpaths: usize,
+    round: bool,
 }
 
 impl Path {
@@ -132,8 +156,18 @@ impl Path {
         !self.full
     }
 
+    fn extend(&mut self, point: Point) {
+        let (x, y) = point;
+        self.bounds = Some(match self.bounds {
+            Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
+            None => [x, y, x, y],
+        });
+    }
+
     pub(super) fn move_to(&mut self, point: Point) {
         self.end_subpath();
+        self.subpaths += 1;
+        self.extend(point);
         self.start = Some(point);
         self.current = Some(point);
     }
@@ -145,12 +179,18 @@ impl Path {
         if self.room() {
             self.open.push((current, point));
         }
+        self.extend(point);
         self.current = Some(point);
     }
 
-    pub(super) fn curve_to(&mut self, point: Point) {
+    pub(super) fn curve_to(&mut self, controls: &[Point], point: Point) {
         if self.current.is_some() {
             self.curved = true;
+            self.round = true;
+            for control in controls {
+                self.extend(*control);
+            }
+            self.extend(point);
             self.current = Some(point);
         }
     }
@@ -166,6 +206,10 @@ impl Path {
 
     pub(super) fn rectangle(&mut self, corners: [Point; 4]) {
         self.end_subpath();
+        self.subpaths += 1;
+        for corner in corners {
+            self.extend(corner);
+        }
         if self.room() {
             self.rects.push(corners);
         }
@@ -186,8 +230,32 @@ impl Path {
         *self = Path::default();
     }
 
-    pub(super) fn paint(&mut self, stroke: bool, fill: bool, out: &mut Rulings) {
+    fn dot(&self, filled: bool, ink: Ink) -> Option<Dot> {
+        let [x0, y0, x1, y1] = self.bounds?;
+        let small = (x1 - x0).max(y1 - y0) <= MAX_DOT_SIDE;
+        (self.subpaths == 1 && small && x1 > x0 && y1 > y0).then_some(Dot {
+            x0,
+            y0,
+            x1,
+            y1,
+            round: self.round,
+            filled,
+            ink,
+        })
+    }
+
+    pub(super) fn paint(
+        &mut self,
+        stroke: bool,
+        fill: bool,
+        out: &mut Rulings,
+        dots: &mut Dots,
+        inks: (Ink, Ink),
+    ) {
         self.end_subpath();
+        if let Some(dot) = self.dot(fill, if fill { inks.0 } else { inks.1 }) {
+            dots.add(dot);
+        }
         if self.full {
             out.overflow();
         }

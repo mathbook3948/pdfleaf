@@ -5,6 +5,7 @@ use crate::work;
 
 mod aligned;
 mod blocks;
+mod bullets;
 mod columns;
 mod inline;
 mod lines;
@@ -14,6 +15,7 @@ mod tables;
 
 pub(crate) use blocks::Block;
 pub(crate) use blocks::TextBlock;
+pub(crate) use bullets::insert as insert_bullets;
 pub(crate) use inline::Inline;
 pub(crate) use inline::Run;
 pub(crate) use inline::Script;

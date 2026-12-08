@@ -674,6 +674,57 @@ fn list_page(items: usize, line: impl Fn(usize) -> (usize, String)) -> Vec<u8> {
     })
 }
 
+fn page_of_content(content: &str, media_height: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", content);
+    })
+}
+
+pub fn vector_bullet_list(items: usize) -> Vec<u8> {
+    let mut content = String::new();
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        content.push_str(&format!(
+            "60 {y} m 63 {y} 63 {} 61.5 {} c 60 {} 60 {y} 60 {y} c h f\nBT /F1 10 Tf 1 0 0 1 72 {} Tm (item number {row}) Tj ET\n",
+            y + 3,
+            y + 3,
+            y + 3,
+            y - 2
+        ));
+    }
+    page_of_content(&content, 12 * items + 60)
+}
+
+pub fn marker_set_apart_list(items: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        content.push_str(&format!(
+            "1 0 0 1 60 {y} Tm ({}.) Tj 1 0 0 1 100 {y} Tm (item number {row}) Tj\n",
+            row % 900 + 1
+        ));
+    }
+    content.push_str("ET\n");
+    page_of_content(&content, 12 * items + 60)
+}
+
+pub fn list_in_two_columns(items: usize) -> Vec<u8> {
+    let rows = items / 2 + 1;
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..items {
+        let (x, line) = if row < rows {
+            (72, row)
+        } else {
+            (320, row - rows)
+        };
+        let y = 12 * (rows - line) + 20;
+        content.push_str(&format!("1 0 0 1 {x} {y} Tm (- item number {row}) Tj\n"));
+    }
+    content.push_str("ET\n");
+    page_of_content(&content, 12 * rows + 60)
+}
+
 pub fn long_list(items: usize) -> Vec<u8> {
     list_page(items, |row| (72, format!("- item number {row}")))
 }

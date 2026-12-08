@@ -477,3 +477,82 @@ fn counting_lines_agrees_with_building_them() {
         assert_eq!(count.lines(), build(stream[..length].to_vec()).len());
     }
 }
+
+fn marker_then_text(marker: &str, gap: f64) -> Vec<TextChar> {
+    let mark = glyph(marker, 10.0, 100.0, 10.0);
+    let first = glyph("T", mark.x1 + gap, 100.0, 10.0);
+    let second = next_to(&first, "x", 0.0);
+    vec![mark, first, second]
+}
+
+#[test]
+fn a_bullet_alone_joins_text_set_apart_by_a_hanging_indent() {
+    assert_eq!(
+        texts(&build(marker_then_text("\u{2022}", 25.0))),
+        vec!["\u{2022} Tx"]
+    );
+}
+
+#[test]
+fn a_number_alone_joins_text_set_apart_by_a_hanging_indent() {
+    assert_eq!(texts(&build(marker_then_text("12.", 25.0))), vec!["12. Tx"]);
+}
+
+#[test]
+fn a_marker_does_not_join_text_set_further_apart_than_a_hanging_indent() {
+    assert_eq!(
+        texts(&build(marker_then_text("\u{2022}", 45.0))),
+        vec!["\u{2022}", "Tx"]
+    );
+}
+
+#[test]
+fn a_hyphen_or_an_asterisk_alone_stays_apart_from_text_at_a_wide_gap() {
+    for plain in ["-", "*", "\u{2013}"] {
+        assert_eq!(
+            texts(&build(marker_then_text(plain, 25.0))),
+            vec![plain, "Tx"],
+            "{plain:?}"
+        );
+    }
+}
+
+#[test]
+fn a_marker_after_other_text_does_not_widen_the_line() {
+    let word = glyph("W", 10.0, 100.0, 10.0);
+    let dot = next_to(&word, "\u{2022}", 1.0);
+    let far = next_to(&dot, "T", 25.0);
+    assert_eq!(texts(&build(vec![word, dot, far])), vec!["W\u{2022}", "T"]);
+}
+
+#[test]
+fn text_set_apart_on_another_baseline_does_not_join_a_marker() {
+    let mark = glyph("\u{2022}", 10.0, 100.0, 10.0);
+    let text = glyph("T", mark.x1 + 25.0, 80.0, 10.0);
+    assert_eq!(texts(&build(vec![mark, text])), vec!["\u{2022}", "T"]);
+}
+
+#[test]
+fn the_line_count_follows_a_marker_that_joins_wide_text() {
+    for chars in [
+        marker_then_text("\u{2022}", 25.0),
+        marker_then_text("\u{2022}", 45.0),
+        marker_then_text("-", 25.0),
+    ] {
+        let mut count = LineCount::default();
+        for char in &chars {
+            count.push(char);
+        }
+        assert_eq!(count.lines(), build(chars.clone()).len());
+    }
+}
+
+#[test]
+fn a_long_line_costs_one_marker_check_and_no_more_per_glyph() {
+    let chars: Vec<TextChar> = (0..4_000)
+        .map(|at| glyph("a", 10.0 + at as f64 * 5.0, 100.0, 10.0))
+        .collect();
+    let small = work::measure(|| build(chars[..1_000].to_vec())).1;
+    let large = work::measure(|| build(chars)).1;
+    assert!(large <= 5 * small + 1_000, "{small} then {large}");
+}

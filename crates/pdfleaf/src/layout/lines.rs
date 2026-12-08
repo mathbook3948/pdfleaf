@@ -14,6 +14,8 @@ use crate::work;
 const SAME_BASELINE: f64 = 0.4;
 const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
+pub(crate) const MARKER_GAP: f64 = 4.0;
+const MAX_MARKER_CHARS: usize = 8;
 const BACKSTEP: f64 = 0.5;
 const SPACE: f64 = 0.25;
 const SCRIPT_SIZE: f64 = 0.8;
@@ -62,6 +64,18 @@ fn continues(last: &TextChar, next: &TextChar) -> bool {
     same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
 }
 
+fn follows_marker(last: &TextChar, next: &TextChar) -> bool {
+    let size = last.size.max(next.size).max(1.0);
+    let gap = next.x0 - last.x1;
+    (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size
+        && gap >= -BACKSTEP * size
+        && gap <= MARKER_GAP * size
+}
+
+fn is_marker_alone(text: &str, glyphs: usize) -> bool {
+    glyphs <= MAX_MARKER_CHARS && crate::list::is_marker_alone(text)
+}
+
 fn has_text(char: &TextChar) -> bool {
     char.text.chars().any(|char| !char.is_whitespace())
 }
@@ -72,15 +86,27 @@ pub(crate) struct LineCount<'a> {
     last: Option<&'a TextChar>,
     finished: usize,
     has_text: bool,
+    head: String,
+    glyphs: usize,
 }
 
 impl<'a> LineCount<'a> {
     /// Follows `build` for the next glyph of the content stream.
     pub(crate) fn push(&mut self, next: &'a TextChar) {
-        if self.last.is_some_and(|last| !continues(last, next)) {
+        let breaks = self.last.is_some_and(|last| {
+            !continues(last, next)
+                && !(follows_marker(last, next) && is_marker_alone(&self.head, self.glyphs))
+        });
+        if breaks {
             self.finished += usize::from(self.has_text);
             self.has_text = false;
+            self.head.clear();
+            self.glyphs = 0;
         }
+        if self.glyphs <= MAX_MARKER_CHARS {
+            self.head.push_str(&next.text);
+        }
+        self.glyphs += 1;
         self.last = Some(next);
         self.has_text |= has_text(next);
     }
@@ -93,7 +119,22 @@ impl<'a> LineCount<'a> {
 
 impl Builder {
     fn accepts(&self, next: &TextChar) -> bool {
-        self.chars.last().is_none_or(|last| continues(last, next))
+        self.chars.last().is_none_or(|last| {
+            continues(last, next) || (follows_marker(last, next) && self.is_marker_alone())
+        })
+    }
+
+    fn is_marker_alone(&self) -> bool {
+        let glyphs = self.chars.len();
+        glyphs <= MAX_MARKER_CHARS
+            && is_marker_alone(
+                &self
+                    .chars
+                    .iter()
+                    .map(|char| char.text.as_str())
+                    .collect::<String>(),
+                glyphs,
+            )
     }
 
     fn body(&self) -> Body {
