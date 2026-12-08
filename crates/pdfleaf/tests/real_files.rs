@@ -551,8 +551,8 @@ fn lists_of_different_marker_kinds_stay_apart_and_a_lone_circled_paragraph_stays
 1. 最初の項目\n\
 2. 二番目の項目\n\
 3. 三番目の項目\n\n\
-1. 全角の項目一\n\
-2. 全角の項目二\n\n\
+1) 全角の項目一\n\
+2) 全角の項目二\n\n\
 1. 総則について述べる。\n\
 2. 定義について述べる。\n";
     assert_eq!(markdown, expected);

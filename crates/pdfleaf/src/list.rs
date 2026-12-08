@@ -504,6 +504,7 @@ struct Level {
     indent: usize,
     label_width: usize,
     shape: Option<Shape>,
+    parenthesis: bool,
     next: u32,
 }
 
@@ -562,6 +563,10 @@ impl Nesting {
         };
         let same_list = level.shape == Some(shape);
         if !same_list {
+            level.parenthesis = matches!(
+                (level.shape, shape),
+                (Some(Shape::Ordered(_)), Shape::Ordered(_))
+            ) && !level.parenthesis;
             level.shape = Some(shape);
             level.next = match kind {
                 Kind::Ordered(ordinal) => ordinal.first_value(),
@@ -571,7 +576,8 @@ impl Nesting {
         let label = match kind {
             Kind::Bullet => "- ".to_string(),
             Kind::Ordered(_) => {
-                let label = format!("{}. ", level.next);
+                let closer = if level.parenthesis { ')' } else { '.' };
+                let label = format!("{}{closer} ", level.next);
                 level.next += 1;
                 label
             }
@@ -592,6 +598,7 @@ impl Level {
             indent,
             label_width: 0,
             shape: None,
+            parenthesis: false,
             next: 1,
         }
     }

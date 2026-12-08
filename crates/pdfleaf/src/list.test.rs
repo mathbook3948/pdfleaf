@@ -766,11 +766,11 @@ fn a_new_list_counts_from_its_own_first_marker() {
             "\u{4E8C}\u{3001} a",
             "\u{4E09}\u{3001} a",
         ]),
-        ["2. ", "3. ", "2. ", "3. ", "2. ", "3. "]
+        ["2. ", "3. ", "2) ", "3) ", "2. ", "3. "]
     );
     assert_eq!(
         labels(&["a) x", "b) y", "1) z", "2) w"]),
-        ["1. ", "2. ", "1. ", "2. "]
+        ["1. ", "2. ", "1) ", "2) "]
     );
 }
 
@@ -798,4 +798,45 @@ fn weak_markers_need_a_neighbour_one_step_away_not_a_repeat() {
         flags(&[(0, "a) x"), (0, "b) y"), (0, "a) z"), (0, "b) w")]),
         [true, true, true, true]
     );
+}
+
+fn list_count(labels: &[String]) -> usize {
+    let mut count = 0;
+    let mut open: Option<char> = None;
+    for label in labels {
+        let closer = label.trim_end().chars().last();
+        if open != closer {
+            count += 1;
+            open = closer;
+        }
+    }
+    count
+}
+
+#[test]
+fn ordered_lists_that_follow_each_other_close_with_alternating_delimiters() {
+    let result = labels(&["1. a", "2. a", "a) a", "b) a", "(1) a", "(2) a", "I. a"]);
+    assert_eq!(result, ["1. ", "2. ", "1) ", "2) ", "1. ", "2. ", "1) "]);
+    assert_eq!(list_count(&result), 4);
+}
+
+#[test]
+fn a_bullet_list_between_ordered_lists_resets_the_delimiter() {
+    let mut nesting = Nesting::default();
+    let put = |nesting: &mut Nesting, text: &str| numbered_at(nesting, text, 10.0).label;
+    assert_eq!(put(&mut nesting, "1. a"), "1. ");
+    assert_eq!(put(&mut nesting, "a) a"), "1) ");
+    assert_eq!(bullet_at(&mut nesting, 10.0).label, "- ");
+    assert_eq!(put(&mut nesting, "1. a"), "1. ");
+}
+
+#[test]
+fn a_sibling_list_at_a_deeper_level_alternates_too() {
+    let mut nesting = Nesting::default();
+    let mut put = |text: &str, x: f64| numbered_at(&mut nesting, text, x).label;
+    assert_eq!(put("1. a", 10.0), "1. ");
+    assert_eq!(put("a. a", 30.0), "1. ");
+    assert_eq!(put("b. a", 30.0), "2. ");
+    assert_eq!(put("I. a", 30.0), "1) ");
+    assert_eq!(put("2. a", 10.0), "2. ");
 }

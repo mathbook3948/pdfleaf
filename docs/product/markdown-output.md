@@ -36,6 +36,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A list that spans several blocks of a page is one list, and a paragraph or a heading ends it.
 - Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
 - The kind of an ordered item is its closer or wrapping, its case, its script (ASCII, fullwidth, or circled), and whether it reads as a number or as a letter, and a change of any of them at one level starts a new list.
+- An ordered list that directly follows another ordered list at the same level closes its numbers with the other of `.` and `)`, so CommonMark reads two lists and not one loose list.
 - A list of fullwidth letters or CJK numerals counts from 1, as an ASCII letter list does, and a list that opens with a circled number or a digit counts from that number.
 - A circled number, a CJK numeral, a letter, or a roman numeral that repeats the value of the marker before it of its style starts a new run, so a lone item before a list that restarts at the same value stays prose.
 - The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
