@@ -1161,3 +1161,50 @@ fn a_checked_box_before_a_line_leaves_the_line_plain() {
     ];
     assert_eq!(page_markdown(&document, 0), expected.join("\n"));
 }
+
+#[test]
+fn a_borderless_table_with_wrapped_descriptions_keeps_one_row_per_entry() {
+    let document =
+        pdfleaf::Document::open(fixture("borderless-table-with-wrapped-descriptions.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let rows: Vec<&str> = markdown.lines().filter(|l| l.starts_with('|')).collect();
+    assert_eq!(rows.len(), 9, "{markdown}");
+    assert!(
+        rows[0].starts_with("| Alpha | Record summary any module"),
+        "{markdown}"
+    );
+    assert!(rows[0].ends_with(" | 29.00 |"), "{markdown}");
+    assert!(
+        rows[8].starts_with("| Hotel | Each while writes"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_borderless_table_with_padded_cells_is_read_across_its_rows() {
+    let document =
+        pdfleaf::Document::open(fixture("borderless-table-with-padded-cells.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(
+        markdown.contains("| alpha | and the and input warnings from record and | 721 | ok |"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("| juliet | fields module summary the a writes | 421 | ok |"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_borderless_table_of_two_wrapped_columns_is_not_read_column_by_column() {
+    let document =
+        pdfleaf::Document::open(fixture("borderless-table-of-two-wrapped-columns.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let rows: Vec<&str> = markdown.lines().filter(|l| l.starts_with('|')).collect();
+    assert_eq!(rows.len(), 9, "{markdown}");
+    assert!(
+        rows[2].starts_with("| Stream file the record stream it fields")
+            && rows[2].contains(" | From the the stream each parsing"),
+        "{markdown}"
+    );
+}

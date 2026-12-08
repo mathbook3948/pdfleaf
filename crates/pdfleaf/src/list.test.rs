@@ -460,6 +460,7 @@ fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
         font: Default::default(),
         first_word,
         bullet: 0,
+        words: Vec::new(),
     }
 }
 

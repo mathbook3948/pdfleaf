@@ -14,7 +14,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, falling back to `<strong>` and `<em>` where CommonMark would not read the markers, and keeps web, mail, and FTP link annotations as `[text][n]` with each page's `[n]: address` definitions after its content.
 - Files encrypted with the Standard security handler open when the empty user password opens them, with RC4 or AES keys of 40 to 256 bits.
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
-- Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
+- Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables, including tables with padded cells, wrapped descriptions beside short entries, and cells that a justified line fuses together.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
 - Type3 fonts read as text: glyph names that carry their own character code, such as `a73` or `g100`, give that character, and the glyph box follows the font matrix and the font bounding box.
 - A composite font with no usable `/ToUnicode` map reads its text from the embedded TrueType, OpenType, or CFF file, through `/CIDToGIDMap`, the Unicode `cmap`, and the `post` or charset glyph names.

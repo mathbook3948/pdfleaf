@@ -26,6 +26,7 @@ fn styled(text: &str, size: f64, bold: bool) -> Line {
         baseline: 0.0,
         first_word: 0.0,
         bullet: 0,
+        words: Vec::new(),
         size,
         font: Arc::new(FontStyle {
             bold,

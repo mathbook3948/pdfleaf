@@ -604,3 +604,61 @@ fn a_line_loses_the_bullet_the_layout_put_in_front_of_it_and_keeps_the_rest() {
     assert_eq!(plain.as_ref().map(|line| line.text.as_str()), Some("Item"));
     assert_eq!(plain.map(|line| line.runs.len()), Some(1));
 }
+
+#[test]
+fn a_line_without_its_bullet_keeps_one_word_range_per_word() {
+    let mut bullet = glyph("\u{25AA}", 10.0, 100.0, 10.0);
+    bullet.font = Arc::new(FontStyle::bullet());
+    let item = glyph("Item", 20.0, 100.0, 10.0);
+    let line = build(vec![bullet, item]).remove(0);
+    assert_eq!(line.words.len(), 2);
+    let plain = line.without_bullet();
+    assert_eq!(plain.words.len(), 1);
+    assert!(plain.word_spans().is_some());
+}
+
+#[test]
+fn only_the_first_piece_of_a_split_line_keeps_the_bullet() {
+    let mut bullet = glyph("\u{25AA}", 10.0, 100.0, 10.0);
+    bullet.font = Arc::new(FontStyle::bullet());
+    let first = glyph("one", 20.0, 100.0, 10.0);
+    let second = glyph("two", 40.0, 100.0, 10.0);
+    let line = build(vec![bullet, first, second]).remove(0);
+    let lead = line.bullet;
+    assert!(lead > 0);
+    let spans = line.word_spans().unwrap();
+    let pieces = line.split_at_words(&spans, &[2]);
+    assert_eq!(pieces[0].bullet, lead);
+    assert_eq!(pieces[1].bullet, 0);
+}
+
+#[test]
+fn a_line_is_cut_into_pieces_before_the_named_words() {
+    let mut inline = Inline::default();
+    inline.push("one two ", &Style::default());
+    inline.push("three four", &Style::default());
+    let line = Line {
+        text: inline.text.clone(),
+        runs: inline.runs.clone(),
+        rect: Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 100.0,
+            y1: 10.0,
+        },
+        baseline: 2.0,
+        size: 10.0,
+        font: font(false),
+        first_word: 20.0,
+        bullet: 0,
+        words: vec![(0.0, 20.0), (30.0, 50.0), (60.0, 80.0), (85.0, 100.0)],
+    };
+    let spans = line.word_spans().unwrap();
+    let pieces = line.split_at_words(&spans, &[1, 3]);
+    assert_eq!(texts(&pieces), vec!["one", "two three", "four"]);
+    assert_eq!(pieces[0].rect.x1, 20.0);
+    assert_eq!((pieces[1].rect.x0, pieces[1].rect.x1), (30.0, 80.0));
+    assert_eq!(pieces[1].first_word, 20.0);
+    assert_eq!(pieces[2].words, vec![(85.0, 100.0)]);
+    assert_eq!(line.split_at_words(&spans, &[]), vec![line.clone()]);
+}

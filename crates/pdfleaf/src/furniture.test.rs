@@ -33,6 +33,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         font: Arc::new(FontStyle::default()),
         first_word: 0.0,
         bullet: 0,
+        words: Vec::new(),
     };
     Block::Text(TextBlock {
         lines: vec![line],

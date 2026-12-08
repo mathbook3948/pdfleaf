@@ -619,3 +619,9 @@ fn hostile_optional_content_is_survived() {
     survives(hostile::huge_off_array(100_000));
     survives(hostile::cyclic_expressions(20_000));
 }
+
+#[test]
+fn a_line_fused_from_very_many_cells_is_survived() {
+    survives(hostile::fused_cells(16_000));
+    survives(hostile::fused_cells(32_000));
+}

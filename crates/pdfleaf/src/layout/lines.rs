@@ -39,6 +39,7 @@ pub(crate) struct Line {
     pub(crate) font: Arc<FontStyle>,
     pub(crate) first_word: f64,
     pub(crate) bullet: usize,
+    pub(crate) words: Vec<(f64, f64)>,
 }
 
 impl Line {
@@ -56,6 +57,13 @@ impl Line {
                 rest.push(&self.text[start..run.range.end], &run.style);
             }
         }
+        let apart = self.text[..lead].trim_end().len() < lead;
+        match apart && !self.words.is_empty() {
+            true => {
+                self.words.remove(0);
+            }
+            false => self.words.clear(),
+        }
         self.text = rest.text;
         self.runs = rest.runs;
         self
@@ -64,6 +72,77 @@ impl Line {
     /// How far right this line would reach with a space and the first word of `next` set after it.
     pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
         self.rect.x1 + SPACE * self.size + next.first_word
+    }
+
+    /// The words of the line with the x range of each, when they are known for every word.
+    pub(crate) fn word_spans(&self) -> Option<Vec<(usize, f64, f64)>> {
+        let mut spans = Vec::with_capacity(self.words.len());
+        let mut at = 0;
+        let mut words = self.words.iter();
+        for word in self.text.split_whitespace() {
+            let (x0, x1) = *words.next()?;
+            at += self.text[at..].find(word)?;
+            spans.push((at, x0, x1));
+            at += word.len();
+        }
+        words.next().is_none().then_some(spans)
+    }
+
+    /// The line cut in pieces before each of the words `cuts` names, which rise from the second
+    /// word on, given the `spans` that `word_spans` returned for it.
+    pub(crate) fn split_at_words(&self, spans: &[(usize, f64, f64)], cuts: &[usize]) -> Vec<Line> {
+        let inline = Inline {
+            text: self.text.clone(),
+            runs: self.runs.clone(),
+        };
+        let ends = cuts.iter().copied().chain([spans.len()]);
+        let mut pieces = Vec::with_capacity(cuts.len() + 1);
+        let mut first = 0;
+        for end in ends {
+            let from = if first == 0 { 0 } else { spans[first].0 };
+            let to = spans.get(end).map_or(self.text.len(), |span| span.0);
+            let text = inline.slice(from..to).collapsed();
+            let mut rect = self.rect;
+            if first > 0 {
+                rect.x0 = spans[first].1;
+            }
+            if end < spans.len() {
+                rect.x1 = spans[end - 1].2;
+            }
+            pieces.push(Line {
+                text: text.text,
+                runs: text.runs,
+                rect,
+                baseline: self.baseline,
+                size: self.size,
+                font: Arc::clone(&self.font),
+                first_word: match first {
+                    0 => self.first_word,
+                    _ => spans[first].2 - spans[first].1,
+                },
+                bullet: if first == 0 { self.bullet } else { 0 },
+                words: self.words[first..end].to_vec(),
+            });
+            first = end;
+        }
+        pieces
+    }
+
+    /// The line with `next`, which sits on the same baseline to its right, set after it.
+    pub(crate) fn joined_with(&self, next: &Line) -> Line {
+        let mut text = Inline {
+            text: self.text.clone(),
+            runs: self.runs.clone(),
+        };
+        text.push_space();
+        text.append(&next.text, &next.runs);
+        Line {
+            text: text.text,
+            runs: text.runs,
+            rect: self.rect.union(next.rect),
+            words: self.words.iter().chain(&next.words).copied().collect(),
+            ..self.clone()
+        }
     }
 
     /// Whether the first word of `next` would not have fit after this line within `edge`, so
@@ -279,6 +358,8 @@ impl Builder {
         let mut text = Inline::default();
         let mut previous: Option<&TextChar> = None;
         let mut word_end: Option<f64> = None;
+        let mut words: Vec<(f64, f64)> = Vec::new();
+        let mut open: Option<(f64, f64)> = None;
         for char in &self.chars {
             if let Some(previous) = previous {
                 let gap = char.x0 - previous.x1;
@@ -297,10 +378,21 @@ impl Builder {
                     word_end = Some(char.x1);
                 }
             }
+            if text.text.ends_with(' ') {
+                words.extend(open.take());
+            }
+            for piece in char.text.chars() {
+                if piece.is_whitespace() {
+                    words.extend(open.take());
+                } else {
+                    open = Some(open.map_or((char.x0, char.x1), |(x0, _)| (x0, char.x1)));
+                }
+            }
             text.push(&char.text, &style_of(char, &body));
             rect = rect.union(rect_of(char));
             previous = Some(char);
         }
+        words.extend(open.take());
         let trimmed = text.collapsed();
         if trimmed.text.is_empty() {
             return None;
@@ -319,6 +411,7 @@ impl Builder {
             font,
             first_word: word_end.unwrap_or(rect.x1) - rect.x0,
             bullet,
+            words,
         })
     }
 }
