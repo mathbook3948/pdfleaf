@@ -535,6 +535,11 @@ fn many_stacked_columns_are_survived() {
 }
 
 #[test]
+fn many_overprinted_runs_are_survived() {
+    survives(hostile::many_overprinted_runs(20000));
+}
+
+#[test]
 fn huge_and_repeated_content_streams_are_survived() {
     survives(hostile::repeated_contents(2000));
     recovers(hostile::huge_content(200_000));

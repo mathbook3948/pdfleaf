@@ -201,12 +201,25 @@ fn glyphs_with_no_usable_place_are_kept() {
     );
 }
 
-#[test]
-fn a_page_of_one_glyph_shown_many_times_at_one_spot_is_fast() {
-    let chars: Vec<TextChar> = (0..200_000)
+fn pile(count: usize) -> Vec<TextChar> {
+    (0..count)
         .map(|at| glyph("A", 100.0 + 0.001 * (at % 7) as f64, 100.0, 10.0))
-        .collect();
-    assert_eq!(dedupe(chars).len(), 1);
+        .collect()
+}
+
+fn work_to_dedupe(count: usize) -> u64 {
+    let chars = pile(count);
+    let (kept, counted) = crate::work::measure(|| dedupe(chars));
+    assert_eq!(kept.len(), 1);
+    counted
+}
+
+#[test]
+fn a_page_of_one_glyph_shown_many_times_at_one_spot_costs_in_step_with_its_glyphs() {
+    let small = work_to_dedupe(5_000);
+    let large = work_to_dedupe(20_000);
+    assert!(small > 0);
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
 }
 
 #[test]

@@ -176,6 +176,18 @@ fn stacked_glyphs_are_read_down_each_column() {
 }
 
 #[test]
+fn many_overprinted_runs_cost_in_step_with_their_number() {
+    assert_scales("overprinted runs", 200, hostile::many_overprinted_runs);
+}
+
+#[test]
+fn an_overprinted_run_is_read_once() {
+    let document = Document::from_bytes(hostile::many_overprinted_runs(1)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("Bold").count(), 1, "{text}");
+}
+
+#[test]
 fn contents_repeating_one_stream_cost_in_step_with_the_repeats() {
     assert_scales("repeated contents", 50, hostile::repeated_contents);
 }

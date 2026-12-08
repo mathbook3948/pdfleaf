@@ -3,6 +3,7 @@ use std::collections::HashSet;
 
 use crate::text::Direction;
 use crate::text::TextChar;
+use crate::work;
 
 const SAME_SIZE: f64 = 0.95;
 const OVERLAP: f64 = 0.75;
@@ -120,6 +121,7 @@ fn scan(
 ) -> bool {
     let here = bucket(glyph.size);
     let center = ((glyph.x0 + glyph.x1) / 2.0, (glyph.y0 + glyph.y1) / 2.0);
+    work::add(1);
     let mut scanned = 0;
     let mut verified = 0;
     for near in (here - 1..=here + 1).filter(|near| grid.sizes.contains(near)) {
@@ -134,6 +136,7 @@ fn scan(
                         return false;
                     }
                     scanned += 1;
+                    work::add(1);
                     if !redraws(glyphs[at], glyph) {
                         continue;
                     }
@@ -149,6 +152,7 @@ fn scan(
 }
 
 fn put<'a>(grid: &mut Grid<'a>, char: &'a TextChar, index: usize) {
+    work::add(1);
     let here = bucket(char.size);
     let key = key_of(
         char,
@@ -168,6 +172,7 @@ fn earlier_copy_of_run(
 ) -> Option<usize> {
     let mut found = None;
     scan(ink, grid, ink[run.start], |at| {
+        work::add(run.len());
         let matches = at + run.len() <= run.start
             && (1..run.len()).all(|offset| {
                 kept[at + offset] && same_glyph(ink[at + offset], ink[run.start + offset])
@@ -181,6 +186,7 @@ fn earlier_copy_of_run(
 }
 
 fn leave_out_overstruck(chars: &[TextChar], kept: &mut [bool]) {
+    work::add(chars.len());
     let mut start = 0;
     while start < chars.len() {
         let run = chars[start].run;
@@ -229,6 +235,7 @@ fn leave_out_overstruck(chars: &[TextChar], kept: &mut [bool]) {
 /// run, and only a bounded number of candidates is read per lookup, so the work stays near
 /// linear in the number of glyphs.
 pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
+    work::add(chars.len());
     let mut alive = vec![true; chars.len()];
     leave_out_overstruck(&chars, &mut alive);
     let inked: Vec<usize> = (0..chars.len())
