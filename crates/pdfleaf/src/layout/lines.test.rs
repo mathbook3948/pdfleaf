@@ -474,12 +474,166 @@ fn counting_lines_agrees_with_building_them() {
         }
     }
     for length in 0..=stream.len() {
-        let mut count = LineCount::default();
+        let siblings = Siblings::of(&stream[..length]);
+        let mut count = LineCount::new(&siblings);
         for char in &stream[..length] {
             count.push(char);
         }
         assert_eq!(count.lines(), build(stream[..length].to_vec()).len());
     }
+}
+
+fn marker_then_text(marker: &str, gap: f64) -> Vec<TextChar> {
+    let mark = glyph(marker, 10.0, 100.0, 10.0);
+    let first = glyph("T", mark.x1 + gap, 100.0, 10.0);
+    let second = next_to(&first, "x", 0.0);
+    vec![mark, first, second]
+}
+
+fn marker_rows(markers: [(&str, f64); 2], gap: f64) -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    for (row, (marker, x)) in markers.into_iter().enumerate() {
+        let baseline = 100.0 - 20.0 * row as f64;
+        let mark = glyph(marker, x, baseline, 10.0);
+        let first = glyph("T", mark.x1 + gap, baseline, 10.0);
+        let second = next_to(&first, "x", 0.0);
+        chars.extend([mark, first, second]);
+    }
+    chars
+}
+
+#[test]
+fn a_bullet_alone_joins_text_set_apart_by_a_hanging_indent() {
+    let chars = marker_rows([("\u{2022}", 10.0), ("\u{2022}", 10.0)], 25.0);
+    assert_eq!(texts(&build(chars)), vec!["\u{2022} Tx", "\u{2022} Tx"]);
+}
+
+#[test]
+fn a_number_alone_joins_text_set_apart_by_a_hanging_indent() {
+    let chars = marker_rows([("12.", 10.0), ("13.", 10.0)], 25.0);
+    assert_eq!(texts(&build(chars)), vec!["12. Tx", "13. Tx"]);
+}
+
+#[test]
+fn a_marker_alone_with_none_of_its_kind_in_its_column_stays_apart_from_text() {
+    assert_eq!(
+        texts(&build(marker_then_text("(99)", 25.0))),
+        vec!["(99)", "Tx"]
+    );
+    assert_eq!(
+        texts(&build(marker_then_text("\u{2022}", 25.0))),
+        vec!["\u{2022}", "Tx"]
+    );
+    let other_column = marker_rows([("\u{2022}", 10.0), ("\u{2022}", 200.0)], 25.0);
+    assert_eq!(texts(&build(other_column)).len(), 4);
+    let other_kind = marker_rows([("\u{2022}", 10.0), ("12.", 10.0)], 25.0);
+    assert_eq!(texts(&build(other_kind)).len(), 4);
+}
+
+#[test]
+fn joining_a_marker_to_its_text_keeps_the_marker_as_it_is() {
+    let chars = marker_rows([("(1)", 10.0), ("(2)", 10.0)], 25.0);
+    assert_eq!(texts(&build(chars)), vec!["(1) Tx", "(2) Tx"]);
+}
+
+#[test]
+fn a_marker_does_not_join_text_set_further_apart_than_a_hanging_indent() {
+    assert_eq!(
+        texts(&build(marker_then_text("\u{2022}", 45.0))),
+        vec!["\u{2022}", "Tx"]
+    );
+}
+
+#[test]
+fn a_hyphen_or_an_asterisk_alone_stays_apart_from_text_at_a_wide_gap() {
+    for plain in ["-", "*", "\u{2013}"] {
+        assert_eq!(
+            texts(&build(marker_then_text(plain, 25.0))),
+            vec![plain, "Tx"],
+            "{plain:?}"
+        );
+    }
+}
+
+#[test]
+fn a_marker_after_other_text_does_not_widen_the_line() {
+    let word = glyph("W", 10.0, 100.0, 10.0);
+    let dot = next_to(&word, "\u{2022}", 1.0);
+    let far = next_to(&dot, "T", 25.0);
+    assert_eq!(texts(&build(vec![word, dot, far])), vec!["W\u{2022}", "T"]);
+}
+
+#[test]
+fn text_set_apart_on_another_baseline_does_not_join_a_marker() {
+    let mark = glyph("\u{2022}", 10.0, 100.0, 10.0);
+    let text = glyph("T", mark.x1 + 25.0, 80.0, 10.0);
+    assert_eq!(texts(&build(vec![mark, text])), vec!["\u{2022}", "T"]);
+}
+
+#[test]
+fn the_line_count_follows_a_marker_that_joins_wide_text() {
+    for chars in [
+        marker_rows([("\u{2022}", 10.0), ("\u{2022}", 10.0)], 25.0),
+        marker_rows([("\u{2022}", 10.0), ("\u{2022}", 10.0)], 45.0),
+        marker_rows([("-", 10.0), ("-", 10.0)], 25.0),
+        marker_then_text("\u{2022}", 25.0),
+    ] {
+        let siblings = Siblings::of(&chars);
+        let mut count = LineCount::new(&siblings);
+        for char in &chars {
+            count.push(char);
+        }
+        assert_eq!(count.lines(), build(chars.clone()).len());
+    }
+}
+
+#[test]
+fn a_long_line_costs_one_marker_check_and_no_more_per_glyph() {
+    let chars: Vec<TextChar> = (0..4_000)
+        .map(|at| glyph("a", 10.0 + at as f64 * 5.0, 100.0, 10.0))
+        .collect();
+    let small = work::measure(|| build(chars[..1_000].to_vec())).1;
+    let large = work::measure(|| build(chars)).1;
+    assert!(large <= 5 * small + 1_000, "{small} then {large}");
+}
+
+#[test]
+fn a_line_loses_the_bullet_the_layout_put_in_front_of_it_and_keeps_the_rest() {
+    let mut bullet = glyph("\u{25AA}", 10.0, 100.0, 10.0);
+    bullet.font = Arc::new(FontStyle::bullet());
+    let item = glyph("Item", 20.0, 100.0, 10.0);
+    let lines = build(vec![bullet, item]);
+    assert_eq!(lines[0].text, "\u{25AA} Item");
+    let plain = lines.into_iter().next().map(Line::without_bullet);
+    assert_eq!(plain.as_ref().map(|line| line.text.as_str()), Some("Item"));
+    assert_eq!(plain.map(|line| line.runs.len()), Some(1));
+}
+
+#[test]
+fn a_line_without_its_bullet_keeps_one_word_range_per_word() {
+    let mut bullet = glyph("\u{25AA}", 10.0, 100.0, 10.0);
+    bullet.font = Arc::new(FontStyle::bullet());
+    let item = glyph("Item", 20.0, 100.0, 10.0);
+    let line = build(vec![bullet, item]).remove(0);
+    assert_eq!(line.words.len(), 2);
+    let plain = line.without_bullet();
+    assert_eq!(plain.words.len(), 1);
+    assert!(plain.word_spans().is_some());
+}
+
+#[test]
+fn only_the_first_piece_of_a_split_line_keeps_the_bullet() {
+    let mut bullet = glyph("\u{25AA}", 10.0, 100.0, 10.0);
+    bullet.font = Arc::new(FontStyle::bullet());
+    let first = glyph("one", 20.0, 100.0, 10.0);
+    let second = glyph("two", 40.0, 100.0, 10.0);
+    let line = build(vec![bullet, first, second]).remove(0);
+    let lead = line.bullet;
+    assert!(lead > 0);
+    let spans = line.word_spans().unwrap();
+    let pieces = line.split_at_words(&spans, &[2]);
+    assert_eq!(pieces[0].bullet, lead);
+    assert_eq!(pieces[1].bullet, 0);
 }
 
 #[test]
@@ -500,6 +654,7 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
         size: 10.0,
         font: font(false),
         first_word: 20.0,
+        bullet: 0,
         words: vec![(0.0, 20.0), (30.0, 50.0), (60.0, 80.0), (85.0, 100.0)],
     };
     let spans = line.word_spans().unwrap();

@@ -14,7 +14,9 @@ use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
 use crate::text::PageContent;
 use crate::text::TextChar;
+use crate::text::ink::Ink;
 use crate::text::optional::OptionalContent;
+use crate::text::path::Dots;
 use crate::text::path::Path;
 use crate::text::path::Rulings;
 use crate::work;
@@ -193,6 +195,8 @@ struct GraphicsState {
     horizontal_scale: f64,
     leading: f64,
     rise: f64,
+    fill: Ink,
+    stroke: Ink,
 }
 
 #[derive(Default)]
@@ -216,9 +220,11 @@ struct Interpreter<'a> {
     hidden: usize,
     hidden_by_reference: HashMap<ObjRef, bool>,
     chars: Vec<TextChar>,
+    inks: Vec<Ink>,
     run: usize,
     path: Path,
     rulings: Rulings,
+    dots: Dots,
     state: GraphicsState,
     text_matrix: Matrix,
     line_matrix: Matrix,
@@ -269,9 +275,11 @@ impl<'a> Interpreter<'a> {
             hidden: 0,
             hidden_by_reference: HashMap::new(),
             chars,
+            inks: Vec::new(),
             run: 0,
             path: Path::default(),
             rulings: Rulings::default(),
+            dots: Dots::default(),
             state: GraphicsState {
                 ctm: page_matrix(geometry),
                 font: None,
@@ -281,6 +289,8 @@ impl<'a> Interpreter<'a> {
                 horizontal_scale: 1.0,
                 leading: 0.0,
                 rise: 0.0,
+                fill: Ink::BLACK,
+                stroke: Ink::BLACK,
             },
             text_matrix: Matrix::IDENTITY,
             line_matrix: Matrix::IDENTITY,
@@ -485,25 +495,40 @@ impl<'a> Interpreter<'a> {
                     self.invoke(name.as_bytes(), resources, depth, scope);
                 }
             }
+            b"g" | b"rg" | b"k" | b"sc" | b"scn" | b"cs" => {
+                if let Some(ink) = Ink::from_operator(&operation.operator, operands, &values) {
+                    self.state.fill = ink;
+                }
+            }
+            b"G" | b"RG" | b"K" | b"SC" | b"SCN" | b"CS" => {
+                if let Some(ink) = Ink::from_operator(&operation.operator, operands, &values) {
+                    self.state.stroke = ink;
+                }
+            }
             operator => self.path_operator(operator, &values),
         }
     }
 
     fn path_operator(&mut self, operator: &[u8], values: &[f64]) {
-        if self.rulings.is_overflowed() {
-            return;
-        }
         if self.hidden > 0 && is_painting(operator) {
             self.path.discard();
             return;
         }
         let ctm = self.state.ctm;
+        let inks = (self.state.fill, self.state.stroke);
         match (operator, values) {
             (b"m", [x, y]) => self.path.move_to(ctm.apply(*x, *y)),
             (b"l", [x, y]) => self.path.line_to(ctm.apply(*x, *y)),
-            (b"c", [_, _, _, _, x, y]) | (b"v" | b"y", [_, _, x, y]) => {
-                self.path.curve_to(ctm.apply(*x, *y));
-            }
+            (b"c", [x1, y1, x2, y2, x, y]) => self.path.curve_to(
+                &[ctm.apply(*x1, *y1), ctm.apply(*x2, *y2)],
+                ctm.apply(*x, *y),
+            ),
+            (b"v", [x2, y2, x, y]) => self
+                .path
+                .curve_to(&[ctm.apply(*x2, *y2)], ctm.apply(*x, *y)),
+            (b"y", [x1, y1, x, y]) => self
+                .path
+                .curve_to(&[ctm.apply(*x1, *y1)], ctm.apply(*x, *y)),
             (b"h", _) => self.path.close(),
             (b"re", [x, y, width, height]) => self.path.rectangle([
                 ctm.apply(*x, *y),
@@ -511,16 +536,26 @@ impl<'a> Interpreter<'a> {
                 ctm.apply(x + width, y + height),
                 ctm.apply(*x, y + height),
             ]),
-            (b"S", _) => self.path.paint(true, false, &mut self.rulings),
+            (b"S", _) => self
+                .path
+                .paint(true, false, &mut self.rulings, &mut self.dots, inks),
             (b"s", _) => {
                 self.path.close();
-                self.path.paint(true, false, &mut self.rulings);
+                self.path
+                    .paint(true, false, &mut self.rulings, &mut self.dots, inks);
             }
-            (b"f" | b"F" | b"f*", _) => self.path.paint(false, true, &mut self.rulings),
-            (b"B" | b"B*", _) => self.path.paint(true, true, &mut self.rulings),
+            (b"f" | b"F" | b"f*", _) => {
+                self.path
+                    .paint(false, true, &mut self.rulings, &mut self.dots, inks)
+            }
+            (b"B" | b"B*", _) => {
+                self.path
+                    .paint(true, true, &mut self.rulings, &mut self.dots, inks)
+            }
             (b"b" | b"b*", _) => {
                 self.path.close();
-                self.path.paint(true, true, &mut self.rulings);
+                self.path
+                    .paint(true, true, &mut self.rulings, &mut self.dots, inks);
             }
             (b"n", _) => self.path.discard(),
             _ => {}
@@ -661,6 +696,7 @@ impl<'a> Interpreter<'a> {
                     link: None,
                     run: self.run,
                 });
+                self.inks.push(state.fill);
             }
             let step = match glyph.vertical {
                 Some(vertical) => (0.0, vertical.advance * size + spacing),
@@ -780,7 +816,9 @@ pub(crate) fn extract_page(
         Some(error) => Err(error),
         None => Ok(PageContent {
             chars: interpreter.chars,
+            inks: interpreter.inks,
             rulings: interpreter.rulings.into_found(),
+            dots: interpreter.dots.into_found(),
         }),
     }
 }

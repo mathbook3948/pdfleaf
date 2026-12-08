@@ -5,6 +5,7 @@ use crate::work;
 
 mod aligned;
 mod blocks;
+mod bullets;
 mod columns;
 mod inline;
 mod lines;
@@ -14,6 +15,7 @@ mod tables;
 
 pub(crate) use blocks::Block;
 pub(crate) use blocks::TextBlock;
+pub(crate) use bullets::insert as insert_bullets;
 pub(crate) use inline::Inline;
 pub(crate) use inline::Run;
 pub(crate) use inline::Script;
@@ -103,13 +105,14 @@ fn lay_out_group(
     if vertical {
         *group = columns::in_columns(std::mem::take(group));
     }
+    let siblings = lines::Siblings::of(group);
     let tables = match horizontal {
-        true => tables::detect(rulings, group),
+        true => tables::detect(rulings, group, &siblings),
         false => Vec::new(),
     };
     let (aligned, lines) = match horizontal {
-        true => aligned::detect(lines::build(group)),
-        false => (Vec::new(), lines::build(group)),
+        true => aligned::detect(lines::build_with(group, &siblings)),
+        false => (Vec::new(), lines::build_with(group, &siblings)),
     };
     let tables = tables.into_iter().chain(aligned);
     let text = blocks::build(lines);

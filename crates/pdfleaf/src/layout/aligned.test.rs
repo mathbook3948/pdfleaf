@@ -31,6 +31,8 @@ fn line(text: &str, x: f64, baseline: f64) -> Line {
         size: SIZE,
         font: Arc::new(FontStyle::default()),
         first_word: 5.0 * text.split(' ').next().unwrap_or("").chars().count() as f64,
+        bullet: 0,
+
         words: words_of(text, x),
     }
 }
@@ -443,6 +445,17 @@ fn the_work_on_scattered_lines_grows_in_step_with_their_number() {
     assert!(grown.0.is_empty());
     assert_eq!(grown.1.len(), 12_000);
     assert!(large <= 4 * small + 100, "{small} then {large}");
+}
+
+#[test]
+fn a_bullet_the_layout_put_in_front_of_a_cell_is_left_out_of_the_cell() {
+    let mut lines = sales();
+    let mut bulleted = line("\u{25AA} Gadget", XS[0], 660.0);
+    bulleted.bullet = "\u{25AA} ".len();
+    lines[6] = bulleted;
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty());
+    assert_eq!(tables[0].rows()[2], vec!["Gadget", "South", "950"]);
 }
 
 const DESCRIPTION: [&str; 3] = [

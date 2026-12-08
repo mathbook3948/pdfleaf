@@ -51,6 +51,18 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.
 - A long number, such as a year, is never a marker.
 - A letter, a roman numeral, or a single digit with a bracket is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, so a sentence that starts with an initial stays a paragraph and a descending run never backs itself.
+- A bullet or a number that stands alone on its line joins the text after it on the same baseline across a hanging indent, except the hyphen, the asterisk, and the en dash, which a cell or a line also holds.
+- A small round shape, or a small filled square, that a page paints just left of the first glyph of a line is a bullet.
+- A painted shape is a bullet only when it is painted in the color of the glyph it leads and has nothing close to its left on the line, so chart legends and inline separators stay text.
+- A painted shape is a bullet only when another shape of its kind sits in its column on the page.
+- A painted shape in front of text larger than the body is no bullet.
+- A painted shape in front of a glyph that is a list marker already, such as a hyphen or an asterisk, adds no bullet.
+- A painted shape that holds a smaller one, or sits inside a larger one, is a check box or a radio button and no bullet, and the line after it stays plain text with no checked state kept.
+- A filled shape, not outlined, that holds a smaller filled shape painted in white, the color of the paper, is a hollow bullet and counts as one bullet of the outer shape.
+- An outlined frame, or an inner shape of any other color than white, keeps a nested pair a check box or a radio button.
+- A page records only a limited number of small shapes, so bullets beyond that limit are not recognized.
+- A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
+- A list item that sits higher on the page than the item before it starts a new column, and it returns to the first level.
 - A line indented past a list item's marker joins that item.
 - A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
@@ -71,6 +83,8 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A letter or roman numeral that reads two ways, such as `i`, `v`, or `x`, continues the list under whichever reading gives the next value, and when neither does it starts a new list.
 - Letters and roman numerals never share a list, so `a. b. i. ii.` is two lists.
 - The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
+- The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
+- The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
 - Text that Markdown would read as structure is escaped, underscores and entity lookalikes included, so a page renders as what it says.
 - Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text.

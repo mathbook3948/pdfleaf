@@ -31,6 +31,7 @@ enum Markup {
 struct Item {
     kind: Kind,
     x: f64,
+    y: f64,
     size: f64,
     text: Inline,
 }
@@ -186,11 +187,19 @@ pub(crate) fn render_marked(
     let mut out = Rendered::default();
     let mut spans = Vec::with_capacity(items.len());
     let mut nesting = Nesting::default();
+    let mut above: Option<f64> = None;
     for (index, item) in items.iter().enumerate() {
         let placed = match item {
-            Markup::Item(item) => Some(nesting.place(item.kind, item.x, item.size)),
+            Markup::Item(item) => {
+                if above.is_some_and(|y| item.y > y) {
+                    nesting.end();
+                }
+                above = Some(item.y);
+                Some(nesting.place(item.kind, item.x, item.size))
+            }
             _ => {
                 nesting.end();
+                above = None;
                 None
             }
         };
@@ -468,6 +477,7 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker
         Some((marker, first, _)) => items.push(Markup::Item(Item {
             kind: marker.kind(),
             x: first.rect.x0,
+            y: first.baseline,
             size: first.size,
             text: without_uniform_emphasis(&text.slice_from(marker.len())),
         })),

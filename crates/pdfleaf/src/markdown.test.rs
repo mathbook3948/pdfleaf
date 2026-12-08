@@ -25,6 +25,7 @@ fn styled(text: &str, size: f64, bold: bool) -> Line {
         },
         baseline: 0.0,
         first_word: 0.0,
+        bullet: 0,
         words: Vec::new(),
         size,
         font: Arc::new(FontStyle {
@@ -1599,4 +1600,57 @@ fn cutting_a_page_leaves_out_the_stretches_and_the_slots_in_them() {
         written(&cut, &[], 1, 1, &[])
     );
     assert_eq!(rendered.cut(&[]), rendered);
+}
+
+fn column_of(items: &[(&str, f64, f64)]) -> Block {
+    block_of(
+        items
+            .iter()
+            .map(|(text, x, baseline)| {
+                let mut line = at(text, *x);
+                line.baseline = *baseline;
+                line
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn a_list_that_goes_on_in_the_next_column_starts_over_at_the_first_level() {
+    let rendered = page(vec![
+        column_of(&[("- one", 10.0, 90.0), ("- two", 10.0, 70.0)]),
+        column_of(&[("- three", 210.0, 90.0), ("- four", 210.0, 70.0)]),
+    ]);
+    assert_eq!(rendered, "- one\n- two\n\n- three\n- four\n");
+}
+
+#[test]
+fn a_numbered_list_keeps_its_numbers_into_the_next_column() {
+    let rendered = page(vec![
+        column_of(&[("1. one", 10.0, 90.0), ("2. two", 10.0, 70.0)]),
+        column_of(&[("3. three", 210.0, 90.0), ("4. four", 210.0, 70.0)]),
+    ]);
+    assert_eq!(rendered, "1. one\n2. two\n\n3. three\n4. four\n");
+}
+
+#[test]
+fn nesting_inside_a_column_still_follows_the_markers_of_that_column() {
+    let rendered = page(vec![
+        column_of(&[("- one", 10.0, 90.0), ("- two", 10.0, 70.0)]),
+        column_of(&[
+            ("- three", 210.0, 90.0),
+            ("- inner", 230.0, 70.0),
+            ("- four", 210.0, 50.0),
+        ]),
+    ]);
+    assert_eq!(rendered, "- one\n- two\n\n- three\n  - inner\n- four\n");
+}
+
+#[test]
+fn items_each_lower_than_the_one_before_nest_by_their_markers_alone() {
+    let rendered = page(vec![
+        column_of(&[("- one", 10.0, 90.0)]),
+        column_of(&[("- inner", 30.0, 70.0)]),
+    ]);
+    assert_eq!(rendered, "- one\n  - inner\n");
 }

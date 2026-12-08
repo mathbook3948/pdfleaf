@@ -289,7 +289,7 @@ impl Document {
             &self.optional,
             held,
         )?;
-        let mut chars = content.chars;
+        let mut chars = layout::insert_bullets(content.chars, &content.inks, &content.dots);
         let areas = links::read(&reader, page.get("Annots"), &geometry);
         links::assign(&mut chars, &areas);
         let blocks = layout::lay_out(&mut chars, &content.rulings, &mut scratch.memo);

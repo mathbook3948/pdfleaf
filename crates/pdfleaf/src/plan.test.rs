@@ -99,6 +99,7 @@ fn text(word: &str) -> crate::layout::TextBlock {
             size: 10.0,
             font: std::sync::Arc::new(crate::text::FontStyle::default()),
             first_word: 0.0,
+            bullet: 0,
             words: Vec::new(),
         }],
         rect: Rect::default(),
