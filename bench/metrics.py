@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 from rapidfuzz.distance import Indel, Levenshtein
 
 MATCH_THRESHOLD = 0.7
@@ -86,8 +87,7 @@ def spans(value):
 
 
 READER = MarkdownIt("commonmark").enable(["table", "strikethrough"])
-TABLE_HTML = re.compile(r"<table\b.*?</table>", re.S | re.I)
-TABLE_MARKER = re.compile(r"<!--@@TABLE(\d+)@@-->")
+TABLE_TAG = re.compile(r"<(/?)table\b[^>]*>", re.I)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 LINE_BREAK_TAG = re.compile(r"<br\s*/?>", re.I)
 TAG = re.compile(r"</?[a-zA-Z][^>]*>")
@@ -119,17 +119,59 @@ def html_tables(chunk):
     return [[row for row in table if row] for table in parser.tables]
 
 
+def table_tags(token):
+    """The table tags of a token, as True for an opening tag and False for a closing one, counting HTML
+    blocks and inline HTML only, never code."""
+    if token.type == "html_block":
+        sources = [COMMENT.sub("", token.content)]
+    elif token.type == "inline":
+        sources = [child.content for child in token.children or [] if child.type == "html_inline"]
+    else:
+        sources = []
+    return [not tag.group(1) for source in sources for tag in TABLE_TAG.finditer(source)]
+
+
+def table_depth(token, depth):
+    for opens in table_tags(token):
+        depth = depth + 1 if opens else max(0, depth - 1)
+    return depth
+
+
+def region_text(token):
+    if token.type in ("html_block", "inline", "code_block", "fence"):
+        return token.content
+    return ""
+
+
+def gather_tables(tokens):
+    """Replaces each outermost HTML table with one html_table token holding its source. CommonMark ends an
+    HTML block at a blank line, so a table can span several tokens: it runs from the token that opens it
+    to the token where the table depth returns to zero. A table that never closes is left as it was."""
+    gathered, index = [], 0
+    while index < len(tokens):
+        depth = table_depth(tokens[index], 0)
+        opens = True in table_tags(tokens[index])
+        end = index
+        while depth and end + 1 < len(tokens):
+            end += 1
+            depth = table_depth(tokens[end], depth)
+        if opens and not depth:
+            parts = [region_text(token) for token in tokens[index : end + 1]]
+            token = Token("html_table", "", 0)
+            token.content = "\n\n".join(part for part in parts if part)
+            gathered.append(token)
+            index = end + 1
+        else:
+            gathered.append(tokens[index])
+            index += 1
+    return gathered
+
+
 def parse_markdown(text):
     """Turns Markdown into blocks with markdown-it-py (CommonMark plus GFM tables and strikethrough).
-    HTML tables are set aside before reading, since a blank line ends an HTML block in CommonMark,
-    and read with an HTML parser."""
-    chunks = []
-
-    def stash(match):
-        chunks.append(match.group(0))
-        return f"\n\n<!--@@TABLE{len(chunks) - 1}@@-->\n\n"
-
-    tokens = READER.parse(TABLE_HTML.sub(stash, text.replace("\r\n", "\n")))
+    HTML tables are found in the token stream, so none is read inside a code fence or code span, and are
+    read with an HTML parser."""
+    tokens = gather_tables(READER.parse(text.replace("\r\n", "\n")))
     blocks, lists, rows, row = [], [], [], None
     item = None
     for index, token in enumerate(tokens):
@@ -167,15 +209,13 @@ def parse_markdown(text):
             content = squash(token.content)
             if content:
                 blocks.append(Block("paragraph", content))
+        elif kind == "html_table":
+            for table in html_tables(token.content):
+                blocks.append(Block("table", rows=table))
         elif kind == "html_block":
-            marker = TABLE_MARKER.fullmatch(token.content.strip())
-            if marker:
-                for table in html_tables(chunks[int(marker.group(1))]):
-                    blocks.append(Block("table", rows=table))
-            else:
-                content = html_block_text(token.content)
-                if content:
-                    blocks.append(Block("paragraph", content))
+            content = html_block_text(token.content)
+            if content:
+                blocks.append(Block("paragraph", content))
     return [block for block in blocks if block.kind != "list_item" or block.text]
 
 

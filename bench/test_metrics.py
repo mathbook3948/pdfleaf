@@ -57,6 +57,33 @@ class ParseMarkdown(unittest.TestCase):
         (block,) = metrics.parse_markdown(text)
         self.assertEqual([[(c.text, c.colspan) for c in row] for row in block.rows], [[("A B & C", 2)], [("q", 1), ("r", 1)]])
 
+    def test_nested_table_stays_inside_its_outer_cell(self):
+        text = "<table><tr><td>a<table><tr><td>inner</td></tr></table>b</td><td>c</td></tr></table>\n\nafter"
+        table_block, paragraph = metrics.parse_markdown(text)
+        self.assertEqual([[c.text for c in row] for row in table_block.rows], [["ainnerb", "c"]])
+        self.assertEqual(paragraph, Block("paragraph", "after"))
+
+    def test_nested_table_split_by_blank_lines(self):
+        text = "<table>\n<tr><td>\n\n<table><tr><td>x</td></tr></table>\n\n</td><td>y</td></tr>\n\n</table>"
+        (block,) = metrics.parse_markdown(text)
+        self.assertEqual([[c.text for c in row] for row in block.rows], [["x", "y"]])
+
+    def test_table_in_code_is_text(self):
+        fenced = metrics.parse_markdown("```html\n<table><tr><td>x</td></tr></table>\n```\n")
+        self.assertEqual(kinds(fenced), [("paragraph", "<table><tr><td>x</td></tr></table>")])
+        spanned = metrics.parse_markdown("use `<table>` tags\n\n<table><tr><td>z</td></tr></table>")
+        self.assertEqual([b.kind for b in spanned], ["paragraph", "table"])
+
+    def test_table_split_by_blank_lines_keeps_text_before_and_after(self):
+        text = "before\n\n<table>\n<tr><td>a</td></tr>\n\n<tr><td>b</td></tr>\n</table>\n\nafter"
+        blocks = metrics.parse_markdown(text)
+        self.assertEqual([b.kind for b in blocks], ["paragraph", "table", "paragraph"])
+        self.assertEqual([[c.text for c in row] for row in blocks[1].rows], [["a"], ["b"]])
+
+    def test_unclosed_table_does_not_swallow_the_rest(self):
+        blocks = metrics.parse_markdown("<table><tr><td>a</td>\n\nlater text")
+        self.assertIn(("paragraph", "later text"), kinds(blocks))
+
     def test_comments_and_horizontal_rules_are_ignored(self):
         self.assertEqual(metrics.parse_markdown("<!-- note -->\n\n---\n\ntext\n"), [Block("paragraph", "text")])
 
