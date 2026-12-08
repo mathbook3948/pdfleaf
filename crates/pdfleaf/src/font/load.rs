@@ -18,6 +18,8 @@ use crate::work;
 
 const DEFAULT_WIDTH: f64 = 0.5;
 const DEFAULT_COMPOSITE_WIDTH: f64 = 1.0;
+const DEFAULT_VERTICAL_ORIGIN_Y: f64 = 0.88;
+const DEFAULT_VERTICAL_ADVANCE: f64 = -1.0;
 const DEFAULT_ASCENT: f64 = 0.8;
 const DEFAULT_DESCENT: f64 = -0.2;
 const MAX_CID_TO_GLYPH_BYTES: usize = 1 << 17;
@@ -37,6 +39,51 @@ pub(crate) struct Glyph {
     pub(crate) text: String,
     pub(crate) width: f64,
     pub(crate) is_word_space: bool,
+    pub(crate) vertical: Option<Vertical>,
+}
+
+/// How a glyph is placed and advanced in vertical writing mode, for a 1 pt font.
+///
+/// `advance` is the displacement along the column, negative when it runs down the page.
+/// `origin_x` and `origin_y` are the position vector, from the glyph's horizontal origin to
+/// the point on the column's center line where the glyph hangs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Vertical {
+    pub(crate) advance: f64,
+    pub(crate) origin_x: f64,
+    pub(crate) origin_y: f64,
+}
+
+#[derive(Debug)]
+struct VerticalMetrics {
+    default_origin_y: f64,
+    default_advance: f64,
+    singles: HashMap<u32, (f64, f64, f64)>,
+    ranges: Vec<(u32, u32, (f64, f64, f64))>,
+}
+
+impl VerticalMetrics {
+    fn placement(&self, cid: u32, width: f64) -> Vertical {
+        work::add(self.ranges.len() + 1);
+        let listed = self.singles.get(&cid).copied().or_else(|| {
+            self.ranges
+                .iter()
+                .find(|(first, last, _)| (*first..=*last).contains(&cid))
+                .map(|(_, _, metrics)| *metrics)
+        });
+        match listed {
+            Some((advance, origin_x, origin_y)) => Vertical {
+                advance,
+                origin_x,
+                origin_y,
+            },
+            None => Vertical {
+                advance: self.default_advance,
+                origin_x: width / 2.0,
+                origin_y: self.default_origin_y,
+            },
+        }
+    }
 }
 
 struct CidWidths {
@@ -55,6 +102,7 @@ struct Composite {
     single_widths: HashMap<u32, f64>,
     range_widths: Vec<(u32, u32, f64)>,
     default_width: f64,
+    vertical: Option<VerticalMetrics>,
 }
 
 impl Composite {
@@ -105,11 +153,16 @@ impl Composite {
                 }
             })
             .unwrap_or_default();
+        let width = self.width(cid);
         Glyph {
             code,
             text,
-            width: self.width(cid),
+            width,
             is_word_space: length == 1 && code == 32,
+            vertical: self
+                .vertical
+                .as_ref()
+                .map(|metrics| metrics.placement(cid, width)),
         }
     }
 }
@@ -276,6 +329,73 @@ fn read_cid_to_glyph(resolver: &dyn Resolve, descendant: &Dictionary) -> Option<
         .decode(&stream)
         .ok()
         .filter(|map| map.len() <= MAX_CID_TO_GLYPH_BYTES)
+}
+
+fn read_vertical_metrics(resolver: &dyn Resolve, descendant: &Dictionary) -> VerticalMetrics {
+    let defaults = entry(resolver, descendant, "DW2")
+        .map(|object| numbers(resolver, &object))
+        .unwrap_or_default();
+    let (default_origin_y, default_advance) = match defaults.as_slice() {
+        [Some(origin_y), Some(advance)] => (origin_y / 1000.0, advance / 1000.0),
+        _ => (DEFAULT_VERTICAL_ORIGIN_Y, DEFAULT_VERTICAL_ADVANCE),
+    };
+    let mut metrics = VerticalMetrics {
+        default_origin_y,
+        default_advance,
+        singles: HashMap::new(),
+        ranges: Vec::new(),
+    };
+    let Some(Object::Array(items)) = entry(resolver, descendant, "W2") else {
+        return metrics;
+    };
+    work::add(items.len());
+    let items: Vec<Object> = items.iter().map(|item| resolved(resolver, item)).collect();
+    let mut index = 0;
+    while let Some(first) = items.get(index).and_then(Object::as_integer) {
+        let Ok(first) = u32::try_from(first) else {
+            break;
+        };
+        match items.get(index + 1) {
+            Some(Object::Array(values)) => {
+                work::add(values.len());
+                let values = numbers(resolver, &Object::Array(values.clone()));
+                for (offset, triple) in values.as_chunks::<3>().0.iter().enumerate() {
+                    let cid = u32::try_from(offset)
+                        .ok()
+                        .and_then(|offset| first.checked_add(offset));
+                    if let (Some(cid), [Some(advance), Some(origin_x), Some(origin_y)]) =
+                        (cid, triple)
+                        && metrics.singles.len() < MAX_WIDTH_ENTRIES
+                    {
+                        metrics.singles.insert(
+                            cid,
+                            (advance / 1000.0, origin_x / 1000.0, origin_y / 1000.0),
+                        );
+                    }
+                }
+                index += 2;
+            }
+            Some(last) => {
+                let last = last.as_integer().and_then(|last| u32::try_from(last).ok());
+                let triple: Vec<Option<f64>> = (2..5)
+                    .map(|offset| items.get(index + offset).and_then(Object::as_number))
+                    .collect();
+                if let (Some(last), [Some(advance), Some(origin_x), Some(origin_y)]) =
+                    (last, triple.as_slice())
+                    && metrics.ranges.len() < MAX_WIDTH_ENTRIES
+                {
+                    metrics.ranges.push((
+                        first,
+                        last,
+                        (advance / 1000.0, origin_x / 1000.0, origin_y / 1000.0),
+                    ));
+                }
+                index += 5;
+            }
+            None => break,
+        }
+    }
+    metrics
 }
 
 fn read_composite_widths(resolver: &dyn Resolve, descendant: &Dictionary) -> CidWidths {
@@ -516,6 +636,7 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 text,
                 width,
                 is_word_space: byte == 32,
+                vertical: None,
             }
         })
         .collect()
@@ -641,6 +762,7 @@ impl Font {
                 single_widths: widths.singles,
                 range_widths: widths.ranges,
                 default_width,
+                vertical: vertical.then(|| read_vertical_metrics(resolver, &descendant)),
             })),
             style: Arc::new(read_style(base_font, descriptor.as_ref(), resolver)),
             ascent,
