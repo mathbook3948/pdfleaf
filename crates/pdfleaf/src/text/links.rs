@@ -6,12 +6,14 @@ use crate::syntax::resolve::Resolve;
 use crate::text::TextChar;
 use crate::text::interpreter::PageGeometry;
 use crate::text::interpreter::displayed_point;
+use crate::work;
 
 const MAX_ANNOTATIONS: usize = 16_384;
 const MAX_LINKS: usize = 4096;
 const MAX_QUADS_PER_LINK: usize = 64;
 const MAX_ADDRESS_BYTES: usize = 8192;
-const BANDS: usize = 64;
+const MIN_BANDS: usize = 64;
+const MAX_BANDS: usize = 1 << 14;
 const MAX_BUCKET_ENTRIES: usize = 1 << 17;
 const SCHEMES: [&str; 4] = ["http", "https", "mailto", "ftp"];
 
@@ -46,6 +48,7 @@ pub(crate) fn read(
     else {
         return Vec::new();
     };
+    work::add(entries.len().min(MAX_ANNOTATIONS));
     let mut areas = Vec::new();
     let mut links = 0;
     for entry in entries.iter().take(MAX_ANNOTATIONS) {
@@ -62,6 +65,7 @@ pub(crate) fn read(
             continue;
         };
         links += 1;
+        work::add(1);
         for [x0, y0, x1, y1] in boxes_of(resolver, annotation, geometry) {
             areas.push(LinkArea {
                 x0,
@@ -174,6 +178,7 @@ fn displayed_box(geometry: &PageGeometry, points: &[(f64, f64)]) -> Option<[f64;
 struct Bands {
     bottom: f64,
     height: f64,
+    count: usize,
     buckets: Vec<Vec<usize>>,
 }
 
@@ -187,12 +192,15 @@ impl Bands {
             .iter()
             .map(|area| area.y1)
             .fold(f64::NEG_INFINITY, f64::max);
-        let height = ((top - bottom) / BANDS as f64).max(f64::MIN_POSITIVE);
+        let count = areas.len().clamp(MIN_BANDS, MAX_BANDS);
+        let height = ((top - bottom) / count as f64).max(f64::MIN_POSITIVE);
         let mut bands = Bands {
             bottom,
             height,
-            buckets: vec![Vec::new(); BANDS],
+            count,
+            buckets: vec![Vec::new(); count],
         };
+        work::add(areas.len() + count);
         let mut entries = 0;
         for (index, area) in areas.iter().enumerate() {
             let (first, last) = (bands.band_of(area.y0), bands.band_of(area.y1));
@@ -200,6 +208,7 @@ impl Bands {
                 break;
             }
             entries += last - first + 1;
+            work::add(last - first + 1);
             for bucket in &mut bands.buckets[first..=last] {
                 bucket.push(index);
             }
@@ -212,12 +221,12 @@ impl Bands {
         if band.is_nan() || band < 0.0 {
             0
         } else {
-            (band as usize).min(BANDS - 1)
+            (band as usize).min(self.count - 1)
         }
     }
 
     fn reaches(&self, y: f64) -> bool {
-        y >= self.bottom && y <= self.bottom + self.height * BANDS as f64
+        y >= self.bottom && y <= self.bottom + self.height * self.count as f64
     }
 }
 
@@ -228,12 +237,14 @@ pub(crate) fn assign(chars: &mut [TextChar], areas: &[LinkArea]) {
         return;
     }
     let bands = Bands::new(areas);
+    work::add(chars.len());
     for char in chars {
         let x = (char.x0 + char.x1) / 2.0;
         let y = (char.y0 + char.y1) / 2.0;
         if !bands.reaches(y) {
             continue;
         }
+        work::add(bands.buckets[bands.band_of(y)].len());
         let best = bands.buckets[bands.band_of(y)]
             .iter()
             .map(|index| &areas[*index])

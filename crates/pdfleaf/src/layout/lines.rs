@@ -180,6 +180,7 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
 pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inline {
     let mut joined = Inline::default();
     for line in lines {
+        work::add(line.runs.len() + 1);
         let hyphenated = joined.text.ends_with('-')
             && joined
                 .text

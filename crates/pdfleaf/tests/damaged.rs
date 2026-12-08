@@ -539,6 +539,13 @@ fn a_page_of_very_many_glyphs_is_survived() {
 }
 
 #[test]
+fn many_links_and_many_emphasis_runs_are_survived() {
+    survives(hostile::many_links(20_000));
+    survives(hostile::alternating_emphasis(100_000));
+    survives(hostile::many_marked_lines(20_000));
+}
+
+#[test]
 fn many_fonts_and_many_keys_are_survived() {
     survives(hostile::many_fonts_on_one_line(5000));
     recovers(hostile::huge_dictionary(100_000));
