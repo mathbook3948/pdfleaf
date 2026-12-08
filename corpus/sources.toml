@@ -1,0 +1,23 @@
+[[source]]
+name = "pdfjs"
+url = "https://github.com/mozilla/pdf.js"
+commit = "7c583ba1689f14ee92d721b1d7eb1ea6c4683d81"
+path = "test/pdfs"
+license = "Apache-2.0 for the repository"
+provenance = "Test files that come from many sources, each under its own terms. They are fetched for reading and never copied into this repository."
+
+[[source]]
+name = "pdfminer-six"
+url = "https://github.com/pdfminer/pdfminer.six"
+commit = "0bd92531dde2a51931503ddfacf26d8c529c0b63"
+path = "samples"
+license = "MIT"
+provenance = "The samples README says the files can be distributed freely without explicit terms."
+
+[[source]]
+name = "pdfplumber"
+url = "https://github.com/jsvine/pdfplumber"
+commit = "af4c1b149d736e876197c345a6b0378d17b3d189"
+path = "tests/pdfs"
+license = "MIT"
+provenance = "Test files written for pdfplumber or collected from public documents and fuzzers, shipped in the MIT repository."

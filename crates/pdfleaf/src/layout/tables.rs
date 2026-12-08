@@ -6,6 +6,7 @@ use crate::layout::lines;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TextChar;
+use crate::work;
 
 const TOLERANCE: f64 = 2.0;
 const MIN_LINE_LENGTH: f64 = 2.0;
@@ -123,6 +124,7 @@ impl Sets {
 
 fn components(horizontals: &[Segment], verticals: &[Segment]) -> Vec<(Vec<Segment>, Vec<Segment>)> {
     let mut sets = Sets::new(horizontals.len() + verticals.len());
+    work::add_product(horizontals.len(), verticals.len());
     for (h, horizontal) in horizontals.iter().enumerate() {
         for (v, vertical) in verticals.iter().enumerate() {
             let meets = vertical.at >= horizontal.from - TOLERANCE
@@ -138,6 +140,7 @@ fn components(horizontals: &[Segment], verticals: &[Segment]) -> Vec<(Vec<Segmen
     let mut groups: Vec<(Vec<Segment>, Vec<Segment>)> = Vec::new();
     for (item, segment) in horizontals.iter().chain(verticals).enumerate() {
         let root = sets.find(item);
+        work::add(roots.len() + 1);
         let slot = match roots.iter().position(|seen| *seen == root) {
             Some(slot) => slot,
             None => {
@@ -412,10 +415,12 @@ impl GlyphIndex {
             if strip.left >= left && strip.right < right {
                 let from = strip.items.partition_point(|item| item.1 <= bottom);
                 let to = strip.items.partition_point(|item| item.1 <= top);
-                *tests += to - from + 1;
+                *tests += to.saturating_sub(from) + 1;
+                work::add(to.saturating_sub(from).saturating_add(1));
                 found.extend_from_slice(&strip.items[from..to]);
             } else {
                 *tests += strip.items.len();
+                work::add(strip.items.len());
                 found.extend(strip.items.iter().filter(|item| {
                     item.0 >= left && item.0 < right && item.1 > bottom && item.1 <= top
                 }));
