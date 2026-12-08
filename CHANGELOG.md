@@ -25,6 +25,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - With keys shorter than 128 bits, the empty owner password hashes the full digest 50 times as the standard says, and an owner entry made from the shortened digest, as qpdf writes it, still opens.
 - Glyph names such as `a73` in a dvips Type3 font read as their character code rather than as ZapfDingbats symbols, while ZapfDingbats names still resolve in dingbat fonts under any name, such as `Dingbats` or `D050000L`.
 - A font shared by many pages is loaded once per file, and a font file or CMap stream shared by fonts written directly on each page is read once per file, and the work of reading a font's `cmap` backwards is bounded by the size of the table, so a small font file no longer costs time on every page.
+- Reading every page of a document no longer takes time quadratic in the page count. The page tree is walked once when the file opens, where each page used to walk it again from the root, so a flat tree of 6400 pages reads in a fraction of a second instead of seconds. A document whose `/Count` disagrees with the pages the tree holds now reports the pages the tree holds.
 
 ### Changed
 
