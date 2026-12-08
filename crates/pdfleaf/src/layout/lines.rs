@@ -151,7 +151,8 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
 }
 
 /// Joins lines into one text with a space between them, a word hyphenated across two lines
-/// joined without the hyphen.
+/// joined without the hyphen, and two lines of a script written without spaces joined
+/// without one.
 pub(crate) fn join_lines<'a>(lines: impl IntoIterator<Item = &'a Line>) -> String {
     let mut text = String::new();
     for line in lines {
@@ -163,9 +164,11 @@ pub(crate) fn join_lines<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Strin
                 .nth(1)
                 .is_some_and(|char| char.is_alphabetic())
             && next.chars().next().is_some_and(|char| char.is_lowercase());
+        let unspaced = text.chars().next_back().is_some_and(is_unspaced)
+            && next.chars().next().is_some_and(is_unspaced);
         if hyphenated {
             text.pop();
-        } else if !text.is_empty() {
+        } else if !text.is_empty() && !unspaced {
             text.push(' ');
         }
         text.push_str(next);

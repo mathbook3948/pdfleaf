@@ -269,3 +269,19 @@ fn glyphs_with_missing_coordinates_are_never_columns() {
 
     assert!(marked(&chars).iter().all(|vertical| !vertical));
 }
+
+fn paragraphs(chars: Vec<TextChar>) -> Vec<String> {
+    lay_out(chars, &[])
+        .iter()
+        .filter_map(Block::as_text)
+        .map(|block| crate::layout::join_lines(&block.lines))
+        .collect()
+}
+
+#[test]
+fn a_sentence_running_into_the_next_column_joins_without_a_space() {
+    let mut chars = stack("古池や蛙飛び", 130.0, 200.0);
+    chars.extend(stack("込む水の音", 120.0, 200.0));
+
+    assert_eq!(paragraphs(chars), vec!["古池や蛙飛び込む水の音"]);
+}

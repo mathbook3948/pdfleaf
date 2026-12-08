@@ -224,3 +224,42 @@ fn a_line_of_unspaced_script_measures_its_first_character() {
     let lines = build(glyphs(&[("\u{65e5}\u{672c}\u{8a9e}", 10.0)], 0.0));
     assert!((lines[0].first_word - 10.0).abs() < 1e-9);
 }
+
+fn line_of(text: &str, baseline: f64) -> Line {
+    let mut chars = glyphs(&[(text, 5.0)], 0.0);
+    for char in &mut chars {
+        char.origin_y = baseline;
+    }
+    build(chars).remove(0)
+}
+
+#[test]
+fn lines_of_unspaced_script_join_without_a_space() {
+    let lines = [
+        line_of("\u{4e26}\u{3073}", 20.0),
+        line_of("\u{306b}\u{9053}", 10.0),
+    ];
+    assert_eq!(join_lines(&lines), "\u{4e26}\u{3073}\u{306b}\u{9053}");
+}
+
+#[test]
+fn lines_of_spaced_script_join_with_a_space() {
+    let lines = [line_of("wrapped", 20.0), line_of("words", 10.0)];
+    assert_eq!(join_lines(&lines), "wrapped words");
+}
+
+#[test]
+fn a_latin_word_beside_unspaced_script_keeps_its_space() {
+    let lines = [
+        line_of("\u{9053}", 30.0),
+        line_of("word", 20.0),
+        line_of("\u{6a2a}", 10.0),
+    ];
+    assert_eq!(join_lines(&lines), "\u{9053} word \u{6a2a}");
+}
+
+#[test]
+fn a_hyphenated_word_still_joins_without_the_hyphen() {
+    let lines = [line_of("recog-", 20.0), line_of("nized", 10.0)];
+    assert_eq!(join_lines(&lines), "recognized");
+}
