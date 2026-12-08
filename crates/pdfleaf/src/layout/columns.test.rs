@@ -16,6 +16,7 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         direction: Direction::Rightward,
         vertical: false,
         font: Arc::new(crate::text::FontStyle::default()),
+        link: None,
     }
 }
 
@@ -287,7 +288,7 @@ fn paragraphs(chars: Vec<TextChar>) -> Vec<String> {
     lay_out(chars, &[])
         .iter()
         .filter_map(Block::as_text)
-        .map(|block| crate::layout::join_lines(&block.lines))
+        .map(|block| crate::layout::join_inline(&block.lines).text)
         .collect()
 }
 

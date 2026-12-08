@@ -2,6 +2,7 @@ use super::*;
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
+use crate::layout::plain_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -15,6 +16,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
     Block::Text(TextBlock {
         lines: vec![Line {
             text: text.to_string(),
+            runs: plain_runs(text),
             rect,
             baseline: top - 8.0,
             size: 10.0,

@@ -20,6 +20,8 @@ use crate::syntax::resolve::Resolve;
 use crate::text::interpreter::MAX_CONTENT_BYTES;
 use crate::text::interpreter::PageGeometry;
 use crate::text::interpreter::extract_page;
+use crate::text::links;
+use crate::text::optional::OptionalContent;
 use crate::work;
 
 const MAX_TREE_DEPTH: usize = 64;
@@ -65,6 +67,7 @@ struct PageEntry {
 pub struct Document {
     store: Store,
     pages: Vec<PageEntry>,
+    optional: OptionalContent,
 }
 
 impl fmt::Debug for Document {
@@ -93,7 +96,15 @@ impl Document {
         if pages.is_empty() && matches!(root_pages, Object::Null) {
             return Err(Error::damaged("the document catalog has no page tree"));
         }
-        Ok(Document { store, pages })
+        let optional = catalog
+            .as_dictionary()
+            .map(|catalog| OptionalContent::read(&store, catalog))
+            .unwrap_or_default();
+        Ok(Document {
+            store,
+            pages,
+            optional,
+        })
     }
 
     /// Opens the PDF file at `path`.
@@ -171,12 +182,15 @@ impl Document {
         let mut running = furniture::running(&candidates, &numbered).into_iter();
         let mut numbered = numbered.into_iter();
         let mut sections = Vec::with_capacity(pages.len());
+        let mut next_label = 1;
         for (index, page) in &pages {
             let body = match page {
                 Some(page) => {
                     let mut dropped = running.next().unwrap_or_default();
                     dropped.extend(numbered.next().unwrap_or_default());
-                    page.markdown_without(&dropped)
+                    let (body, next) = page.markdown_without(&dropped, next_label);
+                    next_label = next;
+                    body
                 }
                 None => String::new(),
             };
@@ -216,8 +230,11 @@ impl Document {
         let geometry = PageGeometry { crop_box, rotate };
         let reader = self.store.page_reader();
         let contents = contents(&reader, page.get("Contents"), MAX_CONTENT_BYTES)?;
-        let content = extract_page(&reader, &contents, &resources, &geometry)?;
-        let blocks = layout::lay_out(content.chars, &content.rulings);
+        let content = extract_page(&reader, &contents, &resources, &geometry, &self.optional)?;
+        let mut chars = content.chars;
+        let areas = links::read(&reader, page.get("Annots"), &geometry);
+        links::assign(&mut chars, &areas);
+        let blocks = layout::lay_out(chars, &content.rulings);
         let displayed = furniture::displayed_box(crop_box, rotate);
         Ok(Page::new(blocks, displayed))
     }

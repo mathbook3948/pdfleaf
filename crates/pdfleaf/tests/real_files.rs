@@ -470,6 +470,25 @@ fn a_year_among_numbered_pages_stays_and_the_numbers_go() {
 }
 
 #[test]
+fn emphasis_and_web_links_are_kept_in_markdown() {
+    let document = pdfleaf::Document::open(fixture("links-and-emphasis.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "# Links and emphasis\n\
+\n\
+Plain words then **bold words** and *italic words* and ***both together*** in one paragraph, \
+with a [first link][1] and a second link, \
+[which goes on for several words of text and so wraps onto the next line][2], \
+before it ends.\n\
+\n\
+- Read the [list link][3] now.\n\
+\n\
+[1]: https://example.com/first\n\
+[2]: https://example.com/second\n\
+[3]: https://example.com/list\n";
+    assert_eq!(markdown, expected);
+}
+
+#[test]
 fn files_locked_only_by_an_owner_password_read_like_the_plain_file() {
     let plain = pdfleaf::Document::open(fixture("bold-heading-and-body.pdf"))
         .unwrap()
@@ -556,6 +575,22 @@ fn a_cff_font_without_an_encoding_entry_reads_through_its_own_encoding() {
         page_markdown(&document, 0).trim(),
         "\u{416}\u{443}\u{440}\u{43D}\u{430}\u{43B}"
     );
+}
+
+#[test]
+fn text_in_a_layer_the_file_hides_by_default_is_left_out() {
+    let document = pdfleaf::Document::open(fixture("optional-content-hidden-layer.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(
+        markdown.contains("The visible layer says the report is final."),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("A second visible paragraph follows the hidden one."),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("hidden layer"), "{markdown}");
+    assert!(!markdown.contains("confidential"), "{markdown}");
 }
 
 #[test]

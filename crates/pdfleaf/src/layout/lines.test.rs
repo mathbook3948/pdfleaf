@@ -23,6 +23,7 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         direction: Direction::Rightward,
         vertical: false,
         font: font(false),
+        link: None,
     }
 }
 
@@ -239,13 +240,13 @@ fn lines_of_unspaced_script_join_without_a_space() {
         line_of("\u{4e26}\u{3073}", 20.0),
         line_of("\u{306b}\u{9053}", 10.0),
     ];
-    assert_eq!(join_lines(&lines), "\u{4e26}\u{3073}\u{306b}\u{9053}");
+    assert_eq!(join_inline(&lines).text, "\u{4e26}\u{3073}\u{306b}\u{9053}");
 }
 
 #[test]
 fn lines_of_spaced_script_join_with_a_space() {
     let lines = [line_of("wrapped", 20.0), line_of("words", 10.0)];
-    assert_eq!(join_lines(&lines), "wrapped words");
+    assert_eq!(join_inline(&lines).text, "wrapped words");
 }
 
 #[test]
@@ -255,11 +256,149 @@ fn a_latin_word_beside_unspaced_script_keeps_its_space() {
         line_of("word", 20.0),
         line_of("\u{6a2a}", 10.0),
     ];
-    assert_eq!(join_lines(&lines), "\u{9053} word \u{6a2a}");
+    assert_eq!(join_inline(&lines).text, "\u{9053} word \u{6a2a}");
 }
 
 #[test]
 fn a_hyphenated_word_still_joins_without_the_hyphen() {
     let lines = [line_of("recog-", 20.0), line_of("nized", 10.0)];
-    assert_eq!(join_lines(&lines), "recognized");
+    assert_eq!(join_inline(&lines).text, "recognized");
+}
+
+fn styled_glyph(text: &str, x: f64, bold: bool, italic: bool, link: Option<&str>) -> TextChar {
+    let mut char = glyph(text, x, 100.0, 10.0);
+    char.font = Arc::new(FontStyle {
+        bold,
+        italic,
+        ..FontStyle::default()
+    });
+    char.link = link.map(Arc::from);
+    char
+}
+
+fn run_summary(line: &Line) -> Vec<(&str, bool, bool, Option<&str>)> {
+    line.runs
+        .iter()
+        .map(|run| {
+            (
+                &line.text[run.range.clone()],
+                run.style.bold,
+                run.style.italic,
+                run.style.link.as_deref(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_line_has_one_run_per_style_covering_its_text() {
+    let chars = vec![
+        styled_glyph("a", 0.0, false, false, None),
+        styled_glyph("b", 5.0, true, false, None),
+        styled_glyph("c", 10.0, true, true, None),
+        styled_glyph("d", 15.0, false, false, Some("https://x.test/")),
+    ];
+    let lines = build(chars);
+    assert_eq!(
+        run_summary(&lines[0]),
+        vec![
+            ("a", false, false, None),
+            ("b", true, false, None),
+            ("c", true, true, None),
+            ("d", false, false, Some("https://x.test/")),
+        ]
+    );
+}
+
+#[test]
+fn an_inserted_space_belongs_to_the_run_before_it() {
+    let chars = vec![
+        styled_glyph("a", 0.0, true, false, None),
+        styled_glyph("b", 8.0, false, false, None),
+    ];
+    let lines = build(chars);
+    assert_eq!(
+        run_summary(&lines[0]),
+        vec![("a ", true, false, None), ("b", false, false, None)]
+    );
+}
+
+#[test]
+fn a_space_glyph_in_the_same_style_stays_in_the_run() {
+    let chars = vec![
+        styled_glyph("a", 0.0, false, true, None),
+        styled_glyph(" ", 5.0, false, true, None),
+        styled_glyph("b", 10.0, false, true, None),
+    ];
+    let lines = build(chars);
+    assert_eq!(run_summary(&lines[0]), vec![("a b", false, true, None)]);
+}
+
+#[test]
+fn runs_follow_the_text_after_white_space_is_trimmed() {
+    let chars = vec![
+        styled_glyph(" ", 0.0, true, false, None),
+        styled_glyph("a", 5.0, false, false, None),
+        styled_glyph(" ", 10.0, true, false, None),
+    ];
+    let lines = build(chars);
+    assert_eq!(lines[0].text, "a");
+    assert_eq!(run_summary(&lines[0]), vec![("a", false, false, None)]);
+}
+
+#[test]
+fn joined_lines_keep_styles_and_drop_a_hyphen_with_its_run() {
+    let first = build(vec![
+        styled_glyph("a", 0.0, true, false, None),
+        styled_glyph("-", 5.0, true, false, None),
+    ]);
+    let second = build(vec![
+        styled_glyph("b", 0.0, true, false, None),
+        styled_glyph("c", 5.0, false, false, None),
+    ]);
+    let joined = join_inline(first.iter().chain(second.iter()));
+    assert_eq!(joined.text, "abc");
+    assert_eq!(joined.runs.len(), 2);
+    assert_eq!(joined.runs[0].range, 0..2);
+    assert!(joined.runs[0].style.bold);
+}
+
+#[test]
+fn a_space_between_joined_lines_takes_the_style_of_the_line_before() {
+    let first = build(vec![styled_glyph("a", 0.0, false, true, None)]);
+    let second = build(vec![styled_glyph("b", 0.0, false, true, None)]);
+    let joined = join_inline(first.iter().chain(second.iter()));
+    assert_eq!(joined.text, "a b");
+    assert_eq!(joined.runs.len(), 1);
+}
+
+#[test]
+fn counting_lines_agrees_with_building_them() {
+    let mut stream = Vec::new();
+    let mut baseline = 100.0;
+    for step in 0..400 {
+        let text = match step % 7 {
+            0 => " ",
+            1 => "a",
+            2 => "a",
+            3 => "b",
+            4 => "",
+            _ => "cd",
+        };
+        let x = f64::from((step * 37) % 90) * 0.5;
+        if step % 11 == 0 {
+            baseline += 6.0 * f64::from(step % 3);
+        }
+        stream.push(glyph(text, x, baseline, 10.0));
+        if step % 5 == 0 {
+            stream.push(glyph(text, x + 0.05, baseline, 10.0));
+        }
+    }
+    for length in 0..=stream.len() {
+        let mut count = LineCount::default();
+        for char in &stream[..length] {
+            count.push(char);
+        }
+        assert_eq!(count.lines(), build(stream[..length].to_vec()).len());
+    }
 }
