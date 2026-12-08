@@ -5,15 +5,18 @@ use crate::font::sfnt::Sfnt;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
+use crate::work;
 
 const MAX_PROGRAM_BYTES: usize = 32 << 20;
 const MAX_TYPE1_ENCODING_BYTES: usize = 32 << 10;
 const FONT_FILE_KEYS: [&str; 3] = ["FontFile2", "FontFile3", "FontFile"];
 
 fn type1_encoding(data: &[u8]) -> Option<Vec<Option<String>>> {
+    work::add(data.len());
     let start = data.windows(9).position(|window| window == b"/Encoding")?;
     let window = data.get(start + 9..)?;
     let window = window.get(..MAX_TYPE1_ENCODING_BYTES).unwrap_or(window);
+    work::add(window.len());
     let text = String::from_utf8_lossy(window);
     let mut tokens = text.split_ascii_whitespace();
     let mut names: Vec<Option<String>> = vec![None; 256];
@@ -73,6 +76,7 @@ impl Program {
     /// Reads a TrueType, OpenType, bare CFF, or Type 1 font file.
     pub(crate) fn parse(data: Vec<u8>) -> Option<Program> {
         let bytes = data.len();
+        work::add(1);
         if bytes > MAX_PROGRAM_BYTES {
             return None;
         }

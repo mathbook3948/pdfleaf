@@ -7,6 +7,7 @@ use crate::font::predefined::lookup_range;
 use crate::font::spans::Spans;
 use crate::syntax::lexer::Lexer;
 use crate::syntax::lexer::Token;
+use crate::work;
 
 const MAX_ITEMS: usize = 1 << 20;
 const MAX_CODE_LENGTH: usize = 4;
@@ -223,6 +224,7 @@ impl CMap {
             .codespaces()
             .map(|(length, low, high)| Codespace { length, low, high })
             .collect();
+        work::add(codespaces.len());
         codespaces.sort_by_key(|codespace| (codespace.length, codespace.low, codespace.high));
         codespaces.dedup();
         CMap {
@@ -349,6 +351,11 @@ impl CMap {
 
     /// Fill the gaps of this CMap from the parent named by `usecmap`; own entries win.
     pub(crate) fn merge_parent(&mut self, parent: &CMap) {
+        work::add(
+            (parent.codespaces.len() + self.codespaces.len())
+                .saturating_add(parent.cids.len() + self.cids.len())
+                .saturating_add(parent.unicode.len() + self.unicode.len()),
+        );
         let mut codespaces = parent.codespaces.clone();
         codespaces.extend_from_slice(&self.codespaces);
         codespaces.sort_by_key(|codespace| (codespace.length, codespace.low, codespace.high));
@@ -484,6 +491,7 @@ impl CMap {
     }
 
     fn add_array_range(&mut self, low: u32, high: u32, elements: &[Token]) -> Result<()> {
+        work::add(elements.len());
         for (code, element) in (low..=high).zip(elements) {
             if let Some(units) = destination_units(element) {
                 self.add_unicode(code, code, UnicodeTarget::Text(decode_units(&units)))?;

@@ -14,6 +14,7 @@ use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
 use crate::text::FontStyle;
+use crate::work;
 
 const DEFAULT_WIDTH: f64 = 0.5;
 const DEFAULT_COMPOSITE_WIDTH: f64 = 1.0;
@@ -63,6 +64,7 @@ struct VerticalMetrics {
 
 impl VerticalMetrics {
     fn placement(&self, cid: u32, width: f64) -> Vertical {
+        work::add(self.ranges.len() + 1);
         let listed = self.singles.get(&cid).copied().or_else(|| {
             self.ranges
                 .iter()
@@ -108,6 +110,7 @@ impl Composite {
         if let Some(width) = self.single_widths.get(&cid) {
             return *width;
         }
+        work::add(self.range_widths.len());
         self.range_widths
             .iter()
             .find(|(first, last, _)| (*first..=*last).contains(&cid))
@@ -210,6 +213,7 @@ fn dictionary_entry(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Opt
 }
 
 fn clean_text(text: &str) -> String {
+    work::add(text.len());
     let mut cleaned = String::new();
     for c in text.chars() {
         if let Some(expanded) = expand_ligature(c) {
@@ -344,6 +348,7 @@ fn read_vertical_metrics(resolver: &dyn Resolve, descendant: &Dictionary) -> Ver
     let Some(Object::Array(items)) = entry(resolver, descendant, "W2") else {
         return metrics;
     };
+    work::add(items.len());
     let items: Vec<Object> = items.iter().map(|item| resolved(resolver, item)).collect();
     let mut index = 0;
     while let Some(first) = items.get(index).and_then(Object::as_integer) {
@@ -352,6 +357,7 @@ fn read_vertical_metrics(resolver: &dyn Resolve, descendant: &Dictionary) -> Ver
         };
         match items.get(index + 1) {
             Some(Object::Array(values)) => {
+                work::add(values.len());
                 let values = numbers(resolver, &Object::Array(values.clone()));
                 for (offset, triple) in values.as_chunks::<3>().0.iter().enumerate() {
                     let cid = u32::try_from(offset)
@@ -398,6 +404,7 @@ fn read_composite_widths(resolver: &dyn Resolve, descendant: &Dictionary) -> Cid
     let Some(Object::Array(items)) = entry(resolver, descendant, "W") else {
         return CidWidths { singles, ranges };
     };
+    work::add(items.len());
     let items: Vec<Object> = items.iter().map(|item| resolved(resolver, item)).collect();
     let mut index = 0;
     while let Some(first) = items.get(index).and_then(Object::as_integer) {
@@ -406,6 +413,7 @@ fn read_composite_widths(resolver: &dyn Resolve, descendant: &Dictionary) -> Cid
         };
         match items.get(index + 1) {
             Some(Object::Array(widths)) => {
+                work::add(widths.len());
                 for (offset, width) in numbers(resolver, &Object::Array(widths.clone()))
                     .into_iter()
                     .enumerate()
@@ -486,6 +494,7 @@ fn builtin_encoding(name: &str) -> Option<BaseEncoding> {
 
 fn apply_differences(names: &mut [Option<String>], differences: &[Object]) {
     let mut code = 0usize;
+    work::add(differences.len());
     for item in differences {
         match item {
             Object::Name(name) => {
@@ -581,6 +590,7 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
         .is_none_or(|flags| flags as i64 & FLAG_SYMBOLIC != 0);
     let latin1_fallback = source.subtype == b"TrueType" && symbolic;
     let type3 = source.subtype == b"Type3";
+    work::add(256 + widths.len());
     (0..=255u8)
         .map(|byte| {
             let code = u32::from(byte);
@@ -764,6 +774,7 @@ impl Font {
 
     /// The glyphs of a shown string, one per character code.
     pub(crate) fn glyphs(&self, bytes: &[u8]) -> Vec<Glyph> {
+        work::add(bytes.len());
         match &self.kind {
             Kind::Simple(table) => bytes
                 .iter()

@@ -243,25 +243,38 @@ fn the_neighbour_search_finds_a_point_in_a_window_and_only_there() {
     assert_eq!(holds_a_point(&[], &windows), vec![false; 4]);
 }
 
-#[test]
-fn a_hostile_crowd_of_stacks_and_repeats_is_read_in_bounded_time() {
+fn crowd(scale: usize) -> Vec<TextChar> {
     let mut chars = Vec::new();
-    for column in 0..400 {
+    for column in 0..25 * scale {
         chars.extend(stack(
             &"古".repeat(250),
             100.0 + 0.01 * column as f64,
             5000.0,
         ));
     }
-    for _ in 0..100_000 {
+    for _ in 0..6_250 * scale {
         chars.push(cell("年", 100.0, 200.0));
     }
+    chars
+}
+
+fn work_to_order(scale: usize) -> u64 {
+    let mut chars = crowd(scale);
     let count = chars.len();
-    let started = std::time::Instant::now();
-    mark(&mut chars);
-    let ordered = in_columns(chars);
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let (ordered, counted) = crate::work::measure(|| {
+        mark(&mut chars);
+        in_columns(chars)
+    });
     assert_eq!(ordered.len(), count);
+    counted
+}
+
+#[test]
+fn a_hostile_crowd_of_stacks_and_repeats_costs_in_step_with_its_size() {
+    let small = work_to_order(1);
+    let large = work_to_order(4);
+    assert!(small > 0);
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
 }
 
 #[test]

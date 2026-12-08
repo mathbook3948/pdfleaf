@@ -1,5 +1,6 @@
 use crate::text::Direction;
 use crate::text::TextChar;
+use crate::work;
 
 const FILLS_CELL: f64 = 0.9;
 const SAME_SIZE: f64 = 0.8;
@@ -11,6 +12,10 @@ const SHORT_STACK: usize = 2;
 const NEIGHBOUR_REACH: f64 = 1.0;
 const SEAM: f64 = 0.25;
 const COLUMN_SPREAD: f64 = 0.4;
+
+fn log_steps(len: usize) -> usize {
+    (usize::BITS - len.leading_zeros()) as usize + 1
+}
 
 fn is_upright_cell(char: &TextChar) -> bool {
     char.direction == Direction::Rightward
@@ -64,6 +69,7 @@ struct Stack {
 }
 
 fn stacks(chars: &[TextChar]) -> Vec<Stack> {
+    work::add(chars.len());
     let mut found = Vec::new();
     let mut open: Option<Stack> = None;
     let mut last = 0;
@@ -148,6 +154,11 @@ struct Window {
 }
 
 fn holds_a_point(points: &[(f64, f64)], windows: &[Window]) -> Vec<bool> {
+    work::add_product(
+        points.len() + windows.len(),
+        log_steps(points.len() + windows.len()),
+    );
+    work::add_product(windows.len(), log_steps(points.len()));
     let mut by_y: Vec<usize> = (0..points.len()).collect();
     by_y.sort_by(|a, b| points[*a].1.total_cmp(&points[*b].1));
     let mut rank = vec![0; points.len()];
@@ -183,6 +194,7 @@ fn holds_a_point(points: &[(f64, f64)], windows: &[Window]) -> Vec<bool> {
 /// counts when it lines up with a longer one. A run with horizontal text beside most of its
 /// glyphs is not a column, since that is a table or a list.
 pub(super) fn mark(chars: &mut [TextChar]) {
+    work::add(chars.len());
     let runs = stacks(chars);
     let solid: Vec<&Stack> = runs
         .iter()
@@ -216,6 +228,7 @@ pub(super) fn mark(chars: &mut [TextChar]) {
             });
         }
     }
+    work::add(points.len() + windows.len());
     let beside = holds_a_point(&points, &windows);
     let mut accepted: Vec<(usize, usize)> = Vec::new();
     let mut centers = Vec::new();
@@ -232,6 +245,7 @@ pub(super) fn mark(chars: &mut [TextChar]) {
             centers.push(center_x(&chars[stack.from]));
         }
     }
+    work::add_product(centers.len(), log_steps(centers.len()));
     centers.sort_by(f64::total_cmp);
     for stack in runs
         .iter()
@@ -248,6 +262,7 @@ pub(super) fn mark(chars: &mut [TextChar]) {
         }
     }
     for (from, to) in accepted {
+        work::add(to - from);
         let mut above: Option<f64> = None;
         for char in &mut chars[from..to] {
             if is_upright_cell(char) {
@@ -272,6 +287,7 @@ pub(super) fn mark(chars: &mut [TextChar]) {
 /// left to right, in the order a column reads, each column along its length, the columns in
 /// the order their first glyph is shown.
 pub(super) fn in_columns(chars: Vec<TextChar>) -> Vec<TextChar> {
+    work::add_product(2 * chars.len(), log_steps(chars.len()));
     let mut by_center: Vec<usize> = (0..chars.len()).collect();
     by_center.sort_by(|a, b| chars[*a].origin_y.total_cmp(&chars[*b].origin_y));
     let mut column = vec![0; chars.len()];

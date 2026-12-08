@@ -1,0 +1,549 @@
+pub const CONTENT: &str = "BT /F1 12 Tf 72 700 Td (Hello damaged world) Tj ET";
+pub const GREETING: &str = "Hello damaged world";
+
+const PAGE: &str = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>";
+const HELVETICA: &str = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+
+pub fn stream_object(extra: &str, data: &str) -> Vec<u8> {
+    stream_with_length(extra, data, data.len())
+}
+
+pub fn stream_with_length(extra: &str, data: &str, length: usize) -> Vec<u8> {
+    format!("<< {extra} /Length {length} >>\nstream\n{data}\nendstream").into_bytes()
+}
+
+pub fn blank_stream_object(extra: &str, length: usize) -> Vec<u8> {
+    let mut object = format!("<< {extra} /Length {length} >>\nstream\n").into_bytes();
+    object.extend_from_slice(&vec![b' '; length]);
+    object.extend_from_slice(b"\nendstream");
+    object
+}
+
+fn base_objects() -> Vec<Vec<u8>> {
+    vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        PAGE.as_bytes().to_vec(),
+        stream_object("", CONTENT),
+        HELVETICA.as_bytes().to_vec(),
+    ]
+}
+
+pub fn assemble(objects: &[Vec<u8>]) -> Vec<u8> {
+    let mut file = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(file.len());
+        file.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        file.extend_from_slice(body);
+        file.extend_from_slice(b"\nendobj\n");
+    }
+    let xref_at = file.len();
+    file.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    file.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        file.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    file.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    file
+}
+
+pub fn valid_pdf() -> Vec<u8> {
+    assemble(&base_objects())
+}
+
+pub fn with_objects(change: impl FnOnce(&mut Vec<Vec<u8>>)) -> Vec<u8> {
+    let mut objects = base_objects();
+    change(&mut objects);
+    assemble(&objects)
+}
+
+fn with_content(content: &str) -> Vec<u8> {
+    with_objects(|objects| objects[3] = stream_object("", content))
+}
+
+fn without_xref(file: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(file);
+    let at = text.rfind("\nxref\n").map_or(file.len(), |at| at + 1);
+    file[..at].to_vec()
+}
+
+pub fn tiny_rectangles(count: usize) -> Vec<u8> {
+    let mut drawing = String::from(CONTENT);
+    drawing.push('\n');
+    for index in 0..count {
+        drawing.push_str(&format!("{} 10 1 1 re f\n", index % 500));
+    }
+    with_content(&drawing)
+}
+
+const GRID_TEXT_LINES: usize = 60;
+
+pub fn grid_text_line() -> String {
+    "a".repeat(300)
+}
+
+pub fn empty_grids(count: usize) -> Vec<u8> {
+    let mut content = String::new();
+    for grid in 0..count {
+        let y = 400.0 + 12.0 * grid as f64;
+        for step in 0..3 {
+            content.push_str(&format!("10 {} 590 0.5 re f\n", y + 3.0 * f64::from(step)));
+        }
+        for x in [10, 300, 590] {
+            content.push_str(&format!("{x} {y} 0.5 6.5 re f\n"));
+        }
+    }
+    content.push_str("BT /F1 2 Tf\n");
+    for index in 0..GRID_TEXT_LINES {
+        content.push_str(&format!(
+            "1 0 0 1 12 {} Tm ({}) Tj\n",
+            20 + index * 2,
+            grid_text_line()
+        ));
+    }
+    content.push_str("ET\n");
+    let media_height = 600 + 12 * count;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+pub fn deep_forms(depth: usize) -> Vec<u8> {
+    let first_form = 6;
+    with_objects(|objects| {
+        objects[2] = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /X {first_form} 0 R >> >> >>"
+        )
+        .into_bytes();
+        objects[3] = stream_object("", &format!("{CONTENT}\n/X Do"));
+        for level in 0..depth {
+            let next = first_form + level + 1;
+            let data = if level + 1 == depth {
+                "BT /F1 12 Tf 72 600 Td (deepest) Tj ET".to_string()
+            } else {
+                "BT /F1 12 Tf 72 650 Td (level) Tj ET /X Do".to_string()
+            };
+            objects.push(stream_object(
+                &format!(
+                    "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> /XObject << /X {next} 0 R >> >>"
+                ),
+                &data,
+            ));
+        }
+    })
+}
+
+pub fn fanned_forms(levels: usize) -> Vec<u8> {
+    let first_form = 6;
+    with_objects(|objects| {
+        objects[2] = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /X {first_form} 0 R >> >> >>"
+        )
+        .into_bytes();
+        objects[3] = stream_object("", &format!("{CONTENT}\n/X Do"));
+        for level in 0..levels {
+            let next = first_form + level + 1;
+            objects.push(stream_object(
+                &format!(
+                    "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> /XObject << /X {next} 0 R >> >>"
+                ),
+                "BT /F1 12 Tf 72 650 Td (x) Tj ET /X Do /X Do",
+            ));
+        }
+    })
+}
+
+pub fn self_drawing_form(draws: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /X 6 0 R >> >> >>".to_vec();
+        objects[3] = stream_object("", &format!("{CONTENT}\n/X Do"));
+        objects.push(stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> /XObject << /X 6 0 R >> >>",
+            &format!("BT /F1 12 Tf 72 650 Td (again) Tj ET {}", "/X Do ".repeat(draws)),
+        ));
+    })
+}
+
+pub fn one_form_drawn_many_times(draws: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /F 5 0 R >> >> >>".to_vec();
+        objects[3] = stream_object("", &"/F Do\n".repeat(draws));
+        objects[4] = blank_stream_object("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", 4096);
+    })
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Nesting {
+    Array,
+    Dictionary,
+    Unclosed,
+}
+
+impl Nesting {
+    pub const ALL: [Nesting; 3] = [Nesting::Array, Nesting::Dictionary, Nesting::Unclosed];
+
+    fn value(self, depth: usize) -> String {
+        match self {
+            Nesting::Array => format!("{}{}", "[".repeat(depth), "]".repeat(depth)),
+            Nesting::Dictionary => format!("{}1{}", "<< /A ".repeat(depth), " >>".repeat(depth)),
+            Nesting::Unclosed => "[".repeat(depth * 50),
+        }
+    }
+}
+
+pub fn nested_as_object(depth: usize, nesting: Nesting) -> Vec<u8> {
+    with_objects(|objects| objects.push(nesting.value(depth).into_bytes()))
+}
+
+pub fn nested_in_page(depth: usize, nesting: Nesting) -> Vec<u8> {
+    let nested = nesting.value(depth);
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Extra {nested} >>").into_bytes();
+    })
+}
+
+pub fn nested_in_content(depth: usize, nesting: Nesting) -> Vec<u8> {
+    with_content(&format!("{CONTENT}\n{} TJ", nesting.value(depth)))
+}
+
+pub fn huge_object_references(count: usize) -> Vec<u8> {
+    let references: String = (0..count)
+        .map(|index| format!("{} 0 R ", 4_000_000_000_u64 + index as u64))
+        .collect();
+    with_objects(|objects| {
+        objects[1] = format!("<< /Type /Pages /Kids [3 0 R {references}] /Count 1 >>").into_bytes();
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R {references}] /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+    })
+}
+
+pub fn xref_claiming(count: usize) -> Vec<u8> {
+    let valid = valid_pdf();
+    let text = String::from_utf8(valid.clone()).unwrap();
+    let start = text.rfind("\nxref\n").unwrap() + 1;
+    let end = text.rfind("trailer").unwrap();
+    let mut bytes = valid[..start].to_vec();
+    bytes.extend_from_slice(format!("xref\n4294967290 {count}\n").as_bytes());
+    bytes.extend_from_slice(&b"0000000009 00000 n \n".repeat(6));
+    bytes.extend_from_slice(&valid[end..]);
+    bytes
+}
+
+pub fn page_tree(pages: usize, fan_out: usize) -> Vec<u8> {
+    assemble(&tree_objects(pages, fan_out))
+}
+
+fn tree_objects(pages: usize, fan_out: usize) -> Vec<Vec<u8>> {
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        Vec::new(),
+        HELVETICA.as_bytes().to_vec(),
+        stream_object("", CONTENT),
+    ];
+    let mut level: Vec<(usize, usize)> = Vec::new();
+    for _ in 0..pages {
+        objects.push(b"<< /Type /Page /Contents 4 0 R >>".to_vec());
+        level.push((objects.len(), 1));
+    }
+    while level.len() > fan_out.max(2) {
+        let mut parents = Vec::new();
+        for group in level.chunks(fan_out.max(2)) {
+            let kids: String = group
+                .iter()
+                .map(|(number, _)| format!("{number} 0 R "))
+                .collect();
+            let count: usize = group.iter().map(|(_, count)| count).sum();
+            objects.push(format!("<< /Type /Pages /Kids [{kids}] /Count {count} >>").into_bytes());
+            parents.push((objects.len(), count));
+        }
+        level = parents;
+    }
+    let kids: String = level
+        .iter()
+        .map(|(number, _)| format!("{number} 0 R "))
+        .collect();
+    objects[1] = format!(
+        "<< /Type /Pages /Kids [{kids}] /Count {pages} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>"
+    )
+    .into_bytes();
+    objects
+}
+
+pub fn flat_page_tree(pages: usize) -> Vec<u8> {
+    page_tree(pages, usize::MAX)
+}
+
+pub fn deep_page_tree(depth: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[1] = b"<< /Type /Pages /Kids [6 0 R] /Count 1 >>".to_vec();
+        for level in 0..depth {
+            let next = 7 + level;
+            let kids = if level + 1 == depth { 3 } else { next };
+            objects.push(format!("<< /Type /Pages /Kids [{kids} 0 R] /Count 1 >>").into_bytes());
+        }
+    })
+}
+
+pub fn shared_node_page_tree(levels: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[1] = b"<< /Type /Pages /Kids [6 0 R] /Count 1 >>".to_vec();
+        for level in 0..levels {
+            let next = 7 + level;
+            let kids = if level + 1 == levels {
+                "3 0 R 3 0 R".to_string()
+            } else {
+                format!("{next} 0 R {next} 0 R")
+            };
+            objects.push(format!("<< /Type /Pages /Kids [{kids}] /Count 1 >>").into_bytes());
+        }
+    })
+}
+
+pub fn repeated_kids(count: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[1] = format!(
+            "<< /Type /Pages /Kids [{}] /Count {count} >>",
+            "3 0 R ".repeat(count)
+        )
+        .into_bytes();
+    })
+}
+
+pub fn shared_font_pages(pages: usize) -> Vec<u8> {
+    let entries = 200;
+    let mut objects = tree_objects(pages, 8);
+    let widths: String = (0..entries)
+        .map(|index| format!("{} ", 500 + index))
+        .collect();
+    objects[2] = format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /Shared /FirstChar 32 /LastChar {} /Widths [{widths}] /ToUnicode {} 0 R >>",
+        31 + entries,
+        objects.len() + 1
+    )
+    .into_bytes();
+    let mut map = String::from("1 begincodespacerange <00> <FF> endcodespacerange\n");
+    map.push_str(&format!("{entries} beginbfchar\n"));
+    for code in 0..entries {
+        map.push_str(&format!("<{:02X}> <{:04X}>\n", code % 256, 0x4e00 + code));
+    }
+    map.push_str("endbfchar\n");
+    objects.push(stream_object("", &map));
+    assemble(&objects)
+}
+
+const FONT_PROGRAM_GROUPS: u32 = 3000;
+const FONT_PROGRAM_SHOWN: u32 = 20;
+
+fn font_program() -> Vec<u8> {
+    let mut subtable = Vec::new();
+    subtable.extend_from_slice(&12u16.to_be_bytes());
+    subtable.extend_from_slice(&0u16.to_be_bytes());
+    subtable.extend_from_slice(&(16 + 12 * FONT_PROGRAM_GROUPS).to_be_bytes());
+    subtable.extend_from_slice(&0u32.to_be_bytes());
+    subtable.extend_from_slice(&FONT_PROGRAM_GROUPS.to_be_bytes());
+    for index in 0..FONT_PROGRAM_GROUPS {
+        let code = 0x4E00 + index;
+        subtable.extend_from_slice(&code.to_be_bytes());
+        subtable.extend_from_slice(&code.to_be_bytes());
+        subtable.extend_from_slice(&(index + 1).to_be_bytes());
+    }
+    let mut cmap = Vec::new();
+    cmap.extend_from_slice(&0u16.to_be_bytes());
+    cmap.extend_from_slice(&1u16.to_be_bytes());
+    cmap.extend_from_slice(&3u16.to_be_bytes());
+    cmap.extend_from_slice(&10u16.to_be_bytes());
+    cmap.extend_from_slice(&12u32.to_be_bytes());
+    cmap.extend_from_slice(&subtable);
+    let mut font = 0x0001_0000u32.to_be_bytes().to_vec();
+    font.extend_from_slice(&1u16.to_be_bytes());
+    font.extend_from_slice(&[0; 6]);
+    font.extend_from_slice(b"cmap");
+    font.extend_from_slice(&0u32.to_be_bytes());
+    font.extend_from_slice(&28u32.to_be_bytes());
+    font.extend_from_slice(&(cmap.len() as u32).to_be_bytes());
+    font.extend_from_slice(&cmap);
+    font
+}
+
+pub fn shared_font_program_pages(pages: usize) -> Vec<u8> {
+    let mut objects = tree_objects(pages, 8);
+    let first = objects.len() + 1;
+    let shown: String = (1..=FONT_PROGRAM_SHOWN)
+        .map(|glyph| format!("{glyph:04X}"))
+        .collect();
+    objects[2] = format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Big /Encoding /Identity-H /DescendantFonts [{first} 0 R] >>"
+    )
+    .into_bytes();
+    objects[3] = stream_object("", &format!("BT /F1 12 Tf 72 700 Td <{shown}> Tj ET"));
+    objects.push(
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Big /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /CIDToGIDMap /Identity >>",
+            first + 1
+        )
+        .into_bytes(),
+    );
+    objects.push(
+        format!(
+            "<< /Type /FontDescriptor /FontName /Big /Flags 4 /FontFile2 {} 0 R >>",
+            first + 2
+        )
+        .into_bytes(),
+    );
+    let hex: String = font_program()
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect();
+    objects.push(stream_object("/Filter /ASCIIHexDecode", &format!("{hex}>")));
+    assemble(&objects)
+}
+
+const VERTICAL_RANGES: usize = 100;
+const VERTICAL_SHOWN: &str = "034B034D034F0351";
+
+pub fn many_vertical_columns(columns: usize) -> Vec<u8> {
+    let ranges: String = (0..VERTICAL_RANGES)
+        .map(|index| format!("{} {} -1000 500 880 ", 2000 + 10 * index, 2009 + 10 * index))
+        .collect();
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for column in 0..columns {
+        content.push_str(&format!(
+            "1 0 0 1 {} 750 Tm <{VERTICAL_SHOWN}> Tj\n",
+            20 + 12 * column
+        ));
+    }
+    content.push_str("ET\n");
+    let width = 40 + 12 * columns;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+        objects[4] = format!("<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /Identity-V /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /DW 1000 /W2 [{ranges}] >>] >>").into_bytes();
+    })
+}
+
+pub fn many_stacked_columns(columns: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for column in 0..columns {
+        for row in 0..6 {
+            content.push_str(&format!(
+                "1 0 0 1 {} {} Tm <034B> Tj\n",
+                20 + 12 * column,
+                750 - 10 * row
+            ));
+        }
+    }
+    content.push_str("ET\n");
+    let width = 40 + 12 * columns;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+        objects[4] = b"<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /DW 1000 >>] >>".to_vec();
+    })
+}
+
+pub fn repeated_contents(references: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        let listed = "4 0 R ".repeat(references);
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [{listed}] /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &format!("{CONTENT}\n{}", "q Q ".repeat(250)));
+    })
+}
+
+pub fn huge_content(operations: usize) -> Vec<u8> {
+    let mut content = String::from(CONTENT);
+    content.push('\n');
+    content.push_str(&"q 1 0 0 1 0 0 cm Q\n".repeat(operations));
+    with_content(&content)
+}
+
+pub fn huge_declared_length(length: usize) -> Vec<u8> {
+    with_objects(|objects| objects[3] = stream_with_length("", CONTENT, length))
+}
+
+pub fn objects_without_an_index(count: usize) -> Vec<u8> {
+    let mut objects = base_objects();
+    for _ in 0..count {
+        objects.push(b"<< /Type /Annot /Subtype /Text /Contents (note) >>".to_vec());
+    }
+    without_xref(&assemble(&objects))
+}
+
+pub fn obj_words_without_an_index(count: usize) -> Vec<u8> {
+    let mut bytes = without_xref(&valid_pdf());
+    bytes.extend_from_slice(&b"obj obj 1 obj 2 0 obj <<\n".repeat(count));
+    bytes
+}
+
+pub fn nested_strings_without_an_index(depth: usize) -> Vec<u8> {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    bytes.extend_from_slice(&b"1 0 obj (".repeat(depth));
+    bytes.extend(std::iter::repeat_n(b')', depth));
+    bytes
+}
+
+pub fn unclosed_trailers_without_an_index(count: usize) -> Vec<u8> {
+    let mut bytes = without_xref(&valid_pdf());
+    bytes.extend_from_slice(&b"trailer << (".repeat(count));
+    bytes
+}
+
+pub fn many_glyphs(glyphs: usize) -> Vec<u8> {
+    let rows = glyphs / 40;
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..rows {
+        let y = 12 * (rows - row) + 20;
+        content.push_str(&format!(
+            "1 0 0 1 72 {y} Tm (Name of item) Tj 1 0 0 1 250 {y} Tm (Date of it) Tj 1 0 0 1 420 {y} Tm (Total sum) Tj\n"
+        ));
+    }
+    content.push_str("ET\n");
+    let media_height = 12 * rows + 60;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+pub fn one_long_line(glyphs: usize) -> Vec<u8> {
+    with_content(&format!(
+        "BT /F1 1 Tf 0 700 Td ({}) Tj ET",
+        "ab ".repeat(glyphs / 3)
+    ))
+}
+
+pub fn many_fonts_on_one_line(fonts: usize) -> Vec<u8> {
+    let first_font = 6;
+    let listed: String = (0..fonts)
+        .map(|index| format!("/G{index} {} 0 R ", first_font + index))
+        .collect();
+    let mut content = String::from("BT 1 0 0 1 0 700 Tm\n");
+    for index in 0..fonts {
+        content.push_str(&format!("/G{index} 1 Tf (a) Tj\n"));
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << {listed} >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+        for index in 0..fonts {
+            objects.push(
+                format!("<< /Type /Font /Subtype /Type1 /BaseFont /Face{index} >>").into_bytes(),
+            );
+        }
+    })
+}
+
+pub fn huge_dictionary(keys: usize) -> Vec<u8> {
+    let extra: String = (0..keys)
+        .map(|index| format!("/K{index} {index} "))
+        .collect();
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> {extra} >>").into_bytes();
+    })
+}
