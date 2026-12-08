@@ -116,6 +116,36 @@ pub fn empty_grids(count: usize) -> Vec<u8> {
     })
 }
 
+const NESTED_GRIDS: usize = 8;
+
+pub fn crowd_under_nested_grids(glyphs: usize) -> Vec<u8> {
+    let mut content = String::new();
+    let (mut origin, mut width) = (10.0_f64, 5800.0_f64);
+    for _ in 0..NESTED_GRIDS {
+        let (mid, far) = (origin + width / 2.0, origin + width);
+        for at in [origin, mid, far] {
+            content.push_str(&format!("{origin} {at} {width} 0.5 re f\n"));
+            content.push_str(&format!("{at} {origin} 0.5 {width} re f\n"));
+        }
+        origin += 3.0;
+        width = width / 2.0 - 6.0;
+    }
+    content.push_str("BT /F1 2 Tf\n");
+    for index in 0..glyphs {
+        let rise = if index % 2 == 0 { 0.0 } else { 1.0 };
+        content.push_str(&format!(
+            "1 0 0 1 {} {} Tm (a) Tj\n",
+            origin + 0.25 + 0.01 * (index % 40) as f64,
+            origin + 0.25 + rise
+        ));
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 6000 6000] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".as_bytes().to_vec();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 pub fn deep_forms(depth: usize) -> Vec<u8> {
     let first_form = 6;
     with_objects(|objects| {
@@ -338,6 +368,73 @@ pub fn shared_font_pages(pages: usize) -> Vec<u8> {
     assemble(&objects)
 }
 
+const FONT_PROGRAM_GROUPS: u32 = 3000;
+const FONT_PROGRAM_SHOWN: u32 = 20;
+
+fn font_program() -> Vec<u8> {
+    let mut subtable = Vec::new();
+    subtable.extend_from_slice(&12u16.to_be_bytes());
+    subtable.extend_from_slice(&0u16.to_be_bytes());
+    subtable.extend_from_slice(&(16 + 12 * FONT_PROGRAM_GROUPS).to_be_bytes());
+    subtable.extend_from_slice(&0u32.to_be_bytes());
+    subtable.extend_from_slice(&FONT_PROGRAM_GROUPS.to_be_bytes());
+    for index in 0..FONT_PROGRAM_GROUPS {
+        let code = 0x4E00 + index;
+        subtable.extend_from_slice(&code.to_be_bytes());
+        subtable.extend_from_slice(&code.to_be_bytes());
+        subtable.extend_from_slice(&(index + 1).to_be_bytes());
+    }
+    let mut cmap = Vec::new();
+    cmap.extend_from_slice(&0u16.to_be_bytes());
+    cmap.extend_from_slice(&1u16.to_be_bytes());
+    cmap.extend_from_slice(&3u16.to_be_bytes());
+    cmap.extend_from_slice(&10u16.to_be_bytes());
+    cmap.extend_from_slice(&12u32.to_be_bytes());
+    cmap.extend_from_slice(&subtable);
+    let mut font = 0x0001_0000u32.to_be_bytes().to_vec();
+    font.extend_from_slice(&1u16.to_be_bytes());
+    font.extend_from_slice(&[0; 6]);
+    font.extend_from_slice(b"cmap");
+    font.extend_from_slice(&0u32.to_be_bytes());
+    font.extend_from_slice(&28u32.to_be_bytes());
+    font.extend_from_slice(&(cmap.len() as u32).to_be_bytes());
+    font.extend_from_slice(&cmap);
+    font
+}
+
+pub fn shared_font_program_pages(pages: usize) -> Vec<u8> {
+    let mut objects = tree_objects(pages, 8);
+    let first = objects.len() + 1;
+    let shown: String = (1..=FONT_PROGRAM_SHOWN)
+        .map(|glyph| format!("{glyph:04X}"))
+        .collect();
+    objects[2] = format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Big /Encoding /Identity-H /DescendantFonts [{first} 0 R] >>"
+    )
+    .into_bytes();
+    objects[3] = stream_object("", &format!("BT /F1 12 Tf 72 700 Td <{shown}> Tj ET"));
+    objects.push(
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Big /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /CIDToGIDMap /Identity >>",
+            first + 1
+        )
+        .into_bytes(),
+    );
+    objects.push(
+        format!(
+            "<< /Type /FontDescriptor /FontName /Big /Flags 4 /FontFile2 {} 0 R >>",
+            first + 2
+        )
+        .into_bytes(),
+    );
+    let hex: String = font_program()
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect();
+    objects.push(stream_object("/Filter /ASCIIHexDecode", &format!("{hex}>")));
+    assemble(&objects)
+}
+
 pub fn repeated_contents(references: usize) -> Vec<u8> {
     with_objects(|objects| {
         let listed = "4 0 R ".repeat(references);
@@ -536,4 +633,99 @@ pub fn sawtooth_list(items: usize) -> Vec<u8> {
             format!("- item number {row}"),
         )
     })
+}
+
+const LAYER_PAGE: &str = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /Properties << /L 6 0 R >> >> >>";
+
+pub fn layered_pdf(
+    catalog_extra: &str,
+    page_properties: &str,
+    content: &str,
+    mut more: Vec<Vec<u8>>,
+) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[0] = format!("<< /Type /Catalog /Pages 2 0 R {catalog_extra} >>").into_bytes();
+        objects[2] = LAYER_PAGE.replace("/L 6 0 R", page_properties).into_bytes();
+        objects[3] = stream_object("", content);
+        objects.push(b"<< /Type /OCG /Name (Layer) >>".to_vec());
+        objects.append(&mut more);
+    })
+}
+
+const HIDE_L: &str = "/OCProperties << /OCGs [6 0 R] /D << /OFF [6 0 R] >> >>";
+
+pub fn nested_hidden_marks(depth: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}(hidden) Tj {}ET",
+        "/OC /L BDC ".repeat(depth),
+        "EMC ".repeat(depth)
+    );
+    layered_pdf(HIDE_L, "/L 6 0 R", &content, vec![])
+}
+
+pub fn many_memberships(count: usize) -> Vec<u8> {
+    let properties: String = (0..count)
+        .map(|index| format!("/P{index} {} 0 R ", 7 + index))
+        .collect();
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        (0..count)
+            .map(|index| format!("/OC /P{index} BDC (hidden) Tj EMC "))
+            .collect::<String>()
+    );
+    let memberships = (0..count)
+        .map(|_| {
+            b"<< /Type /OCMD /VE [/And 6 0 R [/Not [/Or 6 0 R 6 0 R]] [/Or 6 0 R 6 0 R]] >>"
+                .to_vec()
+        })
+        .collect();
+    layered_pdf(
+        HIDE_L,
+        &format!("/L 6 0 R {properties}"),
+        &content,
+        memberships,
+    )
+}
+
+pub fn one_membership_drawn_many_times(draws: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        "/OC /M BDC (hidden) Tj EMC ".repeat(draws)
+    );
+    let members = "6 0 R ".repeat(1000);
+    layered_pdf(
+        HIDE_L,
+        "/M 7 0 R",
+        &content,
+        vec![format!("<< /Type /OCMD /OCGs [{members}] /P /AllOff >>").into_bytes()],
+    )
+}
+
+pub fn huge_off_array(count: usize) -> Vec<u8> {
+    let listed = "6 0 R ".repeat(count);
+    let catalog = format!(
+        "/OCProperties << /OCGs [6 0 R] /D << /BaseState /OFF /OFF [{listed}] /ON [{listed}] >> >>"
+    );
+    layered_pdf(
+        &catalog,
+        "/L 6 0 R",
+        "BT /F1 12 Tf 72 700 Td /OC /L BDC (kept) Tj EMC ET",
+        vec![],
+    )
+}
+
+pub fn cyclic_expressions(count: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td (kept) Tj {}ET",
+        "/OC /M BDC (hidden) Tj EMC ".repeat(count)
+    );
+    layered_pdf(
+        HIDE_L,
+        "/M 7 0 R",
+        &content,
+        vec![
+            b"<< /Type /OCMD /VE [/And 6 0 R 8 0 R] >>".to_vec(),
+            b"[/Or 6 0 R 8 0 R 8 0 R]".to_vec(),
+        ],
+    )
 }

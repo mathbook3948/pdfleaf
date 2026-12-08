@@ -18,10 +18,24 @@ fn identity_reads_two_byte_codes() {
 }
 
 #[test]
-fn predefined_knows_only_the_identity_maps() {
+fn predefined_knows_the_identity_and_ucs2_maps() {
     assert_eq!(CMap::predefined(b"Identity-H"), Some(CMap::identity(false)));
     assert_eq!(CMap::predefined(b"Identity-V"), Some(CMap::identity(true)));
-    assert_eq!(CMap::predefined(b"UniJIS-UCS2-H"), None);
+    assert_eq!(CMap::predefined(b"GBK-EUC-H"), None);
+    assert_eq!(CMap::predefined(b"UniJIS-UCS2-X"), None);
+    let horizontal = CMap::predefined(b"UniJIS-UCS2-H").expect("UCS-2 map");
+    assert!(!horizontal.is_vertical());
+    assert_eq!(horizontal.read_code(&[0x30, 0x42, 0x41]), (0x3042, 2));
+    assert_eq!(
+        horizontal.coded_unicode(0x3042).as_deref(),
+        Some("\u{3042}")
+    );
+    assert_eq!(horizontal.cid(0x3042), Some((1 << 31) + 0x3042));
+    assert!(
+        CMap::predefined(b"UniGB-UCS2-HW-V")
+            .expect("UCS-2 map")
+            .is_vertical()
+    );
 }
 
 #[test]
@@ -298,4 +312,28 @@ fn reads_a_realistic_to_unicode_stream() {
     assert_eq!(cmap.unicode(5).as_deref(), Some("fl"));
     assert_eq!(cmap.unicode(0x12).as_deref(), Some("1"));
     assert_eq!(cmap.read_code(&[0, 5]), (5, 2));
+}
+
+#[test]
+fn an_embedded_cmaps_bf_entries_are_not_coded_text() {
+    let cmap = CMap::parse(
+        b"1 begincodespacerange <0000> <FFFF> endcodespacerange
+        1 beginbfchar <0043> <0026> endbfchar",
+    )
+    .expect("a CMap");
+    assert_eq!(cmap.unicode(0x43).as_deref(), Some("&"));
+    assert_eq!(cmap.coded_unicode(0x43), None);
+}
+
+#[test]
+fn bf_entries_of_an_encoding_cmap_can_name_identifiers() {
+    let cmap = CMap::parse(
+        b"1 begincodespacerange <0000> <FFFF> endcodespacerange
+        1 beginbfchar <0043> <0026> endbfchar
+        1 beginbfchar <0044> <00410042> endbfchar",
+    )
+    .expect("a CMap");
+    assert_eq!(cmap.bf_cid(0x43), Some(0x26));
+    assert_eq!(cmap.bf_cid(0x44), None);
+    assert_eq!(cmap.bf_cid(0x45), None);
 }
