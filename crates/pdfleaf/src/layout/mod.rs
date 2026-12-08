@@ -19,6 +19,7 @@ pub(crate) use bullets::insert as insert_bullets;
 pub(crate) use inline::Inline;
 pub(crate) use inline::Run;
 pub(crate) use inline::Script;
+#[cfg(test)]
 pub(crate) use inline::Style;
 #[cfg(test)]
 pub(crate) use inline::plain_runs;
@@ -43,8 +44,8 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
     work::add(chars.len() + rulings.len());
     let mut chars = overprint::dedupe(chars);
     columns::mark(&mut chars);
-    let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = Vec::new();
-    for mut char in chars {
+    let mut sizes: Vec<((Direction, bool), usize)> = Vec::new();
+    for char in &mut chars {
         let direction = char.direction;
         let key = (direction, char.vertical);
         (char.x0, char.y0) = direction.upright(char.x0, char.y0);
@@ -56,11 +57,27 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
             std::mem::swap(&mut char.y0, &mut char.y1);
         }
         (char.origin_x, char.origin_y) = direction.upright(char.origin_x, char.origin_y);
-        match groups.iter_mut().find(|(seen, _)| *seen == key) {
-            Some((_, group)) => group.push(char),
-            None => groups.push((key, vec![char])),
+        match sizes.iter_mut().find(|(seen, _)| *seen == key) {
+            Some((_, size)) => *size += 1,
+            None => sizes.push((key, 1)),
         }
     }
+    let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = match sizes[..] {
+        [(key, _)] => vec![(key, chars)],
+        _ => {
+            let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = sizes
+                .into_iter()
+                .map(|(key, size)| (key, Vec::with_capacity(size)))
+                .collect();
+            for char in chars {
+                let key = (char.direction, char.vertical);
+                if let Some((_, group)) = groups.iter_mut().find(|(seen, _)| *seen == key) {
+                    group.push(char);
+                }
+            }
+            groups
+        }
+    };
     groups.sort_by_key(|(_, group)| std::cmp::Reverse(group.len()));
     groups
         .into_iter()
@@ -92,9 +109,36 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
 
 /// The middle of the finite values, or 0 when there are none.
 pub(crate) fn median(values: impl Iterator<Item = f64>) -> f64 {
-    let mut values: Vec<f64> = values.filter(|value| value.is_finite()).collect();
-    values.sort_by(f64::total_cmp);
-    values.get(values.len() / 2).copied().unwrap_or(0.0)
+    const INLINE: usize = 32;
+    let mut inline = [0.0_f64; INLINE];
+    let mut count = 0;
+    let mut same = true;
+    let mut spilled: Vec<f64> = Vec::new();
+    for value in values.filter(|value| value.is_finite()) {
+        same &= count == 0 || value.to_bits() == inline[0].to_bits();
+        if count < INLINE {
+            inline[count] = value;
+        } else {
+            if spilled.is_empty() {
+                spilled.extend_from_slice(&inline);
+            }
+            spilled.push(value);
+        }
+        count += 1;
+    }
+    if same {
+        return inline[0];
+    }
+    let values = if count <= INLINE {
+        &mut inline[..count]
+    } else {
+        &mut spilled[..]
+    };
+    let middle = values.len() / 2;
+    if middle >= values.len() {
+        return 0.0;
+    }
+    *values.select_nth_unstable_by(middle, f64::total_cmp).1
 }
 
 /// An axis-aligned box on the upright page, y growing up.

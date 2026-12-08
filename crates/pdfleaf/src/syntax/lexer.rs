@@ -16,6 +16,13 @@ pub(crate) enum Token {
     ProcEnd,
 }
 
+/// What the lexer found, with an operator keyword borrowed from the bytes it reads.
+#[derive(Debug)]
+pub(crate) enum Lexeme<'a> {
+    Operator(&'a [u8]),
+    Token(Token),
+}
+
 impl Token {
     pub(crate) fn is_keyword(&self, keyword: &str) -> bool {
         matches!(self, Token::Keyword(bytes) if bytes == keyword.as_bytes())
@@ -35,6 +42,20 @@ pub(crate) fn is_delimiter(byte: u8) -> bool {
 
 fn is_regular(byte: u8) -> bool {
     !is_whitespace(byte) && !is_delimiter(byte)
+}
+
+fn integer_of(digits: &[u8], negative: bool) -> Option<i64> {
+    let mut magnitude: u64 = 0;
+    for digit in digits {
+        magnitude = magnitude
+            .checked_mul(10)?
+            .checked_add(u64::from(digit - b'0'))?;
+    }
+    if negative {
+        0_i64.checked_sub_unsigned(magnitude)
+    } else {
+        i64::try_from(magnitude).ok()
+    }
 }
 
 fn hex_value(byte: u8) -> Option<u8> {
@@ -94,13 +115,20 @@ impl<'a> Lexer<'a> {
     }
 
     pub(crate) fn next_token(&mut self) -> Option<Token> {
-        let start = self.position;
-        let token = self.read_token();
-        work::add(1 + self.position - start);
-        token
+        Some(match self.next_lexeme()? {
+            Lexeme::Operator(keyword) => Token::Keyword(keyword.to_vec()),
+            Lexeme::Token(token) => token,
+        })
     }
 
-    fn read_token(&mut self) -> Option<Token> {
+    pub(crate) fn next_lexeme(&mut self) -> Option<Lexeme<'a>> {
+        let start = self.position;
+        let lexeme = self.read_lexeme();
+        work::add(1 + self.position - start);
+        lexeme
+    }
+
+    fn read_lexeme(&mut self) -> Option<Lexeme<'a>> {
         self.skip_whitespace_and_comments();
         let byte = self.peek()?;
         self.position += 1;
@@ -126,10 +154,10 @@ impl<'a> Lexer<'a> {
             }
             _ => {
                 self.position -= 1;
-                Token::Keyword(self.regular_run().to_vec())
+                return Some(Lexeme::Operator(self.regular_run()));
             }
         };
-        Some(token)
+        Some(Lexeme::Token(token))
     }
 
     pub(crate) fn peek_token(&mut self) -> Option<Token> {
@@ -174,18 +202,18 @@ impl<'a> Lexer<'a> {
                 _ => false,
             })
             .count();
-        let mut number = String::from(if negative { "-" } else { "" });
-        number.extend(rest[..length].iter().map(|byte| char::from(*byte)));
-        if !number.bytes().any(|byte| byte.is_ascii_digit()) {
+        let digits = &rest[..length];
+        if !digits.iter().any(u8::is_ascii_digit) {
             return Token::Integer(0);
         }
-        if !seen_point && let Ok(integer) = number.parse::<i64>() {
+        if !seen_point && let Some(integer) = integer_of(digits, negative) {
             return Token::Integer(integer);
         }
-        if number.ends_with('.') {
-            number.push('0');
-        }
-        Token::Real(number.parse().unwrap_or(0.0))
+        let text = std::str::from_utf8(digits)
+            .unwrap_or_default()
+            .trim_end_matches('.');
+        let magnitude: f64 = text.parse().unwrap_or(0.0);
+        Token::Real(if negative { -magnitude } else { magnitude })
     }
 
     fn name(&mut self) -> Name {

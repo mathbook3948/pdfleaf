@@ -124,3 +124,25 @@ fn slicing_a_range_keeps_the_styles_inside_it() {
     assert_eq!(inline.slice(2..2), Inline::default());
     assert_eq!(inline.slice(0..6), inline);
 }
+
+#[test]
+fn collapsing_white_space_split_over_runs_keeps_the_style_of_the_first_blank() {
+    let mut inline = Inline::default();
+    inline.push("a ", &Style::default());
+    inline.push(" ", &bold());
+    inline.push(" b  c", &Style::default());
+    let collapsed = inline.collapsed();
+    assert_eq!(collapsed.text, "a b c");
+    assert_eq!(ranges(&collapsed), vec![(0, 5, false)]);
+}
+
+#[test]
+fn pushing_the_parts_of_a_style_joins_a_run_of_the_same_style() {
+    let mut inline = Inline::default();
+    inline.push_as("a", true, false, Script::Normal, None);
+    inline.push_as("b", true, false, Script::Normal, None);
+    inline.push_as("c", true, false, Script::Superscript, None);
+    assert_eq!(inline.text, "abc");
+    assert_eq!(ranges(&inline), vec![(0, 2, true), (2, 3, true)]);
+    assert_eq!(inline.runs[1].style.script, Script::Superscript);
+}

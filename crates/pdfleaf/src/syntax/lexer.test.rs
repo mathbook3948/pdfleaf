@@ -86,3 +86,43 @@ fn ends_an_unterminated_string_at_the_end_of_input() {
 fn makes_progress_on_a_stray_closing_bracket() {
     assert_eq!(tokens(")"), vec![Token::Keyword(b")".to_vec())]);
 }
+
+#[test]
+fn reads_the_extreme_integers_and_reals_that_follow_a_sign() {
+    assert_eq!(
+        tokens("9223372036854775807 -9223372036854775808 9223372036854775808 -0 -0.0 007 -.0"),
+        vec![
+            Token::Integer(i64::MAX),
+            Token::Integer(i64::MIN),
+            Token::Real(9223372036854775808.0),
+            Token::Integer(0),
+            Token::Real(-0.0),
+            Token::Integer(7),
+            Token::Real(-0.0),
+        ]
+    );
+}
+
+#[test]
+fn reads_a_number_cut_short_by_a_second_point_or_a_letter() {
+    assert_eq!(
+        tokens("1.2.3 5x - ."),
+        vec![
+            Token::Real(1.2),
+            Token::Integer(5),
+            Token::Integer(0),
+            Token::Integer(0),
+        ]
+    );
+}
+
+#[test]
+fn hands_an_operator_back_borrowed_from_the_bytes() {
+    let mut lexer = Lexer::new(b"12 Tj", 0);
+    assert!(matches!(
+        lexer.next_lexeme(),
+        Some(Lexeme::Token(Token::Integer(12)))
+    ));
+    assert!(matches!(lexer.next_lexeme(), Some(Lexeme::Operator(b"Tj"))));
+    assert!(lexer.next_lexeme().is_none());
+}

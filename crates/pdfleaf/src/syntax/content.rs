@@ -1,3 +1,4 @@
+use crate::syntax::lexer::Lexeme;
 use crate::syntax::lexer::Lexer;
 use crate::syntax::lexer::Token;
 use crate::syntax::lexer::is_delimiter;
@@ -13,8 +14,8 @@ const LOOKAHEAD_AFTER_EI: usize = 32;
 
 /// One operator of a content stream with the operands that came before it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Operation {
-    pub(crate) operator: Vec<u8>,
+pub(crate) struct Operation<'a> {
+    pub(crate) operator: &'a [u8],
     pub(crate) operands: Vec<Object>,
 }
 
@@ -35,6 +36,16 @@ impl<'a> ContentParser<'a> {
         }
     }
 
+    /// Takes back the buffer of an operation already used, so the next operation reads its
+    /// operands into it instead of a new allocation.
+    pub(crate) fn recycle(&mut self, operation: Operation<'_>) {
+        if self.operands.is_empty() {
+            let mut operands = operation.operands;
+            operands.clear();
+            self.operands = operands;
+        }
+    }
+
     /// The operands read but not yet used by an operator.
     pub(crate) fn pending(self) -> Vec<Object> {
         self.operands
@@ -46,7 +57,7 @@ impl<'a> ContentParser<'a> {
         }
     }
 
-    fn inline_image(&mut self) -> Option<Operation> {
+    fn inline_image(&mut self) -> Option<Operation<'a>> {
         let dict = self.inline_image_dictionary()?;
         let bytes = self.lexer.bytes();
         let mut start = self.lexer.position();
@@ -57,7 +68,7 @@ impl<'a> ContentParser<'a> {
         let end_marker = find_inline_image_end(bytes, start, length)?;
         self.lexer.set_position(end_marker + 2);
         Some(Operation {
-            operator: b"BI".to_vec(),
+            operator: b"BI",
             operands: vec![Object::Dictionary(dict)],
         })
     }
@@ -88,14 +99,13 @@ impl<'a> ContentParser<'a> {
     }
 }
 
-impl Iterator for ContentParser<'_> {
-    type Item = Operation;
+impl<'a> Iterator for ContentParser<'a> {
+    type Item = Operation<'a>;
 
-    fn next(&mut self) -> Option<Operation> {
+    fn next(&mut self) -> Option<Operation<'a>> {
         loop {
-            let token = self.lexer.next_token()?;
-            match token {
-                Token::Keyword(keyword) => match keyword.as_slice() {
+            match self.lexer.next_lexeme()? {
+                Lexeme::Operator(keyword) => match keyword {
                     b"true" => self.push_operand(Object::Boolean(true)),
                     b"false" => self.push_operand(Object::Boolean(false)),
                     b"null" => self.push_operand(Object::Null),
@@ -111,8 +121,10 @@ impl Iterator for ContentParser<'_> {
                         });
                     }
                 },
-                Token::ArrayEnd | Token::DictEnd | Token::ProcStart | Token::ProcEnd => {}
-                other => {
+                Lexeme::Token(
+                    Token::ArrayEnd | Token::DictEnd | Token::ProcStart | Token::ProcEnd,
+                ) => {}
+                Lexeme::Token(other) => {
                     if let Ok(operand) = parse_direct_object(&mut self.lexer, other) {
                         self.push_operand(operand);
                     }

@@ -15,7 +15,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
     };
     Block::Text(TextBlock {
         lines: vec![Line {
-            text: text.to_string(),
+            text: text.into(),
             runs: plain_runs(text),
             rect,
             baseline: top - 8.0,

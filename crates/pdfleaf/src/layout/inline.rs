@@ -54,16 +54,46 @@ pub(crate) struct Inline {
 impl Inline {
     /// Adds `text` in `style` to the end, joining the last run when it has the same style.
     pub(crate) fn push(&mut self, text: &str, style: &Style) {
+        self.push_as(
+            text,
+            style.bold,
+            style.italic,
+            style.script,
+            style.link.as_ref(),
+        );
+    }
+
+    /// Adds `text` in the style the parts name, which is built only when no run can take it.
+    pub(crate) fn push_as(
+        &mut self,
+        text: &str,
+        bold: bool,
+        italic: bool,
+        script: Script,
+        link: Option<&Arc<str>>,
+    ) {
         if text.is_empty() {
             return;
         }
         let start = self.text.len();
         self.text.push_str(text);
         match self.runs.last_mut() {
-            Some(last) if last.style == *style => last.range.end = self.text.len(),
+            Some(last)
+                if last.style.bold == bold
+                    && last.style.italic == italic
+                    && last.style.script == script
+                    && last.style.link.as_ref() == link =>
+            {
+                last.range.end = self.text.len();
+            }
             _ => self.runs.push(Run {
                 range: start..self.text.len(),
-                style: style.clone(),
+                style: Style {
+                    bold,
+                    italic,
+                    script,
+                    link: link.cloned(),
+                },
             }),
         }
     }
@@ -125,21 +155,33 @@ impl Inline {
     /// The same text with every run of white space made one space and none left at either end,
     /// a collapsed run of white space keeping the style of its first character.
     pub(crate) fn collapsed(&self) -> Inline {
-        let mut out = Inline::default();
+        let mut out = Inline {
+            text: String::with_capacity(self.text.len()),
+            runs: Vec::new(),
+        };
         let mut pending: Option<&Style> = None;
         for run in &self.runs {
-            for (offset, char) in self.text[run.range.clone()].char_indices() {
-                if char.is_whitespace() {
+            let text = &self.text[run.range.clone()];
+            let mut at = 0;
+            while at < text.len() {
+                let rest = &text[at..];
+                let blank = rest.find(|char: char| !char.is_whitespace());
+                if blank != Some(0) {
                     pending.get_or_insert(&run.style);
-                    continue;
                 }
+                let Some(skip) = blank else {
+                    break;
+                };
+                at += skip;
+                let rest = &text[at..];
+                let word = rest.find(char::is_whitespace).unwrap_or(rest.len());
                 if let Some(style) = pending.take()
                     && !out.text.is_empty()
                 {
                     out.push(" ", &style.on_baseline());
                 }
-                let start = run.range.start + offset;
-                out.push(&self.text[start..start + char.len_utf8()], &run.style);
+                out.push(&rest[..word], &run.style);
+                at += word;
             }
         }
         out

@@ -287,7 +287,7 @@ pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<Te
     for (at, char) in chars.into_iter().enumerate() {
         while let Some(found) = next.next_if(|found| found.anchor == at) {
             out.push(TextChar {
-                text: found.shape.glyph().to_string(),
+                text: found.shape.glyph().into(),
                 x0: found.dot.x0,
                 y0: found.dot.y0,
                 x1: found.dot.x1,

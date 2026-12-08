@@ -5,7 +5,7 @@ const SIZE: f64 = 10.0;
 
 fn glyph(text: &str, x: f64, baseline: f64) -> TextChar {
     TextChar {
-        text: text.to_string(),
+        text: text.into(),
         x0: x,
         y0: baseline - SIZE * 0.2,
         x1: x + SIZE * 0.5,
@@ -73,7 +73,7 @@ fn a_bullet_goes_just_before_the_glyph_it_leads_in_the_content_stream() {
     let marks = inks(&chars);
     let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
     let out = insert(chars, &marks, &dots);
-    let texts: Vec<&str> = out.iter().map(|char| char.text.as_str()).collect();
+    let texts: Vec<&str> = out.iter().map(|char| &*char.text).collect();
     assert_eq!(
         texts,
         vec!["\u{2022}", "O", "n", "e", "\u{2022}", "T", "w", "o"]
@@ -178,7 +178,10 @@ fn text_set_apart_on_the_left_does_not_stop_a_dot_from_leading_its_line() {
     let marks = inks(&chars);
     let dots = [disc(115.0, 100.0), disc(115.0, 80.0)];
     let out = insert(chars, &marks, &dots);
-    assert_eq!(out.iter().filter(|char| char.text == "\u{2022}").count(), 2);
+    assert_eq!(
+        out.iter().filter(|char| *char.text == *"\u{2022}").count(),
+        2
+    );
 }
 
 #[test]
@@ -242,7 +245,10 @@ fn two_dots_over_one_glyph_make_one_bullet() {
     let marks = inks(&chars);
     let dots = [disc(15.0, 100.0), disc(15.2, 100.0), disc(15.0, 80.0)];
     let out = insert(chars, &marks, &dots);
-    assert_eq!(out.iter().filter(|char| char.text == "\u{2022}").count(), 2);
+    assert_eq!(
+        out.iter().filter(|char| *char.text == *"\u{2022}").count(),
+        2
+    );
 }
 
 #[test]

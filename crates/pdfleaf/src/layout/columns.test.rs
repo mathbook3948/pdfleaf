@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 fn cell(text: &str, x: f64, top: f64) -> TextChar {
     TextChar {
-        text: text.to_string(),
+        text: text.into(),
         x0: x,
         y0: top - 9.6,
         x1: x + 10.0,

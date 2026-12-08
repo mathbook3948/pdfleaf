@@ -1,14 +1,14 @@
 use super::*;
 use crate::syntax::object::Name;
 
-fn operations(source: &[u8]) -> Vec<Operation> {
+fn operations(source: &[u8]) -> Vec<Operation<'_>> {
     ContentParser::resuming(source, Vec::new()).collect()
 }
 
 fn operator_names(source: &[u8]) -> Vec<String> {
     operations(source)
         .into_iter()
-        .map(|operation| String::from_utf8_lossy(&operation.operator).into_owned())
+        .map(|operation| String::from_utf8_lossy(operation.operator).into_owned())
         .collect()
 }
 
@@ -186,4 +186,17 @@ fn inline_image_without_an_end_ends_the_iterator() {
 fn inline_image_operands_before_bi_are_dropped() {
     let found = operations(b"1 2 BI ID \nEI\n");
     assert_eq!(found[0].operands.len(), 1);
+}
+
+#[test]
+fn a_recycled_operation_hands_its_buffer_to_the_next_one() {
+    let mut parser = ContentParser::resuming(b"1 2 Td 3 4 Td", Vec::new());
+    let first = parser.next().unwrap();
+    assert_eq!(first.operands, vec![Object::Integer(1), Object::Integer(2)]);
+    parser.recycle(first);
+    let second = parser.next().unwrap();
+    assert_eq!(
+        second.operands,
+        vec![Object::Integer(3), Object::Integer(4)]
+    );
 }
