@@ -16,6 +16,7 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         direction: Direction::Rightward,
         vertical: false,
         font: Arc::new(crate::text::FontStyle::default()),
+        run: 0,
     }
 }
 
@@ -183,11 +184,14 @@ fn a_column_drawn_in_fake_bold_keeps_each_glyph_once() {
     let mut chars = Vec::new();
     for (row, text) in "古池や蛙飛び".chars().enumerate() {
         for copy in 0..2 {
-            chars.push(cell(
-                &text.to_string(),
-                100.0 + 0.2 * copy as f64,
-                200.0 - 10.0 * row as f64,
-            ));
+            chars.push(TextChar {
+                run: row * 2 + copy,
+                ..cell(
+                    &text.to_string(),
+                    100.0 + 0.2 * copy as f64,
+                    200.0 - 10.0 * row as f64,
+                )
+            });
         }
     }
 

@@ -22,7 +22,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- Text drawn twice at nearly the same spot, as fake bold by overprinting, a drop shadow, or a string shown twice does, comes out once instead of doubled.
+- Text drawn twice at nearly the same spot, as fake bold by overprinting, a drop shadow, or a string shown twice does, comes out once instead of doubled, while different strings that overlap by chance keep every glyph.
 - Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.
 - A content stream that cannot be decoded, such as one with an image-only filter, is skipped and the other streams of the page still run.
 - A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.

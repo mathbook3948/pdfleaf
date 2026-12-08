@@ -23,14 +23,20 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A glyph whose baseline lies more than 10 degrees from every quarter turn is dropped.
 - Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.
 - A gap wider than a sixth of the font size between two glyphs becomes one space.
-- A glyph that redraws an earlier one is dropped before any glyph is grouped, so every later step reads the text once.
-- A glyph redraws an earlier one when it shows the same text in the same font, direction, and writing mode, at about the same size, and sits where the earlier one does.
-- Fake bold, a drop shadow offset by a small fraction of the glyph size, and a string shown twice all count as redraws, and the glyph shown first is the one kept.
+- Glyphs that redraw earlier ones are dropped before any glyph is grouped, so every later step reads the text once.
+- A glyph redraws another when it shows the same text in the same font, direction, and writing mode, at about the same size, and sits where the other does.
 - Two glyphs sit in the same place when their boxes mostly overlap or their origins are close compared with the size and with the box of the glyph itself.
+- A run is the glyphs one text-showing operator produces, and it is dropped only when every glyph redraws, in order, one stretch of consecutive kept glyphs shown before it.
+- The earlier stretch may be part of a longer run or span several runs.
+- Fake bold, a drop shadow offset by a small fraction of the glyph size, and a string or block shown twice all count as redraws, and the copy shown first is the one kept.
+- A run that overlaps earlier text in part keeps all its glyphs.
+- A glyph of a partly matching run is dropped alone only when it redraws a glyph that a whole run already redrew.
+- A glyph that redraws an earlier glyph of its own run, as when a string backs up over itself, is dropped alone.
+- Glyphs that are only white space are not compared and go with their run.
 - Glyphs set one advance apart, such as repeated letters, digits, or CJK characters, are not redraws however alike they are.
 - Glyphs of different text, such as a letter and its combining mark, or of a different size or font, are not redraws.
-- A glyph with no usable place or size is kept.
 - Redraws are found through a grid of cells that grow with the glyph size, so the cost stays near linear in the number of glyphs.
+- A lookup starts from the first glyph of a run and reads a bounded number of candidates.
 - Lines join a block while they are close in baseline, overlap horizontally, and keep the same size.
 - Outside centered text, a short last line followed by an indented line starts a new block.
 - A line ends its paragraph when the first word of the next line would have fit after it within the block's right edge, unless the line ends with a hyphen.

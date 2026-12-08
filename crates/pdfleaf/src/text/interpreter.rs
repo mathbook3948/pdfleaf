@@ -192,6 +192,7 @@ type LocalFonts = HashMap<Vec<u8>, Option<Arc<Font>>>;
 struct Interpreter<'a> {
     resolver: &'a dyn Resolve,
     chars: Vec<TextChar>,
+    run: usize,
     path: Path,
     rulings: Rulings,
     state: GraphicsState,
@@ -227,6 +228,7 @@ impl<'a> Interpreter<'a> {
         Interpreter {
             resolver,
             chars: Vec::new(),
+            run: 0,
             path: Path::default(),
             rulings: Rulings::default(),
             state: GraphicsState {
@@ -341,13 +343,18 @@ impl<'a> Interpreter<'a> {
                 }
             }
             b"T*" => self.next_line(),
-            b"Tj" => self.show_operand(operands.first()),
+            b"Tj" => {
+                self.run += 1;
+                self.show_operand(operands.first());
+            }
             b"'" => {
+                self.run += 1;
                 self.next_line();
                 self.show_operand(operands.first());
             }
             b"\"" => {
                 if let [word, character, text] = operands.as_slice() {
+                    self.run += 1;
                     if let Some(word) = word.as_number() {
                         self.state.word_space = word;
                     }
@@ -359,6 +366,7 @@ impl<'a> Interpreter<'a> {
                 }
             }
             b"TJ" => {
+                self.run += 1;
                 if let Some(items) = operands.first().and_then(Object::as_array) {
                     for item in items {
                         match item {
@@ -547,6 +555,7 @@ impl<'a> Interpreter<'a> {
                     direction,
                     vertical: placed.vertical,
                     font: Arc::clone(&style),
+                    run: self.run,
                 });
             }
             let step = match glyph.vertical {

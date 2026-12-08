@@ -15,6 +15,7 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
         direction: crate::text::Direction::Rightward,
         vertical: false,
         font: Arc::new(FontStyle::default()),
+        run: 0,
     }
 }
 

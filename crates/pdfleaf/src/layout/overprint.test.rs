@@ -15,6 +15,7 @@ fn glyph(text: &str, x: f64, y: f64, size: f64) -> TextChar {
         direction: Direction::Rightward,
         vertical: false,
         font: Arc::new(crate::text::FontStyle::default()),
+        run: 0,
     }
 }
 
@@ -23,6 +24,25 @@ fn wide(text: &str, x: f64, y: f64, size: f64) -> TextChar {
         x1: x + size,
         ..glyph(text, x, y, size)
     }
+}
+
+fn each(chars: Vec<TextChar>) -> Vec<TextChar> {
+    chars
+        .into_iter()
+        .enumerate()
+        .map(|(run, char)| TextChar { run, ..char })
+        .collect()
+}
+
+fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
+    super::dedupe(each(chars))
+}
+
+fn shown(text: &str, x: f64, y: f64, size: f64, run: usize) -> Vec<TextChar> {
+    word(text, x, y, size, (0.0, 0.0))
+        .into_iter()
+        .map(|char| TextChar { run, ..char })
+        .collect()
 }
 
 fn texts(chars: &[TextChar]) -> String {
@@ -228,4 +248,120 @@ fn a_glyph_whose_box_is_wider_than_its_neighbours_offset_is_kept() {
     let mut narrow_quote = glyph("\"", 122.0, 100.0, 80.0);
     narrow_quote.x1 = narrow_quote.x0 + 23.0;
     assert_eq!(dedupe(vec![wide_quote, narrow_quote]).len(), 2);
+}
+
+#[test]
+fn different_strings_that_overlap_in_part_keep_all_their_glyphs() {
+    let mut chars = shown("2640", 100.0, 100.0, 10.0, 1);
+    chars.extend(shown("6576", 110.0, 100.0, 10.0, 2));
+    chars.extend(shown("2606", 100.0, 100.0, 10.0, 3));
+    chars.extend(shown("7676", 110.0, 100.0, 10.0, 4));
+    assert_eq!(
+        texts(&super::dedupe(chars)),
+        "264065762606".to_string() + "7676"
+    );
+}
+
+#[test]
+fn a_run_that_matches_only_up_to_its_last_glyph_keeps_every_glyph() {
+    let mut chars = shown("Total", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("Totem", 72.0, 700.0, 10.0, 2));
+    assert_eq!(texts(&super::dedupe(chars)), "TotalTotem");
+}
+
+#[test]
+fn a_run_shown_again_at_the_same_place_is_left_out() {
+    let mut chars = shown("Invoice 2024", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("Invoice 2024", 72.2, 700.0, 10.0, 2));
+    assert_eq!(texts(&super::dedupe(chars)), "Invoice 2024");
+}
+
+#[test]
+fn a_run_shown_again_over_a_stretch_of_a_longer_run_is_left_out() {
+    let mut chars = shown("Account suggest will", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("suggest", 72.0 + 5.0 * 8.0, 700.0, 10.0, 2));
+    assert_eq!(texts(&super::dedupe(chars)), "Account suggest will");
+}
+
+#[test]
+fn a_run_longer_than_the_earlier_one_it_starts_like_is_kept() {
+    let mut chars = shown("Acc", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("Account", 72.0, 700.0, 10.0, 2));
+    assert_eq!(texts(&super::dedupe(chars)), "AccAccount");
+}
+
+#[test]
+fn a_block_of_runs_shown_twice_is_kept_once() {
+    let mut chars = Vec::new();
+    for pass in 0..2 {
+        for line in 0..5 {
+            chars.extend(shown(
+                "line of text",
+                72.0,
+                700.0 - 12.0 * line as f64,
+                10.0,
+                pass * 5 + line,
+            ));
+        }
+    }
+    assert_eq!(super::dedupe(chars).len(), 5 * 12);
+}
+
+#[test]
+fn many_runs_that_start_at_one_spot_and_differ_later_are_fast_and_kept() {
+    let mut chars = Vec::new();
+    for run in 0..50_000 {
+        chars.push(TextChar {
+            run,
+            ..glyph("A", 100.0, 100.0, 10.0)
+        });
+        chars.push(TextChar {
+            run,
+            ..glyph("B", 200.0 + 50.0 * run as f64, 100.0, 10.0)
+        });
+    }
+    assert_eq!(super::dedupe(chars).len(), 100_000);
+}
+
+#[test]
+fn a_copy_split_at_other_places_than_the_first_is_left_out() {
+    let mut chars = shown("On", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("e-", 82.0, 700.0, 10.0, 2));
+    chars.extend(shown("Stop", 92.0, 700.0, 10.0, 3));
+    chars.extend(shown("One", 72.1, 700.0, 10.0, 4));
+    chars.extend(shown("-Stop", 87.1, 700.0, 10.0, 5));
+    assert_eq!(texts(&super::dedupe(chars)), "One-Stop");
+}
+
+#[test]
+fn a_run_with_a_trailing_space_is_still_a_copy() {
+    let mut chars = shown("Perf", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("Perf ", 72.1, 700.0, 10.0, 2));
+    assert_eq!(texts(&super::dedupe(chars)), "Perf");
+}
+
+#[test]
+fn a_letter_shown_again_inside_one_run_by_backing_up_is_left_out() {
+    let mut chars = shown("ab", 72.0, 700.0, 10.0, 1);
+    chars.push(TextChar {
+        run: 1,
+        ..glyph("a", 72.3, 700.0, 10.0)
+    });
+    assert_eq!(texts(&super::dedupe(chars)), "ab");
+}
+
+#[test]
+fn a_copy_joined_to_the_text_after_it_is_left_out_once_the_block_was_seen_repeated() {
+    let mut chars = shown("A", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("A", 72.1, 700.0, 10.0, 2));
+    chars.extend(shown("A", 72.2, 700.0, 10.0, 3));
+    chars.extend(shown("AXY", 72.3, 700.0, 10.0, 4));
+    assert_eq!(texts(&super::dedupe(chars)), "AXY");
+}
+
+#[test]
+fn a_partial_match_over_glyphs_no_run_has_repeated_keeps_everything() {
+    let mut chars = shown("A", 72.0, 700.0, 10.0, 1);
+    chars.extend(shown("AXY", 72.3, 700.0, 10.0, 2));
+    assert_eq!(texts(&super::dedupe(chars)), "AAXY");
 }

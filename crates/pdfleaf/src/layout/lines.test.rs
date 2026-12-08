@@ -23,6 +23,7 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         direction: Direction::Rightward,
         vertical: false,
         font: font(false),
+        run: 0,
     }
 }
 

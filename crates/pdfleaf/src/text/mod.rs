@@ -64,6 +64,9 @@ impl Direction {
 /// Coordinates are in points on the page as it is displayed: the origin is the lower left
 /// corner of the crop box after the page's `/Rotate` is applied, x grows to the right and y
 /// grows up. `origin_x` and `origin_y` are where the glyph sits on its baseline.
+///
+/// `run` names the text-showing operator that produced the glyph, so the glyphs of one operator
+/// share it and are consecutive.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextChar {
     pub(crate) text: String,
@@ -77,6 +80,7 @@ pub(crate) struct TextChar {
     pub(crate) direction: Direction,
     pub(crate) vertical: bool,
     pub(crate) font: Arc<FontStyle>,
+    pub(crate) run: usize,
 }
 
 /// Which way a ruling runs on the displayed page.
