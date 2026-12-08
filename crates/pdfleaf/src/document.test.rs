@@ -164,6 +164,29 @@ fn two_page_file() -> Document {
     Document::from_bytes(bytes).unwrap()
 }
 
+#[test]
+fn link_labels_keep_counting_across_pages_so_each_resolves_to_its_own_address() {
+    let bytes = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [7 0 R] >>",
+            &showing("Hello"),
+            HELVETICA,
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [8 0 R] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [70 695 120 715] /A << /S /URI /URI (https://a.test/one) >> >>",
+            "<< /Type /Annot /Subtype /Link /Rect [70 695 120 715] /A << /S /URI /URI (https://a.test/two) >> >>",
+        ],
+        1,
+    );
+    let markdown = Document::from_bytes(bytes).unwrap().markdown(..).unwrap();
+    assert_eq!(
+        markdown,
+        "<!-- page 1 -->\n\n[Hello][1]\n\n[1]: https://a.test/one\n\n\
+<!-- page 2 -->\n\n[Hello][2]\n\n[2]: https://a.test/two\n"
+    );
+}
+
 fn out_of_range(result: Result<String>) {
     assert_eq!(result.unwrap_err().kind(), ErrorKind::PageOutOfRange);
 }

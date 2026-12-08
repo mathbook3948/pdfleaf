@@ -1,8 +1,15 @@
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
 use crate::layout::Block;
+use crate::layout::Inline;
 use crate::layout::Line;
+use crate::layout::Run;
 use crate::layout::Table;
 use crate::layout::TextBlock;
-use crate::layout::join_lines;
+use crate::layout::join_inline;
+use crate::work;
 
 /// How much larger than the body size a block must be to read as a heading.
 pub(crate) const HEADING_RATIO: f64 = 1.1;
@@ -16,14 +23,19 @@ const BULLETS: [char; 9] = [
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Markup {
-    Heading(usize, String),
-    Paragraph(String),
-    Bullet(String, String),
-    Table(Vec<Vec<String>>),
+    Heading(usize, Inline),
+    Paragraph(Inline),
+    Bullet(String, Inline),
+    Table(Vec<Vec<Inline>>),
 }
 
 /// Renders blocks, already in reading order, as Markdown.
-pub(crate) fn render(blocks: &[Block]) -> String {
+///
+/// Links render in reference style, numbered from `first_label` in the order each address is
+/// first used, with their definitions after the content. Returns the Markdown and the number
+/// the next page's links start from.
+pub(crate) fn render_from(blocks: &[Block], first_label: usize) -> (String, usize) {
+    let mut links = Links::new(first_label);
     let levels = heading_levels(blocks);
     let mut items = Vec::new();
     for block in blocks {
@@ -44,22 +56,30 @@ pub(crate) fn render(blocks: &[Block]) -> String {
             Markup::Heading(level, text) => {
                 out.push_str(&"#".repeat(*level));
                 out.push(' ');
-                out.push_str(&escape_inline(text));
+                out.push_str(&render_inline(text, false, &mut links));
             }
-            Markup::Paragraph(text) => out.push_str(&escape_line_start(&escape_inline(text))),
+            Markup::Paragraph(text) => {
+                out.push_str(&escape_line_start(&render_inline(text, true, &mut links)));
+            }
             Markup::Bullet(marker, text) => {
                 out.push_str(marker);
                 out.push(' ');
-                out.push_str(&escape_inline(text));
+                out.push_str(&render_inline(text, true, &mut links));
             }
-            Markup::Table(rows) => out.push_str(&render_table(rows)),
+            Markup::Table(rows) => out.push_str(&render_table(rows, &mut links)),
         }
         previous = Some(item);
     }
     if !out.is_empty() {
         out.push('\n');
+        links.write_definitions(&mut out);
     }
-    out
+    (out, links.next_label())
+}
+
+#[cfg(test)]
+pub(crate) fn render(blocks: &[Block]) -> String {
+    render_from(blocks, 1).0
 }
 
 /// The size that covers the most characters of a page, table text included.
@@ -80,7 +100,7 @@ pub(crate) fn body_size(blocks: &[Block]) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn render_table(rows: &[Vec<String>]) -> String {
+fn render_table(rows: &[Vec<Inline>], links: &mut Links) -> String {
     let columns = rows.first().map_or(0, Vec::len);
     let row = |cells: &mut dyn Iterator<Item = String>| {
         let cells: Vec<String> = cells
@@ -96,8 +116,8 @@ fn render_table(rows: &[Vec<String>]) -> String {
     };
     let mut lines: Vec<String> = Vec::with_capacity(rows.len() + 1);
     for (index, cells) in rows.iter().enumerate() {
-        let escaped = cells.iter().map(|cell| escape_cell(cell));
-        lines.push(row(&mut escaped.into_iter()));
+        let rendered: Vec<String> = cells.iter().map(|cell| escape_cell(cell, links)).collect();
+        lines.push(row(&mut rendered.into_iter()));
         if index == 0 {
             lines.push(row(&mut (0..columns).map(|_| "---".to_string())));
         }
@@ -105,8 +125,8 @@ fn render_table(rows: &[Vec<String>]) -> String {
     lines.join("\n")
 }
 
-fn escape_cell(text: &str) -> String {
-    escape_inline(text).replace('|', "\\|")
+fn escape_cell(cell: &Inline, links: &mut Links) -> String {
+    render_inline(cell, false, links).replace('|', "\\|")
 }
 
 fn block_markup(block: &Block, levels: &HeadingLevels) -> Vec<Markup> {
@@ -122,7 +142,7 @@ fn table_markup(table: &Table) -> Vec<Markup> {
 
 fn text_markup(block: &TextBlock, levels: &HeadingLevels) -> Vec<Markup> {
     if let Some(level) = levels.level_of(block) {
-        return vec![Markup::Heading(level, join_lines(&block.lines))];
+        return vec![Markup::Heading(level, join_inline(&block.lines))];
     }
     let mut items = Vec::new();
     let mut pending: Vec<&Line> = Vec::new();
@@ -142,14 +162,18 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, marker: Option<Strin
     if pending.is_empty() {
         return;
     }
-    let text = join_lines(pending.iter().copied());
+    let text = join_inline(pending.iter().copied());
     pending.clear();
     match marker {
         Some(marker) => {
-            let rest = list_marker(&text).map(|(_, rest)| rest).unwrap_or_default();
-            items.push(Markup::Bullet(marker, rest));
+            let start = list_marker(&text.text)
+                .map_or(text.text.len(), |(_, rest)| text.text.len() - rest.len());
+            items.push(Markup::Bullet(
+                marker,
+                without_uniform_emphasis(&text.slice_from(start)),
+            ));
         }
-        None => items.push(Markup::Paragraph(text)),
+        None => items.push(Markup::Paragraph(without_uniform_emphasis(&text))),
     }
 }
 
@@ -267,10 +291,333 @@ fn starts_like_a_numbered_item(text: &str) -> bool {
     !number.is_empty() && number.chars().all(|char| char.is_ascii_digit())
 }
 
+fn without_uniform_emphasis(inline: &Inline) -> Inline {
+    let words: Vec<&Run> = inline
+        .runs
+        .iter()
+        .filter(|run| !inline.text[run.range.clone()].trim().is_empty())
+        .collect();
+    let all_bold = !words.is_empty() && words.iter().all(|run| run.style.bold);
+    let all_italic = !words.is_empty() && words.iter().all(|run| run.style.italic);
+    let runs: Vec<Run> = inline
+        .runs
+        .iter()
+        .map(|run| {
+            let mut run = run.clone();
+            run.style.bold &= !all_bold;
+            run.style.italic &= !all_italic;
+            run
+        })
+        .collect();
+    let mut plain = Inline::default();
+    plain.append(&inline.text, &runs);
+    plain
+}
+
+fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
+    let mut runs: Vec<Run> = inline.runs.clone();
+    for run in &mut runs {
+        if !emphasis {
+            run.style.bold = false;
+            run.style.italic = false;
+        }
+    }
+    for index in 1..runs.len().saturating_sub(1) {
+        if !inline.text[runs[index].range.clone()].trim().is_empty() {
+            continue;
+        }
+        let (before, after) = (runs[index - 1].style.clone(), runs[index + 1].style.clone());
+        let style = &mut runs[index].style;
+        if before.bold == after.bold {
+            style.bold = before.bold;
+        }
+        if before.italic == after.italic {
+            style.italic = before.italic;
+        }
+        if before.link == after.link {
+            style.link = before.link;
+        }
+    }
+    runs
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Token {
+    Text(String),
+    Emphasis {
+        text: String,
+        bold: bool,
+        italic: bool,
+    },
+    Open,
+    Close(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Space,
+    Punctuation,
+    Word,
+    Unknown,
+}
+
+impl Edge {
+    fn of(char: Option<char>) -> Edge {
+        match char {
+            None => Edge::Space,
+            Some(char) if char.is_whitespace() => Edge::Space,
+            Some(char) if char.is_ascii_punctuation() => Edge::Punctuation,
+            Some(char) if char.is_alphanumeric() => Edge::Word,
+            Some(_) => Edge::Unknown,
+        }
+    }
+
+    fn is_space_or_punctuation(self) -> bool {
+        matches!(self, Edge::Space | Edge::Punctuation)
+    }
+}
+
+struct Links {
+    first: usize,
+    urls: Vec<Arc<str>>,
+    labels: HashMap<Arc<str>, usize>,
+}
+
+impl Links {
+    fn new(first: usize) -> Links {
+        Links {
+            first,
+            urls: Vec::new(),
+            labels: HashMap::new(),
+        }
+    }
+
+    fn label(&mut self, url: &Arc<str>) -> usize {
+        if let Some(label) = self.labels.get(url) {
+            return *label;
+        }
+        let label = self.next_label();
+        self.urls.push(Arc::clone(url));
+        self.labels.insert(Arc::clone(url), label);
+        label
+    }
+
+    fn next_label(&self) -> usize {
+        self.first + self.urls.len()
+    }
+
+    fn write_definitions(&self, out: &mut String) {
+        if self.urls.is_empty() {
+            return;
+        }
+        out.push('\n');
+        for (offset, url) in self.urls.iter().enumerate() {
+            out.push_str(&format!(
+                "[{}]: {}\n",
+                self.first + offset,
+                destination(url)
+            ));
+        }
+    }
+}
+
+fn render_inline(inline: &Inline, emphasis: bool, links: &mut Links) -> String {
+    work::add(inline.runs.len() + inline.text.len());
+    let mut merged = Inline::default();
+    merged.append(&inline.text, &settled(inline, emphasis));
+    let mut tokens = Vec::new();
+    let mut start = 0;
+    while start < merged.runs.len() {
+        let link = &merged.runs[start].style.link;
+        let end = merged.runs[start..]
+            .iter()
+            .position(|run| run.style.link != *link)
+            .map_or(merged.runs.len(), |length| start + length);
+        push_group(&mut tokens, &merged.text, &merged.runs[start..end], links);
+        start = end;
+    }
+    write_tokens(&tokens)
+}
+
+fn push_group(tokens: &mut Vec<Token>, text: &str, runs: &[Run], links: &mut Links) {
+    let (Some(first), Some(last)) = (runs.first(), runs.last()) else {
+        return;
+    };
+    let Some(link) = &first.style.link else {
+        for run in runs {
+            push_piece(tokens, text, run, &run.range);
+        }
+        return;
+    };
+    let whole = &text[first.range.start..last.range.end];
+    let lead = whole.len() - whole.trim_start().len();
+    let core = whole.trim();
+    if core.is_empty() {
+        push_text(tokens, whole);
+        return;
+    }
+    let core_start = first.range.start + lead;
+    let core_end = core_start + core.len();
+    push_text(tokens, &whole[..lead]);
+    tokens.push(Token::Open);
+    for run in runs {
+        let range = run.range.start.max(core_start)..run.range.end.min(core_end);
+        if range.start < range.end {
+            push_piece(tokens, text, run, &range);
+        }
+    }
+    tokens.push(Token::Close(links.label(link)));
+    push_text(tokens, &whole[lead + core.len()..]);
+}
+
+fn push_text(tokens: &mut Vec<Token>, text: &str) {
+    if !text.is_empty() {
+        tokens.push(Token::Text(text.to_string()));
+    }
+}
+
+fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usize>) {
+    let piece = &text[range.clone()];
+    let core = piece.trim();
+    let (bold, italic) = (run.style.bold, run.style.italic);
+    if !(bold || italic) || !core.chars().any(char::is_alphanumeric) {
+        push_text(tokens, &escape_inline(piece));
+        return;
+    }
+    let lead = piece.len() - piece.trim_start().len();
+    push_text(tokens, &piece[..lead]);
+    tokens.push(Token::Emphasis {
+        text: escape_inline(core),
+        bold,
+        italic,
+    });
+    push_text(tokens, &piece[lead + core.len()..]);
+}
+
+fn write_tokens(tokens: &[Token]) -> String {
+    let html = html_marks(tokens);
+    let mut out = String::new();
+    for (token, html) in tokens.iter().zip(html) {
+        match token {
+            Token::Text(text) => out.push_str(text),
+            Token::Open => {
+                if out.ends_with('!') {
+                    out.pop();
+                    out.push_str("\\!");
+                }
+                out.push('[');
+            }
+            Token::Close(label) => out.push_str(&format!("][{label}]")),
+            Token::Emphasis { text, bold, italic } => {
+                let (open, close) = match (html, bold, italic) {
+                    (false, true, true) => ("***", "***"),
+                    (false, true, false) => ("**", "**"),
+                    (false, false, _) => ("*", "*"),
+                    (true, true, true) => ("<strong><em>", "</em></strong>"),
+                    (true, true, false) => ("<strong>", "</strong>"),
+                    (true, false, _) => ("<em>", "</em>"),
+                };
+                out.push_str(open);
+                out.push_str(text);
+                out.push_str(close);
+            }
+        }
+    }
+    out
+}
+
+fn html_marks(tokens: &[Token]) -> Vec<bool> {
+    tokens
+        .iter()
+        .enumerate()
+        .map(|(index, token)| {
+            let Token::Emphasis { text, .. } = token else {
+                return false;
+            };
+            let before = index.checked_sub(1).map(|before| &tokens[before]);
+            let after = tokens.get(index + 1);
+            let touches =
+                |neighbor: Option<&Token>| matches!(neighbor, Some(Token::Emphasis { .. }));
+            if touches(before) || touches(after) {
+                return true;
+            }
+            let outside_before = Edge::of(before.and_then(last_char));
+            let outside_after = Edge::of(after.and_then(first_char));
+            let inside_first = Edge::of(text.chars().next());
+            let inside_last = Edge::of(text.chars().next_back());
+            !(left_flanking(outside_before, inside_first)
+                && right_flanking(inside_last, outside_after))
+        })
+        .collect()
+}
+
+fn left_flanking(before: Edge, after: Edge) -> bool {
+    if before == Edge::Unknown || after == Edge::Unknown {
+        return false;
+    }
+    after != Edge::Space && (after != Edge::Punctuation || before.is_space_or_punctuation())
+}
+
+fn right_flanking(before: Edge, after: Edge) -> bool {
+    if before == Edge::Unknown || after == Edge::Unknown {
+        return false;
+    }
+    before != Edge::Space && (before != Edge::Punctuation || after.is_space_or_punctuation())
+}
+
+fn first_char(token: &Token) -> Option<char> {
+    match token {
+        Token::Text(text) => text.chars().next(),
+        Token::Open => Some('['),
+        Token::Close(_) => Some(']'),
+        Token::Emphasis { .. } => None,
+    }
+}
+
+fn last_char(token: &Token) -> Option<char> {
+    match token {
+        Token::Text(text) => text.chars().next_back(),
+        Token::Open => Some('['),
+        Token::Close(_) => Some(']'),
+        Token::Emphasis { .. } => None,
+    }
+}
+
+fn destination(url: &str) -> String {
+    let mut cleaned = String::with_capacity(url.len());
+    for (index, char) in url.char_indices() {
+        let unsafe_char = matches!(char, '<' | '>' | '\\')
+            || (char.is_control() || char.is_whitespace()) && char != ' ';
+        if unsafe_char {
+            let mut buffer = [0; 4];
+            for byte in char.encode_utf8(&mut buffer).bytes() {
+                cleaned.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            if char == '&' && starts_entity(&url[index + 1..]) {
+                cleaned.push('\\');
+            }
+            cleaned.push(char);
+        }
+    }
+    if cleaned.contains([' ', '(', ')']) {
+        format!("<{cleaned}>")
+    } else {
+        cleaned
+    }
+}
+
+fn starts_entity(after_ampersand: &str) -> bool {
+    let name = after_ampersand.strip_prefix('#').unwrap_or(after_ampersand);
+    name.find(|char: char| !char.is_ascii_alphanumeric())
+        .is_some_and(|end| end > 0 && name[end..].starts_with(';'))
+}
+
 fn escape_inline(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
-    for char in text.chars() {
-        if matches!(char, '\\' | '*' | '`' | '<' | '[' | ']') {
+    for (index, char) in text.char_indices() {
+        let entity = char == '&' && starts_entity(&text[index + 1..]);
+        if matches!(char, '\\' | '*' | '_' | '`' | '<' | '[' | ']') || entity {
             escaped.push('\\');
         }
         escaped.push(char);

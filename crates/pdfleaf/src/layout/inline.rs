@@ -1,0 +1,128 @@
+use std::ops::Range;
+use std::sync::Arc;
+
+/// How a stretch of text is set: bold, italic, and the web link it sits in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Style {
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
+    pub(crate) link: Option<Arc<str>>,
+}
+
+/// A stretch of text in one style, as a byte range of the text it belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Run {
+    pub(crate) range: Range<usize>,
+    pub(crate) style: Style,
+}
+
+/// Text with the style of each stretch of it.
+///
+/// The runs follow one another from the start of `text` to its end, and two runs in a row
+/// never share a style.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Inline {
+    pub(crate) text: String,
+    pub(crate) runs: Vec<Run>,
+}
+
+impl Inline {
+    /// Adds `text` in `style` to the end, joining the last run when it has the same style.
+    pub(crate) fn push(&mut self, text: &str, style: &Style) {
+        if text.is_empty() {
+            return;
+        }
+        let start = self.text.len();
+        self.text.push_str(text);
+        match self.runs.last_mut() {
+            Some(last) if last.style == *style => last.range.end = self.text.len(),
+            _ => self.runs.push(Run {
+                range: start..self.text.len(),
+                style: style.clone(),
+            }),
+        }
+    }
+
+    /// Adds a space in the style of the text before it.
+    pub(crate) fn push_space(&mut self) {
+        let style = self.runs.last().map(|run| run.style.clone());
+        self.push(" ", &style.unwrap_or_default());
+    }
+
+    /// Adds `text` to the end, in the styles `runs` give it.
+    pub(crate) fn append(&mut self, text: &str, runs: &[Run]) {
+        for run in runs {
+            self.push(&text[run.range.clone()], &run.style);
+        }
+    }
+
+    /// Takes the last character off the end.
+    pub(crate) fn pop(&mut self) {
+        let Some(char) = self.text.pop() else {
+            return;
+        };
+        if let Some(last) = self.runs.last_mut() {
+            last.range.end -= char.len_utf8();
+            if last.range.is_empty() {
+                self.runs.pop();
+            }
+        }
+    }
+
+    /// The text from byte `start` on, which must fall on a character boundary.
+    pub(crate) fn slice_from(&self, start: usize) -> Inline {
+        let mut tail = Inline::default();
+        for run in &self.runs {
+            let range = run.range.start.max(start)..run.range.end;
+            if range.start < range.end {
+                tail.push(&self.text[range], &run.style);
+            }
+        }
+        tail
+    }
+
+    /// The same text with every run of white space made one space and none left at either end,
+    /// a collapsed run of white space keeping the style of its first character.
+    pub(crate) fn collapsed(&self) -> Inline {
+        let mut out = Inline::default();
+        let mut pending: Option<&Style> = None;
+        for run in &self.runs {
+            for (offset, char) in self.text[run.range.clone()].char_indices() {
+                if char.is_whitespace() {
+                    pending.get_or_insert(&run.style);
+                    continue;
+                }
+                if let Some(style) = pending.take()
+                    && !out.text.is_empty()
+                {
+                    out.push(" ", style);
+                }
+                let start = run.range.start + offset;
+                out.push(&self.text[start..start + char.len_utf8()], &run.style);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn plain_runs(text: &str) -> Vec<Run> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    vec![Run {
+        range: 0..text.len(),
+        style: Style::default(),
+    }]
+}
+
+#[cfg(test)]
+impl PartialEq<&str> for Inline {
+    fn eq(&self, other: &&str) -> bool {
+        self.text == *other
+    }
+}
+
+#[cfg(test)]
+#[path = "inline.test.rs"]
+mod tests;

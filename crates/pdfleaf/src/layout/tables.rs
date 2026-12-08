@@ -1,7 +1,9 @@
+use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Rect;
-use crate::layout::join_lines;
+use crate::layout::join_inline;
 use crate::layout::lines;
+use crate::layout::lines::LineCount;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TextChar;
@@ -12,7 +14,6 @@ const MIN_LINE_LENGTH: f64 = 2.0;
 const PRESENT_SHARE: f64 = 0.5;
 const MIN_ROWS: usize = 2;
 const MIN_COLUMNS: usize = 2;
-const MIN_TEXT_CELLS: usize = 2;
 const MIN_SPLIT_ROWS: usize = 2;
 const MAX_CELL_LINES: usize = 12;
 const MAX_GRID_CELLS: usize = 10_000;
@@ -38,11 +39,11 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    /// The text of each grid cell, row by row, with the cells a spanning cell covers empty.
-    pub(crate) fn rows(&self) -> Vec<Vec<String>> {
-        let mut grid = vec![vec![String::new(); self.cols]; self.rows];
+    /// The text and styles of each grid cell, row by row, with the cells a spanning cell covers empty.
+    pub(crate) fn rows(&self) -> Vec<Vec<Inline>> {
+        let mut grid = vec![vec![Inline::default(); self.cols]; self.rows];
         for cell in &self.cells {
-            grid[cell.row][cell.col] = join_lines(&cell.lines);
+            grid[cell.row][cell.col] = join_inline(&cell.lines);
         }
         grid
     }
@@ -351,7 +352,7 @@ pub(crate) fn detect(rulings: &[Ruling], chars: Vec<TextChar>) -> (Vec<Table>, V
         return (Vec::new(), chars);
     }
     grids.sort_by(|a, b| a.area().total_cmp(&b.area()));
-    let index = GlyphIndex::new(&chars);
+    let mut index = GlyphIndex::new(&chars);
     let mut slots: Vec<Option<TextChar>> = chars.into_iter().map(Some).collect();
     let mut tables = Vec::new();
     let mut tests = 0;
@@ -359,73 +360,172 @@ pub(crate) fn detect(rulings: &[Ruling], chars: Vec<TextChar>) -> (Vec<Table>, V
         if tests >= MAX_CLAIM_TESTS {
             break;
         }
-        if let Some(table) = claim(grid, &index, &mut slots, &mut tests) {
+        if let Some(table) = claim(grid, &mut index, &mut slots, &mut tests) {
             tables.push(table);
         }
     }
     (tables, slots.into_iter().flatten().collect())
 }
 
-struct Strip {
+#[derive(Clone, Copy)]
+struct Node {
     left: f64,
     right: f64,
-    items: Vec<(f64, f64, usize)>,
+    bottom: f64,
+    top: f64,
+    live: u32,
+    text: u32,
+}
+
+const ABSENT: Node = Node {
+    left: f64::INFINITY,
+    right: f64::NEG_INFINITY,
+    bottom: f64::INFINITY,
+    top: f64::NEG_INFINITY,
+    live: 0,
+    text: 0,
+};
+
+#[derive(Clone, Copy)]
+struct Window {
+    left: f64,
+    right: f64,
+    bottom: f64,
+    top: f64,
+}
+
+impl Window {
+    fn holds(&self, node: &Node) -> bool {
+        node.left >= self.left
+            && node.right < self.right
+            && node.bottom > self.bottom
+            && node.top <= self.top
+    }
+
+    fn misses(&self, node: &Node) -> bool {
+        node.right < self.left
+            || node.left >= self.right
+            || node.top <= self.bottom
+            || node.bottom > self.top
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Wanted {
+    Any,
+    Text,
 }
 
 struct GlyphIndex {
-    strips: Vec<Strip>,
+    size: usize,
+    nodes: Vec<Node>,
 }
 
 impl GlyphIndex {
     fn new(chars: &[TextChar]) -> GlyphIndex {
-        let mut centers: Vec<(f64, f64, usize)> = chars
-            .iter()
-            .enumerate()
-            .map(|(index, char)| {
-                let (x, y) = center(char);
-                (x, y, index)
-            })
-            .collect();
-        centers.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let size = ((centers.len() as f64).sqrt().ceil() as usize).max(1);
-        let strips = centers
-            .chunks(size)
-            .map(|chunk| {
-                let mut items = chunk.to_vec();
-                items.sort_by(|a, b| a.1.total_cmp(&b.1));
-                Strip {
-                    left: chunk[0].0,
-                    right: chunk[chunk.len() - 1].0,
-                    items,
-                }
-            })
-            .collect();
-        GlyphIndex { strips }
-    }
-
-    fn query(&self, grid: &Grid, tests: &mut usize) -> Vec<(f64, f64, usize)> {
-        let (left, right) = (grid.xs[0], grid.xs[grid.cols()]);
-        let (top, bottom) = (grid.ys[0], grid.ys[grid.rows()]);
-        let mut found = Vec::new();
-        for strip in &self.strips {
-            if strip.right < left || strip.left >= right {
-                continue;
-            }
-            if strip.left >= left && strip.right < right {
-                let from = strip.items.partition_point(|item| item.1 <= bottom);
-                let to = strip.items.partition_point(|item| item.1 <= top);
-                *tests += to.saturating_sub(from) + 1;
-                work::add(to.saturating_sub(from).saturating_add(1));
-                found.extend_from_slice(&strip.items[from..to]);
-            } else {
-                *tests += strip.items.len();
-                work::add(strip.items.len());
-                found.extend(strip.items.iter().filter(|item| {
-                    item.0 >= left && item.0 < right && item.1 > bottom && item.1 <= top
-                }));
+        work::add(chars.len());
+        let size = chars.len().next_power_of_two().max(1);
+        let mut nodes = vec![ABSENT; 2 * size];
+        for (index, char) in chars.iter().enumerate() {
+            let (x, y) = center(char);
+            if x.is_finite() && y.is_finite() {
+                nodes[size + index] = Node {
+                    left: x,
+                    right: x,
+                    bottom: y,
+                    top: y,
+                    live: 1,
+                    text: u32::from(char.text.chars().any(|char| !char.is_whitespace())),
+                };
             }
         }
-        found
+        for node in (1..size).rev() {
+            nodes[node] = merged(&nodes[2 * node], &nodes[2 * node + 1]);
+        }
+        GlyphIndex { size, nodes }
+    }
+
+    fn center_of(&self, index: usize) -> (f64, f64) {
+        let node = &self.nodes[self.size + index];
+        (node.left, node.bottom)
+    }
+
+    fn remove(&mut self, index: usize) {
+        let mut node = self.size + index;
+        self.nodes[node].live = 0;
+        self.nodes[node].text = 0;
+        while node > 1 {
+            node /= 2;
+            let (live, text) = (
+                self.nodes[2 * node].live + self.nodes[2 * node + 1].live,
+                self.nodes[2 * node].text + self.nodes[2 * node + 1].text,
+            );
+            self.nodes[node].live = live;
+            self.nodes[node].text = text;
+        }
+    }
+
+    fn count_text(&self, window: &Window, tests: &mut usize) -> usize {
+        self.count_from(1, window, tests)
+    }
+
+    fn count_from(&self, at: usize, window: &Window, tests: &mut usize) -> usize {
+        *tests += 1;
+        work::add(1);
+        let node = &self.nodes[at];
+        if node.text == 0 || window.misses(node) {
+            0
+        } else if window.holds(node) {
+            node.text as usize
+        } else {
+            self.count_from(2 * at, window, tests) + self.count_from(2 * at + 1, window, tests)
+        }
+    }
+
+    fn walk(
+        &self,
+        window: &Window,
+        wanted: Wanted,
+        tests: &mut usize,
+        visit: &mut impl FnMut(usize) -> bool,
+    ) -> bool {
+        self.walk_from(1, window, wanted, tests, visit)
+    }
+
+    fn walk_from(
+        &self,
+        at: usize,
+        window: &Window,
+        wanted: Wanted,
+        tests: &mut usize,
+        visit: &mut impl FnMut(usize) -> bool,
+    ) -> bool {
+        *tests += 1;
+        work::add(1);
+        let node = &self.nodes[at];
+        let present = match wanted {
+            Wanted::Any => node.live,
+            Wanted::Text => node.text,
+        };
+        if present == 0 || window.misses(node) {
+            return true;
+        }
+        if at >= self.size {
+            return visit(at - self.size);
+        }
+        self.walk_from(2 * at, window, wanted, tests, visit)
+            && self.walk_from(2 * at + 1, window, wanted, tests, visit)
+    }
+}
+
+fn merged(a: &Node, b: &Node) -> Node {
+    Node {
+        left: a.left.min(b.left),
+        right: a.right.max(b.right),
+        bottom: a.bottom.min(b.bottom),
+        top: a.top.max(b.top),
+        live: a.live + b.live,
+        text: a.text + b.text,
     }
 }
 
@@ -433,26 +533,63 @@ fn center(char: &TextChar) -> (f64, f64) {
     ((char.x0 + char.x1) / 2.0, (char.y0 + char.y1) / 2.0)
 }
 
+impl Region {
+    fn window(&self, grid: &Grid) -> Window {
+        Window {
+            left: grid.xs[self.col],
+            right: grid.xs[self.col + self.col_span],
+            bottom: grid.ys[self.row + self.row_span],
+            top: grid.ys[self.row],
+        }
+    }
+}
+
 fn claim(
     grid: &Grid,
-    index: &GlyphIndex,
+    index: &mut GlyphIndex,
     slots: &mut [Option<TextChar>],
     tests: &mut usize,
 ) -> Option<Table> {
     let (left, right) = (grid.xs[0], grid.xs[grid.cols()]);
+    let whole = Window {
+        left,
+        right,
+        bottom: grid.ys[grid.rows()],
+        top: grid.ys[0],
+    };
+    let total = index.count_text(&whole, tests);
+    if total == 0 {
+        return None;
+    }
+    let mut first = None;
+    index.walk(&whole, Wanted::Text, tests, &mut |glyph| {
+        first = Some(glyph);
+        false
+    });
+    let (x, y) = index.center_of(first?);
+    let region = grid.region_at(x, y)?;
+    if index.count_text(&grid.regions[region].window(grid), tests) == total {
+        return None;
+    }
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); grid.regions.len()];
-    for (x, y, index) in index.query(grid, tests) {
-        if slots[index].is_none() {
-            continue;
-        }
-        if let Some(region) = grid.region_at(x, y) {
-            members[region].push(index);
-        }
+    let mut counts: Vec<LineCount> = grid.regions.iter().map(|_| LineCount::default()).collect();
+    let mut tall = false;
+    index.walk(&whole, Wanted::Any, tests, &mut |glyph| {
+        let (x, y) = index.center_of(glyph);
+        let (Some(region), Some(char)) = (grid.region_at(x, y), slots[glyph].as_ref()) else {
+            return true;
+        };
+        members[region].push(glyph);
+        counts[region].push(char);
+        tall = counts[region].lines() > MAX_CELL_LINES;
+        !tall
+    });
+    if tall {
+        return None;
     }
     let built: Vec<Vec<Line>> = members
-        .iter_mut()
+        .iter()
         .map(|indices| {
-            indices.sort_unstable();
             let chars = indices
                 .iter()
                 .filter_map(|index| slots[*index].clone())
@@ -460,13 +597,9 @@ fn claim(
             lines::build(chars)
         })
         .collect();
-    let text_cells = built.iter().filter(|lines| !lines.is_empty()).count();
-    let tall = built.iter().any(|lines| lines.len() > MAX_CELL_LINES);
-    if text_cells < MIN_TEXT_CELLS || tall {
-        return None;
-    }
-    for index in members.iter().flatten() {
-        slots[*index] = None;
+    for member in members.iter().flatten() {
+        slots[*member] = None;
+        index.remove(*member);
     }
     let mut cells: Vec<Cell> = grid
         .regions
