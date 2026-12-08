@@ -513,6 +513,19 @@ pub fn many_stacked_columns(columns: usize) -> Vec<u8> {
     })
 }
 
+pub fn many_overprinted_runs(runs: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for run in 0..runs {
+        let x = 20 + 6 * (run % 80);
+        let y = 700 - 12 * (run / 80 % 50);
+        for _ in 0..3 {
+            content.push_str(&format!("1 0 0 1 {x} {y} Tm (Bold) Tj\n"));
+        }
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| objects[3] = stream_object("", &content))
+}
+
 pub fn repeated_contents(references: usize) -> Vec<u8> {
     with_objects(|objects| {
         let listed = "4 0 R ".repeat(references);

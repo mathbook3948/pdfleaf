@@ -509,6 +509,68 @@ That ends the plan.\n";
     assert_eq!(markdown, expected);
 }
 
+#[test]
+fn japanese_and_chinese_list_markers_make_lists_and_prose_stays_prose() {
+    let document = pdfleaf::Document::open(fixture("cjk-list-markers.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "日本語の手順は次のとおりです。\n\n\
+1. ねじ止め端子を使うこと。\n\
+2. ねじなし端子を使うこと。\n\
+3. 工具を用いずに接続すること。\n\n\
+次に条件を示します。\n\n\
+1. 第一の条件を満たすこと。\n\
+2. 第二の条件を満たすこと。\n\
+3. 第三の条件を満たすこと。\n\n\
+続いて操作の順序です。\n\n\
+1. 電源を入れる。\n\
+2. 画面を確認する。\n\
+3. 設定を保存する。\n\n\
+買い物のメモです。\n\n\
+- りんごを買う。\n\
+- みかんを買う。\n\n\
+一年は十二か月あります。\n\n\
+中文说明如下。\n\n\
+1. 总则适用于所有部门。\n\
+2. 分则适用于各个部门。\n\
+3. 附则自公布之日起施行。\n\n\
+下面是具体事项。\n\n\
+1. 新增发行股份。\n\
+2. 回购已发行股份。\n\n\
+结尾只有一个①符号。\n";
+    assert_eq!(markdown, expected);
+}
+
+#[test]
+fn lists_of_different_marker_kinds_stay_apart_and_a_lone_circled_paragraph_stays_prose() {
+    let document = pdfleaf::Document::open(fixture("mixed-list-marker-kinds.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "一は数の始まりであり、多くの文化で特別な意味を持つ。この段落は本文として続く文章である。\n\n\
+二つ目の段落もまた漢数字で始まるが、これは目録ではなく普通の文である。\n\n\
+次の記号①は本文中の参照であって、一つしかない。\n\n\
+① だけで始まる段落がひとつだけある場合も本文である。\n\n\
+1. 最初の項目\n\
+2. 二番目の項目\n\
+3. 三番目の項目\n\n\
+1) 全角の項目一\n\
+2) 全角の項目二\n\n\
+1. 総則について述べる。\n\
+2. 定義について述べる。\n";
+    assert_eq!(markdown, expected);
+}
+
+#[test]
+fn a_list_that_restarts_skips_or_descends_keeps_the_numbers_of_its_source() {
+    let document = pdfleaf::Document::open(fixture("list-marker-restarts.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "1. 一つ目\n2. 二つ目\n\n1) また一つ目\n2) また二つ目\n\n本文の段落。\n\n\
+③ 逆順三\n\n② 逆順二\n\n① 逆順一\n\n本文の段落。\n\n\
+1. one\n2. two\n\n1) again one\n2) again two\n\nBody text.\n\n\
+3. three\n\n2) two\n\n1. one\n\nBody text.\n\n\
+1. one\n2. two\n\n5) five\n6) six\n\nBody text.\n\n\
+1. letter one\n2. letter two\n\n1) roman one\n2) roman two\n\nBody text.\n";
+    assert_eq!(markdown, expected);
+}
+
 const FOOTNOTES_PAGE_ONE: &str = "<!-- page 1 -->\n\
 \n\
 # Field Notes\n\
@@ -906,5 +968,14 @@ fn bold_captions_table_headers_and_numbers_are_not_headings() {
     assert!(
         markdown.contains("Figure 1: Rainfall by district"),
         "{markdown}"
+    );
+}
+
+#[test]
+fn text_overprinted_for_fake_bold_or_a_shadow_reads_once() {
+    let document = pdfleaf::Document::open(fixture("fake-bold-overprinted.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "# Annual Report\n\nHello llama 000 balloon\n\n## Shadowed title\n\nShown twice. Shown twice.\n\nShown twice.\n"
     );
 }

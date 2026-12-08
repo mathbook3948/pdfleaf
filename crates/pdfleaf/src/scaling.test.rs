@@ -220,6 +220,18 @@ fn stacked_glyphs_are_read_down_each_column() {
 }
 
 #[test]
+fn many_overprinted_runs_cost_in_step_with_their_number() {
+    assert_scales("overprinted runs", 200, hostile::many_overprinted_runs);
+}
+
+#[test]
+fn an_overprinted_run_is_read_once() {
+    let document = Document::from_bytes(hostile::many_overprinted_runs(1)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("Bold").count(), 1, "{text}");
+}
+
+#[test]
 fn contents_repeating_one_stream_cost_in_step_with_the_repeats() {
     assert_scales("repeated contents", 50, hostile::repeated_contents);
 }
@@ -393,12 +405,12 @@ fn the_control_file_is_read_with_its_text() {
 
 #[test]
 fn the_list_files_are_read_as_lists() {
-    for file in [
-        hostile::long_list(30),
-        hostile::long_numbered_list(30),
-        hostile::long_lettered_list(30),
-        hostile::deepening_list(30),
-        hostile::sawtooth_list(30),
+    for (file, breaks) in [
+        (hostile::long_list(30), 0),
+        (hostile::long_numbered_list(30), 0),
+        (hostile::long_lettered_list(30), 1),
+        (hostile::deepening_list(30), 0),
+        (hostile::sawtooth_list(30), 0),
     ] {
         let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();
         let items = markdown
@@ -406,10 +418,12 @@ fn the_list_files_are_read_as_lists() {
             .filter(|line| line.contains("item number"))
             .count();
         assert_eq!(items, 30, "{markdown}");
-        assert!(
-            !markdown
+        assert_eq!(
+            markdown
                 .trim_start_matches("<!-- page 1 -->\n\n")
-                .contains("\n\n"),
+                .matches("\n\n")
+                .count(),
+            breaks,
             "{markdown}"
         );
     }

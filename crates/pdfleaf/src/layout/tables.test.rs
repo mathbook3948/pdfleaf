@@ -16,6 +16,7 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
         vertical: false,
         font: Arc::new(FontStyle::default()),
         link: None,
+        run: 0,
     }
 }
 
@@ -347,10 +348,11 @@ fn nested_grids_that_reject_their_glyphs_keep_the_text_and_leave_later_tables_fo
     let mut chars = word("P", -990.0, -990.0);
     chars.extend(word("Q", -890.0, -940.0));
     let mut crowd = Vec::new();
-    for index in 0..120_000 {
+    for index in 0..120_000_u32 {
+        let text = char::from_u32(0x20000 + index).unwrap().to_string();
         crowd.push(glyph(
-            "a",
-            origin + 1.0 + 0.0001 * index as f64,
+            &text,
+            origin + 1.0 + 0.0001 * f64::from(index),
             origin + 1.0,
         ));
     }

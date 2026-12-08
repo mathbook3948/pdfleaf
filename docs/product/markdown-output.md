@@ -26,8 +26,12 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
 - A numbered item renders as `N.` and counts within its list level, starting at the first item's own number for digits, and for a letter or roman numeral that reads only one way.
 - A first marker that reads two ways, such as `i`, `c`, or `d`, starts its list at 1.
+- A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
+- A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
+- A circled number, a CJK numeral, and a bare fullwidth letter or digit is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, however large its number.
+- A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.
 - A long number, such as a year, is never a marker.
-- A letter, a roman numeral, or a single digit with a bracket is an item only when another marker of the same style one step away sits beside it, so a sentence that starts with an initial stays a paragraph.
+- A letter, a roman numeral, or a single digit with a bracket is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, so a sentence that starts with an initial stays a paragraph and a descending run never backs itself.
 - A line indented past a list item's marker joins that item.
 - A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
@@ -40,6 +44,14 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Nesting is bounded, and an item past the bound stays at the deepest level.
 - A list that spans several blocks of a page is one list, and a paragraph or a heading ends it.
 - Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
+- The kind of an ordered item is its closer or wrapping, its case, its script (ASCII, fullwidth, or circled), and whether it reads as a number or as a letter, and a change of any of them at one level starts a new list.
+- An ordered list that directly follows another ordered list at the same level closes its numbers with the other of `.` and `)`, so CommonMark reads two lists and not one loose list.
+- A list of fullwidth letters or CJK numerals counts from 1, as an ASCII letter list does, and a list that opens with a circled number or a digit counts from that number.
+- A circled number, a CJK numeral, a letter, or a roman numeral that repeats the value of the marker before it of its style starts a new run, so a lone item before a list that restarts at the same value stays prose.
+- Within one kind, an item continues the open list only when its number is the one after the item before it, and any other number starts a new list at its own value, so a restart, a skip, and a descending run keep the numbers of the source.
+- A letter or roman numeral that reads two ways, such as `i`, `v`, or `x`, continues the list under whichever reading gives the next value, and when neither does it starts a new list.
+- Letters and roman numerals never share a list, so `a. b. i. ii.` is two lists.
+- The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
 - Text that Markdown would read as structure is escaped, underscores and entity lookalikes included, so a page renders as what it says.
 - Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text.
