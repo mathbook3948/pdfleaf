@@ -63,18 +63,22 @@ impl Block {
         }
     }
 
-    /// Lets go of what laying the lines of the block out left behind.
-    pub(crate) fn forget_words(&mut self) {
-        let lines = match self {
-            Block::Text(block) => block.lines.iter_mut().collect::<Vec<_>>(),
-            Block::Table(table) => table
-                .cells
-                .iter_mut()
-                .flat_map(|cell| cell.lines.iter_mut())
-                .collect(),
-        };
-        for line in lines {
-            line.forget_words();
+    /// Lets go of what laying the lines of the block out left behind, and of the room it was
+    /// built in.
+    pub(crate) fn slim(&mut self) {
+        match self {
+            Block::Text(block) => {
+                block.lines.shrink_to_fit();
+                block.lines.iter_mut().for_each(Line::slim);
+            }
+            Block::Table(table) => {
+                table.cells.shrink_to_fit();
+                table
+                    .cells
+                    .iter_mut()
+                    .flat_map(|cell| cell.lines.iter_mut())
+                    .for_each(Line::slim);
+            }
         }
     }
 

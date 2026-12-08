@@ -47,9 +47,11 @@ impl Line {
     }
 
     /// Lets go of the position of each word, which only lays the line out and is of no use to a
-    /// line that has been laid out.
-    pub(crate) fn forget_words(&mut self) {
+    /// line that has been laid out, and of the room the line was built in.
+    pub(crate) fn slim(&mut self) {
         self.words = Vec::new();
+        self.text.shrink_to_fit();
+        self.runs.shrink_to_fit();
     }
 
     /// How far right this line would reach with a space and the first word of `next` set after it.

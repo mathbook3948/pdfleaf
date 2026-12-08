@@ -23,7 +23,8 @@ impl Page {
     /// The page without what only laying it out needed, so that a page kept for later takes
     /// less room and reads the same.
     pub(crate) fn slimmed(mut self) -> Page {
-        self.blocks.iter_mut().for_each(Block::forget_words);
+        self.blocks.shrink_to_fit();
+        self.blocks.iter_mut().for_each(Block::slim);
         self
     }
 

@@ -3,6 +3,7 @@ use crate::footnote;
 use crate::heading::Survey;
 use crate::layout::Block;
 use crate::markdown;
+use std::ops::Range;
 
 fn page_text(page: &Page) -> String {
     page.blocks
@@ -707,14 +708,13 @@ fn running_pages(count: usize) -> Document {
     Document::from_bytes(file(&objects, 1)).unwrap()
 }
 
-const SMALL_ALLOWANCE: usize = 64 << 10;
 const TEXT_FACTOR: usize = 2;
+const SLIM_FACTOR: usize = 6;
 const SUMMARY_BYTES_PER_PAGE: usize = 2 << 10;
 
 fn held_by(count: usize, range: Range<usize>) -> (usize, usize) {
     let document = running_pages(count);
-    let (text, held) =
-        work::measure_held(|| document.markdown_within(range, SMALL_ALLOWANCE).unwrap());
+    let (text, held) = work::measure_held(|| document.markdown(range).unwrap());
     (text.len(), held)
 }
 
@@ -730,15 +730,29 @@ fn what_a_whole_read_holds_stays_within_a_multiple_of_its_text() {
 }
 
 #[test]
-fn what_a_read_of_sparse_pages_holds_stays_within_the_allowance_and_a_multiple_of_its_text() {
-    let document = sparse_pages(240);
-    let (text, held) =
-        work::measure_held(|| document.markdown_within(0..240, SMALL_ALLOWANCE).unwrap());
-    assert!(
-        held <= SMALL_ALLOWANCE + TEXT_FACTOR * text.len() + 240 * SUMMARY_BYTES_PER_PAGE,
-        "{held} bytes held for {} bytes of text",
-        text.len()
-    );
+fn what_a_read_of_sparse_pages_holds_stays_within_a_multiple_of_its_text() {
+    for count in [60, 240, 960] {
+        let document = sparse_pages(count);
+        let (text, held) = work::measure_held(|| document.markdown(..).unwrap());
+        assert!(
+            held <= SLIM_FACTOR * text.len() + count * SUMMARY_BYTES_PER_PAGE,
+            "{held} bytes held for {} bytes of text of {count} pages",
+            text.len()
+        );
+    }
+}
+
+#[test]
+fn what_a_read_of_pages_with_many_open_blocks_holds_stays_within_a_multiple_of_its_text() {
+    for count in [60, 240, 960] {
+        let document = crowded_pages(count);
+        let (text, held) = work::measure_held(|| document.markdown(..).unwrap());
+        assert!(
+            held <= SLIM_FACTOR * text.len() + count * SUMMARY_BYTES_PER_PAGE,
+            "{held} bytes held for {} bytes of text of {count} pages",
+            text.len()
+        );
+    }
 }
 
 #[test]
@@ -778,31 +792,34 @@ fn a_read_of_a_range_in_the_middle_lays_each_page_out_once() {
 }
 
 #[test]
-fn the_allowance_does_not_change_what_is_read() {
-    let read = |allowance: usize, range: Range<usize>| {
-        sparse_pages(40).markdown_within(range, allowance).unwrap()
-    };
-    let everything = read(usize::MAX, 0..40);
-    for allowance in [0, 1 << 10, SMALL_ALLOWANCE] {
-        assert_eq!(read(allowance, 0..40), everything, "{allowance} bytes");
-        assert_eq!(
-            read(allowance, 5..9),
-            read(usize::MAX, 5..9),
-            "{allowance} bytes"
-        );
+fn a_whole_read_lays_each_page_out_once_whatever_the_pages_leave_open() {
+    for count in [40, 120] {
+        for document in [sparse_pages(count), crowded_pages(count)] {
+            let (_, laid) = work::measure_layouts(|| document.markdown(..).unwrap());
+            assert_eq!(laid, count as u64, "{count} pages");
+            let (_, laid) = work::measure_layouts(|| document.markdown(3..9).unwrap());
+            assert_eq!(laid, 6, "{count} pages");
+        }
     }
 }
 
 #[test]
-fn a_page_that_is_not_held_is_laid_out_again_and_a_page_held_is_not() {
-    let laid = |allowance: usize| {
-        let document = sparse_pages(40);
-        work::measure_layouts(|| document.markdown_within(0..40, allowance).unwrap()).1
-    };
-    let (held, spilled) = (laid(usize::MAX), laid(0));
-    assert_eq!(held, 40);
-    assert!(spilled > held, "{spilled} against {held}");
-    assert!(spilled <= 3 * held, "{spilled} against {held}");
+fn a_first_partial_read_lays_each_page_out_once_whatever_the_pages_leave_open() {
+    for count in [40, 120] {
+        for document in [sparse_pages(count), crowded_pages(count)] {
+            let (_, laid) = work::measure_layouts(|| document.markdown(10..14).unwrap());
+            assert_eq!(laid, count as u64, "{count} pages");
+        }
+    }
+}
+
+#[test]
+fn pages_with_many_open_blocks_and_with_little_text_are_held_as_blocks_until_read() {
+    let count = 40;
+    for document in [sparse_pages(count), crowded_pages(count)] {
+        let plan = Plan::scan(0..count, 0..count, None, |index| document.page(index));
+        assert!(plan.pages_held() > 0);
+    }
 }
 
 struct Put {
@@ -930,6 +947,23 @@ fn sparse_pages(count: usize) -> Document {
             } else {
                 puts.extend(lines(page, 14, 700.0));
             }
+            sheet(puts)
+        })
+        .collect();
+    document_of(&sheets)
+}
+
+fn crowded_pages(count: usize) -> Document {
+    let sheets: Vec<Sheet> = (0..count)
+        .map(|page| {
+            let mut puts = Vec::new();
+            for tag in 0..6 {
+                let text = format!("Tag {tag} v{}", (page / (tag + 2)) % 3);
+                let x = 20.0 + 95.0 * tag as f64;
+                puts.push(put(8.0, false, x, 770.0, text.clone()));
+                puts.push(put(8.0, false, x, 20.0, text));
+            }
+            puts.extend(lines(page, 14, 700.0));
             sheet(puts)
         })
         .collect();

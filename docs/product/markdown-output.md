@@ -28,8 +28,14 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - The first call of `Document::markdown` lays out the pages one at a time to rank the headings of the whole document, keeping only the body size of each page and the heading styles it holds, and every later call reads only its own range, so a page has the same heading levels whatever range it is read in.
 - Each page is rendered to Markdown as soon as it is laid out, with its heading levels, footnote labels, and link labels left open, so a whole read lays out each page once and the first read of a range lays out each page of the document once.
 - A page keeps its text for each way that the blocks the pages seen so far did not settle can be left out, as the whole text of one way and the stretches to cut from it for the others.
-- A page that cannot be settled this way, such as one with too little text to tell its own body size, keeps its blocks within a fixed memory allowance and is laid out again when it does not fit, and the allowance never changes the text.
-- A read holds the text of the pages it will return and a small summary of every page, so what it holds besides them does not grow with the number of pages.
+- A page that cannot be settled this way keeps its blocks, stripped of what only laying them out needed, until its text is written or its statistics are taken, and it is read from them and never laid out again.
+- A page that cannot be settled is one with more blocks open than the variants cover, which is three, or one with too little text to tell its own body size.
+- A read holds the text of the pages it will return and a small summary of every page, and a page kept as blocks adds a few times its text on top of them.
+- A page kept as blocks that lies outside the range is let go as soon as the heading survey has taken its statistics.
+- The worst case is a document whose running headers and footers stay undecided to the end with more than three open blocks on every page, or whose pages are all sparse, and a whole read of it holds the slim blocks of every page at once.
+- Those slim blocks come to about three times the text the read returns, and about six times for sparse pages, which is still less than holding every laid-out page.
+- A first read of a partial range holds the slim blocks of every page outside the range that is in that case, until the survey has taken their statistics.
+- A page is laid out a second time only when the first read of a range that is not the whole document decides some block of the page differently from the whole document, and the difference changes the body size of the page or leaves a heading style that the whole document never ranked.
 - The page text is written into the returned string one page at a time, and not joined from a list of pages afterwards.
 - A document keeps the buffers that laying out a page fills most, the glyph list of the page and the tables that find glyphs drawn twice, from one page to the next, and cuts them back to a fixed size after a page that grew them past it, so reading a page does not allocate and free them again and a page with many glyphs does not keep its memory.
 - The caches of the file's objects and decoded streams are capped in bytes and give way to the least recently used, so reading more pages does not grow them.

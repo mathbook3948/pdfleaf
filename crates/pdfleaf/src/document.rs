@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt;
 use std::ops::Bound;
-use std::ops::Range;
 use std::ops::RangeBounds;
 use std::path::Path;
 use std::sync::Arc;
@@ -36,7 +35,6 @@ const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
 const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
 const KEPT_GLYPHS: usize = 1 << 14;
-const HELD_WEIGHT: usize = 16 << 20;
 
 #[derive(Debug, Default)]
 struct Inherited {
@@ -215,17 +213,14 @@ impl Document {
                 ),
             ));
         }
-        self.markdown_within(start..end, HELD_WEIGHT)
-    }
-
-    fn markdown_within(&self, range: Range<usize>, allowance: usize) -> Result<String> {
+        let range = start..end;
         let known = self.headings.get();
         let scope = if known.is_some() {
             range.clone()
         } else {
             0..self.pages.len()
         };
-        let mut plan = Plan::scan(scope, range, known, allowance, |index| self.page(index));
+        let mut plan = Plan::scan(scope, range, known, |index| self.page(index));
         if let Some(error) = plan.unreadable() {
             return Err(error);
         }

@@ -260,9 +260,10 @@ fn patched(
 /// seen so far did not rule out, and the statistics that ranking the headings takes from it.
 ///
 /// Every page is laid out once, and what a page leaves to be decided by pages after it is kept
-/// as patches to its text instead of the page. A page that this cannot settle keeps its blocks
-/// while the pages kept weigh at most an allowance of bytes, and is laid out again when it is
-/// needed otherwise. The allowance changes how much work reading takes and never what it reads.
+/// as patches to its text instead of the page. A page that this cannot settle, one with more
+/// blocks open than the variants can cover or with too little text to tell its own body size,
+/// keeps its blocks in their slim form until it is written or its statistics are taken, and is
+/// read again from them and never laid out again.
 pub(crate) struct Plan<'m> {
     model: Option<&'m HeadingModel>,
     range: Range<usize>,
@@ -274,7 +275,6 @@ pub(crate) struct Plan<'m> {
     same_domain: bool,
     held: usize,
     summary: usize,
-    allowance: usize,
     first_error: Option<Error>,
     readable_in_range: usize,
 }
@@ -287,7 +287,6 @@ impl<'m> Plan<'m> {
         scope: Range<usize>,
         range: Range<usize>,
         model: Option<&'m HeadingModel>,
-        allowance: usize,
         mut read: impl FnMut(usize) -> Result<Page>,
     ) -> Plan<'m> {
         let same_domain = scope == range;
@@ -302,7 +301,6 @@ impl<'m> Plan<'m> {
             same_domain,
             held: 0,
             summary: 0,
-            allowance,
             first_error: None,
             readable_in_range: 0,
         };
@@ -401,17 +399,15 @@ impl<'m> Plan<'m> {
                 rendered.slots.shrink_to_fit();
             }
         }
-        let settled = self.model.is_some()
-            || (!variants.is_empty()
-                && variants.iter().all(|variant| {
+        let settled = !variants.is_empty()
+            && (self.model.is_some()
+                || variants.iter().all(|variant| {
                     variant
                         .stats
                         .as_ref()
                         .is_some_and(|stats| stats.own().is_some())
                 }));
-        let late = (!settled)
-            .then(|| page.slimmed())
-            .filter(|page| self.held + page.weight() <= self.allowance);
+        let late = (!settled).then(|| page.slimmed());
         Digest {
             index,
             fixed,
@@ -478,6 +474,9 @@ impl<'m> Plan<'m> {
             });
             if let Some(stats) = stats {
                 survey.add_stats(index, &stats);
+                if stats.own().is_some() {
+                    self.release_outside_range(place);
+                }
             }
         }
         survey.finish(|index| {
@@ -486,12 +485,14 @@ impl<'m> Plan<'m> {
                 .binary_search_by_key(&index, |digest| digest.index)
                 .ok()?;
             let removed = sorted(&self.dropped[place]);
-            self.with_page(place, &mut again, |page| {
+            let blocks = self.with_page(place, &mut again, |page| {
                 let displayed = page.displayed();
                 without(&mut page.blocks, &removed, |kept| {
                     footnote::resolve(kept, displayed, 0).blocks.into_owned()
                 })
-            })
+            });
+            self.release_outside_range(place);
+            blocks
         })
     }
 
@@ -509,6 +510,15 @@ impl<'m> Plan<'m> {
             digest.late = Some(page);
         }
         Some(result)
+    }
+
+    fn release_outside_range(&mut self, place: usize) {
+        let digest = &mut self.digests[place];
+        if !self.range.contains(&digest.index) {
+            self.held = self
+                .held
+                .saturating_sub(digest.late.take().map_or(0, |page| page.weight()));
+        }
     }
 
     /// Writes the pages of the range to `out`, each after its marker, with the heading levels of
@@ -557,6 +567,10 @@ impl<'m> Plan<'m> {
                 &self.range_dropped[readable - 1]
             };
             let digest = &mut self.digests[place];
+            let late = digest.late.take();
+            self.held = self
+                .held
+                .saturating_sub(late.as_ref().map_or(0, Page::weight));
             let usable = digest
                 .mask(dropped)
                 .filter(|mask| digest.usable(*mask, model, index));
@@ -564,14 +578,10 @@ impl<'m> Plan<'m> {
                 Some(mask) => digest.write(mask, model, out, next_note, &mut next_link),
                 None => {
                     let removed = sorted(dropped);
-                    let held = digest.late.is_some();
-                    match digest.late.take().or_else(|| again(index)) {
+                    match late.or_else(|| again(index)) {
                         Some(mut page) => {
                             let (variant, _) =
                                 read_variant(&mut page, &removed, index, Some(model), true);
-                            if held {
-                                digest.late = Some(page);
-                            }
                             digest.variants = vec![variant];
                             digest.write(0, model, out, next_note, &mut next_link)
                         }
@@ -584,12 +594,18 @@ impl<'m> Plan<'m> {
                 out.pop();
             }
             self.summary = self.summary.saturating_sub(digest.weight());
-            self.held = self
-                .held
-                .saturating_sub(digest.late.take().map_or(0, |page| page.weight()));
             digest.variants = Vec::new();
             self.report();
         }
+    }
+
+    /// How many pages of the plan keep their blocks.
+    #[cfg(test)]
+    pub(crate) fn pages_held(&self) -> usize {
+        self.digests
+            .iter()
+            .filter(|digest| digest.late.is_some())
+            .count()
     }
 
     /// How many bytes the plan holds in all, the pages held and what it keeps of every page.
