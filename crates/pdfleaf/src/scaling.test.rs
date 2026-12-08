@@ -219,6 +219,21 @@ fn many_fonts_on_one_line_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_link_annotations_over_one_line_cost_in_step_with_their_number() {
+    assert_scales("links over a line", 500, hostile::many_links);
+}
+
+#[test]
+fn many_links_down_a_page_cost_in_step_with_their_number() {
+    assert_scales("links down a page", 500, hostile::many_marked_lines);
+}
+
+#[test]
+fn a_long_run_of_alternating_emphasis_costs_in_step_with_its_length() {
+    assert_scales("alternating emphasis", 500, hostile::alternating_emphasis);
+}
+
+#[test]
 fn a_dictionary_with_many_keys_costs_in_step_with_its_keys() {
     assert_scales("dictionary keys", 200, hostile::huge_dictionary);
 }

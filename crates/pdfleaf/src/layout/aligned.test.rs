@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::plain_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -8,6 +9,7 @@ fn line(text: &str, x: f64, baseline: f64) -> Line {
     let width = 5.0 * text.chars().count() as f64;
     Line {
         text: text.to_string(),
+        runs: plain_runs(text),
         rect: Rect {
             x0: x,
             y0: baseline - 2.0,

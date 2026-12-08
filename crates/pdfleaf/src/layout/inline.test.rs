@@ -1,0 +1,84 @@
+use super::*;
+
+fn bold() -> Style {
+    Style {
+        bold: true,
+        ..Style::default()
+    }
+}
+
+fn ranges(inline: &Inline) -> Vec<(usize, usize, bool)> {
+    inline
+        .runs
+        .iter()
+        .map(|run| (run.range.start, run.range.end, run.style.bold))
+        .collect()
+}
+
+#[test]
+fn text_in_one_style_is_one_run() {
+    let mut inline = Inline::default();
+    inline.push("ab", &Style::default());
+    inline.push("cd", &Style::default());
+    assert_eq!(inline.text, "abcd");
+    assert_eq!(ranges(&inline), vec![(0, 4, false)]);
+}
+
+#[test]
+fn a_change_of_style_starts_a_run() {
+    let mut inline = Inline::default();
+    inline.push("ab", &Style::default());
+    inline.push("cd", &bold());
+    assert_eq!(ranges(&inline), vec![(0, 2, false), (2, 4, true)]);
+}
+
+#[test]
+fn a_space_takes_the_style_before_it() {
+    let mut inline = Inline::default();
+    inline.push("ab", &bold());
+    inline.push_space();
+    inline.push("cd", &bold());
+    assert_eq!(inline.text, "ab cd");
+    assert_eq!(ranges(&inline), vec![(0, 5, true)]);
+}
+
+#[test]
+fn popping_shortens_the_last_run_and_drops_it_when_empty() {
+    let mut inline = Inline::default();
+    inline.push("ab", &Style::default());
+    inline.push("\u{e9}", &bold());
+    inline.pop();
+    assert_eq!(ranges(&inline), vec![(0, 2, false)]);
+    inline.pop();
+    inline.pop();
+    inline.pop();
+    assert_eq!(inline, Inline::default());
+}
+
+#[test]
+fn slicing_from_a_byte_keeps_the_styles_after_it() {
+    let mut inline = Inline::default();
+    inline.push("ab", &Style::default());
+    inline.push("cd", &bold());
+    let tail = inline.slice_from(1);
+    assert_eq!(tail.text, "bcd");
+    assert_eq!(ranges(&tail), vec![(0, 1, false), (1, 3, true)]);
+    assert_eq!(inline.slice_from(4), Inline::default());
+}
+
+#[test]
+fn collapsing_trims_and_joins_white_space_in_the_style_of_its_first_character() {
+    let mut inline = Inline::default();
+    inline.push("  a ", &Style::default());
+    inline.push(" b\t", &bold());
+    let collapsed = inline.collapsed();
+    assert_eq!(collapsed.text, "a b");
+    assert_eq!(ranges(&collapsed), vec![(0, 2, false), (2, 3, true)]);
+}
+
+#[test]
+fn collapsing_only_white_space_leaves_nothing() {
+    let mut inline = Inline::default();
+    inline.push(" \u{a0} ", &Style::default());
+    assert_eq!(inline.collapsed(), Inline::default());
+}

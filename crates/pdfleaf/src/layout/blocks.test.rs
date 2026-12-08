@@ -1,10 +1,12 @@
 use super::*;
+use crate::layout::plain_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
 fn line(text: &str, x0: f64, x1: f64, baseline: f64, size: f64) -> Line {
     Line {
         text: text.to_string(),
+        runs: plain_runs(text),
         rect: Rect {
             x0,
             y0: baseline - size * 0.2,
