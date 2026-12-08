@@ -517,6 +517,7 @@ fn page_trees_of_every_hostile_shape_are_survived() {
         hostile::deep_page_tree(1000),
         hostile::shared_node_page_tree(1000),
         hostile::repeated_kids(3000),
+        hostile::repeated_large_page(3000, 2000),
     ] {
         survives(bytes);
     }
@@ -566,6 +567,15 @@ fn many_links_and_many_emphasis_runs_are_survived() {
     survives(hostile::many_links(20_000));
     survives(hostile::alternating_emphasis(100_000));
     survives(hostile::many_marked_lines(20_000));
+}
+
+#[test]
+fn very_long_and_very_deep_lists_are_survived() {
+    survives(hostile::long_list(20_000));
+    survives(hostile::long_numbered_list(20_000));
+    survives(hostile::long_lettered_list(20_000));
+    survives(hostile::deepening_list(20_000));
+    survives(hostile::sawtooth_list(20_000));
 }
 
 #[test]

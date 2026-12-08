@@ -346,6 +346,22 @@ pub fn repeated_kids(count: usize) -> Vec<u8> {
     })
 }
 
+pub fn repeated_large_page(count: usize, junk: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        let numbers: Vec<String> = (0..junk).map(|number| number.to_string()).collect();
+        objects[1] = format!(
+            "<< /Type /Pages /Kids [{}] /Count {count} >>",
+            "3 0 R ".repeat(count)
+        )
+        .into_bytes();
+        objects[2] = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Junk [{}] >>",
+            numbers.join(" ")
+        )
+        .into_bytes();
+    })
+}
+
 pub fn shared_font_pages(pages: usize) -> Vec<u8> {
     let entries = 200;
     let mut objects = tree_objects(pages, 8);
@@ -627,6 +643,54 @@ pub fn many_marked_lines(lines: usize) -> Vec<u8> {
     with_objects(|objects| {
         objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{links}] >>").into_bytes();
         objects[3] = stream_object("", &content);
+    })
+}
+
+fn list_page(items: usize, line: impl Fn(usize) -> (usize, String)) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..items {
+        let (x, text) = line(row);
+        let y = 12 * (items - row) + 20;
+        content.push_str(&format!("1 0 0 1 {x} {y} Tm ({text}) Tj\n"));
+    }
+    content.push_str("ET\n");
+    let media_height = 12 * items + 60;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+pub fn long_list(items: usize) -> Vec<u8> {
+    list_page(items, |row| (72, format!("- item number {row}")))
+}
+
+pub fn long_numbered_list(items: usize) -> Vec<u8> {
+    list_page(items, |row| {
+        (72, format!("{}. item number {row}", row % 900 + 1))
+    })
+}
+
+pub fn long_lettered_list(items: usize) -> Vec<u8> {
+    list_page(items, |row| {
+        let letter = char::from(b'a' + (row % 26) as u8);
+        (72, format!("{letter}\\) item number {row}."))
+    })
+}
+
+pub fn deepening_list(items: usize) -> Vec<u8> {
+    list_page(items, |row| {
+        (72 + 20 * (row % 40), format!("- item number {row}"))
+    })
+}
+
+pub fn sawtooth_list(items: usize) -> Vec<u8> {
+    list_page(items, |row| {
+        let step = row % 12;
+        (
+            72 + 20 * step.min(11 - step) * (step / 6 + 1),
+            format!("- item number {row}"),
+        )
     })
 }
 
