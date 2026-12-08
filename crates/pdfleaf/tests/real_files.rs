@@ -483,3 +483,24 @@ before it ends.\n\
 - Read the [list link](https://example.com/list) now.\n";
     assert_eq!(markdown, expected);
 }
+
+#[test]
+fn nested_and_lettered_lists_keep_their_levels() {
+    let document = pdfleaf::Document::open(fixture("nested-lists.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "Shopping and plans\n\n\
+- Groceries for the week\n  \
+- Fruit and vegetables\n    \
+- Apples from the market\n    \
+- Pears from the garden\n  \
+- Bread and dairy\n    \
+1. Fresh bread from the bakery\n    \
+2. Milk and butter\n\
+- Hardware store\n\n\
+The plan has three parts.\n\n\
+1. Choose the venue\n\
+2. Send the invitations\n\
+3. Order the food\n\n\
+That ends the plan.\n";
+    assert_eq!(markdown, expected);
+}

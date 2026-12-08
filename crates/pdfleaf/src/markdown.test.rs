@@ -240,10 +240,10 @@ fn bullet_markers_become_a_dash() {
 
 #[test]
 fn a_bullet_keeps_its_wrapped_continuation_lines() {
-    let rendered = page(vec![lines_block(&[
-        "\u{2022} first item that",
-        "wraps onto a second line",
-        "\u{2022} second",
+    let rendered = page(vec![items_at(&[
+        ("\u{2022} first item that", 10.0),
+        ("wraps onto a second line", 24.0),
+        ("\u{2022} second", 10.0),
     ])]);
     assert_eq!(
         rendered,
@@ -259,7 +259,7 @@ fn a_marker_without_a_following_space_is_not_a_bullet() {
 
 #[test]
 fn numbered_markers_become_numbered_items() {
-    let rendered = page(vec![lines_block(&["1. first", "2) second"])]);
+    let rendered = page(vec![lines_block(&["1) first", "2) second"])]);
     assert_eq!(rendered, "1. first\n2. second\n");
 }
 
@@ -270,14 +270,17 @@ fn a_number_with_digits_after_the_dot_is_not_a_list_item() {
 }
 
 #[test]
-fn consecutive_list_items_are_one_newline_apart_and_other_items_a_blank_line() {
+fn consecutive_list_items_are_one_newline_apart_and_a_flush_line_ends_the_list() {
     let rendered = page(vec![lines_block(&[
         "Intro text",
         "- one",
         "- two",
         "ignored by the list",
     ])]);
-    assert_eq!(rendered, "Intro text\n\n- one\n- two ignored by the list\n");
+    assert_eq!(
+        rendered,
+        "Intro text\n\n- one\n- two\n\nignored by the list\n"
+    );
 }
 
 #[test]
@@ -686,4 +689,150 @@ fn a_table_cell_carries_links_but_no_emphasis() {
 fn text_without_styles_or_links_renders_as_it_always_did() {
     let rendered = rich_page(&[&[plain("a * b [c] <d> `e` _f_")]]);
     assert_eq!(rendered, "a \\* b \\[c\\] \\<d> \\`e\\` _f_\n");
+}
+
+fn at(text: &str, x: f64) -> Line {
+    let mut line = styled(text, 10.0, false);
+    line.rect.x0 = x;
+    line.rect.x1 = x + 100.0;
+    line
+}
+
+fn items_at(items: &[(&str, f64)]) -> Block {
+    block_of(items.iter().map(|(text, x)| at(text, *x)).collect())
+}
+
+#[test]
+fn nested_bullets_indent_under_their_parent_across_blocks() {
+    let rendered = page(vec![
+        items_at(&[("\u{2022} one", 10.0)]),
+        items_at(&[("\u{25E6} inner", 30.0), ("\u{25AA} deepest", 50.0)]),
+        items_at(&[("\u{2022} two", 10.0)]),
+    ]);
+    assert_eq!(rendered, "- one\n  - inner\n    - deepest\n- two\n");
+}
+
+#[test]
+fn backing_out_two_levels_at_once_returns_to_the_first_level() {
+    let rendered = page(vec![items_at(&[
+        ("- a", 10.0),
+        ("- b", 30.0),
+        ("- c", 50.0),
+        ("- d", 10.0),
+    ])]);
+    assert_eq!(rendered, "- a\n  - b\n    - c\n- d\n");
+}
+
+#[test]
+fn a_numbered_list_nests_in_bullets_and_bullets_in_a_numbered_list() {
+    let rendered = page(vec![items_at(&[
+        ("- fruit", 10.0),
+        ("1. apple", 30.0),
+        ("2. pear", 30.0),
+        ("- vegetables", 10.0),
+    ])]);
+    assert_eq!(rendered, "- fruit\n  1. apple\n  2. pear\n- vegetables\n");
+    let rendered = page(vec![items_at(&[
+        ("9. one", 10.0),
+        ("- inner", 30.0),
+        ("10. two", 10.0),
+        ("- inner", 30.0),
+    ])]);
+    assert_eq!(rendered, "9. one\n   - inner\n10. two\n    - inner\n");
+}
+
+#[test]
+fn nesting_stops_going_deeper_at_the_bound() {
+    let texts: Vec<String> = (0..12).map(|depth| format!("- level {depth}")).collect();
+    let items: Vec<(&str, f64)> = texts
+        .iter()
+        .enumerate()
+        .map(|(depth, text)| (text.as_str(), 10.0 + 20.0 * depth as f64))
+        .collect();
+    let rendered = page(vec![items_at(&items)]);
+    let deepest = rendered.lines().last().unwrap();
+    assert_eq!(deepest, format!("{}- level 11", " ".repeat(14)));
+}
+
+#[test]
+fn a_wrapped_line_indented_past_the_marker_joins_its_item() {
+    let rendered = page(vec![items_at(&[
+        ("- first item that", 10.0),
+        ("wraps here", 24.0),
+        ("- inner", 40.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        "- first item that wraps here\n  -   inner\n".replace("  -   inner", "  - inner")
+    );
+}
+
+#[test]
+fn a_line_at_or_left_of_the_marker_ends_the_list() {
+    let rendered = page(vec![items_at(&[
+        ("- first", 10.0),
+        ("- second", 30.0),
+        ("A plain line", 10.0),
+        ("more of it", 10.0),
+    ])]);
+    assert_eq!(rendered, "- first\n  - second\n\nA plain line more of it\n");
+}
+
+#[test]
+fn a_list_after_a_paragraph_starts_again_at_the_first_level() {
+    let rendered = page(vec![
+        items_at(&[("- a", 30.0)]),
+        text_block("Break", 10.0),
+        items_at(&[("- b", 10.0), ("- c", 30.0)]),
+    ]);
+    assert_eq!(rendered, "- a\n\nBreak\n\n- b\n  - c\n");
+}
+
+#[test]
+fn every_marker_kind_renders_as_a_dash_or_a_counted_number() {
+    let rendered = page(vec![items_at(&[("(a) first", 10.0), ("(b) second", 10.0)])]);
+    assert_eq!(rendered, "1. first\n2. second\n");
+    let rendered = page(vec![items_at(&[("i) first", 10.0), ("ii) second", 10.0)])]);
+    assert_eq!(rendered, "1. first\n2. second\n");
+    let rendered = page(vec![items_at(&[("4) first", 10.0), ("5) second", 10.0)])]);
+    assert_eq!(rendered, "4. first\n5. second\n");
+    let rendered = page(vec![items_at(&[
+        ("\u{F0B7} first", 10.0),
+        ("\u{2013} second", 10.0),
+        ("\u{25A1} third", 10.0),
+    ])]);
+    assert_eq!(rendered, "- first\n- second\n- third\n");
+}
+
+#[test]
+fn a_sentence_that_starts_with_an_initial_stays_a_paragraph() {
+    let rendered = page(vec![lines_block(&["A. Smith wrote the", "report in May."])]);
+    assert_eq!(rendered, "A. Smith wrote the report in May.\n");
+    let rendered = page(vec![lines_block(&["3) in prose is not an item"])]);
+    assert_eq!(rendered, "3\\) in prose is not an item\n");
+    let rendered = page(vec![lines_block(&["I. Introduction is short"])]);
+    assert_eq!(rendered, "I. Introduction is short\n");
+}
+
+#[test]
+fn an_initial_in_the_middle_of_a_paragraph_does_not_split_it() {
+    let rendered = page(vec![lines_block(&["The paper by", "B. Jones and others"])]);
+    assert_eq!(rendered, "The paper by B. Jones and others\n");
+}
+
+#[test]
+fn consecutive_letters_are_a_list() {
+    let rendered = page(vec![lines_block(&["A. Alpha", "B. Beta"])]);
+    assert_eq!(rendered, "1. Alpha\n2. Beta\n");
+}
+
+#[test]
+fn a_list_item_keeps_its_inline_styles_when_nested() {
+    let parent = at("- parent", 10.0);
+    let child = Line {
+        runs: rich(&[plain("- "), bold("one "), linked("two", "https://a.test/")]).runs,
+        ..at("- one two", 30.0)
+    };
+    let rendered = page(vec![block_of(vec![parent, child])]);
+    assert_eq!(rendered, "- parent\n  - **one** [two](https://a.test/)\n");
 }

@@ -13,9 +13,17 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Heading levels follow the distinct heading sizes of the page, largest first, and stay contiguous from `#`, so a page's own sizes decide its levels.
 - A bold single line at body size that does not end a sentence is a heading one level below every size-based heading.
 - A block that ends with a sentence is never a heading.
-- A line that starts with a bullet character becomes a `-` item, and a line that starts with a number and a dot or a bracket becomes a numbered item, keeping its own number.
-- The lines that wrap under a list item join that item.
-- Consecutive items of the same kind are one list, and a different kind starts a new one.
+- A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
+- A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
+- A numbered item renders as `N.` and counts within its list level, starting at the first item's own number for digits and at 1 for letters and roman numerals.
+- A long number, such as a year, is never a marker.
+- A letter, a roman numeral, or a single digit with a bracket is an item only when another marker of the same style one step away sits beside it, so a sentence that starts with an initial stays a paragraph.
+- The lines that wrap under a list item join that item, and a line that starts at or left of the item's marker ends the list.
+- An item whose marker sits clearly right of the item before it opens a deeper level, and an item whose marker sits left of it returns to the level it matches, or the nearest shallower one.
+- A deeper item is indented by the width of its parent's marker and the space after it, and numbered and bulleted lists nest in each other.
+- Nesting is bounded, and an item past the bound stays at the deepest level.
+- A list that spans several blocks of a page is one list, and a paragraph or a heading ends it.
+- Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
 - A word hyphenated across a line break is joined without the hyphen.
 - Text that Markdown would read as structure is escaped, so a page renders as what it says.
 - Bold text renders between double asterisks, italic between single ones, and both between triple ones.
