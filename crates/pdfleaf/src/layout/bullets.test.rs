@@ -36,6 +36,7 @@ fn disc(x: f64, baseline: f64) -> Dot {
         y1: baseline + 5.0,
         round: true,
         filled: true,
+        stroked: false,
         ink: Ink::BLACK,
     }
 }
@@ -321,6 +322,7 @@ fn frame(dot: &Dot) -> Dot {
         y1: dot.y1 + 2.0,
         round: false,
         filled: false,
+        stroked: true,
         ..*dot
     }
 }
@@ -391,4 +393,53 @@ fn a_dot_before_a_glyph_that_is_a_marker_already_adds_no_bullet() {
         let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
         assert_eq!(insert(chars.clone(), &marks, &dots), chars, "{marker:?}");
     }
+}
+
+fn white_core(dot: &Dot) -> Dot {
+    Dot {
+        x0: dot.x0 + 1.0,
+        y0: dot.y0 + 1.0,
+        x1: dot.x1 - 1.0,
+        y1: dot.y1 - 1.0,
+        ink: Ink::from_operator(b"g", &[], &[1.0]).unwrap(),
+        ..*dot
+    }
+}
+
+#[test]
+fn a_filled_shape_holding_a_smaller_one_in_white_is_a_hollow_bullet() {
+    let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
+    let marks = inks(&chars);
+    let outer = |baseline| Dot {
+        x1: 20.0,
+        y1: baseline + 8.0,
+        ..disc(15.0, baseline)
+    };
+    let dots = [
+        outer(100.0),
+        white_core(&outer(100.0)),
+        outer(80.0),
+        white_core(&outer(80.0)),
+    ];
+    let out = insert(chars, &marks, &dots);
+    assert_eq!(lines_of(out), vec!["\u{2022} One", "\u{2022} Two"]);
+}
+
+#[test]
+fn a_stroked_and_filled_frame_holding_a_white_shape_is_still_a_box() {
+    let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
+    let marks = inks(&chars);
+    let outer = |baseline| Dot {
+        x1: 20.0,
+        y1: baseline + 8.0,
+        stroked: true,
+        ..disc(15.0, baseline)
+    };
+    let dots = [
+        outer(100.0),
+        white_core(&outer(100.0)),
+        outer(80.0),
+        white_core(&outer(80.0)),
+    ];
+    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
 }

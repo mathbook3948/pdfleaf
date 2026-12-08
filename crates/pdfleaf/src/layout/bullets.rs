@@ -175,6 +175,10 @@ fn holds(outer: &Dot, inner: &Dot) -> bool {
         && side_of(outer) > NEST_RATIO * side_of(inner)
 }
 
+fn hollow(outer: &Dot, inner: &Dot) -> bool {
+    outer.filled && !outer.stroked && inner.filled && !inner.stroked && inner.ink.is_white()
+}
+
 fn cell_of(dot: &Dot) -> (i64, i64) {
     (
         ((dot.x0 + dot.x1) / (2.0 * NEST_CELL)).floor() as i64,
@@ -202,7 +206,12 @@ fn nested(dots: &[Dot]) -> Vec<bool> {
         for near in (column - 1..=column + 1).flat_map(|c| (row - 1..=row + 1).map(move |r| (c, r)))
         {
             for &other in cells.get(&near).into_iter().flatten() {
-                if holds(&dots[other], dot) {
+                if !holds(&dots[other], dot) {
+                    continue;
+                }
+                if hollow(&dots[other], dot) {
+                    marks[at] = true;
+                } else {
                     marks[at] = true;
                     marks[other] = true;
                 }
@@ -240,7 +249,9 @@ fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
 /// color of that glyph, and shares its column with another shape of its kind on the page. A
 /// shape in front of text larger than the body of the page leads a heading and is no bullet, and
 /// neither is a shape in front of a glyph that is a list marker already. A shape that holds a
-/// smaller one or sits inside a larger one is a check box or a radio button, not a bullet.
+/// smaller one or sits inside a larger one is a check box or a radio button, not a bullet, unless
+/// it is only filled and the smaller one is only filled in white, the color of the paper, which
+/// makes a hollow bullet that counts as the one bullet of the larger shape.
 /// `inks` holds the color of each glyph of `chars`.
 pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<TextChar> {
     work::add(dots.len());

@@ -49,6 +49,12 @@ impl Ink {
         }
     }
 
+    /// Whether the color is known and white, up to a shade.
+    pub(crate) fn is_white(self) -> bool {
+        self.0
+            .is_some_and(|channels| channels.iter().all(|value| 1.0 - value <= SAME_INK))
+    }
+
     /// Whether the two colors are known and differ by no more than a shade.
     pub(crate) fn matches(self, other: Ink) -> bool {
         match (self.0, other.0) {

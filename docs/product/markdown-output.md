@@ -45,6 +45,9 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A painted shape in front of text larger than the body is no bullet.
 - A painted shape in front of a glyph that is a list marker already, such as a hyphen or an asterisk, adds no bullet.
 - A painted shape that holds a smaller one, or sits inside a larger one, is a check box or a radio button and no bullet, and the line after it stays plain text with no checked state kept.
+- A filled shape, not outlined, that holds a smaller filled shape painted in white, the color of the paper, is a hollow bullet and counts as one bullet of the outer shape.
+- An outlined frame, or an inner shape of any other color than white, keeps a nested pair a check box or a radio button.
+- A page records only a limited number of small shapes, so bullets beyond that limit are not recognized.
 - A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
 - A list item that sits higher on the page than the item before it starts a new column, and it returns to the first level.
 - A line indented past a list item's marker joins that item.

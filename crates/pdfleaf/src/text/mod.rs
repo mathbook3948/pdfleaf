@@ -141,6 +141,7 @@ pub(crate) struct Dot {
     pub(crate) y1: f64,
     pub(crate) round: bool,
     pub(crate) filled: bool,
+    pub(crate) stroked: bool,
     pub(crate) ink: Ink,
 }
 

@@ -230,7 +230,7 @@ impl Path {
         *self = Path::default();
     }
 
-    fn dot(&self, filled: bool, ink: Ink) -> Option<Dot> {
+    fn dot(&self, stroked: bool, filled: bool, ink: Ink) -> Option<Dot> {
         let [x0, y0, x1, y1] = self.bounds?;
         let small = (x1 - x0).max(y1 - y0) <= MAX_DOT_SIDE;
         (self.subpaths == 1 && small && x1 > x0 && y1 > y0).then_some(Dot {
@@ -240,6 +240,7 @@ impl Path {
             y1,
             round: self.round,
             filled,
+            stroked,
             ink,
         })
     }
@@ -253,7 +254,7 @@ impl Path {
         inks: (Ink, Ink),
     ) {
         self.end_subpath();
-        if let Some(dot) = self.dot(fill, if fill { inks.0 } else { inks.1 }) {
+        if let Some(dot) = self.dot(stroke, fill, if fill { inks.0 } else { inks.1 }) {
             dots.add(dot);
         }
         if self.full {
