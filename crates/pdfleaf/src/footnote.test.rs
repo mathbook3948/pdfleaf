@@ -35,6 +35,7 @@ fn line(parts: &[(&str, Script)], size: f64, y: f64) -> Line {
         size,
         font: Arc::new(FontStyle::default()),
         first_word: 0.0,
+        bullet: 0,
         words: Vec::new(),
         text: inline.text,
         runs: inline.runs,
