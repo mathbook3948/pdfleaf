@@ -613,3 +613,59 @@ fn direct_fonts_sharing_streams_read_each_stream_once() {
     assert_eq!(shared.fonts.loads(), 0);
     assert_eq!(shared.fonts.shared_loads(), 2);
 }
+
+#[test]
+fn a_form_fan_out_that_doubles_at_each_level_stops_at_the_nesting_depth() {
+    let levels = 40;
+    let form_content = "BT /F1 10 Tf (x) Tj ET /X Do /X Do";
+    let direct_font_load = 512;
+    let work_per_form = direct_font_load + 2 * form_content.len() as u64;
+    let mut objects = HashMap::new();
+    for level in 0..levels {
+        let next = 10 + level + 1;
+        objects.insert(
+            10 + level,
+            form(
+                form_content,
+                &[(
+                    "Resources",
+                    Object::Dictionary(resources(&[("X", reference(next))])),
+                )],
+            ),
+        );
+    }
+    let resources = resources(&[("X", reference(10))]);
+    let contents = [Arc::from(b"/X Do".to_vec())];
+
+    let (result, counted) = crate::work::measure(|| {
+        extract_page(
+            &Objects(objects),
+            &contents,
+            &resources,
+            &page(200.0, 100.0),
+        )
+    });
+
+    assert!(result.is_ok());
+    let forms_run = (1u64 << (MAX_FORM_DEPTH + 1)).min(MAX_FORM_CALLS as u64 + 1);
+    assert!(counted <= forms_run * work_per_form + 1, "{counted}");
+}
+
+#[test]
+fn chunks_over_the_content_allowance_run_no_operation() {
+    let chunk: Arc<[u8]> = Arc::from(vec![b' '; MAX_CONTENT_BYTES / 2 + 1]);
+    let contents = [chunk.clone(), chunk];
+
+    let (result, counted) = crate::work::measure(|| {
+        extract_page(
+            &Objects(HashMap::new()),
+            &contents,
+            &resources(&[]),
+            &page(200.0, 100.0),
+        )
+    });
+
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::LimitExceeded);
+    let one_chunk_read_and_lexed = 2 * (MAX_CONTENT_BYTES as u64 / 2 + 1);
+    assert!(counted <= one_chunk_read_and_lexed + 100, "{counted}");
+}

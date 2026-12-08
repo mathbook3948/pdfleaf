@@ -7,6 +7,7 @@ use crate::font::cmap::CMap;
 use crate::font::load::Font;
 use crate::font::program::Program;
 use crate::syntax::object::ObjRef;
+use crate::work;
 
 const MAX_KEPT_BYTES: usize = 192 << 20;
 
@@ -63,6 +64,7 @@ pub(crate) struct FontCache {
 impl FontCache {
     /// The font `reference` names, loaded by `load` the first time it is asked for.
     pub(crate) fn get_or_load(&self, reference: ObjRef, load: impl FnOnce() -> Font) -> Arc<Font> {
+        work::add(1);
         if let Some(font) = self.lock().fonts.get(&reference) {
             return Arc::clone(font);
         }
@@ -104,6 +106,7 @@ impl FontCache {
         reference: ObjRef,
         load: impl FnOnce() -> Option<(T, usize)>,
     ) -> Option<Shared<T>> {
+        work::add(1);
         let kept_value = |entry: &Option<(Arc<T>, usize)>| {
             entry.as_ref().map(|(value, _)| Shared {
                 value: Arc::clone(value),
