@@ -242,7 +242,7 @@ fn numbers_count_within_a_level_from_the_first_value() {
         (0, "3. ", false)
     );
     assert_eq!(
-        shape(&numbered_at(&mut nesting, "7) a", 10.0)),
+        shape(&numbered_at(&mut nesting, "7. a", 10.0)),
         (0, "4. ", true)
     );
     numbered_at(&mut nesting, "1. a", 30.0);
@@ -727,4 +727,75 @@ fn the_next_circled_or_fullwidth_number_in_the_same_place_is_a_sibling() {
         "\u{FF12}\u{FF0E}b",
         72.0
     ));
+}
+
+fn labels(texts: &[&str]) -> Vec<String> {
+    let mut nesting = Nesting::default();
+    texts
+        .iter()
+        .map(|text| numbered_at(&mut nesting, text, 10.0).label)
+        .collect()
+}
+
+#[test]
+fn a_change_of_marker_kind_starts_a_new_list() {
+    let mut nesting = Nesting::default();
+    let mut put = |text: &str| shape(&numbered_at(&mut nesting, text, 10.0)).2;
+    assert!(!put("\u{2461} a"));
+    assert!(put("\u{2462} a"));
+    assert!(!put("\u{FF41} a"));
+    assert!(put("\u{FF42} a"));
+    assert!(!put("\u{4E00}\u{3001} a"));
+    assert!(put("\u{4E8C}\u{3001} a"));
+    assert!(!put("1. a"));
+    assert!(!put("a. a"));
+    assert!(!put("b) a"));
+    assert!(!put("(c) a"));
+    assert!(!put("\u{FF11}\u{FF0E} a"));
+    assert!(!put("1. a"));
+}
+
+#[test]
+fn a_new_list_counts_from_its_own_first_marker() {
+    assert_eq!(
+        labels(&[
+            "\u{2461} a",
+            "\u{2462} a",
+            "\u{FF42} a",
+            "\u{FF43} a",
+            "\u{4E8C}\u{3001} a",
+            "\u{4E09}\u{3001} a",
+        ]),
+        ["2. ", "3. ", "2. ", "3. ", "2. ", "3. "]
+    );
+    assert_eq!(
+        labels(&["a) x", "b) y", "1) z", "2) w"]),
+        ["1. ", "2. ", "1. ", "2. "]
+    );
+}
+
+#[test]
+fn a_repeated_value_starts_a_new_run_for_weak_markers() {
+    assert_eq!(
+        flags(&[
+            (0, "\u{2460} x"),
+            (1, "\u{2460} y"),
+            (1, "\u{2461} z"),
+            (1, "\u{2462} w"),
+        ]),
+        [false, true, true, true]
+    );
+    assert_eq!(
+        flags(&[(0, "a) x"), (0, "a) y"), (0, "b) z")]),
+        [false, true, true]
+    );
+}
+
+#[test]
+fn weak_markers_need_a_neighbour_one_step_away_not_a_repeat() {
+    assert_eq!(flags(&[(0, "b) x"), (0, "b) y")]), [false, false]);
+    assert_eq!(
+        flags(&[(0, "a) x"), (0, "b) y"), (0, "a) z"), (0, "b) w")]),
+        [true, true, true, true]
+    );
 }

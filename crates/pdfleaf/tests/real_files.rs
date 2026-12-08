@@ -540,6 +540,24 @@ fn japanese_and_chinese_list_markers_make_lists_and_prose_stays_prose() {
     assert_eq!(markdown, expected);
 }
 
+#[test]
+fn lists_of_different_marker_kinds_stay_apart_and_a_lone_circled_paragraph_stays_prose() {
+    let document = pdfleaf::Document::open(fixture("mixed-list-marker-kinds.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let expected = "一は数の始まりであり、多くの文化で特別な意味を持つ。この段落は本文として続く文章であ る。\n\n\
+二つ目の段落もまた漢数字で始まるが、これは目録ではなく普通の文である。\n\n\
+次の記号①は本文中の参照であって、一つしかない。\n\n\
+① だけで始まる段落がひとつだけある場合も本文である。\n\n\
+1. 最初の項目\n\
+2. 二番目の項目\n\
+3. 三番目の項目\n\n\
+1. 全角の項目一\n\
+2. 全角の項目二\n\n\
+1. 総則について述べる。\n\
+2. 定義について述べる。\n";
+    assert_eq!(markdown, expected);
+}
+
 const FOOTNOTES_PAGE_ONE: &str = "<!-- page 1 -->\n\
 \n\
 # Field Notes\n\

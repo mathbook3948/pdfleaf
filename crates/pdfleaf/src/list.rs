@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 use crate::layout::Line;
 use crate::work;
@@ -37,6 +36,13 @@ enum Delimiter {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Script {
+    Ascii,
+    Fullwidth,
+    Circled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Face {
     Lower,
     Upper,
@@ -48,6 +54,7 @@ enum Face {
 pub(crate) struct Ordinal {
     delimiter: Delimiter,
     face: Face,
+    script: Script,
     guarded: bool,
     number: Option<u32>,
     letter: Option<u32>,
@@ -85,6 +92,23 @@ impl Ordinal {
     fn style(&self) -> (Delimiter, Face) {
         (self.delimiter, self.face)
     }
+
+    fn family(&self) -> Family {
+        Family {
+            delimiter: self.delimiter,
+            face: self.face,
+            script: self.script,
+            numeric: self.number.is_some(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Family {
+    delimiter: Delimiter,
+    face: Face,
+    script: Script,
+    numeric: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -260,6 +284,7 @@ fn ordinal(token: &str) -> Option<Ordinal> {
         return Some(Ordinal {
             delimiter,
             face: Face::Lower,
+            script: Script::Circled,
             guarded: delimiter == Delimiter::Circled,
             number: Some(number),
             letter: None,
@@ -282,8 +307,14 @@ fn ordinal(token: &str) -> Option<Ordinal> {
     } else {
         return None;
     };
+    let script = if inner.chars().any(is_fullwidth_alphanumeric) {
+        Script::Fullwidth
+    } else {
+        Script::Ascii
+    };
     let inner: String = inner.chars().map(narrow).collect();
     let mut ordinal = Ordinal {
+        script,
         delimiter,
         face: if inner.starts_with(|char: char| char.is_ascii_uppercase()) {
             Face::Upper
@@ -339,7 +370,7 @@ fn roman_numeral(mut value: u32) -> String {
     out
 }
 
-type Seen = HashSet<((Delimiter, Face), Axis, u32)>;
+type Track = (((Delimiter, Face), Axis), usize);
 
 fn confirm(candidates: &[(usize, Marker)]) -> (Vec<bool>, usize) {
     let mut start = 0;
@@ -351,37 +382,42 @@ fn confirm(candidates: &[(usize, Marker)]) -> (Vec<bool>, usize) {
             end += 1;
         }
         let run = &candidates[start..end];
-        let seen: Seen = run
-            .iter()
-            .filter_map(|(_, marker)| match marker.kind {
-                Kind::Ordered(ordinal) if marker.is_weak() => Some(ordinal),
-                _ => None,
-            })
-            .flat_map(|ordinal| {
-                ordinal
-                    .keys()
-                    .map(move |(axis, value)| (ordinal.style(), axis, value))
-            })
-            .collect();
+        let mut sequences: HashMap<((Delimiter, Face), Axis), Vec<u32>> = HashMap::new();
+        let mut places: Vec<Vec<Track>> = Vec::with_capacity(run.len());
+        for (_, marker) in run {
+            let mut here = Vec::new();
+            if let Kind::Ordered(ordinal) = marker.kind
+                && marker.is_weak()
+            {
+                for (axis, value) in ordinal.keys() {
+                    let sequence = sequences.entry((ordinal.style(), axis)).or_default();
+                    here.push(((ordinal.style(), axis), sequence.len()));
+                    sequence.push(value);
+                }
+            }
+            places.push(here);
+        }
         let mut glyphs: HashMap<char, usize> = HashMap::new();
         for glyph in run.iter().filter_map(|(_, marker)| marker.glyph) {
             *glyphs.entry(glyph).or_default() += 1;
         }
         lookups += glyphs.len();
-        for (_, marker) in run {
+        for ((_, marker), here) in run.iter().zip(&places) {
             if let Some(glyph) = marker.glyph {
                 keep.push(glyphs.get(&glyph).is_some_and(|count| *count > 1));
                 continue;
             }
             keep.push(match marker.kind {
-                Kind::Ordered(this) if marker.is_weak() => this.keys().any(|(axis, value)| {
-                    [value.checked_sub(1), value.checked_add(1)]
+                Kind::Ordered(_) if marker.is_weak() => here.iter().any(|(key, at)| {
+                    let sequence = &sequences[key];
+                    let value = sequence[*at];
+                    lookups += 2;
+                    let before = at.checked_sub(1).map(|prior| sequence[prior]);
+                    let after = sequence.get(at + 1).copied();
+                    [before, after]
                         .into_iter()
                         .flatten()
-                        .any(|near| {
-                            lookups += 1;
-                            seen.contains(&(this.style(), axis, near))
-                        })
+                        .any(|near| near.abs_diff(value) == 1)
                 }),
                 _ => true,
             });
@@ -456,12 +492,18 @@ fn wraps_under(marker_x: f64, size: f64, x: f64) -> bool {
     x > marker_x + INDENT_STEP * size
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Bullet,
+    Ordered(Family),
+}
+
 #[derive(Debug)]
 struct Level {
     x: f64,
     indent: usize,
     label_width: usize,
-    numbered: Option<bool>,
+    shape: Option<Shape>,
     next: u32,
 }
 
@@ -514,10 +556,13 @@ impl Nesting {
         }
         let depth = self.levels.len() - 1;
         let level = &mut self.levels[depth];
-        let numbered = matches!(kind, Kind::Ordered(_));
-        let same_list = level.numbered == Some(numbered);
+        let shape = match kind {
+            Kind::Bullet => Shape::Bullet,
+            Kind::Ordered(ordinal) => Shape::Ordered(ordinal.family()),
+        };
+        let same_list = level.shape == Some(shape);
         if !same_list {
-            level.numbered = Some(numbered);
+            level.shape = Some(shape);
             level.next = match kind {
                 Kind::Ordered(ordinal) => ordinal.first_value(),
                 Kind::Bullet => 1,
@@ -546,7 +591,7 @@ impl Level {
             x,
             indent,
             label_width: 0,
-            numbered: None,
+            shape: None,
             next: 1,
         }
     }
