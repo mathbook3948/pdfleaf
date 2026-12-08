@@ -1,3 +1,4 @@
+mod cmap_data;
 mod commits;
 mod corpus;
 mod corpus_fetch;
@@ -27,9 +28,15 @@ fn main() -> ExitCode {
         "readme" => readme::check(&workspace_root),
         "corpus" => corpus::run(&workspace_root, rest),
         "corpus-fetch" => corpus::fetch(&workspace_root, rest),
+        "cmap-data" => match (argument.as_deref(), args.get(2)) {
+            (Some(cmaps), Some(mappings)) => {
+                cmap_data::write(&workspace_root, Path::new(cmaps), Path::new(mappings))
+            }
+            _ => Err("usage: xtask cmap-data <cmap-resources> <mapping-resources-pdf>".into()),
+        },
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch|cmap-data>"
             );
             return ExitCode::from(2);
         }

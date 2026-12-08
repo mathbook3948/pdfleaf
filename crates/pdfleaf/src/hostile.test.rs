@@ -346,6 +346,22 @@ pub fn repeated_kids(count: usize) -> Vec<u8> {
     })
 }
 
+pub fn repeated_large_page(count: usize, junk: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        let numbers: Vec<String> = (0..junk).map(|number| number.to_string()).collect();
+        objects[1] = format!(
+            "<< /Type /Pages /Kids [{}] /Count {count} >>",
+            "3 0 R ".repeat(count)
+        )
+        .into_bytes();
+        objects[2] = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Junk [{}] >>",
+            numbers.join(" ")
+        )
+        .into_bytes();
+    })
+}
+
 pub fn shared_font_pages(pages: usize) -> Vec<u8> {
     let entries = 200;
     let mut objects = tree_objects(pages, 8);
@@ -433,6 +449,29 @@ pub fn shared_font_program_pages(pages: usize) -> Vec<u8> {
         .collect();
     objects.push(stream_object("/Filter /ASCIIHexDecode", &format!("{hex}>")));
     assemble(&objects)
+}
+
+const VERTICAL_RANGES: usize = 100;
+const VERTICAL_SHOWN: &str = "034B034D034F0351";
+
+pub fn many_vertical_columns(columns: usize) -> Vec<u8> {
+    let ranges: String = (0..VERTICAL_RANGES)
+        .map(|index| format!("{} {} -1000 500 880 ", 2000 + 10 * index, 2009 + 10 * index))
+        .collect();
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for column in 0..columns {
+        content.push_str(&format!(
+            "1 0 0 1 {} 750 Tm <{VERTICAL_SHOWN}> Tj\n",
+            20 + 12 * column
+        ));
+    }
+    content.push_str("ET\n");
+    let width = 40 + 12 * columns;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+        objects[4] = format!("<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /Identity-V /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /DW 1000 /W2 [{ranges}] >>] >>").into_bytes();
+    })
 }
 
 pub fn repeated_contents(references: usize) -> Vec<u8> {

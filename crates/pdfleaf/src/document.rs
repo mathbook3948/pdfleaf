@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt;
 use std::ops::Bound;
@@ -56,9 +57,43 @@ impl Inherited {
 }
 
 #[derive(Clone, Debug)]
+enum PageRef {
+    Indirect(ObjRef),
+    Direct(Arc<Dictionary>),
+}
+
+#[derive(Clone, Debug)]
 struct PageEntry {
-    page: Object,
+    page: PageRef,
     inherited: Arc<Inherited>,
+}
+
+enum Held<'a> {
+    Borrowed(&'a Object),
+    Shared(Arc<Object>),
+}
+
+impl Held<'_> {
+    fn get(&self) -> &Object {
+        match self {
+            Held::Borrowed(object) => object,
+            Held::Shared(object) => object,
+        }
+    }
+}
+
+fn hold<'a>(store: &Store, value: &'a Object) -> Result<Held<'a>> {
+    match value {
+        Object::Reference(reference) => store.peek(*reference).map(Held::Shared),
+        direct => Ok(Held::Borrowed(direct)),
+    }
+}
+
+fn hold_cached<'a>(store: &Store, value: &'a Object) -> Result<Held<'a>> {
+    match value {
+        Object::Reference(reference) => store.shared(*reference).map(Held::Shared),
+        direct => Ok(Held::Borrowed(direct)),
+    }
 }
 
 /// A PDF file opened for reading.
@@ -204,34 +239,43 @@ impl Document {
     }
 
     fn read_page(&self, entry: &PageEntry) -> Result<Page> {
-        let page = self.store.resolve(&entry.page)?;
-        let Object::Dictionary(page) = page else {
-            return Err(Error::damaged("a page is not a dictionary"));
+        let shared;
+        let page: &Dictionary = match &entry.page {
+            PageRef::Indirect(reference) => {
+                shared = self.store.shared(*reference)?;
+                shared
+                    .as_dictionary()
+                    .ok_or_else(|| Error::damaged("a page is not a dictionary"))?
+            }
+            PageRef::Direct(dict) => dict,
         };
         let inherited = &entry.inherited;
-        let resources = inherited
-            .resources
+        let held_resources = page
+            .get("Resources")
+            .or(inherited.resources.as_ref())
+            .and_then(|resources| hold_cached(&self.store, resources).ok());
+        let empty = Dictionary::new();
+        let resources = held_resources
             .as_ref()
-            .and_then(|resources| self.store.resolve(resources).ok())
-            .and_then(|resources| resources.as_dictionary().cloned())
-            .unwrap_or_default();
+            .and_then(|held| held.get().as_dictionary())
+            .unwrap_or(&empty);
         let media_box = self
-            .rectangle(inherited.media_box.as_ref())
+            .rectangle(page.get("MediaBox").or(inherited.media_box.as_ref()))
             .unwrap_or(LETTER);
         let crop_box = self
-            .rectangle(inherited.crop_box.as_ref())
+            .rectangle(page.get("CropBox").or(inherited.crop_box.as_ref()))
             .and_then(|crop| intersect(crop, media_box))
             .unwrap_or(media_box);
-        let rotate = inherited
-            .rotate
-            .as_ref()
-            .and_then(|rotate| self.store.resolve(rotate).ok())
-            .and_then(|rotate| rotate.as_integer())
+        let rotate = page
+            .get("Rotate")
+            .or(inherited.rotate.as_ref())
+            .and_then(|rotate| hold_cached(&self.store, rotate).ok())
+            .and_then(|rotate| rotate.get().as_integer())
             .unwrap_or(0);
         let geometry = PageGeometry { crop_box, rotate };
         let reader = self.store.page_reader();
         let contents = contents(&reader, page.get("Contents"), MAX_CONTENT_BYTES)?;
-        let content = extract_page(&reader, &contents, &resources, &geometry, &self.optional)?;
+        let content = extract_page(&reader, &contents, resources, &geometry, &self.optional)?;
         let mut chars = content.chars;
         let areas = links::read(&reader, page.get("Annots"), &geometry);
         links::assign(&mut chars, &areas);
@@ -241,8 +285,9 @@ impl Document {
     }
 
     fn rectangle(&self, value: Option<&Object>) -> Option<[f64; 4]> {
-        let value = self.store.resolve(value?).ok()?;
+        let value = hold_cached(&self.store, value?).ok()?;
         let numbers: Vec<f64> = value
+            .get()
             .as_array()?
             .iter()
             .filter_map(|item| self.store.resolve(item).ok()?.as_number())
@@ -256,36 +301,68 @@ impl Document {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Seen {
+    Leaf,
+    Expanded,
+    Unusable,
+}
+
 struct Walk<'a> {
     store: &'a Store,
-    expanded: HashSet<ObjRef>,
+    seen: HashMap<ObjRef, Seen>,
     pages: Vec<PageEntry>,
 }
 
 impl Walk<'_> {
+    fn mark(&mut self, reference: Option<ObjRef>, seen: Seen) {
+        if let Some(reference) = reference {
+            self.seen.insert(reference, seen);
+        }
+    }
+
+    fn push(&mut self, page: PageRef, inherited: &Arc<Inherited>) {
+        self.pages.push(PageEntry {
+            page,
+            inherited: Arc::clone(inherited),
+        });
+    }
+
     fn visit(&mut self, node: &Object, inherited: &Arc<Inherited>, depth: usize) {
         work::add(1);
         if depth > MAX_TREE_DEPTH || self.pages.len() >= MAX_PAGES {
             return;
         }
-        let Ok(Object::Dictionary(dict)) = self.store.resolve(node) else {
-            return;
-        };
-        let inherited = Inherited::with(inherited, &dict);
-        let Some(kids) = dict.get("Kids") else {
-            self.pages.push(PageEntry {
-                page: node.clone(),
-                inherited,
-            });
-            return;
-        };
-        if let Some(reference) = node.as_reference()
-            && !self.expanded.insert(reference)
-        {
-            return;
+        let reference = node.as_reference();
+        let known = reference.and_then(|reference| self.seen.get(&reference).copied());
+        match (known, reference) {
+            (Some(Seen::Leaf), Some(reference)) => {
+                self.push(PageRef::Indirect(reference), inherited);
+                return;
+            }
+            (Some(_), _) => return,
+            _ => {}
         }
-        if let Ok(Object::Array(kids)) = self.store.resolve(kids) {
-            for kid in &kids {
+        let held = hold(self.store, node).ok();
+        let Some(Object::Dictionary(dict)) = held.as_ref().map(Held::get) else {
+            self.mark(reference, Seen::Unusable);
+            return;
+        };
+        let Some(kids) = dict.get("Kids") else {
+            self.mark(reference, Seen::Leaf);
+            let page = match reference {
+                Some(reference) => PageRef::Indirect(reference),
+                None => PageRef::Direct(Arc::new(dict.clone())),
+            };
+            self.push(page, inherited);
+            return;
+        };
+        self.mark(reference, Seen::Expanded);
+        let inherited = Inherited::with(inherited, dict);
+        if let Ok(kids) = hold(self.store, kids)
+            && let Object::Array(kids) = kids.get()
+        {
+            for kid in kids {
                 self.visit(kid, &inherited, depth + 1);
             }
         }
@@ -295,7 +372,7 @@ impl Walk<'_> {
 fn flatten(store: &Store, root: &Object) -> Vec<PageEntry> {
     let mut walk = Walk {
         store,
-        expanded: HashSet::new(),
+        seen: HashMap::new(),
         pages: Vec::new(),
     };
     walk.visit(root, &Arc::default(), 0);
@@ -320,7 +397,7 @@ fn scanned_pages(store: &Store) -> Vec<PageEntry> {
         .into_iter()
         .map(|dict| PageEntry {
             inherited: inherited_through_parents(store, &dict),
-            page: Object::Dictionary(dict),
+            page: PageRef::Direct(Arc::new(dict)),
         })
         .collect()
 }
@@ -348,7 +425,7 @@ fn inherited_through_parents(store: &Store, page: &Dictionary) -> Arc<Inherited>
     for ancestor in ancestors.iter().rev() {
         inherited = Inherited::with(&inherited, ancestor);
     }
-    Inherited::with(&inherited, page)
+    inherited
 }
 
 fn contents(

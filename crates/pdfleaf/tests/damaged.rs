@@ -517,6 +517,7 @@ fn page_trees_of_every_hostile_shape_are_survived() {
         hostile::deep_page_tree(1000),
         hostile::shared_node_page_tree(1000),
         hostile::repeated_kids(3000),
+        hostile::repeated_large_page(3000, 2000),
     ] {
         survives(bytes);
     }
@@ -530,6 +531,11 @@ fn one_font_shared_by_many_pages_is_survived() {
 #[test]
 fn one_font_program_shared_by_many_pages_is_survived() {
     survives(hostile::shared_font_program_pages(500));
+}
+
+#[test]
+fn many_vertical_columns_are_survived() {
+    survives(hostile::many_vertical_columns(5000));
 }
 
 #[test]

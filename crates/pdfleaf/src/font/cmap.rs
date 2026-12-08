@@ -1,6 +1,9 @@
 use crate::error::Error;
 use crate::error::Result;
 use crate::font::glyph_list::unicode_for_glyph_name;
+use crate::font::predefined::Collection;
+use crate::font::predefined::LegacyChain;
+use crate::font::predefined::lookup_range;
 use crate::font::spans::Spans;
 use crate::syntax::lexer::Lexer;
 use crate::syntax::lexer::Token;
@@ -68,6 +71,9 @@ pub(crate) struct CMap {
     use_cmap: Option<Vec<u8>>,
     vertical: bool,
     unicode_coded: bool,
+    utf16: bool,
+    layers: Vec<&'static [u32]>,
+    collection: Option<Collection>,
 }
 
 fn code_value(bytes: &[u8]) -> u32 {
@@ -189,6 +195,47 @@ impl CMap {
         .with_cids(0, 0xFFFF, 0)
     }
 
+    fn utf16(vertical: bool) -> CMap {
+        let mut cmap = CMap::ucs2(vertical);
+        cmap.cids.insert(0, u32::MAX, UNKNOWN_CID_BASE);
+        cmap.codespaces = vec![
+            Codespace {
+                length: 2,
+                low: 0,
+                high: 0xD7FF,
+            },
+            Codespace {
+                length: 4,
+                low: 0xD800_DC00,
+                high: 0xDBFF_DFFF,
+            },
+            Codespace {
+                length: 2,
+                low: 0xE000,
+                high: 0xFFFF,
+            },
+        ];
+        cmap.utf16 = true;
+        cmap
+    }
+
+    fn legacy(chain: &LegacyChain) -> CMap {
+        let mut codespaces: Vec<Codespace> = chain
+            .codespaces()
+            .map(|(length, low, high)| Codespace { length, low, high })
+            .collect();
+        work::add(codespaces.len());
+        codespaces.sort_by_key(|codespace| (codespace.length, codespace.low, codespace.high));
+        codespaces.dedup();
+        CMap {
+            codespaces,
+            vertical: chain.is_vertical(),
+            layers: chain.layers(),
+            collection: chain.collection(),
+            ..CMap::default()
+        }
+    }
+
     fn ucs2(vertical: bool) -> CMap {
         let mut cmap = CMap::identity(vertical);
         cmap.cids = Spans::default();
@@ -199,7 +246,8 @@ impl CMap {
         cmap
     }
 
-    /// The predefined CMap with this name: Identity-H, Identity-V, and the Unicode-coded ones.
+    /// The predefined CMap with this name: Identity-H, Identity-V, the Unicode-coded ones, and the
+    /// multibyte legacy ones of the Adobe character collections.
     pub(crate) fn predefined(name: &[u8]) -> Option<CMap> {
         match name {
             b"Identity-H" => return Some(CMap::identity(false)),
@@ -207,13 +255,21 @@ impl CMap {
             _ => {}
         }
         let text = std::str::from_utf8(name).ok()?;
-        if !text.starts_with("Uni") || !text.contains("-UCS2-") {
+        if let Some(chain) = LegacyChain::find(text) {
+            return Some(CMap::legacy(&chain));
+        }
+        let vertical = match text.rsplit_once('-')? {
+            (_, "H") => false,
+            (_, "V") => true,
+            _ => return None,
+        };
+        if !text.starts_with("Uni") {
             return None;
         }
-        if text.ends_with("-H") {
-            Some(CMap::ucs2(false))
+        if text.contains("-UCS2-") {
+            Some(CMap::ucs2(vertical))
         } else {
-            text.ends_with("-V").then(|| CMap::ucs2(true))
+            text.contains("-UTF16-").then(|| CMap::utf16(vertical))
         }
     }
 
@@ -244,8 +300,12 @@ impl CMap {
 
     /// The CID a code maps to.
     pub(crate) fn cid(&self, code: u32) -> Option<u32> {
-        let (base, step) = self.cids.get(code)?;
-        base.checked_add(step)
+        if let Some((base, step)) = self.cids.get(code) {
+            return base.checked_add(step);
+        }
+        self.layers
+            .iter()
+            .find_map(|ranges| lookup_range(ranges, code))
     }
 
     /// The Unicode text a code maps to through `bfchar` and `bfrange`.
@@ -264,11 +324,19 @@ impl CMap {
 
     /// The text a code stands for when the CMap itself is Unicode-coded, as UniJIS-UCS2-H is.
     pub(crate) fn coded_unicode(&self, code: u32) -> Option<String> {
-        if self.unicode_coded {
-            self.unicode(code)
-        } else {
-            None
+        if !self.unicode_coded {
+            return None;
         }
+        if self.utf16 && code > 0xFFFF {
+            let units = [(code >> 16) as u16, code as u16];
+            return Some(decode_units(&units)).filter(|text| !text.contains('\u{FFFD}'));
+        }
+        self.unicode(code)
+    }
+
+    /// The character collection the CMap's codes map into, for a legacy predefined CMap.
+    pub(crate) fn collection(&self) -> Option<Collection> {
+        self.collection
     }
 
     /// The name given to `usecmap`.
@@ -300,6 +368,9 @@ impl CMap {
         unicode.overlay(&self.unicode);
         self.unicode = unicode;
         self.unicode_coded |= parent.unicode_coded;
+        self.utf16 |= parent.utf16;
+        self.layers.extend_from_slice(&parent.layers);
+        self.collection = self.collection.or(parent.collection);
     }
 
     fn with_cids(mut self, low: u32, high: u32, cid: u32) -> Self {

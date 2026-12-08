@@ -9,7 +9,7 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 ## Decisions
 
 - A simple font takes its text from `/ToUnicode`, then from the glyph name its encoding gives, then from the embedded font file, then from Latin-1 for symbolic TrueType fonts.
-- A composite font takes its text from `/ToUnicode`, then from a Unicode-coded predefined CMap, then from the embedded font file.
+- A composite font takes its text from `/ToUnicode`, then from a Unicode-coded predefined CMap, then from the CID to Unicode table of its Adobe character collection, then from the embedded font file.
 - The font file is read for text through a `Program`, which hides whether the file is TrueType, OpenType, bare CFF, or Type 1.
 - A character identifier reaches a glyph through `/CIDToGIDMap` when it is a stream, and as the glyph id itself otherwise.
 - A glyph's text comes from a Unicode `cmap` subtable read backwards, then from the `post` glyph name or CFF charset name through the Adobe Glyph List.
@@ -28,9 +28,22 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - A Type3 font's widths scale by its font matrix, and its ascent and descent come from its font bounding box scaled the same way.
 - A `bfchar` or `bfrange` entry in an encoding CMap that has no CID entry for a code is read as the code's CID.
 - A Unicode-coded predefined CMap gives every code an identifier that no width entry names, so its glyphs take the default width.
+- A predefined legacy CMap of ISO 32000-1 Table 118 is generated into sorted `(first code, last code, first CID)` ranges, and a `-V` form holds only the codes it changes and builds on its `-H` form.
+- Legacy CMap lookups binary search the decoded ranges, so loading one copies no per-code table.
+- A UTF-16 predefined CMap reads its text from the code itself, as a Unicode-coded CMap does, and gives every code the default width.
+- The collection of a composite font is the one its `/CIDSystemInfo` names when the registry is Adobe, and otherwise the one its predefined encoding CMap belongs to.
+- The CID to Unicode table of a collection comes from Adobe's `Adobe-<collection>-UCS2` mapping, drops variation selectors, and holds the entries of several characters in a separate list.
+- Both tables are stored as deflated binary files that the crate embeds, with the ranges as varint gaps, spans, and identifier steps and the CID to Unicode table as two byte planes, and they are inflated once on first use under a size bound, where a failure means no table.
+- Both files come from `cargo run -p xtask -- cmap-data <cmap-resources> <mapping-resources-pdf>`, run on checkouts of Adobe's `cmap-resources` and `mapping-resources-pdf` at the commits in `THIRD-PARTY-NOTICES.md`, and rerunning it gives byte-identical files with nothing else to run.
+- The notice of each Adobe repository, with its own copyright line, is in `THIRD-PARTY-NOTICES.md`.
+- A predefined legacy CMap fixes the collection of its identifiers and outranks `/CIDSystemInfo`.
+- Under an Identity or embedded encoding, `/CIDSystemInfo` is a claim that an embedded font program can contradict.
+- An embedded CFF program that is not CID-keyed under the same Adobe ordering voids the claim, and the collection is not read.
+- An embedded TrueType program keeps the claim, and with a `/CIDToGIDMap` stream the font's own text is tried before the collection, which stays as the fallback.
+- A composite font whose encoding CMap sets vertical writing mode gives each glyph a vertical advance and a position vector from `/DW2` and `/W2`, and a CID that `/W2` leaves out hangs from half its horizontal width with the default advance and origin height of `/DW2`.
+- A glyph of a simple font or of a horizontal CMap has no vertical metrics.
 - Every table read from a font file is bounded by the file and by a cap on the work it may cause.
 
 ## Open
 
-- CID-keyed fonts of the Adobe character collections have no text without their `/ToUnicode` map.
-- Legacy multibyte predefined CMaps such as GBK-EUC-H give no text.
+- The Adobe-KR collection and the UTF-8 and UTF-32 predefined CMaps are not read.
