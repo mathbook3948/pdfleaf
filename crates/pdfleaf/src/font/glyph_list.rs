@@ -35,11 +35,11 @@ fn uni_groups(digits: &str) -> Option<String> {
 }
 
 fn component_unicode(component: &str, dingbats: bool) -> Option<String> {
-    let listed = if dingbats {
-        lookup(&ZAPF_DINGBATS, component).or_else(|| lookup(&AGL, component))
-    } else {
-        lookup(&AGL, component)
-    };
+    let listed = lookup(&AGL, component).or_else(|| {
+        dingbats
+            .then(|| lookup(&ZAPF_DINGBATS, component))
+            .flatten()
+    });
     if let Some(text) = listed {
         return Some(text.to_owned());
     }
@@ -67,7 +67,8 @@ pub(crate) fn unicode_for_glyph_name(name: &str) -> Option<String> {
     name_unicode(name, false)
 }
 
-/// Like `unicode_for_glyph_name`, but names of the ZapfDingbats list such as `a1` also resolve.
+/// Like `unicode_for_glyph_name`, but a name the Adobe Glyph List lacks may be one of the
+/// ZapfDingbats list, such as `a1`.
 pub(crate) fn unicode_for_dingbat_name(name: &str) -> Option<String> {
     name_unicode(name, true)
 }

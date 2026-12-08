@@ -1,4 +1,5 @@
 mod agl_data;
+pub(crate) mod cache;
 mod cff;
 mod cff_data;
 pub(crate) mod cmap;

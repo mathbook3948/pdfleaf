@@ -150,7 +150,7 @@ struct Interpreter<'a> {
     state: GraphicsState,
     text_matrix: Matrix,
     line_matrix: Matrix,
-    fonts_by_reference: HashMap<ObjRef, Arc<Font>>,
+    page_fonts: HashMap<ObjRef, Arc<Font>>,
     forms_open: Vec<ObjRef>,
     form_calls: usize,
     content_read: usize,
@@ -194,7 +194,7 @@ impl<'a> Interpreter<'a> {
             },
             text_matrix: Matrix::IDENTITY,
             line_matrix: Matrix::IDENTITY,
-            fonts_by_reference: HashMap::new(),
+            page_fonts: HashMap::new(),
             forms_open: Vec::new(),
             form_calls: 0,
             content_read: 0,
@@ -393,16 +393,20 @@ impl<'a> Interpreter<'a> {
         let fonts = dictionary_of(self.resolver, resources, "Font")?;
         let key = String::from_utf8_lossy(name).into_owned();
         let entry = fonts.get(&key)?;
-        let reference = entry.as_reference();
-        if let Some(font) = reference.and_then(|reference| self.fonts_by_reference.get(&reference))
-        {
+        let Some(reference) = entry.as_reference() else {
+            let dict = resolved(self.resolver, entry).as_dictionary().cloned()?;
+            return Some(Arc::new(Font::load(self.resolver, &dict)));
+        };
+        if let Some(font) = self.page_fonts.get(&reference) {
             return Some(Arc::clone(font));
         }
         let dict = resolved(self.resolver, entry).as_dictionary().cloned()?;
-        let font = Arc::new(Font::load(self.resolver, &dict));
-        if let Some(reference) = reference {
-            self.fonts_by_reference.insert(reference, Arc::clone(&font));
-        }
+        let load = || Font::load(self.resolver, &dict);
+        let font = match self.resolver.font_cache() {
+            Some(cache) => cache.get_or_load(reference, load),
+            None => Arc::new(load()),
+        };
+        self.page_fonts.insert(reference, Arc::clone(&font));
         Some(font)
     }
 

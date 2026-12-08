@@ -160,3 +160,30 @@ fn a_unicode_cmap_wins_over_the_macintosh_one() {
     ]);
     assert_eq!(font.unicode_of_glyph(3), Some('Z'));
 }
+
+#[test]
+fn a_small_subtable_cannot_demand_a_large_reverse_walk() {
+    let font = font(&[(3, 10, format12(&[(0x20, 0x10FFFF, 1)]))]);
+    let table_bytes = font.table(b"cmap").expect("a cmap").len();
+    let budget = reverse_step_budget(table_bytes);
+    assert!(budget < MAX_REVERSE_STEPS);
+    assert_eq!(font.unicode_of_glyph(1), Some(' '));
+    let past = u32::try_from(budget + 1000).unwrap();
+    assert_eq!(font.unicode_of_glyph(past), None);
+}
+
+#[test]
+fn the_reverse_walk_budget_grows_with_the_table_and_stops_at_the_cap() {
+    assert!(reverse_step_budget(0) > 0);
+    assert!(reverse_step_budget(100) > reverse_step_budget(10));
+    assert_eq!(reverse_step_budget(usize::MAX), MAX_REVERSE_STEPS);
+}
+
+#[test]
+fn a_collection_header_with_a_huge_offset_is_refused() {
+    let mut data = b"ttcf".to_vec();
+    data.extend([0, 1, 0, 0, 0, 0, 0, 1]);
+    data.extend(u32::MAX.to_be_bytes());
+    data.extend([0u8; 16]);
+    assert!(Sfnt::parse(data).is_none());
+}

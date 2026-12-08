@@ -94,3 +94,22 @@ fn unreadable_data_gives_no_program() {
     assert!(Program::parse(Vec::new()).is_none());
     assert!(Program::parse(vec![7; 64]).is_none());
 }
+
+#[test]
+fn dingbat_style_names_in_a_font_file_give_their_symbols() {
+    let data = cff(&CffSpec {
+        glyph_names: &["a1", "a10"],
+        encoding: &[65, 66],
+    });
+    let program = Program::parse(data).expect("a font");
+    assert_eq!(program.text_for_code(65).as_deref(), Some("\u{2701}"));
+    assert_eq!(program.text_for_code(66).as_deref(), Some("\u{2721}"));
+    assert_eq!(program.text_for_glyph(1).as_deref(), Some("\u{2701}"));
+}
+
+#[test]
+fn type1_encoding_names_from_the_dingbat_list_give_symbols() {
+    let text = "%!PS-AdobeFont-1.0: Foo\n/Encoding 256 array\ndup 65 /a1 put\nreadonly def\ncurrentfile eexec";
+    let program = Program::parse(text.as_bytes().to_vec()).expect("a font");
+    assert_eq!(program.text_for_code(65).as_deref(), Some("\u{2701}"));
+}

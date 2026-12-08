@@ -1,5 +1,5 @@
 use crate::font::cff::Cff;
-use crate::font::glyph_list::unicode_for_glyph_name;
+use crate::font::glyph_list::unicode_for_dingbat_name;
 use crate::font::sfnt::Sfnt;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
@@ -43,6 +43,7 @@ pub(crate) struct Program {
     sfnt: Option<Sfnt>,
     cff: Option<Cff>,
     type1_names: Option<Vec<Option<String>>>,
+    bytes: usize,
 }
 
 impl Program {
@@ -61,13 +62,15 @@ impl Program {
 
     /// Reads a TrueType, OpenType, bare CFF, or Type 1 font file.
     pub(crate) fn parse(data: Vec<u8>) -> Option<Program> {
-        if data.len() > MAX_PROGRAM_BYTES {
+        let bytes = data.len();
+        if bytes > MAX_PROGRAM_BYTES {
             return None;
         }
         if data.starts_with(b"%!") || data.first() == Some(&0x80) {
             let type1_names = type1_encoding(&data);
             return Some(Program {
                 type1_names,
+                bytes,
                 ..Program::default()
             });
         }
@@ -75,6 +78,7 @@ impl Program {
             let cff = Cff::parse(&data)?;
             return Some(Program {
                 cff: Some(cff),
+                bytes,
                 ..Program::default()
             });
         }
@@ -84,7 +88,13 @@ impl Program {
             sfnt: Some(sfnt),
             cff,
             type1_names: None,
+            bytes,
         })
+    }
+
+    /// The size of the font file, which is what keeping the program costs.
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
     }
 
     /// The glyph a character identifier of a composite font selects, given its CIDToGIDMap.
@@ -118,7 +128,7 @@ impl Program {
                 let cff = self.cff.as_ref()?;
                 cff.glyph_name(glyph).map(str::to_string)
             })?;
-        unicode_for_glyph_name(&name)
+        unicode_for_dingbat_name(&name)
     }
 
     /// The name the font's own encoding gives a character code, for Type 1 and CFF fonts.
@@ -140,7 +150,7 @@ impl Program {
             return Some(text);
         }
         let name = self.builtin_name(code)?;
-        unicode_for_glyph_name(&name)
+        unicode_for_dingbat_name(&name)
     }
 }
 

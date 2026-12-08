@@ -19,8 +19,11 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - A CFF charset that is a predefined one names no glyphs.
 - A CID-keyed CFF font gives glyphs by identifier and no names.
 - A simple font with no named base encoding takes the built-in encoding of its Type 1 or CFF font file as the base, and falls back to StandardEncoding for the codes the file leaves out.
-- The glyph names of the ZapfDingbats list resolve only for the ZapfDingbats font, so a name such as `a73` in another font is not a dingbat.
-- A Type3 glyph name that is letters followed by the character code itself reads as that character, for printable Latin-1 codes.
+- A glyph name resolves through the Adobe Glyph List first, then through the ZapfDingbats list, whatever the font is called, in the encoding and in the font file.
+- A Type3 glyph name that is letters followed by the character code itself reads as that character, for printable Latin-1 codes, after the Adobe Glyph List and before the ZapfDingbats list.
+- A font that an indirect object names is loaded once per file and shared by every page, up to a cap on the memory the kept fonts hold.
+- A font written directly in a page's resources loads on each page.
+- The reverse `cmap` walk is bounded by a step budget that grows with the size of the `cmap` table and stops at a fixed cap, so a small table cannot demand a large walk.
 - A Type3 font's widths scale by its font matrix, and its ascent and descent come from its font bounding box scaled the same way.
 - A `bfchar` or `bfrange` entry in an encoding CMap that has no CID entry for a code is read as the code's CID.
 - A Unicode-coded predefined CMap gives every code an identifier that no width entry names, so its glyphs take the default width.

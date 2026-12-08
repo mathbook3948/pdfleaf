@@ -22,6 +22,7 @@ const FLAG_FIXED_PITCH: i64 = 1;
 const FLAG_SYMBOLIC: i64 = 1 << 2;
 const FLAG_ITALIC: i64 = 1 << 6;
 const FLAG_FORCE_BOLD: i64 = 1 << 18;
+const FONT_OVERHEAD_BYTES: usize = 32 << 10;
 const BOLD_WEIGHT: f64 = 600.0;
 
 /// One character code of a shown string, with its text and advance.
@@ -108,6 +109,7 @@ pub(crate) struct Font {
     ascent: f64,
     descent: f64,
     vertical: bool,
+    retained_bytes: usize,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -395,7 +397,7 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
         .and_then(|descriptor| number_entry(resolver, descriptor, "Flags"))
         .is_none_or(|flags| flags as i64 & FLAG_SYMBOLIC != 0);
     let latin1_fallback = source.subtype == b"TrueType" && symbolic;
-    let dingbats = builtin_encoding(source.base_font) == Some(BaseEncoding::ZapfDingbats);
+    let type3 = source.subtype == b"Type3";
     (0..=255u8)
         .map(|byte| {
             let code = u32::from(byte);
@@ -406,14 +408,14 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 .filter(|text| !text.is_empty());
             let from_name = || {
                 let name = names.get(usize::from(byte)).and_then(Option::as_deref)?;
-                let found = if dingbats {
-                    unicode_for_dingbat_name(name)
-                } else {
+                let text = if type3 {
                     unicode_for_glyph_name(name)
+                        .or_else(|| code_named_text(name, byte))
+                        .or_else(|| unicode_for_dingbat_name(name))
+                } else {
+                    unicode_for_dingbat_name(name)
                 };
-                found
-                    .or_else(|| code_named_text(name, byte).filter(|_| source.subtype == b"Type3"))
-                    .map(|text| clean_text(&text))
+                text.map(|text| clean_text(&text))
                     .filter(|text| !text.is_empty())
             };
             let from_program = || {
@@ -520,6 +522,7 @@ impl Font {
             ascent,
             descent,
             vertical: false,
+            retained_bytes: FONT_OVERHEAD_BYTES + program.as_ref().map_or(0, Program::bytes),
         }
     }
 
@@ -540,6 +543,7 @@ impl Font {
         let program = descriptor
             .as_ref()
             .and_then(|descriptor| Program::load(resolver, descriptor));
+        let retained_bytes = FONT_OVERHEAD_BYTES + program.as_ref().map_or(0, Program::bytes);
         Font {
             kind: Kind::Composite(Box::new(Composite {
                 encoding,
@@ -554,6 +558,7 @@ impl Font {
             ascent,
             descent,
             vertical,
+            retained_bytes,
         }
     }
 
@@ -578,6 +583,11 @@ impl Font {
                 glyphs
             }
         }
+    }
+
+    /// The memory a kept copy of the font holds, counting its font file.
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.retained_bytes
     }
 
     /// The name and style of the font.

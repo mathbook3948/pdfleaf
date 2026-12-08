@@ -7,6 +7,8 @@ use crate::font::sfnt_data::MAC_GLYPH_NAMES;
 
 const MAX_TABLES: usize = 512;
 const MAX_REVERSE_STEPS: usize = 1 << 20;
+const REVERSE_STEPS_BASE: usize = 1 << 16;
+const REVERSE_STEPS_PER_BYTE: usize = 1 << 10;
 const MAX_POST_NAMES: usize = 1 << 16;
 const MAC_NAME_COUNT: usize = MAC_GLYPH_NAMES.len();
 const VERSION_TRUETYPE: u32 = 0x0001_0000;
@@ -125,6 +127,13 @@ fn lookup(sub: &[u8], code: u32) -> Option<u32> {
     (glyph != 0).then_some(glyph)
 }
 
+fn reverse_step_budget(table_bytes: usize) -> usize {
+    table_bytes
+        .saturating_mul(REVERSE_STEPS_PER_BYTE)
+        .saturating_add(REVERSE_STEPS_BASE)
+        .min(MAX_REVERSE_STEPS)
+}
+
 fn emit(budget: &mut usize, visit: &mut dyn FnMut(u32, u32), code: u32, glyph: Option<u32>) {
     if *budget == 0 {
         return;
@@ -212,11 +221,21 @@ impl Sfnt {
         ) {
             return None;
         }
-        let count = usize::from(u16_at(&data, base + 4)?).min(MAX_TABLES);
+        let count = usize::from(u16_at(&data, base.checked_add(4)?)?).min(MAX_TABLES);
         let mut tables = Vec::new();
         for index in 0..count {
-            let at = base + 12 + index * 16;
-            let Some(tag) = data.get(at..at + 4).and_then(|tag| tag.try_into().ok()) else {
+            let Some(at) = index
+                .checked_mul(16)
+                .and_then(|entry| entry.checked_add(base)?.checked_add(12))
+                .filter(|at| at.checked_add(16).is_some())
+            else {
+                break;
+            };
+            let Some(tag) = data
+                .get(at..)
+                .and_then(|rest| rest.get(..4))
+                .and_then(|tag| tag.try_into().ok())
+            else {
                 break;
             };
             let offset = usize::try_from(u32_at(&data, at + 8)?).ok()?;
@@ -303,7 +322,8 @@ impl Sfnt {
                 .collect();
             ranked.sort_by_key(|(rank, _)| *rank);
             let mut map: HashMap<u32, char> = HashMap::new();
-            let mut budget = MAX_REVERSE_STEPS;
+            let table_bytes = self.table(b"cmap").map_or(0, <[u8]>::len);
+            let mut budget = reverse_step_budget(table_bytes);
             for (_, subtable) in ranked {
                 let Some(sub) = self.subtable_data(subtable) else {
                     continue;

@@ -522,3 +522,51 @@ fn a_single_path_with_too_many_segments_has_no_rulings() {
     content.push('S');
     assert!(rulings_of(&content).is_empty());
 }
+
+struct Shared {
+    objects: Objects,
+    fonts: crate::font::cache::FontCache,
+}
+
+impl Resolve for Shared {
+    fn resolve(&self, object: &Object) -> Result<Object> {
+        self.objects.resolve(object)
+    }
+
+    fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
+        self.objects.decode(stream)
+    }
+
+    fn font_cache(&self) -> Option<&crate::font::cache::FontCache> {
+        Some(&self.fonts)
+    }
+}
+
+fn shared_pages(entry: Object, pages: usize) -> (Shared, Vec<String>) {
+    let shared = Shared {
+        objects: Objects(HashMap::from([(7, font_dict())])),
+        fonts: crate::font::cache::FontCache::default(),
+    };
+    let resources = dict(&[("Font", Object::Dictionary(dict(&[("F1", entry)])))]);
+    let texts = (0..pages)
+        .map(|_| {
+            let content: Arc<[u8]> = Arc::from(&b"BT /F1 10 Tf (AB) Tj ET"[..]);
+            let found = extract_page(&shared, &[content], &resources, &page(100.0, 100.0));
+            text_of(&found.unwrap().chars)
+        })
+        .collect();
+    (shared, texts)
+}
+
+#[test]
+fn pages_sharing_an_indirect_font_load_it_once() {
+    let (shared, texts) = shared_pages(reference(7), 50);
+    assert_eq!(shared.fonts.loads(), 1);
+    assert!(texts.iter().all(|text| text == "AB"));
+}
+
+#[test]
+fn a_direct_font_dictionary_loads_on_each_page() {
+    let (shared, _) = shared_pages(font_dict(), 3);
+    assert_eq!(shared.fonts.loads(), 0);
+}

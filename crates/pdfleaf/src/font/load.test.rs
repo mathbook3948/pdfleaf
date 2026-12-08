@@ -368,7 +368,7 @@ fn type3_names_that_carry_their_own_code_read_as_that_character() {
     )]);
     assert_eq!(
         texts(&font, b" I\xe9BA\x07"),
-        [" ", "I", "\u{E9}", "", "A", ""]
+        [" ", "I", "\u{E9}", "\u{2748}", "A", "\u{271E}"]
     );
 }
 
@@ -391,20 +391,44 @@ fn type3_prefers_the_to_unicode_map_over_names() {
 
 #[test]
 fn only_type3_fonts_take_a_code_from_the_glyph_name() {
-    let font = type1(&[("Encoding", differences(&[(73, "a73")]))]);
-    assert_eq!(texts(&font, b"I"), [""]);
+    let font = type1(&[("Encoding", differences(&[(73, "b73"), (74, "g74")]))]);
+    assert_eq!(texts(&font, b"IJ"), ["", ""]);
+    let type3 = type3(&[("Encoding", differences(&[(73, "b73"), (74, "g74")]))]);
+    assert_eq!(texts(&type3, b"IJ"), ["I", "J"]);
 }
 
 #[test]
-fn dingbat_names_resolve_in_the_dingbats_font_only() {
-    let zapf = load(&[
-        ("Subtype", name("Type1")),
-        ("BaseFont", name("ZapfDingbats")),
-        ("Encoding", differences(&[(65, "a100")])),
-    ]);
-    assert_eq!(texts(&zapf, b"A"), ["\u{275E}"]);
-    let other = type1(&[("Encoding", differences(&[(65, "a100")]))]);
-    assert_eq!(texts(&other, b"A"), [""]);
+fn dingbat_names_resolve_whatever_the_font_is_called() {
+    for base_font in ["ZapfDingbats", "Dingbats", "D050000L", "Helvetica"] {
+        let font = load(&[
+            ("Subtype", name("Type1")),
+            ("BaseFont", name(base_font)),
+            (
+                "Encoding",
+                differences(&[(65, "a100"), (66, "a1"), (67, "a10")]),
+            ),
+        ]);
+        assert_eq!(
+            texts(&font, b"ABC"),
+            ["\u{275E}", "\u{2701}", "\u{2721}"],
+            "{base_font}"
+        );
+    }
+}
+
+#[test]
+fn the_glyph_list_wins_over_the_dingbat_list() {
+    let font = type1(&[("Encoding", differences(&[(65, "eacute")]))]);
+    assert_eq!(texts(&font, b"A"), ["\u{E9}"]);
+}
+
+#[test]
+fn type3_reads_a_name_that_carries_its_code_before_the_dingbat_list() {
+    let font = type3(&[(
+        "Encoding",
+        differences(&[(1, "a1"), (73, "a73"), (80, "a1")]),
+    )]);
+    assert_eq!(texts(&font, &[1, 73, 80]), ["\u{2701}", "I", "\u{2701}"]);
 }
 
 #[test]
