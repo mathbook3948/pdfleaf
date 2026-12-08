@@ -343,10 +343,11 @@ fn nested_grids_that_reject_their_glyphs_stop_at_the_budget_and_keep_the_text() 
     let mut chars = word("P", -990.0, -990.0);
     chars.extend(word("Q", -890.0, -940.0));
     let mut crowd = Vec::new();
-    for index in 0..120_000 {
+    for index in 0..120_000_u32 {
+        let text = char::from_u32(0x20000 + index).unwrap().to_string();
         crowd.push(glyph(
-            "a",
-            origin + 1.0 + 0.0001 * index as f64,
+            &text,
+            origin + 1.0 + 0.0001 * f64::from(index),
             origin + 1.0,
         ));
     }
@@ -358,8 +359,8 @@ fn nested_grids_that_reject_their_glyphs_stop_at_the_budget_and_keep_the_text() 
         .into_iter()
         .chain(word("M", 4.0e8 + 10.0, 1.0e8 + 100.0))
         .collect();
-    let read_into_lines_per_grid = 4 * crowd.len() * depth;
-    let ceiling = work_ceiling(rulings.len(), chars.len()) + read_into_lines_per_grid as u64;
+    let read_into_lines_per_test = 2 * (MAX_CLAIM_TESTS + chars.len());
+    let ceiling = work_ceiling(rulings.len(), chars.len()) + read_into_lines_per_test as u64;
     let ((tables, rest), counted) = crate::work::measure(|| detect(&rulings, chars));
     assert!(counted <= ceiling, "{counted} > {ceiling}");
     assert_eq!(tables.len(), 1);

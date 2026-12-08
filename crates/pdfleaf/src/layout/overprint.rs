@@ -1,5 +1,8 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::hash::Hasher;
 
 use crate::text::Direction;
 use crate::text::TextChar;
@@ -14,12 +17,82 @@ const MAX_BUCKET: f64 = 200.0;
 const MAX_SCANNED: usize = 48;
 const MAX_VERIFIED: usize = 16;
 
-type Cell<'a> = (Direction, bool, &'a str, i32, i64, i64);
+const NONE: usize = usize::MAX;
+const BUCKETS: usize = 2 * MAX_BUCKET as usize + 1;
+const MUM: u64 = 0x9e37_79b9_7f4a_7c15;
 
-#[derive(Default)]
-struct Grid<'a> {
-    cells: HashMap<Cell<'a>, Vec<usize>>,
-    sizes: HashSet<i32>,
+type Key = (u64, i64, i64);
+
+#[derive(Clone, Copy)]
+struct Seeded(u64);
+
+struct Mixer(u64);
+
+impl Seeded {
+    fn new() -> Self {
+        Seeded(RandomState::new().hash_one(0_u8) | 1)
+    }
+}
+
+impl BuildHasher for Seeded {
+    type Hasher = Mixer;
+
+    fn build_hasher(&self) -> Mixer {
+        Mixer(self.0)
+    }
+}
+
+impl Hasher for Mixer {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0_u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.write_u64(u64::from_le_bytes(word) ^ (chunk.len() as u64) << 59);
+        }
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        let product = u128::from(self.0 ^ word) * u128::from(MUM);
+        self.0 = (product as u64) ^ ((product >> 64) as u64);
+    }
+}
+
+struct Grid {
+    heads: HashMap<Key, usize, Seeded>,
+    before: Vec<usize>,
+    sizes: [bool; BUCKETS],
+}
+
+impl Grid {
+    fn new(len: usize, seed: Seeded) -> Self {
+        Grid {
+            heads: HashMap::with_capacity_and_hasher(len, seed),
+            before: vec![NONE; len],
+            sizes: [false; BUCKETS],
+        }
+    }
+
+    fn has(&self, bucket: i32) -> bool {
+        usize::try_from(bucket + MAX_BUCKET as i32)
+            .is_ok_and(|at| self.sizes.get(at) == Some(&true))
+    }
+}
+
+fn intern(chars: &[TextChar], seed: Seeded) -> Vec<u32> {
+    let mut known: HashMap<(Direction, bool, &str), u32, Seeded> = HashMap::with_hasher(seed);
+    chars
+        .iter()
+        .map(|char| {
+            let next = known.len() as u32;
+            *known
+                .entry((char.direction, char.vertical, char.text.as_str()))
+                .or_insert(next)
+        })
+        .collect()
 }
 
 fn is_placed(char: &TextChar) -> bool {
@@ -38,11 +111,43 @@ fn is_placed(char: &TextChar) -> bool {
 }
 
 fn bucket(size: f64) -> i32 {
-    size.log2().floor().clamp(-MAX_BUCKET, MAX_BUCKET) as i32
+    let exponent = ((size.to_bits() >> 52) & 0x7ff) as i32 - 1023;
+    exponent.clamp(-MAX_BUCKET as i32, MAX_BUCKET as i32)
+}
+
+fn power_of_two(exponent: i32) -> f64 {
+    f64::from_bits(((exponent + 1023) as u64) << 52)
 }
 
 fn side(bucket: i32) -> f64 {
-    2.0_f64.powi(bucket + 1)
+    power_of_two(bucket + 2)
+}
+
+fn lower(size: f64, bucket: i32) -> i32 {
+    i32::from(size * 0.9 < power_of_two(bucket))
+}
+
+fn upper(size: f64, bucket: i32) -> i32 {
+    i32::from(size / 0.9 >= power_of_two(bucket + 1))
+}
+
+fn near_cells(value: f64, side: f64) -> [i64; 2] {
+    let at = value / side;
+    let cell = at.floor();
+    let step = if at - cell < 0.5 { -1 } else { 1 };
+    let cell = cell as i64;
+    [
+        cell.min(cell.saturating_add(step)),
+        cell.max(cell.saturating_add(step)),
+    ]
+}
+
+fn key_of(id: u32, bucket: i32, column: i64, row: i64) -> Key {
+    (
+        (u64::from(id) << 16) | (bucket + MAX_BUCKET as i32) as u64,
+        column,
+        row,
+    )
 }
 
 fn cell_of(value: f64, side: f64) -> i64 {
@@ -102,48 +207,44 @@ fn run_ends(ink: &[&TextChar]) -> Vec<usize> {
     ends
 }
 
-fn key_of(char: &TextChar, bucket: i32, column: i64, row: i64) -> Cell<'_> {
-    (
-        char.direction,
-        char.vertical,
-        char.text.as_str(),
-        bucket,
-        column,
-        row,
-    )
-}
-
 fn scan(
     glyphs: &[&TextChar],
+    ids: &[u32],
     grid: &Grid,
-    glyph: &TextChar,
+    index: usize,
     mut accepts: impl FnMut(usize) -> bool,
 ) -> bool {
+    let glyph = glyphs[index];
     let here = bucket(glyph.size);
     let center = ((glyph.x0 + glyph.x1) / 2.0, (glyph.y0 + glyph.y1) / 2.0);
     work::add(1);
     let mut scanned = 0;
     let mut verified = 0;
-    for near in (here - 1..=here + 1).filter(|near| grid.sizes.contains(near)) {
-        let (column, row) = (cell_of(center.0, side(near)), cell_of(center.1, side(near)));
-        for x in column.saturating_sub(1)..=column.saturating_add(1) {
-            for y in row.saturating_sub(1)..=row.saturating_add(1) {
-                let Some(seen) = grid.cells.get(&key_of(glyph, near, x, y)) else {
-                    continue;
-                };
-                for &at in seen.iter().rev() {
+    let from = here - lower(glyph.size, here);
+    let to = here + upper(glyph.size, here);
+    for near in (from..=to).filter(|&near| grid.has(near)) {
+        let columns = near_cells(center.0, side(near));
+        let rows = near_cells(center.1, side(near));
+        for x in columns {
+            for y in rows {
+                let mut at = grid
+                    .heads
+                    .get(&key_of(ids[index], near, x, y))
+                    .copied()
+                    .unwrap_or(NONE);
+                while at != NONE {
                     if scanned >= MAX_SCANNED || verified >= MAX_VERIFIED {
                         return false;
                     }
                     scanned += 1;
                     work::add(1);
-                    if !redraws(glyphs[at], glyph) {
-                        continue;
+                    if redraws(glyphs[at], glyph) {
+                        verified += 1;
+                        if accepts(at) {
+                            return true;
+                        }
                     }
-                    verified += 1;
-                    if accepts(at) {
-                        return true;
-                    }
+                    at = grid.before[at];
                 }
             }
         }
@@ -151,27 +252,29 @@ fn scan(
     false
 }
 
-fn put<'a>(grid: &mut Grid<'a>, char: &'a TextChar, index: usize) {
+fn put(grid: &mut Grid, glyphs: &[&TextChar], ids: &[u32], index: usize) {
     work::add(1);
+    let char = glyphs[index];
     let here = bucket(char.size);
     let key = key_of(
-        char,
+        ids[index],
         here,
         cell_of((char.x0 + char.x1) / 2.0, side(here)),
         cell_of((char.y0 + char.y1) / 2.0, side(here)),
     );
-    grid.sizes.insert(here);
-    grid.cells.entry(key).or_default().push(index);
+    grid.sizes[(here + MAX_BUCKET as i32) as usize] = true;
+    grid.before[index] = grid.heads.insert(key, index).unwrap_or(NONE);
 }
 
 fn earlier_copy_of_run(
     ink: &[&TextChar],
+    ids: &[u32],
     kept: &[bool],
     grid: &Grid,
     run: std::ops::Range<usize>,
 ) -> Option<usize> {
     let mut found = None;
-    scan(ink, grid, ink[run.start], |at| {
+    scan(ink, ids, grid, run.start, |at| {
         work::add(run.len());
         let matches = at + run.len() <= run.start
             && (1..run.len()).all(|offset| {
@@ -185,7 +288,7 @@ fn earlier_copy_of_run(
     found
 }
 
-fn leave_out_overstruck(chars: &[TextChar], kept: &mut [bool]) {
+fn leave_out_overstruck(chars: &[TextChar], ids: &[u32], seed: Seeded, kept: &mut [bool]) {
     work::add(chars.len());
     let mut start = 0;
     while start < chars.len() {
@@ -197,15 +300,15 @@ fn leave_out_overstruck(chars: &[TextChar], kept: &mut [bool]) {
                 .count();
         if end - start > 1 {
             let glyphs: Vec<&TextChar> = chars[start..end].iter().collect();
-            let mut grid = Grid::default();
+            let mut grid = Grid::new(glyphs.len(), seed);
             for (at, glyph) in glyphs.iter().enumerate() {
                 if !is_ink(glyph) || !is_placed(glyph) {
                     continue;
                 }
-                if scan(&glyphs, &grid, glyph, |_| true) {
+                if scan(&glyphs, &ids[start..end], &grid, at, |_| true) {
                     kept[start + at] = false;
                 } else {
-                    put(&mut grid, glyph, at);
+                    put(&mut grid, &glyphs, &ids[start..end], at);
                 }
             }
         }
@@ -237,24 +340,27 @@ fn leave_out_overstruck(chars: &[TextChar], kept: &mut [bool]) {
 pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
     work::add(chars.len());
     let mut alive = vec![true; chars.len()];
-    leave_out_overstruck(&chars, &mut alive);
+    let seed = Seeded::new();
+    let ids = intern(&chars, seed);
+    leave_out_overstruck(&chars, &ids, seed, &mut alive);
     let inked: Vec<usize> = (0..chars.len())
         .filter(|&at| alive[at] && is_ink(&chars[at]))
         .collect();
     let ink: Vec<&TextChar> = inked.iter().map(|&at| &chars[at]).collect();
+    let ink_ids: Vec<u32> = inked.iter().map(|&at| ids[at]).collect();
     let ends = run_ends(&ink);
     let mut kept = vec![true; ink.len()];
     let mut confirmed = vec![false; ink.len()];
     let mut whole: HashSet<usize> = HashSet::new();
     let mut any_confirmed = false;
-    let mut grid = Grid::default();
+    let mut grid = Grid::new(ink.len(), seed);
     let mut start = 0;
     while start < ink.len() {
         let end = ends[start];
         let run = start..end;
         start = end;
         if ink[run.clone()].iter().all(|char| is_placed(char))
-            && let Some(at) = earlier_copy_of_run(&ink, &kept, &grid, run.clone())
+            && let Some(at) = earlier_copy_of_run(&ink, &ink_ids, &kept, &grid, run.clone())
         {
             kept[run.clone()].fill(false);
             confirmed[at..at + run.len()].fill(true);
@@ -266,10 +372,10 @@ pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
             if !is_placed(ink[index]) {
                 continue;
             }
-            if any_confirmed && scan(&ink, &grid, ink[index], |at| confirmed[at]) {
+            if any_confirmed && scan(&ink, &ink_ids, &grid, index, |at| confirmed[at]) {
                 kept[index] = false;
             } else {
-                put(&mut grid, ink[index], index);
+                put(&mut grid, &ink, &ink_ids, index);
             }
         }
     }
