@@ -15,8 +15,6 @@ const SAME_BASELINE: f64 = 0.4;
 const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
 const BACKSTEP: f64 = 0.5;
-const DUPLICATE_DISTANCE: f64 = 0.1;
-const DUPLICATE_WINDOW: usize = 4;
 const SPACE: f64 = 0.25;
 const SCRIPT_SIZE: f64 = 0.8;
 const SCRIPT_RISE: f64 = 0.06;
@@ -135,14 +133,6 @@ fn continues(last: &TextChar, next: &TextChar) -> bool {
     same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
 }
 
-fn repeats<'a>(recent: impl Iterator<Item = &'a TextChar>, next: &TextChar) -> bool {
-    recent.take(DUPLICATE_WINDOW).any(|seen| {
-        seen.text == next.text
-            && (seen.x0 - next.x0).abs() <= DUPLICATE_DISTANCE * next.size
-            && (seen.origin_y - next.origin_y).abs() <= DUPLICATE_DISTANCE * next.size
-    })
-}
-
 fn has_text(char: &TextChar) -> bool {
     char.text.chars().any(|char| !char.is_whitespace())
 }
@@ -150,7 +140,7 @@ fn has_text(char: &TextChar) -> bool {
 /// Counts the lines `build` would make of the glyphs pushed to it, without building them.
 #[derive(Debug, Default)]
 pub(crate) struct LineCount<'a> {
-    recent: Vec<&'a TextChar>,
+    last: Option<&'a TextChar>,
     finished: usize,
     has_text: bool,
 }
@@ -158,22 +148,11 @@ pub(crate) struct LineCount<'a> {
 impl<'a> LineCount<'a> {
     /// Follows `build` for the next glyph of the content stream.
     pub(crate) fn push(&mut self, next: &'a TextChar) {
-        if repeats(self.recent.iter().rev().copied(), next) {
-            return;
-        }
-        if self
-            .recent
-            .last()
-            .is_some_and(|last| !continues(last, next))
-        {
+        if self.last.is_some_and(|last| !continues(last, next)) {
             self.finished += usize::from(self.has_text);
             self.has_text = false;
-            self.recent.clear();
         }
-        if self.recent.len() == DUPLICATE_WINDOW {
-            self.recent.remove(0);
-        }
-        self.recent.push(next);
+        self.last = Some(next);
         self.has_text |= has_text(next);
     }
 
@@ -205,10 +184,6 @@ impl Builder {
             size: median(body.iter().map(|char| char.size)),
             floor: SCRIPT_SIZE * dominant,
         }
-    }
-
-    fn is_duplicate(&self, next: &TextChar) -> bool {
-        repeats(self.chars.iter().rev(), next)
     }
 
     fn finish(self) -> Option<Line> {
@@ -367,9 +342,6 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
     let mut lines = Vec::new();
     let mut current = Builder { chars: Vec::new() };
     for char in chars {
-        if current.is_duplicate(&char) {
-            continue;
-        }
         if !current.accepts(&char) {
             let finished = std::mem::replace(&mut current, Builder { chars: Vec::new() });
             lines.extend(finished.finish());

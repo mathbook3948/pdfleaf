@@ -6,7 +6,9 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Markdown reads fullwidth letters and digits, circled and parenthesized numbers, and CJK numerals such as `一、` and `（一）` as list markers, and the fullwidth bullets katakana middle dot, `◆`, `◇`, `※`, and `◎`. A marker that could start a sentence becomes an item only beside a neighbour of its own style.
 - Markdown keeps footnotes as `[^n]` references with `[^n]: text` definitions at the end of each page, and raised and lowered text as `<sup>` and `<sub>`.
+- Markdown finds headings by the evidence of the whole document: heading levels are ranked across all pages, sparse pages take the body size most full pages share, bold headings at body size rank by the depth of their section numbers, a section number set apart from its title joins it, and captions, numbers, bullet lines, bold lines set under one another, and bold table cells are no longer headings. A page has the same heading levels whatever range of pages is read, bold text followed by regular text in one line and sentences that end with Chinese or Japanese stops are no longer headings, and a heading at the top of a column beside a table is kept.
 - Markdown keeps the nesting of lists, and reads bullets, `1.`, `1)`, `(1)`, lettered, and roman numeral markers, rendering ordered items as numbers.
 - Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, falling back to `<strong>` and `<em>` where CommonMark would not read the markers, and keeps web, mail, and FTP link annotations as `[text][n]` with each page's `[n]: address` definitions after its content.
 - Files encrypted with the Standard security handler open when the empty user password opens them, with RC4 or AES keys of 40 to 256 bits.
@@ -27,6 +29,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - Markdown escapes text that CommonMark would read as structure or lose, so headings keep a closing `#` such as `C#`, list items and lone markers such as `-`, `+`, `1.`, `---`, and `~~~` stay text, and emphasis next to Unicode punctuation, such as CJK brackets, curly quotes, and no-break spaces, gets `*` markers where they parse and moves edge punctuation outside them instead of falling back to tags.
+- Text drawn twice at nearly the same spot, as fake bold by overprinting, a drop shadow, or a string shown twice does, comes out once instead of doubled, while different strings that overlap by chance keep every glyph.
 - A page tree no longer keeps a copy of each page dictionary while the document is open, so a file whose page tree names one page many times, or a tree of many pages, opens in memory that grows with the page count and not with the size of the page dictionaries.
 - A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
 - A page with a crowd of glyphs under many nested ruled grids no longer reads the crowd once per grid, so ruled tables are still found on such a page instead of detection stopping at its budget.

@@ -1,12 +1,12 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::footnote;
 use crate::furniture;
 use crate::furniture::Candidate;
 use crate::layout::Block;
+use crate::layout::Inline;
 use crate::layout::Rect;
-use crate::markdown;
-use crate::markdown::Labels;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Page {
@@ -26,21 +26,32 @@ impl Page {
         candidates
     }
 
-    pub(crate) fn markdown_without(
-        &self,
+    /// The blocks that are not in `dropped` with the footnote bodies of the page taken out, and
+    /// the definitions of those footnotes, labeled from `first_note`.
+    pub(crate) fn into_resolved(
+        self,
         dropped: &HashSet<usize>,
-        labels: Labels,
-    ) -> (String, Labels) {
-        if dropped.is_empty() {
-            return markdown::render_from(&self.blocks, self.displayed, labels);
+        first_note: usize,
+    ) -> (Vec<Block>, Vec<(usize, Inline)>) {
+        let displayed = self.displayed;
+        let kept = self.into_kept(dropped);
+        let resolved = footnote::resolve(&kept, displayed, first_note);
+        let definitions = resolved.definitions;
+        match resolved.blocks {
+            Cow::Owned(blocks) => (blocks, definitions),
+            Cow::Borrowed(_) => (kept, definitions),
         }
-        let kept: Vec<Block> = self
-            .blocks
-            .iter()
+    }
+
+    fn into_kept(self, dropped: &HashSet<usize>) -> Vec<Block> {
+        if dropped.is_empty() {
+            return self.blocks;
+        }
+        self.blocks
+            .into_iter()
             .enumerate()
             .filter(|(index, _)| !dropped.contains(index))
-            .map(|(_, block)| block.clone())
-            .collect();
-        markdown::render_from(&kept, self.displayed, labels)
+            .map(|(_, block)| block)
+            .collect()
     }
 }

@@ -24,6 +24,7 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         vertical: false,
         font: font(false),
         link: None,
+        run: 0,
     }
 }
 
@@ -100,14 +101,6 @@ fn a_glyph_far_to_the_right_on_the_same_baseline_starts_a_new_line() {
     let a = glyph("a", 0.0, 100.0, 10.0);
     let b = next_to(&a, "b", 40.0);
     assert_eq!(texts(&build(vec![a, b])), vec!["a", "b"]);
-}
-
-#[test]
-fn glyphs_drawn_twice_at_the_same_spot_appear_once() {
-    let a = glyph("a", 0.0, 100.0, 10.0);
-    let shadow = glyph("a", 0.4, 100.0, 10.0);
-    let b = next_to(&a, "b", 0.0);
-    assert_eq!(texts(&build(vec![a, shadow, b])), vec!["ab"]);
 }
 
 #[test]

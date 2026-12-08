@@ -1,4 +1,5 @@
 use super::tests::body;
+use super::tests::heading_of;
 use super::tests::lines_block;
 use super::tests::table_of;
 use super::tests::text_block;
@@ -273,7 +274,7 @@ fn a_heading_comes_out_as_its_own_text() {
         .iter()
         .filter(|text| !text.ends_with(['.', ',', ';']))
     {
-        let rendered = render(&[text_block(text, 20.0), body()]);
+        let rendered = heading_of(text);
         let line = rendered.lines().next().unwrap();
         let content = line
             .strip_prefix("# ")

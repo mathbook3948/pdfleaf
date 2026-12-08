@@ -452,6 +452,25 @@ pub fn shared_font_program_pages(pages: usize) -> Vec<u8> {
 }
 
 const VERTICAL_RANGES: usize = 100;
+pub fn many_headings(count: usize) -> Vec<u8> {
+    let mut content = String::from("BT\n");
+    for index in 0..count {
+        let size = [10, 14, 18, 12][index % 4];
+        content.push_str(&format!(
+            "/F1 {size} Tf 1 0 0 1 {} {} Tm ({index}.{} Heading) Tj\n",
+            20 + 7 * (index % 5),
+            30 + 30 * index,
+            index % 3,
+        ));
+    }
+    content.push_str("ET\n");
+    let height = 60 + 30 * count;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 const VERTICAL_SHOWN: &str = "034B034D034F0351";
 
 pub fn many_vertical_columns(columns: usize) -> Vec<u8> {
@@ -492,6 +511,19 @@ pub fn many_stacked_columns(columns: usize) -> Vec<u8> {
         objects[3] = stream_object("", &content);
         objects[4] = b"<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Mincho /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /DW 1000 >>] >>".to_vec();
     })
+}
+
+pub fn many_overprinted_runs(runs: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for run in 0..runs {
+        let x = 20 + 6 * (run % 80);
+        let y = 700 - 12 * (run / 80 % 50);
+        for _ in 0..3 {
+            content.push_str(&format!("1 0 0 1 {x} {y} Tm (Bold) Tj\n"));
+        }
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| objects[3] = stream_object("", &content))
 }
 
 pub fn repeated_contents(references: usize) -> Vec<u8> {
