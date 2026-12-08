@@ -131,40 +131,91 @@ def table_tags(token):
     return [not tag.group(1) for source in sources for tag in TABLE_TAG.finditer(source)]
 
 
-def table_depth(token, depth):
-    for opens in table_tags(token):
-        depth = depth + 1 if opens else max(0, depth - 1)
-    return depth
-
-
 def region_text(token):
     if token.type in ("html_block", "inline", "code_block", "fence"):
         return token.content
     return ""
 
 
+def child_source(child):
+    if child.type == "html_inline":
+        return child.content
+    if child.type == "softbreak":
+        return "\n"
+    return html.escape(child.content, quote=False)
+
+
+def inline_piece(children):
+    piece = Token("inline", "", 0)
+    piece.children = children
+    piece.content = "".join(child_source(child) for child in children)
+    return piece
+
+
+def split_inline(token):
+    """The pieces of an inline token cut around each table tag, so that text before and after a table
+    stays outside it. A token without a table tag is its own only piece."""
+    if not any(table_tags_of_child(child) for child in token.children or []):
+        return [token]
+    pieces, run = [], []
+    for child in token.children:
+        if table_tags_of_child(child):
+            if run:
+                pieces.append(inline_piece(run))
+            pieces.append(inline_piece([child]))
+            run = []
+        else:
+            run.append(child)
+    if run:
+        pieces.append(inline_piece(run))
+    return pieces
+
+
+def table_tags_of_child(child):
+    return child.type == "html_inline" and TABLE_TAG.search(child.content) is not None
+
+
+def restore(units):
+    """The tokens of units as they were before splitting: the pieces of one source token are joined."""
+    restored, last = [], None
+    for piece, source in units:
+        if piece is source:
+            restored.append(piece)
+        elif source is last:
+            restored[-1].children += piece.children
+            restored[-1].content += piece.content
+        else:
+            restored.append(inline_piece(list(piece.children)))
+        last = source
+    return restored
+
+
 def gather_tables(tokens):
     """Replaces each outermost HTML table with one html_table token holding its source. CommonMark ends an
-    HTML block at a blank line, so a table can span several tokens: it runs from the token that opens it
-    to the token where the table depth returns to zero. A table that never closes is left as it was."""
-    gathered, index = [], 0
-    while index < len(tokens):
-        depth = table_depth(tokens[index], 0)
-        opens = True in table_tags(tokens[index])
-        end = index
-        while depth and end + 1 < len(tokens):
-            end += 1
-            depth = table_depth(tokens[end], depth)
-        if opens and not depth:
-            parts = [region_text(token) for token in tokens[index : end + 1]]
+    HTML block at a blank line, and a table can open in the middle of a paragraph, so a table runs from
+    the block or inline piece that opens it to the one where the depth returns to zero, and text around
+    it stays outside. One pass counts the depth. Tables still open at the end are left as they were,
+    from the first of them."""
+    units = []
+    for token in tokens:
+        units.extend((piece, token) for piece in (split_inline(token) if token.type == "inline" else [token]))
+    gathered, depth, start, emitted = [], 0, None, 0
+    for index, (unit, _) in enumerate(units):
+        for opens in table_tags(unit):
+            if opens:
+                if not depth:
+                    start = index
+                depth += 1
+            else:
+                depth = max(0, depth - 1)
+        if start is not None and not depth:
+            parts = [region_text(piece) for piece, _ in units[start : index + 1]]
+            gathered.extend(piece for piece, _ in units[emitted:start])
             token = Token("html_table", "", 0)
             token.content = "\n\n".join(part for part in parts if part)
             gathered.append(token)
-            index = end + 1
-        else:
-            gathered.append(tokens[index])
-            index += 1
-    return gathered
+            emitted, start = index + 1, None
+    return gathered + restore(units[emitted:])
 
 
 def parse_markdown(text):

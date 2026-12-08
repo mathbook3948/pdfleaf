@@ -84,6 +84,34 @@ class ParseMarkdown(unittest.TestCase):
         blocks = metrics.parse_markdown("<table><tr><td>a</td>\n\nlater text")
         self.assertIn(("paragraph", "later text"), kinds(blocks))
 
+    def test_table_inside_a_paragraph_keeps_the_text_around_it(self):
+        blocks = metrics.parse_markdown("lead text <table><tr><td>x</td></tr></table> tail")
+        self.assertEqual([b.kind for b in blocks], ["paragraph", "table", "paragraph"])
+        self.assertEqual(blocks[0].text, "lead text")
+        self.assertEqual([[c.text for c in row] for row in blocks[1].rows], [["x"]])
+        self.assertEqual(blocks[2].text, "tail")
+
+    def test_unclosed_table_inside_a_paragraph_stays_one_paragraph(self):
+        blocks = metrics.parse_markdown("lead <table><tr><td>x</td> tail")
+        self.assertEqual(kinds(blocks), [("paragraph", "lead x tail")])
+
+    def test_many_unclosed_tables_are_scanned_once(self):
+        steps = []
+        original = metrics.table_tags
+
+        def counting(token):
+            steps.append(1)
+            return original(token)
+
+        metrics.table_tags = counting
+        try:
+            for count in (500, 1000):
+                steps.clear()
+                metrics.parse_markdown("\n\n".join(["<table><tr><td>x</td>"] * count))
+                self.assertLessEqual(len(steps), 2 * count + 2)
+        finally:
+            metrics.table_tags = original
+
     def test_comments_and_horizontal_rules_are_ignored(self):
         self.assertEqual(metrics.parse_markdown("<!-- note -->\n\n---\n\ntext\n"), [Block("paragraph", "text")])
 
