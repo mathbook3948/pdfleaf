@@ -26,6 +26,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Markdown escapes text that CommonMark would read as structure or lose, so headings keep a closing `#` such as `C#`, list items and lone markers such as `-`, `+`, `1.`, `---`, and `~~~` stay text, and emphasis next to Unicode punctuation, such as CJK brackets, curly quotes, and no-break spaces, gets `*` markers where they parse and moves edge punctuation outside them instead of falling back to tags.
 - A page tree no longer keeps a copy of each page dictionary while the document is open, so a file whose page tree names one page many times, or a tree of many pages, opens in memory that grows with the page count and not with the size of the page dictionaries.
 - A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
 - A page with a crowd of glyphs under many nested ruled grids no longer reads the crowd once per grid, so ruled tables are still found on such a page instead of detection stopping at its budget.

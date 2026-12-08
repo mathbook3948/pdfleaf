@@ -33,11 +33,15 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
 - A word hyphenated across a line break is joined without the hyphen.
 - Text that Markdown would read as structure is escaped, underscores and entity lookalikes included, so a page renders as what it says.
+- Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text.
+- A heading that ends in `#` characters keeps them.
 - Bold text renders between double asterisks, italic between single ones, and both between triple ones.
 - Emphasis markers never touch white space, so spaces at the edge of an emphasized stretch move outside them.
-- A stretch gets `*` markers only where the opening run is left-flanking and the closing run is right-flanking in the final text, as CommonMark defines them, and otherwise it renders as `<strong>` or `<em>` tags.
+- A stretch gets `*` markers only where the opening run is left-flanking and the closing run is right-flanking in the final text, as CommonMark defines them with Unicode white space and Unicode punctuation and symbols, so full-width and curly punctuation and no-break spaces count as the spec says.
+- The Unicode punctuation and white space tables are generated from `UnicodeData.txt` of Unicode 15.1.0 by `mise run unicode-tables <path or URL>` (categories P and S, and Zs plus tab, line feed, form feed, and carriage return), and the file is not vendored, so a new Unicode version is one run of that task.
+- A stretch whose markers would not flank moves its edge punctuation outside them, and renders as `<strong>` or `<em>` tags only if the markers still would not flank.
 - Two emphasized stretches that touch each other both render as tags, so two delimiter runs never meet.
-- A neighbor whose character class is not known for certain, such as a non-ASCII symbol, counts as not flanking.
+- A neighbor whose character class is not known for certain, such as an invisible format character, counts as not flanking.
 - A stretch of only white space or punctuation gets no emphasis markers.
 - A white space only stretch between two stretches of the same style takes that style, so a space set in another font does not split a phrase.
 - Emphasis that covers a whole paragraph or list item is left out, since it says nothing about any one word.
