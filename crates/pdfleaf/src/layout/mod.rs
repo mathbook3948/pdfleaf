@@ -7,6 +7,7 @@ mod blocks;
 mod columns;
 mod lines;
 mod order;
+mod overprint;
 mod tables;
 
 pub(crate) use blocks::Block;
@@ -17,15 +18,16 @@ pub(crate) use lines::join_lines;
 pub(crate) use tables::Cell;
 pub(crate) use tables::Table;
 
-/// Groups the glyphs of a page into lines and blocks, finds its tables, and puts the blocks
-/// and tables in reading order.
+/// Leaves out glyphs drawn again over an earlier one, groups the glyphs of a page into lines
+/// and blocks, finds its tables, and puts the blocks and tables in reading order.
 ///
 /// Glyphs that run one way are laid out together, in the frame where that way reads left to
 /// right, and the largest such group comes first, so a sideways caption or a rotated page
 /// reads as its own text rather than breaking up the page. Glyphs shown in vertical writing
 /// mode, and upright glyphs stacked down a column, form groups of their own, so each column
 /// reads as a line top to bottom and the columns read right to left. Only upright glyphs that read left to right are put in tables.
-pub(crate) fn lay_out(mut chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
+pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
+    let mut chars = overprint::dedupe(chars);
     columns::mark(&mut chars);
     let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = Vec::new();
     for mut char in chars {

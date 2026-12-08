@@ -591,3 +591,12 @@ fn vertical_text_set_glyph_by_glyph_in_a_horizontal_font_reads_as_columns() {
         "古池や、蛙飛びこむ。\n\n春の海、終日のたりのたりかな。\n\n横書きの行\n\nVertical text sample\n"
     );
 }
+
+#[test]
+fn text_overprinted_for_fake_bold_or_a_shadow_reads_once() {
+    let document = pdfleaf::Document::open(fixture("fake-bold-overprinted.pdf")).unwrap();
+    assert_eq!(
+        page_markdown(&document, 0),
+        "# Annual Report\n\nHello llama 000 balloon\n\n## Shadowed title\n\nShown twice. Shown twice.\n\nShown twice.\n"
+    );
+}

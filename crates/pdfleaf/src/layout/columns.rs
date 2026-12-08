@@ -6,7 +6,6 @@ const SAME_SIZE: f64 = 0.8;
 const SAME_COLUMN: f64 = 0.3;
 const STEP_MIN: f64 = 0.25;
 const STEP_MAX: f64 = 1.25;
-const SAME_PLACE: f64 = 0.1;
 const SOLID_STACK: usize = 4;
 const SHORT_STACK: usize = 2;
 const NEIGHBOUR_REACH: f64 = 1.0;
@@ -41,7 +40,6 @@ fn center_x(char: &TextChar) -> f64 {
 #[derive(Clone, Copy)]
 enum Step {
     Down,
-    Repeat,
     No,
 }
 
@@ -52,9 +50,6 @@ fn step_between(last: &TextChar, next: &TextChar) -> Step {
     let drop = last.y1 - next.y1;
     if !same_size || !same_column {
         return Step::No;
-    }
-    if drop.abs() <= SAME_PLACE * size && last.text == next.text {
-        return Step::Repeat;
     }
     match drop >= STEP_MIN * size && drop <= STEP_MAX * size {
         true => Step::Down,
@@ -83,12 +78,10 @@ fn stacks(chars: &[TextChar]) -> Vec<Stack> {
             None => Step::No,
         };
         match (continues, open.as_mut()) {
-            (Step::Down, Some(stack)) | (Step::Repeat, Some(stack)) => {
+            (Step::Down, Some(stack)) => {
                 stack.to = index + 1;
-                if matches!(continues, Step::Down) {
-                    stack.cells += usize::from(upright);
-                    last = index;
-                }
+                stack.cells += usize::from(upright);
+                last = index;
             }
             _ => {
                 found.extend(open.take());

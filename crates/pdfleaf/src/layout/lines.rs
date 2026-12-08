@@ -9,7 +9,6 @@ const SAME_BASELINE: f64 = 0.4;
 const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
 const BACKSTEP: f64 = 0.5;
-const DUPLICATE_DISTANCE: f64 = 0.1;
 const SPACE: f64 = 0.25;
 
 /// A run of glyphs on one baseline, read left to right.
@@ -44,14 +43,6 @@ impl Builder {
         let same_baseline = (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size;
         let gap = next.x0 - last.x1;
         same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
-    }
-
-    fn is_duplicate(&self, next: &TextChar) -> bool {
-        self.chars.iter().rev().take(4).any(|seen| {
-            seen.text == next.text
-                && (seen.x0 - next.x0).abs() <= DUPLICATE_DISTANCE * next.size
-                && (seen.origin_y - next.origin_y).abs() <= DUPLICATE_DISTANCE * next.size
-        })
     }
 
     fn finish(self) -> Option<Line> {
@@ -137,9 +128,6 @@ pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
     let mut lines = Vec::new();
     let mut current = Builder { chars: Vec::new() };
     for char in chars {
-        if current.is_duplicate(&char) {
-            continue;
-        }
         if !current.accepts(&char) {
             let finished = std::mem::replace(&mut current, Builder { chars: Vec::new() });
             lines.extend(finished.finish());
