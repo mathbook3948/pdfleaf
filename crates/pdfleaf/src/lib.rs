@@ -22,6 +22,7 @@
 mod crypt;
 mod document;
 mod error;
+mod escape;
 mod filter;
 mod font;
 mod footnote;

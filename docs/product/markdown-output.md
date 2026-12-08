@@ -73,8 +73,14 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
 - The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
-- Text that Markdown would read as structure is escaped, underscores and entity lookalikes included, so a page renders as what it says.
+- A character of running text is escaped only where CommonMark could read it as syntax at that position, in a paragraph, heading, list item, table cell, link text, and emphasis alike, so a page renders as what it says and is not littered with backslashes.
 - Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text.
+- A run of `*` or `_` is escaped when the spec's flanking rules let it open or close emphasis there, so intraword underscores in identifiers and a lone `*` between spaces stay plain, and a run that touches an emphasis marker of ours is always escaped.
+- A bracket pair is escaped when it could make a link or reference, meaning it is followed by `(`, holds a number that one of our own `[n]` link definitions could match, opens with `^` as a footnote reference does, or starts the line as a definition or a task box, while a lone `]`, a pair followed by another bracket, and a pair that cannot link stay plain and a bracket inside the text of one of our links is always escaped.
+- A run of `~` is escaped when another run before or after it could pair with it as strikethrough under the flanking rules, or when it touches an emphasis marker, so a lone `~5` or an approximate range stays plain.
+- A `<` is escaped when markup could start there, a tag, comment, or autolink with a `>` later in the line or any such start at the line start, so `a < b` and `x<=y` stay plain.
+- A backtick run is escaped when a later run of the same length, counting each escaped backtick as a run of one, could close it, and a run of three or more at the line start is always escaped.
+- A backslash is escaped only before ASCII punctuation, and an ampersand only where an entity could start.
 - A heading that ends in `#` characters keeps them.
 - Bold text renders between double asterisks, italic between single ones, and both between triple ones.
 - Emphasis markers never touch white space, so spaces at the edge of an emphasized stretch move outside them.
