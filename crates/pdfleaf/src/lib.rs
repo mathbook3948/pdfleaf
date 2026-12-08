@@ -10,6 +10,21 @@
 //! # Ok::<(), pdfleaf::Error>(())
 //! ```
 //!
+//! A range of pages, counted from 0, reads without the rest of the file, and an [`Error`] says
+//! what went wrong through its [`ErrorKind`]:
+//!
+//! ```no_run
+//! use pdfleaf::{Document, ErrorKind};
+//!
+//! let document = Document::from_bytes(std::fs::read("report.pdf")?)?;
+//! match document.markdown(0..3) {
+//!     Ok(markdown) => println!("{markdown}"),
+//!     Err(error) if error.kind() == ErrorKind::PageOutOfRange => eprintln!("fewer than 3 pages"),
+//!     Err(error) => return Err(error.into()),
+//! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! Markdown carries the headings, lists, and tables of each page, and its blocks come out in
 //! the order a person reads them. [`Document::markdown`] joins a range of pages, each after a
 //! `<!-- page N -->` marker, and leaves out page numbers and running headers and footers.
