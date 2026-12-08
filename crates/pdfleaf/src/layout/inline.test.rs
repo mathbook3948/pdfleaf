@@ -82,3 +82,29 @@ fn collapsing_only_white_space_leaves_nothing() {
     inline.push(" \u{a0} ", &Style::default());
     assert_eq!(inline.collapsed(), Inline::default());
 }
+
+fn raised() -> Style {
+    Style {
+        script: Script::Superscript,
+        ..Style::default()
+    }
+}
+
+#[test]
+fn a_space_after_raised_text_sits_on_the_baseline() {
+    let mut inline = Inline::default();
+    inline.push("1", &raised());
+    inline.push_space();
+    assert_eq!(inline.runs[1].style.script, Script::Normal);
+}
+
+#[test]
+fn collapsed_white_space_after_raised_text_sits_on_the_baseline() {
+    let mut inline = Inline::default();
+    inline.push("1", &raised());
+    inline.push("  ", &raised());
+    inline.push("a", &Style::default());
+    let collapsed = inline.collapsed();
+    assert_eq!(collapsed.text, "1 a");
+    assert_eq!(collapsed.runs[1].style.script, Script::Normal);
+}

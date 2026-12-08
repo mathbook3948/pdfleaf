@@ -15,6 +15,7 @@ pub(crate) use blocks::Block;
 pub(crate) use blocks::TextBlock;
 pub(crate) use inline::Inline;
 pub(crate) use inline::Run;
+pub(crate) use inline::Script;
 pub(crate) use inline::Style;
 #[cfg(test)]
 pub(crate) use inline::plain_runs;

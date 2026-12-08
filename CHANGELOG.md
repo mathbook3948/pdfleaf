@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Markdown keeps footnotes as `[^n]` references with `[^n]: text` definitions at the end of each page, and raised and lowered text as `<sup>` and `<sub>`.
 - Markdown keeps the nesting of lists, and reads bullets, `1.`, `1)`, `(1)`, lettered, and roman numeral markers, rendering ordered items as numbers.
 - Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, falling back to `<strong>` and `<em>` where CommonMark would not read the markers, and keeps web, mail, and FTP link annotations as `[text][n]` with each page's `[n]: address` definitions after its content.
 - Files encrypted with the Standard security handler open when the empty user password opens them, with RC4 or AES keys of 40 to 256 bits.
@@ -34,6 +35,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.
 - The recovery scan treats a comment after `obj`, after `trailer`, or inside a dictionary as white space, so a file with comments there is read through its catalog and page tree instead of its page objects alone.
 - With keys shorter than 128 bits, the empty owner password hashes the full digest 50 times as the standard says, and an owner entry made from the shortened digest, as qpdf writes it, still opens.
+- Matching footnote references to their bodies costs work in step with the number of footnotes on a page, where many footnotes used to cost time that grows with the square of their number.
 - Matching link annotations to glyphs, and setting emphasis and links in a line, cost work in step with the number of links and runs on a page, where many links down a page used to cost time that grows with the square of their number.
 - Glyph names such as `a73` in a dvips Type3 font read as their character code rather than as ZapfDingbats symbols, while ZapfDingbats names still resolve in dingbat fonts under any name, such as `Dingbats` or `D050000L`.
 - A font shared by many pages is loaded once per file, and a font file or CMap stream shared by fonts written directly on each page is read once per file, and the work of reading a font's `cmap` backwards is bounded by the size of the table, so a small font file no longer costs time on every page.
