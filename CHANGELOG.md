@@ -11,6 +11,16 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
 
+- Type3 fonts read as text: glyph names that carry their own character code, such as `a73` or `g100`, give that character, and the glyph box follows the font matrix and the font bounding box.
+- A composite font with no usable `/ToUnicode` map reads its text from the embedded TrueType, OpenType, or CFF file, through `/CIDToGIDMap`, the Unicode `cmap`, and the `post` or charset glyph names.
+- A simple font reads codes its encoding does not name from the embedded font file, and a simple font with no named base encoding starts from the built-in encoding of its Type 1 or CFF file.
+- Predefined Unicode-coded CMaps such as `UniJIS-UCS2-H` give the text of non-embedded Japanese, Chinese, and Korean fonts.
+- An encoding CMap that writes character identifiers with `bfchar` entries finds its glyphs.
+
+### Fixed
+
+- Glyph names such as `a73` in a TeX or dvips font no longer read as ZapfDingbats symbols outside the ZapfDingbats font.
+
 ### Changed
 
 - The public API is now `Document` with `open`, `from_bytes`, `page_count`, and `markdown`, plus `Error`, `ErrorKind`, and `Result`. `Page`, `TextLine`, and `Document::page` are no longer public.

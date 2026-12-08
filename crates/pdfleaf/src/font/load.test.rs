@@ -331,3 +331,271 @@ fn an_empty_dictionary_degrades_to_a_usable_font() {
     let font = load(&[]);
     assert_eq!(font.glyphs(b"A").len(), 1);
 }
+
+fn raw_stream(bytes: Vec<u8>) -> Object {
+    Object::Stream(Stream {
+        dict: Dictionary::new(),
+        raw: Arc::from(bytes),
+    })
+}
+
+fn differences(pairs: &[(i64, &str)]) -> Object {
+    let mut items = Vec::new();
+    for (code, glyph) in pairs {
+        items.push(Object::Integer(*code));
+        items.push(name(glyph));
+    }
+    Object::Dictionary(dict(&[("Differences", Object::Array(items))]))
+}
+
+fn type3(extra: &[(&str, Object)]) -> Font {
+    let mut entries = vec![("Subtype", name("Type3"))];
+    entries.extend_from_slice(extra);
+    load(&entries)
+}
+
+#[test]
+fn type3_names_that_carry_their_own_code_read_as_that_character() {
+    let font = type3(&[(
+        "Encoding",
+        differences(&[
+            (32, "g32"),
+            (73, "a73"),
+            (233, "a233"),
+            (66, "a67"),
+            (7, "a7"),
+        ]),
+    )]);
+    assert_eq!(
+        texts(&font, b" I\xe9BA\x07"),
+        [" ", "I", "\u{E9}", "", "A", ""]
+    );
+}
+
+#[test]
+fn type3_glyph_names_in_the_glyph_list_still_resolve() {
+    let font = type3(&[("Encoding", differences(&[(1, "eacute"), (2, "fi")]))]);
+    assert_eq!(texts(&font, &[1, 2]), ["\u{E9}", "fi"]);
+}
+
+#[test]
+fn type3_prefers_the_to_unicode_map_over_names() {
+    let cmap = "1 begincodespacerange <00> <FF> endcodespacerange
+        1 beginbfchar <49> <0058> endbfchar";
+    let font = type3(&[
+        ("Encoding", differences(&[(73, "a73")])),
+        ("ToUnicode", stream(cmap)),
+    ]);
+    assert_eq!(texts(&font, b"I"), ["X"]);
+}
+
+#[test]
+fn only_type3_fonts_take_a_code_from_the_glyph_name() {
+    let font = type1(&[("Encoding", differences(&[(73, "a73")]))]);
+    assert_eq!(texts(&font, b"I"), [""]);
+}
+
+#[test]
+fn dingbat_names_resolve_in_the_dingbats_font_only() {
+    let zapf = load(&[
+        ("Subtype", name("Type1")),
+        ("BaseFont", name("ZapfDingbats")),
+        ("Encoding", differences(&[(65, "a100")])),
+    ]);
+    assert_eq!(texts(&zapf, b"A"), ["\u{275E}"]);
+    let other = type1(&[("Encoding", differences(&[(65, "a100")]))]);
+    assert_eq!(texts(&other, b"A"), [""]);
+}
+
+#[test]
+fn type3_extents_come_from_the_bbox_and_the_matrix() {
+    let matrix = Object::Array(vec![
+        Object::Real(0.01),
+        Object::Integer(0),
+        Object::Integer(0),
+        Object::Real(0.01),
+        Object::Integer(0),
+        Object::Integer(0),
+    ]);
+    let font = type3(&[
+        ("FontMatrix", matrix),
+        ("FontBBox", ints(&[0, -20, 100, 80])),
+    ]);
+    assert!((font.ascent() - 0.8).abs() < 1e-9);
+    assert!((font.descent() + 0.2).abs() < 1e-9);
+    let degenerate = type3(&[("FontBBox", ints(&[0, 0, 0, 0]))]);
+    assert_eq!((degenerate.ascent(), degenerate.descent()), (0.8, -0.2));
+}
+
+fn truetype_bytes(subtables: &[(u16, u16, Vec<u8>)], post: Option<Vec<u8>>) -> Vec<u8> {
+    use crate::font::test_fonts::cmap;
+    use crate::font::test_fonts::sfnt;
+    let mut tables = vec![(b"cmap", cmap(subtables))];
+    if let Some(post) = post {
+        tables.push((b"post", post));
+    }
+    sfnt(0x0001_0000, &tables)
+}
+
+fn composite_with_program(program: Vec<u8>, cid_to_gid: Option<Vec<u8>>, to_unicode: bool) -> Font {
+    let mut descendant = vec![
+        ("DW", Object::Integer(500)),
+        ("FontDescriptor", reference(7)),
+    ];
+    let mut objects = HashMap::new();
+    objects.insert(7, Object::Dictionary(dict(&[("FontFile2", reference(8))])));
+    objects.insert(8, raw_stream(program));
+    if let Some(map) = cid_to_gid {
+        objects.insert(9, raw_stream(map));
+        descendant.push(("CIDToGIDMap", reference(9)));
+    }
+    objects.insert(5, Object::Dictionary(dict(&descendant)));
+    let cmap = "1 begincodespacerange <0000> <FFFF> endcodespacerange
+        1 beginbfchar <0001> <0058> endbfchar";
+    let mut entries = vec![
+        ("Subtype", name("Type0")),
+        ("Encoding", name("Identity-H")),
+        ("DescendantFonts", Object::Array(vec![reference(5)])),
+    ];
+    if to_unicode {
+        entries.push(("ToUnicode", stream(cmap)));
+    }
+    load_with(&Objects(objects), &entries)
+}
+
+#[test]
+fn composite_text_comes_from_the_font_program_through_cid_to_gid() {
+    use crate::font::test_fonts::format4;
+    let program = truetype_bytes(&[(3, 1, format4(&[(0x41, 0x43, 1)]))], None);
+    let map = vec![0, 0, 0, 3, 0, 1, 0, 2];
+    let font = composite_with_program(program, Some(map), false);
+    assert_eq!(texts(&font, &[0, 1, 0, 2, 0, 3, 0, 9]), ["C", "A", "B", ""]);
+}
+
+#[test]
+fn composite_without_cid_to_gid_map_reads_codes_as_glyph_ids() {
+    use crate::font::test_fonts::format4;
+    let program = truetype_bytes(&[(3, 1, format4(&[(0x41, 0x43, 1)]))], None);
+    let font = composite_with_program(program, None, false);
+    assert_eq!(texts(&font, &[0, 1, 0, 3]), ["A", "C"]);
+}
+
+#[test]
+fn composite_to_unicode_wins_where_it_covers_the_code() {
+    use crate::font::test_fonts::format4;
+    let program = truetype_bytes(&[(3, 1, format4(&[(0x41, 0x43, 1)]))], None);
+    let font = composite_with_program(program, None, true);
+    assert_eq!(texts(&font, &[0, 1, 0, 2]), ["X", "B"]);
+}
+
+#[test]
+fn composite_post_names_fill_in_when_the_cmap_has_none() {
+    use crate::font::test_fonts::post_v2;
+    let post = post_v2(&[0, 258], &["uni0416"]);
+    let program = truetype_bytes(&[], Some(post));
+    let font = composite_with_program(program, None, false);
+    assert_eq!(texts(&font, &[0, 1]), ["\u{416}"]);
+}
+
+fn simple_with_program(program: Vec<u8>, subtype: &str, extra: &[(&str, Object)]) -> Font {
+    let mut objects = HashMap::new();
+    let file = if subtype == "TrueType" {
+        "FontFile2"
+    } else {
+        "FontFile3"
+    };
+    objects.insert(7, Object::Dictionary(dict(&[(file, reference(8))])));
+    objects.insert(8, raw_stream(program));
+    let mut entries = vec![
+        ("Subtype", name(subtype)),
+        ("BaseFont", name("ABCDEF+Subset")),
+        ("FontDescriptor", reference(7)),
+    ];
+    entries.extend_from_slice(extra);
+    load_with(&Objects(objects), &entries)
+}
+
+#[test]
+fn simple_truetype_codes_without_a_name_use_the_font_cmap() {
+    use crate::font::test_fonts::format4;
+    use crate::font::test_fonts::post_v2;
+    let program = truetype_bytes(
+        &[(3, 0, format4(&[(0xF001, 0xF002, 1)]))],
+        Some(post_v2(&[0, 258, 259], &["uni0416", "eacute"])),
+    );
+    let font = simple_with_program(program, "TrueType", &[]);
+    assert_eq!(texts(&font, &[1, 2, 3]), ["\u{416}", "\u{E9}", ""]);
+}
+
+#[test]
+fn a_cff_font_with_no_encoding_entry_uses_its_own_encoding() {
+    use crate::font::test_fonts::CffSpec;
+    use crate::font::test_fonts::cff;
+    let program = cff(&CffSpec {
+        glyph_names: &["uni0416", "fi"],
+        encoding: &[65, 66],
+    });
+    let font = simple_with_program(program.clone(), "Type1", &[]);
+    assert_eq!(texts(&font, b"ABC"), ["\u{416}", "fi", "C"]);
+    let patched = simple_with_program(
+        program,
+        "Type1",
+        &[("Encoding", differences(&[(66, "Euro")]))],
+    );
+    assert_eq!(texts(&patched, b"ABC"), ["\u{416}", "\u{20AC}", "C"]);
+}
+
+#[test]
+fn an_explicit_base_encoding_beats_the_font_encoding() {
+    use crate::font::test_fonts::CffSpec;
+    use crate::font::test_fonts::cff;
+    let program = cff(&CffSpec {
+        glyph_names: &["uni0416"],
+        encoding: &[65],
+    });
+    let font = simple_with_program(program, "Type1", &[("Encoding", name("WinAnsiEncoding"))]);
+    assert_eq!(texts(&font, b"A"), ["A"]);
+}
+
+#[test]
+fn unreadable_font_files_leave_the_encoding_in_charge() {
+    let font = simple_with_program(vec![9; 50], "Type1", &[]);
+    assert_eq!(texts(&font, b"A"), ["A"]);
+}
+
+#[test]
+fn unicode_coded_predefined_cmaps_give_text_without_to_unicode() {
+    let font = load(&[
+        ("Subtype", name("Type0")),
+        ("Encoding", name("UniJIS-UCS2-H")),
+        ("DescendantFonts", Object::Array(vec![])),
+    ]);
+    let glyphs = font.glyphs(&[0x30, 0x42, 0x00, 0x41]);
+    let texts: Vec<&str> = glyphs.iter().map(|glyph| glyph.text.as_str()).collect();
+    assert_eq!(texts, ["\u{3042}", "A"]);
+    assert!(glyphs.iter().all(|glyph| glyph.width == 1.0));
+}
+
+#[test]
+fn an_encoding_cmap_that_uses_bfchar_for_identifiers_still_finds_glyphs() {
+    use crate::font::test_fonts::format4;
+    let program = truetype_bytes(&[(3, 1, format4(&[(0x41, 0x43, 1)]))], None);
+    let mut objects = HashMap::new();
+    objects.insert(7, Object::Dictionary(dict(&[("FontFile2", reference(8))])));
+    objects.insert(8, raw_stream(program));
+    objects.insert(
+        5,
+        Object::Dictionary(dict(&[("FontDescriptor", reference(7))])),
+    );
+    let encoding = "1 begincodespacerange <0000> <FFFF> endcodespacerange
+        2 beginbfchar <0043> <0002> <0044> <0003> endbfchar";
+    let font = load_with(
+        &Objects(objects),
+        &[
+            ("Subtype", name("Type0")),
+            ("Encoding", stream(encoding)),
+            ("DescendantFonts", Object::Array(vec![reference(5)])),
+        ],
+    );
+    assert_eq!(texts(&font, &[0, 0x43, 0, 0x44]), ["B", "C"]);
+}

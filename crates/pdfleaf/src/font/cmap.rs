@@ -7,6 +7,7 @@ use crate::syntax::lexer::Token;
 
 const MAX_ITEMS: usize = 1 << 20;
 const MAX_CODE_LENGTH: usize = 4;
+const UNKNOWN_CID_BASE: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Codespace {
@@ -65,6 +66,7 @@ pub(crate) struct CMap {
     unicode: Spans<UnicodeTarget>,
     use_cmap: Option<Vec<u8>>,
     vertical: bool,
+    unicode_coded: bool,
 }
 
 fn code_value(bytes: &[u8]) -> u32 {
@@ -186,12 +188,31 @@ impl CMap {
         .with_cids(0, 0xFFFF, 0)
     }
 
-    /// The predefined CMap with this name; only Identity-H and Identity-V exist for now.
+    fn ucs2(vertical: bool) -> CMap {
+        let mut cmap = CMap::identity(vertical);
+        cmap.cids = Spans::default();
+        cmap.cids.insert(0, 0xFFFF, UNKNOWN_CID_BASE);
+        cmap.unicode
+            .insert(0, 0xFFFF, UnicodeTarget::Incrementing(vec![0]));
+        cmap.unicode_coded = true;
+        cmap
+    }
+
+    /// The predefined CMap with this name: Identity-H, Identity-V, and the Unicode-coded ones.
     pub(crate) fn predefined(name: &[u8]) -> Option<CMap> {
         match name {
-            b"Identity-H" => Some(CMap::identity(false)),
-            b"Identity-V" => Some(CMap::identity(true)),
-            _ => None,
+            b"Identity-H" => return Some(CMap::identity(false)),
+            b"Identity-V" => return Some(CMap::identity(true)),
+            _ => {}
+        }
+        let text = std::str::from_utf8(name).ok()?;
+        if !text.starts_with("Uni") || !text.contains("-UCS2-") {
+            return None;
+        }
+        if text.ends_with("-H") {
+            Some(CMap::ucs2(false))
+        } else {
+            text.ends_with("-V").then(|| CMap::ucs2(true))
         }
     }
 
@@ -232,6 +253,23 @@ impl CMap {
         Some(target.text_at(step))
     }
 
+    /// The identifier a `bfchar` or `bfrange` entry names, for an encoding CMap that misuses them as CIDs.
+    pub(crate) fn bf_cid(&self, code: u32) -> Option<u32> {
+        let text = self.unicode(code)?;
+        let mut chars = text.chars();
+        let first = chars.next()?;
+        chars.next().is_none().then_some(u32::from(first))
+    }
+
+    /// The text a code stands for when the CMap itself is Unicode-coded, as UniJIS-UCS2-H is.
+    pub(crate) fn coded_unicode(&self, code: u32) -> Option<String> {
+        if self.unicode_coded {
+            self.unicode(code)
+        } else {
+            None
+        }
+    }
+
     /// The name given to `usecmap`.
     pub(crate) fn use_cmap(&self) -> Option<&[u8]> {
         self.use_cmap.as_deref()
@@ -255,6 +293,7 @@ impl CMap {
         let mut unicode = parent.unicode.clone();
         unicode.overlay(&self.unicode);
         self.unicode = unicode;
+        self.unicode_coded |= parent.unicode_coded;
     }
 
     fn with_cids(mut self, low: u32, high: u32, cid: u32) -> Self {
