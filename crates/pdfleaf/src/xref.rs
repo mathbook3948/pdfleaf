@@ -16,6 +16,7 @@ use crate::syntax::object::Object;
 use crate::syntax::parser::object_stream_offsets;
 use crate::syntax::parser::parse_indirect_object;
 use crate::syntax::parser::parse_object;
+use crate::work;
 
 const MAX_ENTRIES: usize = 8_000_000;
 const MAX_SECTIONS: usize = 1024;
@@ -395,6 +396,7 @@ fn field(row: &[u8], offset: usize, width: usize) -> u64 {
 
 fn dictionary_at(bytes: &[u8], body: usize, end: usize) -> Option<Dictionary> {
     let rest = bytes.get(body..end)?;
+    work::add(rest.len());
     let mut lexer = Lexer::new(rest, 0);
     lexer.skip_whitespace_and_comments();
     let opens = lexer.position();
@@ -678,6 +680,7 @@ fn back_over(bytes: &[u8], end: usize, test: fn(u8) -> bool) -> usize {
             break;
         }
     }
+    work::add(end - start);
     start
 }
 

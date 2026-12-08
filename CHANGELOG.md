@@ -13,6 +13,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
 - Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.
 - A content stream that cannot be decoded, such as one with an image-only filter, is skipped and the other streams of the page still run.
 - A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.

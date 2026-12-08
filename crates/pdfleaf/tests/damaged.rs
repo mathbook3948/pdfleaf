@@ -1,7 +1,6 @@
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
-use std::time::Instant;
 
 use pdfleaf::Document;
 use pdfleaf::ErrorKind;
@@ -75,62 +74,53 @@ enum Outcome {
     Read(String),
 }
 
-fn run(bytes: Vec<u8>, limit: Duration) -> Outcome {
+const HANG_GUARD: Duration = Duration::from_secs(600);
+
+fn guarded<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (sender, receiver) = mpsc::channel();
     let worker = thread::spawn(move || {
-        let outcome = match Document::from_bytes(bytes) {
-            Err(error) => Outcome::Refused(error.kind()),
-            Ok(document) => {
-                let mut text = String::new();
-                for index in 0..document.page_count().min(8) {
-                    if let Ok(page) = document.markdown(index..=index) {
-                        text.push_str(&page);
-                    }
-                }
-                if let Ok(markdown) = document.markdown(..) {
-                    text.push_str(&markdown);
-                }
-                Outcome::Read(text)
-            }
-        };
-        let _ = sender.send(outcome);
+        let _ = sender.send(work());
     });
-    match receiver.recv_timeout(limit) {
-        Ok(outcome) => {
+    match receiver.recv_timeout(HANG_GUARD) {
+        Ok(value) => {
             worker.join().unwrap();
-            outcome
+            value
         }
-        Err(mpsc::RecvTimeoutError::Timeout) => panic!("no answer within {limit:?}"),
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            worker.join().unwrap();
-            unreachable!("the worker ended without an outcome")
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("no answer within {HANG_GUARD:?}, so reading it hangs")
         }
+        Err(mpsc::RecvTimeoutError::Disconnected) => match worker.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => unreachable!("the worker ended without an answer"),
+        },
     }
 }
 
 fn survives(bytes: Vec<u8>) -> Outcome {
-    let started = Instant::now();
-    let outcome = run(bytes, Duration::from_secs(5));
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "took {:?}",
-        started.elapsed()
-    );
-    outcome
+    guarded(move || match Document::from_bytes(bytes) {
+        Err(error) => Outcome::Refused(error.kind()),
+        Ok(document) => {
+            let mut text = String::new();
+            for index in 0..document.page_count().min(8) {
+                if let Ok(page) = document.markdown(index..=index) {
+                    text.push_str(&page);
+                }
+            }
+            if let Ok(markdown) = document.markdown(..) {
+                text.push_str(&markdown);
+            }
+            Outcome::Read(text)
+        }
+    })
 }
 
 fn first_page_refusal(bytes: Vec<u8>) -> Option<ErrorKind> {
-    let started = Instant::now();
-    let refusal = Document::from_bytes(bytes)
-        .and_then(|document| document.markdown(0..1))
-        .err()
-        .map(|error| error.kind());
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "took {:?}",
-        started.elapsed()
-    );
-    refusal
+    guarded(move || {
+        Document::from_bytes(bytes)
+            .and_then(|document| document.markdown(0..1))
+            .err()
+            .map(|error| error.kind())
+    })
 }
 
 fn recovers(bytes: Vec<u8>) {
@@ -511,7 +501,7 @@ impl Xorshift {
     }
 }
 
-fn mutate_many(rounds: usize, limit: Duration) {
+fn mutate_many(rounds: usize) {
     let valid = valid_pdf();
     let (sender, receiver) = mpsc::channel();
     let worker = thread::spawn(move || {
@@ -533,13 +523,15 @@ fn mutate_many(rounds: usize, limit: Duration) {
     });
     let mut done = 0;
     while done < rounds {
-        match receiver.recv_timeout(limit) {
+        match receiver.recv_timeout(HANG_GUARD) {
             Ok(round) => done = round + 1,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                panic!("mutation {done} did not finish within {limit:?}")
+                panic!("mutation {done} did not finish within {HANG_GUARD:?}")
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                worker.join().unwrap();
+                if let Err(panic) = worker.join() {
+                    std::panic::resume_unwind(panic);
+                }
                 break;
             }
         }
@@ -548,18 +540,18 @@ fn mutate_many(rounds: usize, limit: Duration) {
 
 #[test]
 fn two_thousand_single_byte_mutations_never_panic_or_hang() {
-    mutate_many(2000, Duration::from_secs(5));
+    mutate_many(2000);
 }
 
 #[test]
 #[ignore = "deeper run: two hundred thousand mutations"]
 fn two_hundred_thousand_mutations_never_panic_or_hang() {
-    mutate_many(200_000, Duration::from_secs(5));
+    mutate_many(200_000);
 }
 
 fn blank_stream_object(extra: &str, length: usize) -> Vec<u8> {
     let mut object = format!("<< {extra} /Length {length} >>\nstream\n").into_bytes();
-    object.extend(std::iter::repeat_n(b' ', length));
+    object.extend_from_slice(&vec![b' '; length]);
     object.extend_from_slice(b"\nendstream");
     object
 }

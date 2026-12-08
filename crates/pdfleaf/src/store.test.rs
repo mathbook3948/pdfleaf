@@ -337,6 +337,48 @@ fn decoding_more_than_a_page_may_is_refused() {
 }
 
 #[test]
+fn a_stream_longer_than_the_allowance_is_refused_before_any_of_it_is_decoded() {
+    let store = with_blank_stream(64);
+    let object = Object::Reference(reference(3));
+    let reader = store.reader_with_budget(1000);
+
+    let (refusal, produced) =
+        crate::work::measure(|| reader.decode_shared_within(&object, 63).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert_eq!(produced, 0);
+    assert_eq!(reader.spent(1000), 0);
+}
+
+#[test]
+fn a_stream_cached_by_an_earlier_read_is_refused_when_it_exceeds_the_allowance() {
+    let store = with_blank_stream(64);
+    let object = Object::Reference(reference(3));
+    store.page_reader().decode_shared(&object).unwrap();
+    let reader = store.reader_with_budget(1000);
+
+    let (refusal, produced) =
+        crate::work::measure(|| reader.decode_shared_within(&object, 63).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert_eq!(produced, 0);
+    assert_eq!(reader.spent(1000), 0);
+}
+
+#[test]
+fn a_stream_is_decoded_no_further_than_what_is_left_of_the_page_budget() {
+    let store = with_blank_stream(64);
+    let stream = blank_stream(&store);
+    let reader = store.reader_with_budget(40);
+
+    let (refusal, produced) = crate::work::measure(|| reader.decode(&stream).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert_eq!(produced, 0);
+    assert_eq!(reader.spent(40), 0);
+}
+
+#[test]
 fn a_page_read_in_between_neither_refills_nor_spends_another_pages_budget() {
     let store = with_blank_stream(8);
     let stream = blank_stream(&store);

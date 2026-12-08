@@ -31,6 +31,7 @@ mod page;
 mod store;
 mod syntax;
 mod text;
+mod work;
 mod xref;
 
 pub use document::Document;

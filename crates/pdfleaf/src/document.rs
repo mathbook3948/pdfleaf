@@ -18,6 +18,7 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
+use crate::text::interpreter::MAX_CONTENT_BYTES;
 use crate::text::interpreter::PageGeometry;
 use crate::text::interpreter::extract_page;
 
@@ -379,7 +380,7 @@ impl Document {
             .unwrap_or(0);
         let geometry = PageGeometry { crop_box, rotate };
         let reader = self.store.page_reader();
-        let contents = contents(&reader, node.dict.get("Contents"))?;
+        let contents = contents(&reader, node.dict.get("Contents"), MAX_CONTENT_BYTES)?;
         let content = extract_page(&reader, &contents, &resources, &geometry)?;
         let blocks = layout::lay_out(content.chars, &content.rulings);
         let displayed = furniture::displayed_box(crop_box, rotate);
@@ -402,7 +403,11 @@ impl Document {
     }
 }
 
-fn contents(reader: &PageReader<'_>, contents: Option<&Object>) -> Result<Vec<Arc<[u8]>>> {
+fn contents(
+    reader: &PageReader<'_>,
+    contents: Option<&Object>,
+    allowed: usize,
+) -> Result<Vec<Arc<[u8]>>> {
     let Some(contents) = contents else {
         return Ok(Vec::new());
     };
@@ -412,8 +417,12 @@ fn contents(reader: &PageReader<'_>, contents: Option<&Object>) -> Result<Vec<Ar
         None => Vec::new(),
     };
     let mut decoded = Vec::with_capacity(streams.len());
+    let mut left = allowed;
     for stream in &streams {
-        decoded.extend(skip_damage(reader.decode_shared(stream))?);
+        if let Some(data) = skip_damage(reader.decode_shared_within(stream, left))? {
+            left -= data.len();
+            decoded.push(data);
+        }
     }
     Ok(decoded)
 }

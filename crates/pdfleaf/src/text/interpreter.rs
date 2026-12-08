@@ -16,12 +16,13 @@ use crate::text::PageContent;
 use crate::text::TextChar;
 use crate::text::path::Path;
 use crate::text::path::Rulings;
+use crate::work;
 
 const MAX_STACK: usize = 64;
 const MAX_FORM_DEPTH: usize = 12;
 const MAX_GLYPHS: usize = 1_000_000;
 const MAX_FORM_CALLS: usize = 10_000;
-const MAX_CONTENT_BYTES: usize = 64 << 20;
+pub(crate) const MAX_CONTENT_BYTES: usize = 64 << 20;
 const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
 
 /// The part of a page that decides where its glyphs land: the crop box and the rotation.
@@ -244,6 +245,7 @@ impl<'a> Interpreter<'a> {
         stack: &mut Vec<GraphicsState>,
         local_fonts: &mut LocalFonts,
     ) {
+        work::add(1);
         let operands = &operation.operands;
         let values = numbers(operands);
         match operation.operator.as_slice() {

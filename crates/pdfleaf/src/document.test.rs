@@ -429,3 +429,64 @@ fn a_file_with_page_objects_but_no_catalog_and_no_index_is_read() {
 
     assert_eq!(page_text(&document.page(0).unwrap()), "Orphan");
 }
+
+fn blank_contents_file(contents: &str, length: usize) -> Document {
+    let blank = " ".repeat(length);
+    let stream = format!("<< /Length {length} >>\nstream\n{blank}\nendstream");
+    let bytes = file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            &format!("<< /Type /Page /Parent 2 0 R /Contents {contents} >>"),
+            &stream,
+        ],
+        1,
+    );
+    Document::from_bytes(bytes).unwrap()
+}
+
+fn content_reference() -> Object {
+    Object::Reference(ObjRef {
+        number: 4,
+        generation: 0,
+    })
+}
+
+#[test]
+fn a_content_stream_over_the_allowance_is_refused_before_any_of_it_is_decoded() {
+    let document = blank_contents_file("4 0 R", 5_000);
+    let reader = document.store.page_reader();
+
+    let (refusal, produced) =
+        crate::work::measure(|| contents(&reader, Some(&content_reference()), 4_999).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert_eq!(produced, 0);
+}
+
+#[test]
+fn a_page_repeating_one_stream_stops_when_the_allowance_is_spent() {
+    let document = blank_contents_file("[4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R 4 0 R]", 5_000);
+    let reader = document.store.page_reader();
+    let repeated = Object::Array(vec![content_reference(); 8]);
+
+    let (refusal, produced) =
+        crate::work::measure(|| contents(&reader, Some(&repeated), 9_999).unwrap_err());
+
+    assert_eq!(refusal.kind(), ErrorKind::LimitExceeded);
+    assert_eq!(produced, 5_000);
+}
+
+#[test]
+fn contents_within_the_allowance_are_all_read() {
+    let document = blank_contents_file("4 0 R", 5_000);
+    let reader = document.store.page_reader();
+    let repeated = Object::Array(vec![content_reference(); 2]);
+
+    let chunks = contents(&reader, Some(&repeated), 10_000).unwrap();
+
+    assert_eq!(
+        chunks.iter().map(|chunk| chunk.len()).sum::<usize>(),
+        10_000
+    );
+}
