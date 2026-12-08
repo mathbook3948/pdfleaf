@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 pub(crate) mod interpreter;
+pub(crate) mod optional;
 mod path;
 
 /// How a font looks, as far as layout cares: its name and style.
