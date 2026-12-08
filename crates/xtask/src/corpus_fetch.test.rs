@@ -1,4 +1,5 @@
 use super::*;
+use std::path::PathBuf;
 
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("xtask-corpus-{name}-{}", std::process::id()));
@@ -28,9 +29,7 @@ fn commit_file(origin: &Path, name: &str, body: &str) -> String {
     git(origin, &["rev-parse", "HEAD"]).unwrap()
 }
 
-#[test]
-fn fetches_the_pinned_commit_and_moves_to_a_newer_one() {
-    let root = scratch("fetch");
+fn origin_with_two_commits(root: &Path) -> (PathBuf, String, String) {
     let origin = root.join("origin");
     fs::create_dir_all(&origin).unwrap();
     git(&origin, &["init", "--quiet"]).unwrap();
@@ -41,23 +40,33 @@ fn fetches_the_pinned_commit_and_moves_to_a_newer_one() {
     .unwrap();
     let first = commit_file(&origin, "a.pdf", "one");
     let second = commit_file(&origin, "b.pdf", "two");
-    let source = |commit: &str| Source {
+    (origin, first, second)
+}
+
+fn source_at(origin: &Path, commit: &str) -> Source {
+    Source {
         name: "origin".into(),
         url: origin.display().to_string(),
         commit: commit.into(),
         path: "pdfs".into(),
         license: "MIT".into(),
         provenance: "test".into(),
-    };
+    }
+}
+
+#[test]
+fn fetches_the_pinned_commit_and_moves_to_a_newer_one() {
+    let root = scratch("fetch");
+    let (origin, first, second) = origin_with_two_commits(&root);
     let checkout = root.join("checkout");
 
-    fetch(&source(&first), &checkout).unwrap();
+    fetch(&source_at(&origin, &first), &checkout).unwrap();
     let after_first = (
         checkout.join("pdfs/a.pdf").exists(),
         checkout.join("pdfs/b.pdf").exists(),
     );
-    fetch(&source(&first), &checkout).unwrap();
-    fetch(&source(&second), &checkout).unwrap();
+    fetch(&source_at(&origin, &first), &checkout).unwrap();
+    fetch(&source_at(&origin, &second), &checkout).unwrap();
     let after_second = checkout.join("pdfs/b.pdf").exists();
     let head = git(&checkout, &["rev-parse", "HEAD"]).unwrap();
     fs::remove_dir_all(&root).unwrap();
@@ -65,6 +74,63 @@ fn fetches_the_pinned_commit_and_moves_to_a_newer_one() {
     assert_eq!(after_first, (true, false));
     assert!(after_second);
     assert_eq!(head, second);
+}
+
+#[test]
+fn a_deleted_work_tree_is_restored_by_the_next_fetch() {
+    let root = scratch("deleted");
+    let (origin, _, second) = origin_with_two_commits(&root);
+    let checkout = root.join("checkout");
+    let source = source_at(&origin, &second);
+    fetch(&source, &checkout).unwrap();
+
+    fs::remove_dir_all(checkout.join("pdfs")).unwrap();
+    fetch(&source, &checkout).unwrap();
+    let restored = (
+        checkout.join("pdfs/a.pdf").is_file(),
+        checkout.join("pdfs/b.pdf").is_file(),
+    );
+
+    fs::remove_file(checkout.join("pdfs/a.pdf")).unwrap();
+    fetch(&source, &checkout).unwrap();
+    let file_restored = checkout.join("pdfs/a.pdf").is_file();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(restored, (true, true));
+    assert!(file_restored);
+}
+
+#[test]
+fn a_corrupt_head_is_fetched_again() {
+    let root = scratch("corrupt");
+    let (origin, _, second) = origin_with_two_commits(&root);
+    let checkout = root.join("checkout");
+    let source = source_at(&origin, &second);
+    fetch(&source, &checkout).unwrap();
+
+    fs::write(checkout.join(".git/HEAD"), "garbage\n").unwrap();
+    fetch(&source, &checkout).unwrap();
+    let head = git(&checkout, &["rev-parse", "HEAD"]).unwrap();
+    let file = checkout.join("pdfs/b.pdf").is_file();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(head, second);
+    assert!(file);
+}
+
+#[test]
+fn a_failed_fetch_leaves_no_directory_behind() {
+    let root = scratch("failed");
+    let (origin, _, _) = origin_with_two_commits(&root);
+    let checkout = root.join("checkout");
+    let source = source_at(&origin, "0123456789abcdef0123456789abcdef01234567");
+
+    let result = fetch(&source, &checkout);
+    let left = checkout.exists();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert!(result.is_err());
+    assert!(!left);
 }
 
 #[test]

@@ -131,3 +131,35 @@ fn options_are_parsed_and_unknown_ones_refused() {
     assert!(parse_options(&["--nope".to_owned()]).is_err());
     assert!(parse_options(&["--dir".to_owned()]).is_err());
 }
+
+#[test]
+fn a_count_that_differs_from_the_expected_rows_fails_and_names_the_files() {
+    let expected = "a\tx.pdf\tok\na\ty.pdf\tok\n";
+    let rows = vec![row("a", "x.pdf", "ok")];
+
+    assert_eq!(
+        differences(expected, &rows),
+        vec![
+            "count: read 1 PDFs but corpus/expected.tsv has 2 rows".to_owned(),
+            "missing: a/y.pdf: expected ok".to_owned(),
+        ]
+    );
+    assert_eq!(
+        differences(
+            "a\tx.pdf\tok\n",
+            &[row("a", "x.pdf", "ok"), row("a", "z.pdf", "ok")]
+        ),
+        vec![
+            "count: read 2 PDFs but corpus/expected.tsv has 1 rows".to_owned(),
+            "new: a/z.pdf: got ok".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn reading_no_pdf_fails_even_when_nothing_is_expected() {
+    assert_eq!(
+        differences("", &[]),
+        vec!["count: no PDF was read".to_owned()]
+    );
+}

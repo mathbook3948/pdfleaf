@@ -10,7 +10,7 @@ use crate::corpus_run;
 
 const SOURCES: &str = "corpus/sources.toml";
 const EXPECTED: &str = "corpus/expected.tsv";
-const DEFAULT_DIR: &str = "target/corpus";
+const DEFAULT_DIR: &str = ".corpus";
 const DEFAULT_TIMEOUT_SECONDS: u64 = 60;
 const REPORT_HEADER: &str = "source\tpath\toutcome\tpages\tbytes\tms";
 
@@ -176,6 +176,15 @@ pub fn differences(expected: &str, rows: &[Row]) -> Vec<String> {
         }
     }
     let mut problems = Vec::new();
+    let expected_rows = expected.lines().filter(|line| !line.is_empty()).count();
+    if rows.is_empty() {
+        problems.push("count: no PDF was read".to_owned());
+    } else if rows.len() != expected_rows {
+        problems.push(format!(
+            "count: read {} PDFs but {EXPECTED} has {expected_rows} rows",
+            rows.len()
+        ));
+    }
     for row in rows {
         match wanted.remove(&(row.source.as_str(), row.path.as_str())) {
             Some(outcome) if outcome == row.outcome => {}
@@ -227,7 +236,7 @@ fn load_sources(workspace_root: &Path) -> Result<Vec<Source>, Box<dyn Error>> {
     Ok(parse_sources(&text).map_err(|problem| format!("{SOURCES}: {problem}"))?)
 }
 
-/// Fetches every pinned source into `--dir`, which defaults to `target/corpus`.
+/// Fetches every pinned source into `--dir`, which defaults to `.corpus`.
 pub fn fetch(workspace_root: &Path, args: &[String]) -> Result<Vec<String>, Box<dyn Error>> {
     let options = parse_options(args)?;
     let dir = options

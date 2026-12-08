@@ -37,22 +37,17 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-/// Brings `dir` to the pinned commit of `source` with a shallow, blobless, sparse checkout of
-/// its path, and does nothing when `dir` already holds that commit.
-pub fn fetch(source: &Source, dir: &Path) -> Result<(), Box<dyn Error>> {
-    fs::create_dir_all(dir)?;
-    if !dir.join(".git").exists() {
-        git(dir, &["init", "--quiet"])?;
-    }
-    if git(dir, &["rev-parse", "--verify", "--quiet", "HEAD"])
-        .is_ok_and(|head| head == source.commit)
+fn is_intact(source: &Source, dir: &Path) -> bool {
+    dir.join(".git").is_dir()
         && dir.join(&source.path).is_dir()
-    {
-        eprintln!("corpus: {} is at {}", source.name, source.commit);
-        return Ok(());
-    }
-    eprintln!("corpus: fetching {} at {}", source.name, source.commit);
-    let _ = git(dir, &["remote", "remove", "origin"]);
+        && git(dir, &["rev-parse", "--verify", "--quiet", "HEAD"])
+            .is_ok_and(|head| head == source.commit)
+        && git(dir, &["status", "--porcelain"]).is_ok_and(|status| status.is_empty())
+}
+
+fn fetch_fresh(source: &Source, dir: &Path) -> Result<(), Box<dyn Error>> {
+    fs::create_dir_all(dir)?;
+    git(dir, &["init", "--quiet"])?;
     git(dir, &["remote", "add", "origin", &source.url])?;
     git(dir, &["sparse-checkout", "set", "--cone", &source.path])?;
     git(
@@ -67,8 +62,34 @@ pub fn fetch(source: &Source, dir: &Path) -> Result<(), Box<dyn Error>> {
             &source.commit,
         ],
     )?;
-    git(dir, &["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
-    Ok(())
+    git(
+        dir,
+        &["checkout", "--quiet", "--force", "--detach", &source.commit],
+    )?;
+    if is_intact(source, dir) {
+        Ok(())
+    } else {
+        Err(format!("{} is not intact after its fetch", dir.display()).into())
+    }
+}
+
+/// Brings `dir` to the pinned commit of `source` with a shallow, blobless, sparse checkout of
+/// its path. A `dir` that is not exactly that commit with a clean work tree is removed and
+/// fetched from scratch, and a failed fetch leaves no `dir` behind.
+pub fn fetch(source: &Source, dir: &Path) -> Result<(), Box<dyn Error>> {
+    if is_intact(source, dir) {
+        eprintln!("corpus: {} is at {}", source.name, source.commit);
+        return Ok(());
+    }
+    eprintln!("corpus: fetching {} at {}", source.name, source.commit);
+    if dir.exists() {
+        fs::remove_dir_all(dir)?;
+    }
+    let fetched = fetch_fresh(source, dir);
+    if fetched.is_err() {
+        let _ = fs::remove_dir_all(dir);
+    }
+    fetched
 }
 
 #[cfg(test)]
