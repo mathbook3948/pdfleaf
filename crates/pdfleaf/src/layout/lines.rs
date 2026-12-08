@@ -38,6 +38,20 @@ pub(crate) struct Line {
 }
 
 impl Line {
+    /// About how many bytes the line holds.
+    pub(crate) fn weight(&self) -> usize {
+        std::mem::size_of::<Line>()
+            + self.text.capacity()
+            + self.runs.capacity() * std::mem::size_of::<Run>()
+            + self.words.capacity() * std::mem::size_of::<(f64, f64)>()
+    }
+
+    /// Lets go of the position of each word, which only lays the line out and is of no use to a
+    /// line that has been laid out.
+    pub(crate) fn forget_words(&mut self) {
+        self.words = Vec::new();
+    }
+
     /// How far right this line would reach with a space and the first word of `next` set after it.
     pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
         self.rect.x1 + SPACE * self.size + next.first_word

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt;
 use std::ops::Bound;
+use std::ops::Range;
 use std::ops::RangeBounds;
 use std::path::Path;
 use std::sync::Arc;
@@ -14,10 +15,9 @@ use crate::furniture;
 use crate::heading::HeadingModel;
 use crate::heading::Survey;
 use crate::layout;
-use crate::layout::Block;
-use crate::layout::Inline;
 use crate::markdown;
 use crate::page::Page;
+use crate::plan::Plan;
 use crate::store::PageReader;
 use crate::store::Store;
 use crate::syntax::object::Dictionary;
@@ -34,6 +34,7 @@ use crate::work;
 const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
 const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
+const HELD_WEIGHT: usize = 16 << 20;
 
 #[derive(Debug, Default)]
 struct Inherited {
@@ -105,7 +106,8 @@ fn hold_cached<'a>(store: &Store, value: &'a Object) -> Result<Held<'a>> {
 ///
 /// Opening reads the cross-reference index and the document catalog. The first call to
 /// [`Document::markdown`] reads each page once, one at a time, to rank the headings of the whole
-/// document. After that each call reads only the objects the pages in its range need.
+/// document. After that each call reads only the objects the pages in its range need. What a
+/// call holds besides the text it returns stays small however many pages it reads.
 pub struct Document {
     store: Store,
     pages: Vec<PageEntry>,
@@ -125,7 +127,7 @@ impl fmt::Debug for Document {
 impl Document {
     /// Opens a PDF held in memory.
     pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Result<Document> {
-        let bytes: Arc<[u8]> = Arc::from(bytes.into());
+        let bytes = bytes.into().into_boxed_slice();
         let store = Store::open(bytes)?;
         let catalog = store
             .resolve(store.trailer().get("Root").unwrap_or(&Object::Null))
@@ -209,99 +211,81 @@ impl Document {
                 ),
             ));
         }
-        let covers_all = start == 0 && end == self.pages.len();
+        self.markdown_within(start..end, HELD_WEIGHT)
+    }
+
+    fn markdown_within(&self, range: Range<usize>, allowance: usize) -> Result<String> {
+        let covers_all = range.start == 0 && range.end == self.pages.len();
         if !covers_all {
-            self.headings.get_or_init(|| self.survey_document());
+            self.headings
+                .get_or_init(|| self.survey_document(allowance));
         }
-        let mut first_error = None;
-        let mut pages = Vec::new();
-        for index in start..end {
-            match self.page(index) {
-                Ok(page) => pages.push((index, Some(page))),
-                Err(error) => {
-                    first_error.get_or_insert(error);
-                    pages.push((index, None));
-                }
-            }
+        let mut plan = self.scan(range, allowance);
+        if let Some(error) = plan.unreadable() {
+            return Err(error);
         }
-        let (indices, candidates): (Vec<usize>, Vec<Vec<furniture::Candidate>>) = pages
-            .iter()
-            .filter_map(|(index, page)| Some((*index, page.as_ref()?.furniture_candidates())))
-            .unzip();
-        let mut dropped = dropped_blocks(&candidates, &indices).into_iter();
-        let order: Vec<(usize, bool)> = pages
-            .iter()
-            .map(|(index, page)| (*index, page.is_some()))
-            .collect();
-        let mut kept: Vec<Vec<Block>> = Vec::new();
-        let mut notes: Vec<Vec<(usize, Inline)>> = Vec::new();
+        let model = self.headings.get_or_init(|| self.survey(&mut plan));
+        let mut out = String::new();
         let mut next_note = 1;
-        for page in pages.into_iter().filter_map(|(_, page)| page) {
-            let (blocks, definitions) =
-                page.into_resolved(&dropped.next().unwrap_or_default(), next_note);
-            next_note = definitions.last().map_or(next_note, |(label, _)| label + 1);
-            kept.push(blocks);
-            notes.push(definitions);
-        }
-        let model = self.headings.get_or_init(|| {
-            let mut survey = Survey::new(self.pages.len());
-            for (index, blocks) in indices.iter().zip(kept.iter_mut()) {
-                survey.add(*index, blocks);
-            }
-            survey.finish(|page| {
-                let place = indices.iter().position(|index| *index == page)?;
-                kept.get(place).cloned()
-            })
-        });
-        let mut readable = kept.iter_mut().zip(&notes).zip(&indices);
-        let mut sections = Vec::with_capacity(order.len());
         let mut next_link = 1;
-        for (index, is_read) in &order {
-            let body = match (*is_read).then(|| readable.next()).flatten() {
-                Some(((blocks, definitions), page)) => {
-                    model.join(*page, blocks);
-                    let levels = model.levels(*page, blocks);
+        let mut place = 0;
+        for position in 0..plan.order().len() {
+            let (index, is_read) = plan.order()[position];
+            if position > 0 {
+                out.push('\n');
+            }
+            let taken = if is_read {
+                place += 1;
+                plan.take(place - 1, next_note, |index| self.page(index).ok())
+            } else {
+                None
+            };
+            let body = match taken {
+                Some((mut blocks, definitions)) => {
+                    next_note = definitions.last().map_or(next_note, |(label, _)| label + 1);
+                    model.join(index, &mut blocks);
+                    let levels = model.levels(index, &blocks);
                     let (body, next) =
-                        markdown::render_page(blocks, &levels, definitions, next_link);
+                        markdown::render_page(&blocks, &levels, &definitions, next_link);
                     next_link = next;
                     body
                 }
                 None => String::new(),
             };
-            sections.push(page_section(*index, &body));
+            push_section(&mut out, index, &body);
         }
-        match first_error {
-            Some(error) if order.iter().all(|(_, is_read)| !is_read) => Err(error),
-            _ => Ok(sections.join("\n")),
-        }
+        Ok(out)
     }
 
-    fn survey_document(&self) -> HeadingModel {
-        let mut indices = Vec::new();
-        let mut candidates = Vec::new();
-        for index in 0..self.pages.len() {
-            if let Ok(page) = self.page(index) {
-                indices.push(index);
-                candidates.push(page.furniture_candidates());
-            }
-        }
-        let dropped = dropped_blocks(&candidates, &indices);
+    fn scan(&self, range: Range<usize>, allowance: usize) -> Plan {
+        Plan::scan(range, allowance, |index| self.page(index))
+    }
+
+    fn survey_document(&self, allowance: usize) -> HeadingModel {
+        let mut plan = self.scan(0..self.pages.len(), allowance);
+        self.survey(&mut plan)
+    }
+
+    fn survey(&self, plan: &mut Plan) -> HeadingModel {
         let mut survey = Survey::new(self.pages.len());
-        let mut first_notes = Vec::with_capacity(indices.len());
+        let mut first_notes = Vec::with_capacity(plan.readable());
         let mut next_note = 1;
-        for (place, index) in indices.iter().enumerate() {
+        for place in 0..plan.readable() {
             first_notes.push(next_note);
-            let Ok(page) = self.page(*index) else {
+            let Some((mut blocks, definitions)) =
+                plan.take(place, next_note, |index| self.page(index).ok())
+            else {
                 continue;
             };
-            let (mut blocks, definitions) = page.into_resolved(&dropped[place], next_note);
             next_note = definitions.last().map_or(next_note, |(label, _)| label + 1);
-            survey.add(*index, &mut blocks);
+            survey.add(plan.index(place), &mut blocks);
+            plan.keep(place, blocks, definitions);
         }
         survey.finish(|index| {
-            let place = indices.binary_search(&index).ok()?;
-            let page = self.page(index).ok()?;
-            Some(page.into_resolved(&dropped[place], first_notes[place]).0)
+            let place = plan.place(index)?;
+            let first_note = first_notes[place];
+            plan.copy(place, first_note, |index| self.page(index).ok())
+                .map(|(blocks, _)| blocks)
         })
     }
 
@@ -537,28 +521,11 @@ fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
     (joined[2] > joined[0] && joined[3] > joined[1]).then_some(joined)
 }
 
-fn dropped_blocks(
-    candidates: &[Vec<furniture::Candidate>],
-    indices: &[usize],
-) -> Vec<HashSet<usize>> {
-    let numbered = furniture::page_numbers(candidates, indices);
-    let running = furniture::running(candidates, &numbered);
-    numbered
-        .into_iter()
-        .zip(running)
-        .map(|(numbered, mut running)| {
-            running.extend(numbered);
-            running
-        })
-        .collect()
-}
-
-fn page_section(index: usize, body: &str) -> String {
-    let marker = format!("<!-- page {} -->\n", index + 1);
-    if body.is_empty() {
-        marker
-    } else {
-        format!("{marker}\n{body}")
+fn push_section(out: &mut String, index: usize, body: &str) {
+    out.push_str(&format!("<!-- page {} -->\n", index + 1));
+    if !body.is_empty() {
+        out.push('\n');
+        out.push_str(body);
     }
 }
 

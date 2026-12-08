@@ -532,7 +532,7 @@ fn repeated_kid_file(extra_keys: usize, kids: usize) -> Vec<u8> {
 }
 
 fn walk_work(extra_keys: usize, kids: usize) -> (usize, u64) {
-    let store = Store::open(Arc::from(repeated_kid_file(extra_keys, kids))).unwrap();
+    let store = Store::open(repeated_kid_file(extra_keys, kids).into_boxed_slice()).unwrap();
     let root = Object::Reference(ObjRef {
         number: 2,
         generation: 0,
@@ -666,4 +666,99 @@ fn a_page_without_contents_does_not_change_the_levels_of_the_others() {
 fn a_document_can_be_shared_between_threads() {
     fn is_send_and_sync<T: Send + Sync>() {}
     is_send_and_sync::<Document>();
+}
+
+fn running_pages(count: usize) -> Document {
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {count} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>",
+            (0..count)
+                .map(|page| format!("{} 0 R", 4 + page * 2))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+        HELVETICA.to_string(),
+    ];
+    for page in 0..count {
+        let mut content = String::from(
+            "BT /F1 9 Tf 72 770 Td (Running Title) Tj ET\nBT /F1 9 Tf 300 30 Td (Page) Tj ET\n",
+        );
+        content.push_str(&format!("BT /F1 9 Tf 300 20 Td ({}) Tj ET\n", page + 1));
+        for line in 0..20 {
+            content.push_str(&format!(
+                "BT /F1 12 Tf 72 {} Td (Sentence {line} of page {page} sits in the body of the text.) Tj ET\n",
+                700 - line * 20
+            ));
+        }
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /Contents {} 0 R >>",
+            5 + page * 2
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
+    }
+    let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+    Document::from_bytes(file(&objects, 1)).unwrap()
+}
+
+const SMALL_ALLOWANCE: usize = 64 << 10;
+const SUMMARY_BYTES_PER_PAGE: usize = 1 << 10;
+
+#[test]
+fn what_a_whole_read_holds_does_not_grow_with_the_pages() {
+    let held = |count: usize| {
+        let document = running_pages(count);
+        work::measure_held(|| document.markdown_within(0..count, SMALL_ALLOWANCE).unwrap()).1
+    };
+    let (few, many) = (held(30), held(240));
+    assert!(
+        many <= SMALL_ALLOWANCE + 240 * SUMMARY_BYTES_PER_PAGE,
+        "{many} bytes held for 240 pages"
+    );
+    assert!(
+        many - few <= (240 - 30) * SUMMARY_BYTES_PER_PAGE,
+        "{few} bytes held for 30 pages and {many} for 240"
+    );
+}
+
+#[test]
+fn a_first_partial_read_holds_what_a_whole_read_holds() {
+    let document = running_pages(240);
+    let (_, held) = work::measure_held(|| document.markdown_within(0..1, SMALL_ALLOWANCE).unwrap());
+    assert!(
+        held <= SMALL_ALLOWANCE + 240 * SUMMARY_BYTES_PER_PAGE,
+        "{held} bytes held"
+    );
+}
+
+#[test]
+fn the_pages_held_do_not_change_what_is_read() {
+    let read = |allowance: usize, range: Range<usize>| {
+        running_pages(40).markdown_within(range, allowance).unwrap()
+    };
+    let everything = read(usize::MAX, 0..40);
+    assert!(everything.contains("Sentence 3 of page 7"));
+    assert_eq!(everything.matches("Running Title").count(), 1);
+    for allowance in [0, 1 << 10, SMALL_ALLOWANCE] {
+        assert_eq!(read(allowance, 0..40), everything, "{allowance} bytes");
+        assert_eq!(
+            read(allowance, 5..9),
+            read(usize::MAX, 5..9),
+            "{allowance} bytes"
+        );
+    }
+}
+
+#[test]
+fn a_page_that_is_not_held_is_laid_out_again_and_a_page_held_is_not() {
+    let work_of = |allowance: usize| {
+        let document = running_pages(40);
+        work::measure(|| document.markdown_within(0..40, allowance).unwrap()).1
+    };
+    let (held, spilled) = (work_of(usize::MAX), work_of(0));
+    assert!(spilled > held, "{spilled} against {held}");
+    assert!(spilled <= 3 * held, "{spilled} against {held}");
 }

@@ -19,6 +19,18 @@ impl Page {
         Page { blocks, displayed }
     }
 
+    /// About how many bytes the page holds.
+    pub(crate) fn weight(&self) -> usize {
+        self.blocks.iter().map(Block::weight).sum()
+    }
+
+    /// The page without what only laying it out needed, so that a page kept for later takes
+    /// less room and reads the same.
+    pub(crate) fn slimmed(mut self) -> Page {
+        self.blocks.iter_mut().for_each(Block::forget_words);
+        self
+    }
+
     pub(crate) fn furniture_candidates(&self) -> Vec<Candidate> {
         let notes = footnote::body_blocks(&self.blocks, self.displayed);
         let mut candidates = furniture::candidates(&self.blocks, self.displayed);

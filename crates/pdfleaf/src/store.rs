@@ -30,7 +30,11 @@ pub(crate) const MAX_DECODED_STREAM: usize = 128 << 20;
 /// The most bytes one page may decode in all, counting a stream once while it stays cached.
 pub(crate) const MAX_PAGE_DECODE: usize = 512 << 20;
 
-const MAX_CACHED_DECODED: usize = 64 << 20;
+const MAX_CACHED_DECODED: usize = 16 << 20;
+
+const MAX_CACHED_RAW: usize = 8 << 20;
+
+const MAX_CACHED_CONTAINERS: usize = 8 << 20;
 
 const MAX_REFERENCE_CHAIN: usize = 32;
 const HEADER_WINDOW: usize = 1024;
@@ -83,13 +87,72 @@ struct ObjectStream {
     offsets: Vec<(u32, usize)>,
 }
 
+#[derive(Debug, Default)]
+struct Objects {
+    held: HashMap<u32, Arc<Object>>,
+    raw: usize,
+}
+
+impl Objects {
+    fn get(&self, number: u32) -> Option<Arc<Object>> {
+        self.held.get(&number).cloned()
+    }
+
+    fn insert(&mut self, number: u32, object: Arc<Object>) {
+        let raw = raw_size(&object);
+        if self.raw + raw > MAX_CACHED_RAW {
+            self.held
+                .retain(|_, held| !matches!(**held, Object::Stream(_)));
+            self.raw = 0;
+        }
+        if let Some(old) = self.held.insert(number, object) {
+            self.raw = self.raw.saturating_sub(raw_size(&old));
+        }
+        self.raw += raw;
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.held.is_empty()
+    }
+}
+
+fn raw_size(object: &Object) -> usize {
+    match object {
+        Object::Stream(stream) => stream.raw.len(),
+        _ => 0,
+    }
+}
+
+#[derive(Debug, Default)]
+struct Containers {
+    held: HashMap<u32, Arc<ObjectStream>>,
+    bytes: usize,
+}
+
+impl Containers {
+    fn get(&self, number: u32) -> Option<Arc<ObjectStream>> {
+        self.held.get(&number).cloned()
+    }
+
+    fn insert(&mut self, number: u32, container: Arc<ObjectStream>) {
+        let bytes = container.data.len();
+        if self.bytes + bytes > MAX_CACHED_CONTAINERS {
+            self.held.clear();
+            self.bytes = 0;
+        }
+        self.bytes += bytes;
+        self.held.insert(number, container);
+    }
+}
+
 /// The objects of one file, loaded on demand and cached.
 #[derive(Debug)]
 pub(crate) struct Store {
-    bytes: Arc<[u8]>,
+    bytes: Box<[u8]>,
     xref: Xref,
-    cache: Mutex<HashMap<u32, Arc<Object>>>,
-    streams: Mutex<HashMap<u32, Arc<ObjectStream>>>,
+    cache: Mutex<Objects>,
+    streams: Mutex<Containers>,
     decoded: Mutex<DecodedStreams>,
     fonts: FontCache,
     rebuilt: OnceLock<Option<Xref>>,
@@ -99,7 +162,7 @@ pub(crate) struct Store {
 impl Store {
     /// Checks the header, reads the cross-reference index, and opens an encrypted file when the
     /// empty user password does.
-    pub(crate) fn open(bytes: Arc<[u8]>) -> Result<Store> {
+    pub(crate) fn open(bytes: Box<[u8]>) -> Result<Store> {
         let window = bytes.get(..HEADER_WINDOW).unwrap_or(&bytes);
         if !window.windows(5).any(|candidate| candidate == b"%PDF-") {
             return Err(Error::new(
@@ -121,12 +184,12 @@ impl Store {
         })
     }
 
-    fn plain(bytes: Arc<[u8]>, xref: Xref) -> Store {
+    fn plain(bytes: Box<[u8]>, xref: Xref) -> Store {
         Store {
             bytes,
             xref,
-            cache: Mutex::new(HashMap::new()),
-            streams: Mutex::new(HashMap::new()),
+            cache: Mutex::new(Objects::default()),
+            streams: Mutex::new(Containers::default()),
             decoded: Mutex::new(DecodedStreams::default()),
             fonts: FontCache::default(),
             rebuilt: OnceLock::new(),
@@ -258,8 +321,7 @@ impl Store {
             .cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&reference.number)
-            .cloned();
+            .get(reference.number);
         match cached {
             Some(object) => Ok(object),
             None => self.load(reference.number).map(Arc::new),
@@ -272,8 +334,7 @@ impl Store {
             .cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&number)
-            .cloned();
+            .get(number);
         if let Some(object) = cached {
             return Ok(object);
         }
@@ -387,8 +448,7 @@ impl Store {
             .streams
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&number)
-            .cloned();
+            .get(number);
         if let Some(found) = cached {
             return Ok(found);
         }

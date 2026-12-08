@@ -26,6 +26,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A font is bold when its descriptor or its name says so, and the name check includes the demi weight and `Medi`, the bold face of the URW Nimbus fonts, such as `NimbusRomNo9L-Medi`, which carry no weight in their descriptor and stand for Times Bold.
 - A medium weight under any other name is not bold.
 - The first call of `Document::markdown` lays out the pages one at a time to rank the headings of the whole document, keeping only the body size of each page and the heading styles it holds, and every later call reads only its own range, so a page has the same heading levels whatever range it is read in.
+- A read keeps only a small summary of each page, its furniture candidates and the blocks it drops, and keeps the laid-out pages themselves only within a fixed memory allowance, so what a read holds besides the text it returns does not grow with the number of pages.
+- A page that does not fit the allowance is laid out again when it is needed, once to rank the headings of a whole read and once to render it, and the allowance never changes the text.
+- The page text is written into the returned string as each page is rendered, and not joined from a list of pages afterwards.
+- The caches of the file's objects and decoded streams are capped in bytes and give way to the least recently used, so reading more pages does not grow them.
 - That first pass decides page numbers and running headers over the whole document and leaves them out before any heading is decided, and a page that cannot be read adds nothing to it, as it adds only its marker to a range.
 - Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.
 - A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
