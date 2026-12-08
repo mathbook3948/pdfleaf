@@ -68,6 +68,8 @@ pub(crate) fn escape<'a>(pieces: impl IntoIterator<Item = (&'a str, bool)>) -> S
     angle_brackets(&cells, &mut marks);
     ampersands(&cells, &mut marks);
     brackets(&cells, &mut marks);
+    footnote_labels(&cells, &mut marks);
+    tildes(&cells, &mut marks);
     let mut out = String::with_capacity(cells.len() + cells.len() / 8);
     for (cell, marked) in cells.iter().zip(marks) {
         if marked {
@@ -244,6 +246,76 @@ fn ampersands(cells: &[Cell], marks: &mut Marks) {
     }
 }
 
+struct Tildes {
+    start: usize,
+    end: usize,
+    opens: bool,
+    closes: bool,
+}
+
+fn tilde_runs(cells: &[Cell]) -> Vec<Tildes> {
+    let mut runs = Vec::new();
+    let mut index = 0;
+    while index < cells.len() {
+        if !is_literal(cells, index, '~') {
+            index += 1;
+            continue;
+        }
+        let end = index
+            + cells[index..]
+                .iter()
+                .take_while(|cell| !cell.syntax && cell.char == '~')
+                .count();
+        let before = index
+            .checked_sub(1)
+            .and_then(|before| char_at(cells, before));
+        let (before, after) = (Edge::of(before), Edge::of(char_at(cells, end)));
+        let unknown = before == Edge::Unknown || after == Edge::Unknown;
+        runs.push(Tildes {
+            start: index,
+            end,
+            opens: unknown || left_flanking(before, after),
+            closes: unknown || right_flanking(before, after),
+        });
+        index = end;
+    }
+    runs
+}
+
+fn tildes(cells: &[Cell], marks: &mut Marks) {
+    let runs = tilde_runs(cells);
+    let first_open = runs.iter().position(|run| run.opens);
+    let last_close = runs.iter().rposition(|run| run.closes);
+    for (at, run) in runs.iter().enumerate() {
+        let pairs_after = run.opens && last_close.is_some_and(|last| last > at);
+        let pairs_before = run.closes && first_open.is_some_and(|first| first < at);
+        let is_emphasis = |at: Option<usize>| {
+            at.and_then(|at| cells.get(at))
+                .is_some_and(|cell| matches!(cell.char, '*' | '_'))
+        };
+        let beside_emphasis = run.opens && is_emphasis(Some(run.end))
+            || run.closes && is_emphasis(run.start.checked_sub(1));
+        if pairs_after || pairs_before || beside_emphasis {
+            for mark in &mut marks[run.start..run.end] {
+                *mark = true;
+            }
+        }
+    }
+}
+
+fn footnote_labels(cells: &[Cell], marks: &mut Marks) {
+    let Some(last_close) = cells.iter().rposition(|cell| cell.char == ']') else {
+        return;
+    };
+    for index in 1..last_close {
+        let open = &cells[index - 1];
+        if open.char == '[' && is_literal(cells, index, '^') {
+            let at = if open.syntax { index } else { index - 1 };
+            marks[at] = true;
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Label {
     Empty,
@@ -279,7 +351,7 @@ struct Opener {
 fn could_link(cells: &[Cell], opener: &Opener, close: usize) -> bool {
     let next = char_at(cells, close + 1);
     let task_box = opener.length == 1 && matches!(opener.first, Some(' ' | 'x' | 'X'));
-    matches!(next, Some('(' | '['))
+    next == Some('(')
         || opener.label.is_number()
         || (opener.starts_line && (next == Some(':') || task_box))
         || char_at(cells, opener.index + 1) == Some('^')

@@ -87,17 +87,46 @@ fn an_ampersand_is_escaped_only_before_an_entity() {
 }
 
 #[test]
+fn a_tilde_run_is_escaped_only_where_another_could_pair_with_it() {
+    assert_eq!(text("~a~"), "\\~a\\~");
+    assert_eq!(text("~~a~~"), "\\~\\~a\\~\\~");
+    assert_eq!(text("a~b~c"), "a\\~b\\~c");
+    assert_eq!(text("a~b"), "a~b");
+    assert_eq!(text("~5 and ~6"), "~5 and ~6");
+    assert_eq!(text("~a b~ and ~ c ~"), "\\~a b\\~ and ~ c ~");
+    assert_eq!(text("a ~ b ~ c"), "a ~ b ~ c");
+    assert_eq!(text("~~~"), "~~~");
+    assert_eq!(text("*a ~*"), "\\*a \\~\\*");
+    assert_eq!(text("*~ a*"), "\\*\\~ a\\*");
+    assert_eq!(
+        escape([("***", true), ("a ~~~", false), ("***", true)]),
+        "***a \\~\\~\\~***"
+    );
+    assert_eq!(
+        escape([("~a", false), ("*", true), ("b~", false)]),
+        "\\~a*b\\~"
+    );
+}
+
+#[test]
 fn brackets_are_escaped_where_they_could_make_a_link() {
     assert_eq!(text("a] b"), "a] b");
     assert_eq!(text("[a]"), "[a]");
     assert_eq!(text("[a](b)"), "\\[a\\](b)");
-    assert_eq!(text("[a][b]"), "\\[a\\][b]");
+    assert_eq!(text("[a][b]"), "[a][b]");
+    assert_eq!(text("[a][24]"), "[a]\\[24\\]");
+    assert_eq!(text("[24][]"), "\\[24\\][]");
     assert_eq!(text("[a] [b]"), "[a] [b]");
     assert_eq!(text("[24]"), "\\[24\\]");
     assert_eq!(text("[ 24 ]"), "\\[ 24 \\]");
     assert_eq!(text("[024]"), "[024]");
     assert_eq!(text("[2 4]"), "[2 4]");
     assert_eq!(text("[^1]"), "\\[^1\\]");
+    assert_eq!(text("[^a]"), "\\[^a\\]");
+    assert_eq!(text("[^a *b*]"), "\\[^a \\*b\\*\\]");
+    assert_eq!(text("[ ^1]"), "[ ^1]");
+    assert_eq!(text("[^[a]: b)"), "\\[^[a]: b)");
+    assert_eq!(text("[^a"), "[^a");
     assert_eq!(text("[a]: b"), "\\[a\\]: b");
     assert_eq!(text("x [a]: b"), "x [a]: b");
     assert_eq!(text("[x] done"), "\\[x\\] done");
@@ -112,6 +141,7 @@ fn a_bracket_inside_link_text_cannot_end_or_nest_the_link() {
     assert_eq!(link("a[b"), "[a\\[b][1]");
     assert_eq!(link("a [b] c"), "[a [b] c][1]");
     assert_eq!(link("[b]"), "[[b]][1]");
+    assert_eq!(link("^b"), "[\\^b][1]");
 }
 
 #[test]

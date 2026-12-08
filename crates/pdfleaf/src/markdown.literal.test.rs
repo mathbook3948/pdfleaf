@@ -81,6 +81,9 @@ const PIECES: &[&str] = &[
     "# ",
     "```",
     "~~~",
+    "~~",
+    "~a~",
+    "a~b",
     "***",
     "___",
     "===",
@@ -102,6 +105,11 @@ const PIECES: &[&str] = &[
     "[x]",
     "[ ]",
     "[^1]",
+    "[^24]",
+    "[^a]",
+    "[^01]",
+    "[a][24]",
+    "[24][]",
     "[[a]]",
     "[a](b)",
     "[a][b]",
@@ -229,10 +237,10 @@ fn bracket_pair_reads_as_syntax(cells: &[(char, bool)], open: usize, close: usiz
         .iter()
         .all(|cell| matches!(cell.0, ' ' | '\t') && !cell.1);
     let inside = &cells[open + 1..close];
-    matches!(next, Some('(' | '[' | SYNTAX_OPEN))
+    next == Some('(')
         || is_label_number(inside)
-        || starts_line && (next == Some(':') || matches!(inside, [(' ' | 'x' | 'X', _)]))
         || inside.first().is_some_and(|cell| cell.0 == '^')
+        || starts_line && (next == Some(':') || matches!(inside, [(' ' | 'x' | 'X', _)]))
 }
 
 fn could_start_markup(cells: &[(char, bool)], at: usize) -> bool {
@@ -255,8 +263,20 @@ fn could_start_markup(cells: &[(char, bool)], at: usize) -> bool {
 fn literal(rendered: &str) -> Option<String> {
     let cells = decode(rendered);
     let chars: Vec<char> = cells.iter().map(|cell| cell.0).collect();
+    let closes = |from: usize| {
+        cells[from..]
+            .iter()
+            .any(|cell| !cell.1 && matches!(cell.0, ']' | SYNTAX_CLOSE))
+    };
+    for at in 1..cells.len() {
+        let opens = matches!(cells[at - 1], ('[', false) | (SYNTAX_OPEN, _));
+        if opens && cells[at] == ('^', false) && closes(at) {
+            return None;
+        }
+    }
     let mut brackets: Vec<usize> = Vec::new();
     let mut backtick_runs: Vec<(usize, bool)> = Vec::new();
+    let mut tilde_runs: Vec<(bool, bool)> = Vec::new();
     let mut index = 0;
     while index < cells.len() {
         let (char, escaped) = cells[index];
@@ -286,6 +306,19 @@ fn literal(rendered: &str) -> Option<String> {
                 }
             }
             '`' => backtick_runs.push((run, false)),
+            '~' => {
+                let emphasis = |char: Option<char>| matches!(char, Some('*' | '_'));
+                let (emphasis_before, emphasis_after) = (emphasis(before), emphasis(after));
+                let (before, after) = (class_of(before), class_of(after));
+                let opens =
+                    after != Class::Space && (after != Class::Punctuation || before != Class::Word);
+                let closes = before != Class::Space
+                    && (before != Class::Punctuation || after != Class::Word);
+                if opens && emphasis_after || closes && emphasis_before {
+                    return None;
+                }
+                tilde_runs.push((opens, closes));
+            }
             '<' => {
                 if could_start_markup(&cells, index) {
                     return None;
@@ -332,6 +365,11 @@ fn literal(rendered: &str) -> Option<String> {
         } else {
             run
         };
+    }
+    for (position, (opens, _)) in tilde_runs.iter().enumerate() {
+        if *opens && tilde_runs[position + 1..].iter().any(|(_, closes)| *closes) {
+            return None;
+        }
     }
     for (position, (length, escaped)) in backtick_runs.iter().enumerate() {
         if !escaped
