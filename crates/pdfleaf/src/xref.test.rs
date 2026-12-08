@@ -449,7 +449,7 @@ fn a_file_of_nested_strings_is_scanned_without_parsing_their_bodies() {
         crate::error::ErrorKind::Damaged
     );
     assert!(
-        counted <= 2 * bytes.len() as u64,
+        counted <= 4 * bytes.len() as u64,
         "{counted} of {}",
         bytes.len()
     );
@@ -477,7 +477,7 @@ fn trailer_words_inside_an_unclosed_string_scan_quickly() {
 
     assert_eq!(root(&scanned), Some(1));
     assert!(
-        counted <= 2 * bytes.len() as u64,
+        counted <= 4 * bytes.len() as u64,
         "{counted} of {}",
         bytes.len()
     );

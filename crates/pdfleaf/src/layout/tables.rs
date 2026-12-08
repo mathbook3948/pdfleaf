@@ -123,7 +123,7 @@ impl Sets {
 
 fn components(horizontals: &[Segment], verticals: &[Segment]) -> Vec<(Vec<Segment>, Vec<Segment>)> {
     let mut sets = Sets::new(horizontals.len() + verticals.len());
-    work::add(horizontals.len() * verticals.len());
+    work::add_product(horizontals.len(), verticals.len());
     for (h, horizontal) in horizontals.iter().enumerate() {
         for (v, vertical) in verticals.iter().enumerate() {
             let meets = vertical.at >= horizontal.from - TOLERANCE
@@ -414,8 +414,8 @@ impl GlyphIndex {
             if strip.left >= left && strip.right < right {
                 let from = strip.items.partition_point(|item| item.1 <= bottom);
                 let to = strip.items.partition_point(|item| item.1 <= top);
-                *tests += to - from + 1;
-                work::add(to - from + 1);
+                *tests += to.saturating_sub(from) + 1;
+                work::add(to.saturating_sub(from).saturating_add(1));
                 found.extend_from_slice(&strip.items[from..to]);
             } else {
                 *tests += strip.items.len();

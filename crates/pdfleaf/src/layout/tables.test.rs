@@ -20,7 +20,8 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
 fn work_ceiling(rulings: usize, glyphs: usize) -> u64 {
     let pairs = rulings * rulings / 4;
     let one_query_over_budget = glyphs;
-    (pairs + MAX_CLAIM_TESTS + one_query_over_budget + 4 * rulings) as u64
+    let lines_built_from_claims = 2 * MAX_CLAIM_TESTS;
+    (pairs + MAX_CLAIM_TESTS + lines_built_from_claims + one_query_over_budget + 4 * rulings) as u64
 }
 
 fn hline(y: f64, from: f64, to: f64) -> Ruling {

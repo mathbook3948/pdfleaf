@@ -34,6 +34,13 @@ mod text;
 mod work;
 mod xref;
 
+#[cfg(test)]
+#[path = "hostile.test.rs"]
+mod hostile;
+#[cfg(test)]
+#[path = "scaling.test.rs"]
+mod scaling;
+
 pub use document::Document;
 pub use error::Error;
 pub use error::ErrorKind;

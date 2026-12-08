@@ -527,7 +527,8 @@ fn a_single_path_with_too_many_segments_has_no_rulings() {
 fn a_form_fan_out_that_doubles_at_each_level_stops_at_the_nesting_depth() {
     let levels = 40;
     let form_content = "BT /F1 10 Tf (x) Tj ET /X Do /X Do";
-    let work_per_form = 6 + form_content.len() as u64;
+    let direct_font_load = 512;
+    let work_per_form = direct_font_load + 2 * form_content.len() as u64;
     let mut objects = HashMap::new();
     for level in 0..levels {
         let next = 10 + level + 1;
@@ -574,5 +575,6 @@ fn chunks_over_the_content_allowance_run_no_operation() {
     });
 
     assert_eq!(result.unwrap_err().kind(), ErrorKind::LimitExceeded);
-    assert_eq!(counted, 0);
+    let one_chunk_read_and_lexed = 2 * (MAX_CONTENT_BYTES as u64 / 2 + 1);
+    assert!(counted <= one_chunk_read_and_lexed + 100, "{counted}");
 }

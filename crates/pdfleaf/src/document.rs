@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::ops::Bound;
+use std::ops::Range;
 use std::ops::RangeBounds;
 use std::path::Path;
 use std::sync::Arc;
@@ -21,6 +22,7 @@ use crate::syntax::resolve::Resolve;
 use crate::text::interpreter::MAX_CONTENT_BYTES;
 use crate::text::interpreter::PageGeometry;
 use crate::text::interpreter::extract_page;
+use crate::work;
 
 const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
@@ -118,7 +120,12 @@ impl Document {
         self.page_count
     }
 
+    #[cfg(test)]
     pub(crate) fn page(&self, index: usize) -> Result<Page> {
+        self.page_from(index, None)
+    }
+
+    fn page_from(&self, index: usize, located: Option<PageNode>) -> Result<Page> {
         if index >= self.page_count {
             return Err(Error::new(
                 ErrorKind::PageOutOfRange,
@@ -129,7 +136,7 @@ impl Document {
             ));
         }
         let node =
-            match self.descend(index) {
+            match located.or_else(|| self.descend(index)) {
                 Some(node) => node,
                 None => self.every_page().get(index).cloned().ok_or_else(|| {
                     Error::damaged(format!("page {index} is missing from the tree"))
@@ -167,8 +174,9 @@ impl Document {
         }
         let mut first_error = None;
         let mut pages = Vec::new();
+        let mut located = self.locate(start, end).into_iter();
         for index in start..end {
-            match self.page(index) {
+            match self.page_from(index, located.next().flatten()) {
                 Ok(page) => pages.push((index, Some(page))),
                 Err(error) => {
                     first_error.get_or_insert(error);
@@ -215,6 +223,72 @@ impl Document {
         }
     }
 
+    fn locate(&self, start: usize, end: usize) -> Vec<Option<PageNode>> {
+        let wanted = start..end;
+        let mut found = vec![None; end.saturating_sub(start)];
+        if wanted.len() > 1
+            && let Ok(root) = self.store.resolve(&self.root_pages)
+        {
+            self.walk(&root, Inherited::default(), 0, 0, &wanted, &mut found);
+        }
+        found
+    }
+
+    fn walk(
+        &self,
+        node: &Object,
+        mut inherited: Inherited,
+        depth: usize,
+        first: usize,
+        wanted: &Range<usize>,
+        found: &mut [Option<PageNode>],
+    ) {
+        work::add(1);
+        let Some(dict) = node.as_dictionary().filter(|_| depth < MAX_TREE_DEPTH) else {
+            return;
+        };
+        inherited.take_from(dict);
+        let Some(kids) = dict.get("Kids") else {
+            if wanted.contains(&first) {
+                found[first - wanted.start] = Some(PageNode {
+                    dict: dict.clone(),
+                    inherited,
+                });
+            }
+            return;
+        };
+        let Some(Object::Array(kids)) = self.store.resolve(kids).ok() else {
+            return;
+        };
+        let mut at = first;
+        for kid in &kids {
+            if at >= wanted.end {
+                return;
+            }
+            work::add(1);
+            let Ok(kid) = self.store.resolve(kid) else {
+                return;
+            };
+            let Some(kid_dict) = kid.as_dictionary() else {
+                return;
+            };
+            let span = match kid_dict.get("Kids") {
+                Some(_) => kid_dict
+                    .get("Count")
+                    .and_then(Object::as_integer)
+                    .and_then(|count| usize::try_from(count).ok()),
+                None => Some(1),
+            };
+            let Some(span) = span else {
+                return;
+            };
+            if span > 0 && at.saturating_add(span) > wanted.start {
+                self.walk(&kid, inherited.clone(), depth + 1, at, wanted, found);
+            }
+            at = at.saturating_add(span);
+        }
+    }
+
     fn descend(&self, index: usize) -> Option<PageNode> {
         let mut inherited = Inherited::default();
         let mut node = self.store.resolve(&self.root_pages).ok()?;
@@ -226,8 +300,10 @@ impl Document {
                 return (remaining == 0).then_some(PageNode { dict, inherited });
             };
             let kids = self.store.resolve(kids).ok()?;
+            work::add(1);
             let mut next = None;
             for kid in kids.as_array()? {
+                work::add(1);
                 let kid = self.store.resolve(kid).ok()?;
                 let kid_dict = kid.as_dictionary()?;
                 let span = match kid_dict.get("Kids") {
@@ -281,6 +357,7 @@ impl Document {
     }
 
     fn scanned_pages(&self) -> Vec<PageNode> {
+        work::add(1);
         self.store
             .page_dictionaries(MAX_PAGES)
             .into_iter()
@@ -296,6 +373,7 @@ impl Document {
         let mut visited = HashSet::new();
         let mut next = page.get("Parent").cloned();
         while let Some(parent) = next.take() {
+            work::add(1);
             if ancestors.len() >= MAX_TREE_DEPTH
                 || parent
                     .as_reference()
@@ -325,6 +403,7 @@ impl Document {
         visited: &mut HashSet<ObjRef>,
         pages: &mut Vec<PageNode>,
     ) {
+        work::add(1);
         if depth > MAX_TREE_DEPTH || pages.len() >= MAX_PAGES {
             return;
         }
@@ -420,7 +499,7 @@ fn contents(
     let mut left = allowed;
     for stream in &streams {
         if let Some(data) = skip_damage(reader.decode_shared_within(stream, left))? {
-            left -= data.len();
+            left = left.saturating_sub(data.len());
             decoded.push(data);
         }
     }

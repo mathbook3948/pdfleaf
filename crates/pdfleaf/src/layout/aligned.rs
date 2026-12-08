@@ -335,7 +335,7 @@ fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
     }
     let line = members[0];
     let column = band_of(&bands, line)?;
-    work::add(run.entries[run.last_row].members.len() * bands.len());
+    work::add_product(run.entries[run.last_row].members.len(), bands.len());
     let above = run.entries[run.last_row]
         .members
         .iter()

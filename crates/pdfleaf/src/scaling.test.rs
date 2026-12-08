@@ -1,0 +1,189 @@
+use crate::Document;
+use crate::hostile;
+use crate::hostile::Nesting;
+use crate::work;
+
+const GROWTH: usize = 4;
+const ALLOWED_GROWTH: u64 = 5;
+const SLACK: u64 = 2_000;
+const CEILING_NEAR_RULING_CAP: u64 = 30_000_000;
+
+fn work_to_read(bytes: Vec<u8>) -> u64 {
+    work::measure(|| {
+        if let Ok(document) = Document::from_bytes(bytes) {
+            let _ = document.markdown(..);
+        }
+    })
+    .1
+}
+
+fn assert_scales(name: &str, size: usize, file: impl Fn(usize) -> Vec<u8>) -> (u64, u64) {
+    let small = work_to_read(file(size));
+    let large = work_to_read(file(size * GROWTH));
+    assert!(
+        large <= ALLOWED_GROWTH * small + SLACK,
+        "{name}: {small} at {size}, then {large} at {}",
+        size * GROWTH
+    );
+    (small, large)
+}
+
+#[test]
+fn a_hundred_thousand_rectangles_cost_in_step_with_their_number() {
+    assert_scales("rectangles", 2_000, hostile::tiny_rectangles);
+}
+
+#[test]
+fn many_empty_ruled_grids_past_the_ruling_cap_cost_in_step_with_their_number() {
+    assert_scales("grids past the cap", 800, hostile::empty_grids);
+}
+
+#[test]
+fn many_empty_ruled_grids_just_under_the_ruling_cap_cost_a_bounded_amount() {
+    let counted = work_to_read(hostile::empty_grids(650));
+    assert!(counted <= CEILING_NEAR_RULING_CAP, "{counted}");
+}
+
+#[test]
+fn deep_form_chains_cost_in_step_with_their_depth() {
+    assert_scales("deep forms", 40, hostile::deep_forms);
+}
+
+#[test]
+fn fanned_out_forms_stop_growing_at_the_depth_limit() {
+    assert_scales("fanned forms", 40, hostile::fanned_forms);
+}
+
+#[test]
+fn a_form_drawing_itself_costs_in_step_with_its_draws() {
+    assert_scales("self drawing form", 100, hostile::self_drawing_form);
+}
+
+#[test]
+fn one_form_drawn_many_times_costs_in_step_with_its_draws() {
+    assert_scales("one form drawn", 300, hostile::one_form_drawn_many_times);
+}
+
+#[test]
+fn nested_values_cost_in_step_with_their_depth_in_every_place() {
+    for nesting in Nesting::ALL {
+        assert_scales("nested object", 300, |depth| {
+            hostile::nested_as_object(depth, nesting)
+        });
+        assert_scales("nested in page", 300, |depth| {
+            hostile::nested_in_page(depth, nesting)
+        });
+        assert_scales("nested in content", 300, |depth| {
+            hostile::nested_in_content(depth, nesting)
+        });
+    }
+}
+
+#[test]
+fn references_to_huge_object_numbers_cost_in_step_with_their_number() {
+    assert_scales("huge references", 500, hostile::huge_object_references);
+}
+
+#[test]
+fn an_xref_section_claiming_many_entries_costs_in_step_with_its_claim() {
+    assert_scales("xref claim", 10_000, hostile::xref_claiming);
+}
+
+#[test]
+fn a_balanced_page_tree_costs_in_step_with_its_pages() {
+    assert_scales("balanced tree", 100, |pages| hostile::page_tree(pages, 8));
+}
+
+#[test]
+fn a_flat_page_tree_costs_in_step_with_its_pages() {
+    assert_scales("flat tree", 100, hostile::flat_page_tree);
+}
+
+#[test]
+fn a_deep_page_tree_costs_in_step_with_its_depth() {
+    assert_scales("deep tree", 100, hostile::deep_page_tree);
+}
+
+#[test]
+fn a_page_tree_sharing_its_nodes_costs_in_step_with_its_levels() {
+    assert_scales("shared nodes", 100, hostile::shared_node_page_tree);
+}
+
+#[test]
+fn kids_repeating_one_page_cost_in_step_with_their_number() {
+    assert_scales("repeated kids", 100, hostile::repeated_kids);
+}
+
+#[test]
+fn one_font_shared_by_many_pages_costs_in_step_with_the_pages() {
+    assert_scales("shared font", 50, hostile::shared_font_pages);
+}
+
+#[test]
+fn contents_repeating_one_stream_cost_in_step_with_the_repeats() {
+    assert_scales("repeated contents", 50, hostile::repeated_contents);
+}
+
+#[test]
+fn a_long_content_stream_costs_in_step_with_its_length() {
+    assert_scales("long content", 2_000, hostile::huge_content);
+}
+
+#[test]
+fn a_stream_claiming_a_huge_length_costs_the_same_whatever_it_claims() {
+    assert_scales("length claim", 1 << 20, hostile::huge_declared_length);
+}
+
+#[test]
+fn a_scan_for_objects_costs_in_step_with_their_number() {
+    assert_scales("scanned objects", 500, hostile::objects_without_an_index);
+}
+
+#[test]
+fn a_scan_through_stray_obj_words_costs_in_step_with_their_number() {
+    assert_scales("obj words", 500, hostile::obj_words_without_an_index);
+}
+
+#[test]
+fn a_scan_through_nested_strings_costs_in_step_with_their_depth() {
+    assert_scales(
+        "nested strings",
+        2_000,
+        hostile::nested_strings_without_an_index,
+    );
+}
+
+#[test]
+fn a_scan_through_unclosed_trailers_costs_in_step_with_their_number() {
+    assert_scales(
+        "unclosed trailers",
+        500,
+        hostile::unclosed_trailers_without_an_index,
+    );
+}
+
+#[test]
+fn many_glyphs_cost_in_step_with_their_number() {
+    assert_scales("glyphs", 2_000, hostile::many_glyphs);
+}
+
+#[test]
+fn one_long_line_costs_in_step_with_its_glyphs() {
+    assert_scales("long line", 2_000, hostile::one_long_line);
+}
+
+#[test]
+fn many_fonts_on_one_line_cost_in_step_with_their_number() {
+    assert_scales("fonts on a line", 100, hostile::many_fonts_on_one_line);
+}
+
+#[test]
+fn a_dictionary_with_many_keys_costs_in_step_with_its_keys() {
+    assert_scales("dictionary keys", 200, hostile::huge_dictionary);
+}
+
+#[test]
+fn the_control_file_is_read_with_its_text() {
+    let document = Document::from_bytes(hostile::valid_pdf()).unwrap();
+    assert!(document.markdown(..).unwrap().contains(hostile::GREETING));
+}

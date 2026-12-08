@@ -87,6 +87,7 @@ impl Xref {
 
     /// The object numbers the index lists, from the lowest.
     pub(crate) fn numbers(&self) -> Vec<u32> {
+        work::add(self.entries.len());
         let mut numbers: Vec<u32> = self.entries.keys().copied().collect();
         numbers.sort_unstable();
         numbers
@@ -135,6 +136,7 @@ impl Xref {
                     }
                 }
             }
+            work::add(local.len());
             for (number, entry) in local {
                 if !entries.contains_key(&number) {
                     if entries.len() >= MAX_ENTRIES {
@@ -282,6 +284,7 @@ fn parse_stream_section(bytes: &[u8], offset: usize) -> Result<Section> {
         return Err(Error::damaged("stream is not an xref stream"));
     }
     let data = filter::decode(&stream.raw, dict, MAX_DECODED_STREAM)?;
+    work::add(data.len());
     let widths = field_widths(dict)?;
     let row = widths.iter().sum::<usize>();
     if row == 0 {
@@ -423,6 +426,7 @@ struct Scan {
 
 impl Scan {
     fn find_objects(&mut self, bytes: &[u8]) -> Result<()> {
+        work::add(bytes.len());
         for at in 0..bytes.len() {
             let rest = bytes.get(at..).unwrap_or_default();
             match bytes.get(at) {
@@ -479,6 +483,7 @@ impl Scan {
             }
         }
         let mut bodies: Vec<(u32, usize)> = std::mem::take(&mut self.bodies).into_iter().collect();
+        work::add(bodies.len() + self.boundaries.len());
         bodies.sort_by_key(|(number, _)| *number);
         for (number, body) in bodies {
             let Some((Entry::InFile { offset, .. }, start)) = self.located.get(&number).copied()
@@ -518,6 +523,7 @@ impl Scan {
                 continue;
             };
             budget = budget.saturating_sub(data.len());
+            work::add(offsets.len());
             for (index, (member, position)) in offsets.into_iter().enumerate() {
                 if member == number {
                     continue;

@@ -19,6 +19,7 @@ use crate::syntax::parser::object_stream_offsets;
 use crate::syntax::parser::parse_indirect_object;
 use crate::syntax::parser::parse_object;
 use crate::syntax::resolve::Resolve;
+use crate::work;
 use crate::xref::Entry;
 use crate::xref::Xref;
 
@@ -54,6 +55,7 @@ impl DecodedStreams {
             return;
         }
         self.uses += 1;
+        work::add(self.held.len());
         if let Some((old, _)) = self.held.insert(number, (Arc::clone(data), self.uses)) {
             self.bytes -= old.len();
         }
@@ -205,6 +207,12 @@ impl Store {
 
     /// The object a reference names, exactly as stored, or `Null` for a free or missing one.
     pub(crate) fn object(&self, reference: ObjRef) -> Result<Object> {
+        let object = self.object_unweighed(reference)?;
+        work::add_with(|| object.weight().saturating_add(1));
+        Ok(object)
+    }
+
+    fn object_unweighed(&self, reference: ObjRef) -> Result<Object> {
         let number = reference.number;
         let cached = self
             .cache
