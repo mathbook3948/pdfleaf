@@ -1,3 +1,4 @@
+use crate::font::cache::Shared;
 use crate::font::cff::Cff;
 use crate::font::glyph_list::unicode_for_dingbat_name;
 use crate::font::sfnt::Sfnt;
@@ -48,16 +49,25 @@ pub(crate) struct Program {
 
 impl Program {
     /// Reads the font file a font descriptor points at, or `None` when there is none to read.
-    pub(crate) fn load(resolver: &dyn Resolve, descriptor: &Dictionary) -> Option<Program> {
-        let stream = FONT_FILE_KEYS.iter().find_map(|key| {
-            let object = resolver.resolve(descriptor.get(key)?).ok()?;
-            match object {
-                Object::Stream(stream) => Some(stream),
+    ///
+    /// A font file that an indirect stream holds is read once per file.
+    pub(crate) fn load(resolver: &dyn Resolve, descriptor: &Dictionary) -> Option<Shared<Program>> {
+        let (raw, stream) = FONT_FILE_KEYS.iter().find_map(|key| {
+            let raw = descriptor.get(key)?;
+            match resolver.resolve(raw).ok()? {
+                Object::Stream(stream) => Some((raw, stream)),
                 _ => None,
             }
         })?;
-        let data = resolver.decode(&stream).ok()?;
-        Program::parse(data)
+        let read = || {
+            let program = Program::parse(resolver.decode(&stream).ok()?)?;
+            let bytes = program.bytes();
+            Some((program, bytes))
+        };
+        match (raw.as_reference(), resolver.font_cache()) {
+            (Some(reference), Some(cache)) => cache.program(reference, read),
+            _ => read().map(|(program, bytes)| Shared::private(program, bytes)),
+        }
     }
 
     /// Reads a TrueType, OpenType, bare CFF, or Type 1 font file.

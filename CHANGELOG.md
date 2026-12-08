@@ -10,7 +10,6 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
-
 - Type3 fonts read as text: glyph names that carry their own character code, such as `a73` or `g100`, give that character, and the glyph box follows the font matrix and the font bounding box.
 - A composite font with no usable `/ToUnicode` map reads its text from the embedded TrueType, OpenType, or CFF file, through `/CIDToGIDMap`, the Unicode `cmap`, and the `post` or charset glyph names.
 - A simple font reads codes its encoding does not name from the embedded font file, and a simple font with no named base encoding starts from the built-in encoding of its Type 1 or CFF file.
@@ -21,8 +20,13 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.
+- A content stream that cannot be decoded, such as one with an image-only filter, is skipped and the other streams of the page still run.
+- A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.
+- The recovery scan treats a comment after `obj`, after `trailer`, or inside a dictionary as white space, so a file with comments there is read through its catalog and page tree instead of its page objects alone.
+- With keys shorter than 128 bits, the empty owner password hashes the full digest 50 times as the standard says, and an owner entry made from the shortened digest, as qpdf writes it, still opens.
 - Glyph names such as `a73` in a dvips Type3 font read as their character code rather than as ZapfDingbats symbols, while ZapfDingbats names still resolve in dingbat fonts under any name, such as `Dingbats` or `D050000L`.
-- A font shared by many pages is loaded once per file, and the work of reading a font's `cmap` backwards is bounded by the size of the table, so a small font file no longer costs time on every page.
+- A font shared by many pages is loaded once per file, and a font file or CMap stream shared by fonts written directly on each page is read once per file, and the work of reading a font's `cmap` backwards is bounded by the size of the table, so a small font file no longer costs time on every page.
 
 ### Changed
 

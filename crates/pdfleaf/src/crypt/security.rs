@@ -30,7 +30,7 @@ const MAX_NAMED_FILTERS: usize = 64;
 
 /// The keys and crypt filters of a file protected by the Standard security handler.
 ///
-/// It is opened with the empty user password, and decrypts strings and streams by object.
+/// It is opened with the empty user password or, failing that, the empty owner password, and decrypts strings and streams by object.
 #[derive(Clone, Debug)]
 pub(crate) struct Security {
     key: Vec<u8>,
@@ -160,17 +160,47 @@ fn hash_r6(password: &[u8], salt: &[u8], user_data: &[u8]) -> Option<[u8; 32]> {
     current.get(..32)?.try_into().ok()
 }
 
-fn hash_v5(revision: i64, salt: &[u8]) -> Option<[u8; 32]> {
+fn hash_v5(revision: i64, salt: &[u8], user_data: &[u8]) -> Option<[u8; 32]> {
     if revision == 5 {
-        Some(sha256(salt))
+        let mut seed = salt.to_vec();
+        seed.extend_from_slice(user_data);
+        Some(sha256(&seed))
     } else {
-        hash_r6(b"", salt, b"")
+        hash_r6(b"", salt, user_data)
     }
+}
+
+fn user_passwords_from_empty_owner(owner: &[u8], revision: i64, length: usize) -> Vec<Vec<u8>> {
+    let mut digest = md5(&PADDING);
+    let mut shortened = digest;
+    if revision >= 3 {
+        for _ in 0..50 {
+            digest = md5(&digest);
+            shortened = md5(&shortened[..length]);
+        }
+    }
+    let mut keys = vec![digest[..length].to_vec()];
+    if shortened[..length] != digest[..length] {
+        keys.push(shortened[..length].to_vec());
+    }
+    keys.iter()
+        .map(|key| {
+            if revision == 2 {
+                return rc4(key, owner);
+            }
+            let mut password = owner.to_vec();
+            for round in (0..20u8).rev() {
+                let round_key: Vec<u8> = key.iter().map(|byte| byte ^ round).collect();
+                password = rc4(&round_key, &password);
+            }
+            password
+        })
+        .collect()
 }
 
 impl Security {
     /// Opens the Standard security handler described by an already resolved `encrypt`
-    /// dictionary with the empty user password.
+    /// dictionary with the empty user password or the empty owner password.
     ///
     /// `first_id` is the first string of the trailer `/ID`, empty when there is none.
     /// A file that the empty password does not open, or that uses a handler, version, or
@@ -249,50 +279,61 @@ impl Security {
         let permissions = integer_of(encrypt, "P")
             .ok_or_else(|| unsupported_encryption("the Encrypt dictionary has no /P value"))?;
         let length = key_length(version, revision, encrypt)?;
-        let mut input = PADDING.to_vec();
-        input.extend_from_slice(owner);
-        input.extend_from_slice(&(permissions as u32).to_le_bytes());
-        input.extend_from_slice(first_id);
-        if revision >= 4 && !encrypt_metadata {
-            input.extend_from_slice(&[0xff; 4]);
-        }
-        let mut digest = md5(&input);
-        if revision >= 3 {
-            for _ in 0..50 {
-                digest = md5(&digest[..length]);
+        let try_user_password = |password: &[u8]| {
+            let mut input = password.to_vec();
+            input.extend_from_slice(owner);
+            input.extend_from_slice(&(permissions as u32).to_le_bytes());
+            input.extend_from_slice(first_id);
+            if revision >= 4 && !encrypt_metadata {
+                input.extend_from_slice(&[0xff; 4]);
             }
-        }
-        let key = digest[..length].to_vec();
-        let matches = if revision == 2 {
-            rc4(&key, &PADDING) == user
-        } else {
-            let mut seed = PADDING.to_vec();
-            seed.extend_from_slice(first_id);
-            let mut proof = rc4(&key, &md5(&seed));
-            for round in 1..=19u8 {
-                let round_key: Vec<u8> = key.iter().map(|byte| byte ^ round).collect();
-                proof = rc4(&round_key, &proof);
+            let mut digest = md5(&input);
+            if revision >= 3 {
+                for _ in 0..50 {
+                    digest = md5(&digest[..length]);
+                }
             }
-            proof[..] == user[..16]
+            let key = digest[..length].to_vec();
+            let matches = if revision == 2 {
+                rc4(&key, &PADDING) == user
+            } else {
+                let mut seed = PADDING.to_vec();
+                seed.extend_from_slice(first_id);
+                let mut proof = rc4(&key, &md5(&seed));
+                for round in 1..=19u8 {
+                    let round_key: Vec<u8> = key.iter().map(|byte| byte ^ round).collect();
+                    proof = rc4(&round_key, &proof);
+                }
+                proof[..] == user[..16]
+            };
+            matches.then_some(key)
         };
-        if matches {
-            Ok(key)
-        } else {
-            Err(needs_password("the empty password does not open it"))
-        }
+        try_user_password(&PADDING)
+            .or_else(|| {
+                user_passwords_from_empty_owner(owner, revision, length)
+                    .iter()
+                    .find_map(|password| try_user_password(password))
+            })
+            .ok_or_else(|| needs_password("the empty password does not open it"))
     }
 
     fn modern_key(encrypt: &Dictionary, revision: i64) -> Result<Vec<u8>> {
         let user = string_of(encrypt, "U", 48)?;
-        let user_key = string_of(encrypt, "UE", 32)?;
         let failure = || unsupported_encryption("the AES-256 password hash could not be computed");
-        let validation = hash_v5(revision, &user[32..40]).ok_or_else(failure)?;
-        if validation[..] != user[..32] {
-            return Err(needs_password("the empty password does not open it"));
-        }
-        let intermediate = hash_v5(revision, &user[40..48]).ok_or_else(failure)?;
+        let validation = hash_v5(revision, &user[32..40], b"").ok_or_else(failure)?;
+        let (salt, wrapped, user_data): (&[u8], &[u8], &[u8]) = if validation[..] == user[..32] {
+            (&user[40..48], string_of(encrypt, "UE", 32)?, b"")
+        } else {
+            let owner = string_of(encrypt, "O", 48)?;
+            let owner_validation = hash_v5(revision, &owner[32..40], user).ok_or_else(failure)?;
+            if owner_validation[..] != owner[..32] {
+                return Err(needs_password("the empty password does not open it"));
+            }
+            (&owner[40..48], string_of(encrypt, "OE", 32)?, user)
+        };
+        let intermediate = hash_v5(revision, salt, user_data).ok_or_else(failure)?;
         let aes = Aes::new(&intermediate).ok_or_else(failure)?;
-        Ok(cbc_decrypt(&aes, &[0; 16], user_key))
+        Ok(cbc_decrypt(&aes, &[0; 16], wrapped))
     }
 
     fn object_key(&self, number: u32, generation: u16, aes: bool) -> Vec<u8> {

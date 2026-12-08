@@ -323,6 +323,14 @@ fn a_file_with_no_xref_rebuilds_by_finding_the_catalog() {
 }
 
 #[test]
+fn comments_after_obj_and_inside_a_dictionary_do_not_hide_the_catalog() {
+    let bytes = b"%PDF-1.7\n1 0 obj  % entry point\n<< % open\n/Type % kind\n/Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n";
+    let xref = Xref::read(bytes).unwrap();
+    assert!(xref.is_scanned());
+    assert_eq!(root(&xref), Some(1));
+}
+
+#[test]
 fn rebuild_prefers_the_newest_trailer_root_that_is_a_catalog() {
     let mut builder = Builder::new();
     builder.object(1, CATALOG);
