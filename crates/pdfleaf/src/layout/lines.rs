@@ -59,37 +59,43 @@ impl Line {
         words.next().is_none().then_some(spans)
     }
 
-    /// The line cut in two before its `word`th word, which must not be the first.
-    pub(crate) fn split_before(&self, word: usize) -> Option<(Line, Line)> {
-        let spans = self.word_spans()?;
-        let (start, x0, _) = *spans.get(word)?;
-        let (_, _, before) = *spans.get(word.checked_sub(1)?)?;
+    /// The line cut in pieces before each of the words `cuts` names, which rise from the second
+    /// word on, given the `spans` that `word_spans` returned for it.
+    pub(crate) fn split_at_words(&self, spans: &[(usize, f64, f64)], cuts: &[usize]) -> Vec<Line> {
         let inline = Inline {
             text: self.text.clone(),
             runs: self.runs.clone(),
         };
-        let head = inline.slice_to(start).collapsed();
-        let tail = inline.slice_from(start);
-        let first = spans[word].2 - x0;
-        let left = Line {
-            text: head.text,
-            runs: head.runs,
-            rect: Rect {
-                x1: before,
-                ..self.rect
-            },
-            words: self.words[..word].to_vec(),
-            ..self.clone()
-        };
-        let right = Line {
-            text: tail.text,
-            runs: tail.runs,
-            rect: Rect { x0, ..self.rect },
-            first_word: first,
-            words: self.words[word..].to_vec(),
-            ..self.clone()
-        };
-        Some((left, right))
+        let ends = cuts.iter().copied().chain([spans.len()]);
+        let mut pieces = Vec::with_capacity(cuts.len() + 1);
+        let mut first = 0;
+        for end in ends {
+            let from = if first == 0 { 0 } else { spans[first].0 };
+            let to = spans.get(end).map_or(self.text.len(), |span| span.0);
+            let text = inline.slice(from..to).collapsed();
+            let mut rect = self.rect;
+            if first > 0 {
+                rect.x0 = spans[first].1;
+            }
+            if end < spans.len() {
+                rect.x1 = spans[end - 1].2;
+            }
+            pieces.push(Line {
+                text: text.text,
+                runs: text.runs,
+                rect,
+                baseline: self.baseline,
+                size: self.size,
+                font: Arc::clone(&self.font),
+                first_word: match first {
+                    0 => self.first_word,
+                    _ => spans[first].2 - spans[first].1,
+                },
+                words: self.words[first..end].to_vec(),
+            });
+            first = end;
+        }
+        pieces
     }
 
     /// The line with `next`, which sits on the same baseline to its right, set after it.

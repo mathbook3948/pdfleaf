@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::layout::Line;
 use crate::layout::Rect;
@@ -68,32 +69,45 @@ impl Band {
     }
 }
 
+fn touches(band: &Band, x0: f64, x1: f64) -> bool {
+    let center = (x0 + x1) / 2.0;
+    (center >= band.x0 && center <= band.x1) || (band.center() >= x0 && band.center() <= x1)
+}
+
+fn hits(bands: &[Band], x0: f64, x1: f64) -> Range<usize> {
+    work::add(1);
+    let below = bands.partition_point(|band| band.center() < x0);
+    let above = bands.partition_point(|band| band.center() <= x1).max(below);
+    let start = match below.checked_sub(1) {
+        Some(near) if touches(&bands[near], x0, x1) => near,
+        _ => below,
+    };
+    let end = match bands.get(above) {
+        Some(near) if touches(near, x0, x1) => above + 1,
+        _ => above,
+    };
+    start..end
+}
+
 fn widen(bands: &[Band], lines: &[&Line]) -> Option<Vec<Band>> {
+    work::add(bands.len());
     let mut bands = bands.to_vec();
     let mut last: Option<usize> = None;
     for line in lines {
-        work::add(bands.len() + 1);
         let (x0, x1) = (line.rect.x0, line.rect.x1);
         let center = (x0 + x1) / 2.0;
-        let hits: Vec<usize> = bands
-            .iter()
-            .enumerate()
-            .filter(|(_, band)| {
-                (center >= band.x0 && center <= band.x1)
-                    || (band.center() >= x0 && band.center() <= x1)
-            })
-            .map(|(index, _)| index)
-            .collect();
-        let slot = match hits.as_slice() {
-            [] => {
+        let crossed = hits(&bands, x0, x1);
+        let slot = match crossed.len() {
+            0 => {
                 let at = bands.partition_point(|band| band.center() < center);
                 bands.insert(at, Band { x0, x1 });
                 at
             }
-            [index] => {
-                bands[*index].x0 = bands[*index].x0.min(x0);
-                bands[*index].x1 = bands[*index].x1.max(x1);
-                *index
+            1 => {
+                let band = &mut bands[crossed.start];
+                band.x0 = band.x0.min(x0);
+                band.x1 = band.x1.max(x1);
+                crossed.start
             }
             _ => return None,
         };
@@ -105,18 +119,25 @@ fn widen(bands: &[Band], lines: &[&Line]) -> Option<Vec<Band>> {
     Some(bands)
 }
 
+fn holds(band: &Band, at: f64) -> bool {
+    at >= band.x0 && at <= band.x1
+}
+
+fn bands_around(bands: &[Band], at: f64) -> Range<usize> {
+    work::add(1);
+    let near = bands.partition_point(|band| band.center() < at);
+    near.saturating_sub(1)..(near + 1).min(bands.len())
+}
+
 fn band_of(bands: &[Band], line: &Line) -> Option<usize> {
     let center = (line.rect.x0 + line.rect.x1) / 2.0;
-    bands
-        .iter()
-        .enumerate()
-        .filter(|(_, band)| center >= band.x0 && center <= band.x1)
+    bands_around(bands, center)
+        .filter(|index| holds(&bands[*index], center))
         .min_by(|a, b| {
-            (center - a.1.center())
+            (center - bands[*a].center())
                 .abs()
-                .total_cmp(&(center - b.1.center()).abs())
+                .total_cmp(&(center - bands[*b].center()).abs())
         })
-        .map(|(index, _)| index)
 }
 
 fn is_number(text: &str) -> bool {
@@ -696,50 +717,45 @@ fn finish(mut run: Run, lines: &[Line]) -> Option<Grid> {
     grid.is_table(lines).then_some(grid)
 }
 
-fn hits(bands: &[Band], line: &Line) -> Vec<usize> {
-    let (x0, x1) = (line.rect.x0, line.rect.x1);
-    let center = (x0 + x1) / 2.0;
-    bands
-        .iter()
-        .enumerate()
-        .filter(|(_, band)| {
-            (center >= band.x0 && center <= band.x1) || (band.center() >= x0 && band.center() <= x1)
-        })
-        .map(|(index, _)| index)
-        .collect()
-}
-
-fn split_across(line: Line, bands: &[Band], pieces: &mut Vec<Line>) {
-    let crossed = hits(bands, &line);
-    let (Some(spans), [first, second, ..]) = (line.word_spans(), crossed.as_slice()) else {
-        pieces.push(line);
-        return;
-    };
-    let (left, right) = (&bands[*first], &bands[*second]);
-    let gaps: Vec<(usize, f64)> = (1..spans.len())
-        .map(|word| (word, spans[word].1 - spans[word - 1].2))
-        .filter(|(word, _)| {
-            let at = spans[*word].1;
-            at > left.center() && at < right.center()
-        })
-        .collect();
-    let slack = SPACE_SLACK * line.size;
-    let at_edge = gaps
-        .iter()
-        .find(|(word, _)| (spans[*word].1 - right.x0).abs() <= slack)
-        .map(|(word, _)| *word);
-    let typical = median(spans.windows(2).map(|pair| pair[1].1 - pair[0].2));
-    let widest = gaps
-        .iter()
-        .filter(|(_, gap)| *gap > WIDE_GAP * typical)
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(word, _)| *word);
-    match at_edge.or(widest).and_then(|word| line.split_before(word)) {
-        Some((head, tail)) => {
-            split_across(head, bands, pieces);
-            split_across(tail, bands, pieces);
+fn split_across(line: &Line, bands: &[Band], pieces: &mut Vec<Line>) {
+    let crossed = hits(bands, line.rect.x0, line.rect.x1);
+    let spans = match line.word_spans() {
+        Some(spans) if crossed.len() >= 2 => spans,
+        _ => {
+            pieces.push(line.clone());
+            return;
         }
-        None => pieces.push(line),
+    };
+    work::add(spans.len() + crossed.len());
+    let slack = SPACE_SLACK * line.size;
+    let typical = median(spans.windows(2).map(|pair| pair[1].1 - pair[0].2));
+    let mut cuts: Vec<usize> = Vec::new();
+    let mut word = 1;
+    for left in crossed.start..crossed.end - 1 {
+        let (left, right) = (&bands[left], &bands[left + 1]);
+        while word < spans.len() && spans[word].1 <= left.center() {
+            word += 1;
+        }
+        let first = word;
+        while word < spans.len() && spans[word].1 < right.center() {
+            word += 1;
+        }
+        let gaps = || (first..word).map(|word| (word, spans[word].1 - spans[word - 1].2));
+        let at_edge = gaps()
+            .find(|(word, _)| (spans[*word].1 - right.x0).abs() <= slack)
+            .map(|(word, _)| word);
+        let widest = gaps()
+            .filter(|(_, gap)| *gap > WIDE_GAP * typical)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(word, _)| word);
+        match at_edge.or(widest) {
+            Some(cut) => cuts.push(cut),
+            None => break,
+        }
+    }
+    match cuts.is_empty() {
+        true => pieces.push(line.clone()),
+        false => pieces.extend(line.split_at_words(&spans, &cuts)),
     }
 }
 
@@ -763,8 +779,7 @@ fn bridged(run: &Run, lines: &[Line], from: f64, to: f64) -> bool {
 fn repaired(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Line>> {
     let mut cut: Vec<Line> = Vec::new();
     for index in &entry.members {
-        work::add(run.bands.len() + 1);
-        split_across(lines[*index].clone(), &run.bands, &mut cut);
+        split_across(&lines[*index], &run.bands, &mut cut);
     }
     cut.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
     let mut merged: Vec<Line> = Vec::with_capacity(cut.len());
@@ -772,11 +787,9 @@ fn repaired(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Line>> {
         let center = (line.rect.x0 + line.rect.x1) / 2.0;
         let joins = merged.last().is_some_and(|last| {
             let last_center = (last.rect.x0 + last.rect.x1) / 2.0;
-            let inside = |at: f64, band: &Band| at >= band.x0 && at <= band.x1;
-            run.bands
-                .iter()
-                .any(|band| inside(center, band) && inside(last_center, band))
-                && bridged(run, lines, last.rect.x1, line.rect.x0)
+            bands_around(&run.bands, center).any(|index| {
+                holds(&run.bands[index], center) && holds(&run.bands[index], last_center)
+            }) && bridged(run, lines, last.rect.x1, line.rect.x0)
         });
         match merged.last_mut() {
             Some(last) if joins => *last = last.joined_with(&line),
@@ -794,6 +807,7 @@ fn repaired(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Line>> {
 struct Page {
     lines: Vec<Line>,
     dead: Vec<bool>,
+    swaps: Vec<(Vec<usize>, Vec<usize>)>,
 }
 
 impl Page {
@@ -808,10 +822,31 @@ impl Page {
         }
     }
 
-    fn replace(&mut self, old: &Entry) {
+    fn replace(&mut self, old: &Entry, made: Vec<usize>) {
         self.dead.resize(self.lines.len(), false);
         for index in &old.members {
             self.dead[*index] = true;
+        }
+        self.swaps.push((made, old.members.clone()));
+    }
+
+    fn restore_unused(&mut self, grids: &[Grid]) {
+        self.dead.resize(self.lines.len(), false);
+        let mut used = vec![false; self.lines.len()];
+        for grid in grids {
+            for index in grid.cells.iter().flatten().flatten() {
+                used[*index] = true;
+            }
+        }
+        for (made, old) in self.swaps.iter().rev() {
+            if made.iter().all(|index| !used[*index] && !self.dead[*index]) {
+                for index in made {
+                    self.dead[*index] = true;
+                }
+                for index in old {
+                    self.dead[*index] = false;
+                }
+            }
         }
     }
 }
@@ -822,7 +857,7 @@ fn mend(page: &mut Page, run: &Run, entry: &Entry) -> Option<(Entry, Vec<Band>)>
     let trial = page.put(entry, fixed);
     match continues(run, &trial, &page.lines) {
         Some(bands) => {
-            page.replace(entry);
+            page.replace(entry, trial.members.clone());
             Some((trial, bands))
         }
         None => {
@@ -849,9 +884,10 @@ fn adopt(page: &mut Page, run: &mut Run, orphan: &Entry) {
     };
     let start = page.lines.len();
     let trial = page.put(orphan, fixed);
+    let made = trial.members.clone();
     match rebuilt(trial, run, &page.lines) {
         Some(rebuilt) => {
-            page.replace(orphan);
+            page.replace(orphan, made);
             *run = rebuilt;
         }
         None => page.lines.truncate(start),
@@ -866,6 +902,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
     let mut page = Page {
         dead: vec![false; lines.len()],
         lines,
+        swaps: Vec::new(),
     };
     let mut grids: Vec<Grid> = Vec::new();
     let mut run = Run::default();
@@ -905,7 +942,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
         }
     }
     grids.extend(finish(run, &page.lines));
-    page.dead.resize(page.lines.len(), false);
+    page.restore_unused(&grids);
     let mut slots: Vec<Option<Line>> = page
         .lines
         .into_iter()

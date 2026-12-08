@@ -46,6 +46,8 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A line between rows that is not a wrapped part becomes a row of its own with one filled cell, and such a line after the last row stays text.
 - A justified line that a gap splits into fragments joins again when the entries around it cross that gap with one line of text.
 - A first row whose cells are fused into one line is split at the gaps the following rows show, and the same split mends a later row whose cells fuse.
+- A line is cut in one pass over its words and the columns it crosses, however many cells fused into it.
+- A cut or a join that no table keeps is undone, so text that is not a table reads as it was set.
 - A grid of two columns is a table only when its rows are uneven and its columns are set apart or one is short, and a column of list markers never makes one.
 - A run of lines that reads as columns and is not a table comes out row by row where its entries line up, and column by column where they do not.
 - A table of contents, with titles and page numbers set apart, and a list of short labels with values become tables, since their entries line up as cells.

@@ -564,6 +564,34 @@ pub fn one_long_line(glyphs: usize) -> Vec<u8> {
     ))
 }
 
+const FUSED_PITCH: usize = 30;
+const FUSED_ROWS: usize = 3;
+
+pub fn fused_cells(count: usize) -> Vec<u8> {
+    let top = 100 + 12 * (FUSED_ROWS + 1);
+    let end = 20 + FUSED_PITCH * count + 40;
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..FUSED_ROWS {
+        let y = top - 12 * row;
+        for cell in 0..count {
+            content.push_str(&format!(
+                "1 0 0 1 {} {y} Tm (a) Tj\n",
+                20 + FUSED_PITCH * cell
+            ));
+        }
+        content.push_str(&format!("1 0 0 1 {end} {y} Tm (z) Tj\n"));
+    }
+    let y = top - 12 * FUSED_ROWS;
+    let words: Vec<String> = (0..count).map(|cell| format!("wxy{}", cell % 10)).collect();
+    content.push_str(&format!("1 0 0 1 {end} {y} Tm (z) Tj\n"));
+    content.push_str(&format!("1 0 0 1 20 {y} Tm ({}) Tj\nET\n", words.join(" ")));
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", end + 80, top + 40).into_bytes();
+        objects[3] = stream_object("", &content);
+        objects[4] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>".to_vec();
+    })
+}
+
 pub fn many_fonts_on_one_line(fonts: usize) -> Vec<u8> {
     let first_font = 6;
     let listed: String = (0..fonts)

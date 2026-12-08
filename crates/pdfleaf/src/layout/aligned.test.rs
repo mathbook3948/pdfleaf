@@ -653,7 +653,8 @@ fn fragments_of_one_justified_line_join_when_the_lines_above_bridge_their_gap() 
             lines.push(second);
             continue;
         }
-        let (left, mut right) = second.split_before(4).unwrap();
+        let spans = second.word_spans().unwrap();
+        let [left, mut right]: [Line; 2] = second.split_at_words(&spans, &[4]).try_into().unwrap();
         right.rect.x0 += 20.0;
         right.rect.x1 += 20.0;
         lines.push(left);
@@ -691,4 +692,73 @@ fn the_work_on_rows_with_fused_cells_grows_in_step_with_their_number() {
     assert_eq!(found.0[0].rows, 1_000);
     assert_eq!(grown.0[0].rows, 4_000);
     assert!(large <= 4 * small + 1_000, "{small} then {large}");
+}
+
+fn fused_line(count: u32) -> Vec<Line> {
+    let pitch = 30.0;
+    let width = pitch * f64::from(count);
+    let cells = |baseline: f64| -> Vec<Line> {
+        (0..count)
+            .map(|cell| line("a", 20.0 + pitch * f64::from(cell), baseline))
+            .chain([line("z", 20.0 + width + 40.0, baseline)])
+            .collect()
+    };
+    let mut lines: Vec<Line> = (0..3)
+        .flat_map(|row| cells(1_000.0 - 12.0 * f64::from(row)))
+        .collect();
+    lines.push(line("z", 20.0 + width + 40.0, 964.0));
+    let words: Vec<String> = (0..count).map(|cell| format!("w{}", cell % 10)).collect();
+    let spans: Vec<(f64, f64)> = (0..count)
+        .map(|cell| {
+            let x = 20.0 + pitch * f64::from(cell);
+            (x, x + 10.0)
+        })
+        .collect();
+    let mut fused = line(&words.join(" "), 20.0, 964.0);
+    fused.words = spans;
+    fused.rect.x1 = 20.0 + width - pitch + 10.0;
+    lines.push(fused);
+    lines
+}
+
+#[test]
+fn the_work_on_one_line_fused_from_many_cells_grows_in_step_with_their_number() {
+    let (found, small) = crate::work::measure(|| detect(fused_line(1_000)));
+    let (grown, large) = crate::work::measure(|| detect(fused_line(4_000)));
+
+    assert_eq!(found.0.len(), 1);
+    assert_eq!(found.0[0].rows, 4);
+    assert_eq!(found.0[0].cols, 1_001);
+    assert_eq!(grown.0[0].cols, 4_001);
+    assert!(large <= 5 * small + 1_000, "{small} then {large}");
+}
+
+#[test]
+fn a_fused_line_is_left_whole_when_its_run_does_not_make_a_table() {
+    let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
+    lines.push(line("Widget", 72.0, 680.0));
+    lines.push(with_words(
+        line("North 1,200", 200.0, 680.0),
+        &[(200.0, 230.0), (330.0, 360.0)],
+        360.0,
+    ));
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 5, "{rest:?}");
+    assert!(rest.iter().any(|line| line.text == "North 1,200"));
+}
+
+#[test]
+fn a_line_fused_from_three_cells_is_cut_at_both_columns() {
+    let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
+    lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
+    lines.extend(row(&["Gadget", "South", "950"], &XS, 660.0));
+    lines.push(with_words(
+        line("Gizmo East 40", 72.0, 640.0),
+        &[(72.0, 97.0), (200.0, 220.0), (330.0, 350.0)],
+        350.0,
+    ));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables[0].rows()[3], vec!["Gizmo", "East", "40"]);
 }
