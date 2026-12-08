@@ -18,6 +18,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - A document whose catalog has no usable page tree, or whose page tree is made of direct dictionaries, reads the page objects it holds.
 - The recovery scan treats a comment after `obj`, after `trailer`, or inside a dictionary as white space, so a file with comments there is read through its catalog and page tree instead of its page objects alone.
 - With keys shorter than 128 bits, the empty owner password hashes the full digest 50 times as the standard says, and an owner entry made from the shortened digest, as qpdf writes it, still opens.
+- Reading every page of a document no longer takes time quadratic in the page count. The page tree is walked once when the file opens, where each page used to walk it again from the root, so a flat tree of 6400 pages reads in a fraction of a second instead of seconds. A document whose `/Count` disagrees with the pages the tree holds now reports the pages the tree holds.
 
 ### Changed
 
