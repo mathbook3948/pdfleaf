@@ -146,7 +146,7 @@ fn close(left: f64, right: f64) -> bool {
 }
 
 fn text_of(chars: &[TextChar]) -> String {
-    chars.iter().map(|c| c.text.as_str()).collect()
+    chars.iter().map(|c| &*c.text).collect()
 }
 
 #[test]

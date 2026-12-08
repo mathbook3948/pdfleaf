@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::Style;
 use crate::text::Direction;
 
 fn font(bold: bool) -> Arc<FontStyle> {
@@ -9,14 +10,14 @@ fn font(bold: bool) -> Arc<FontStyle> {
     })
 }
 
-fn build(mut chars: Vec<TextChar>) -> Vec<Line> {
-    super::build(&mut chars)
+fn build(chars: Vec<TextChar>) -> Vec<Line> {
+    super::build(&chars)
 }
 
 fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
     let width = size * 0.5 * text.chars().count() as f64;
     TextChar {
-        text: text.to_string(),
+        text: text.into(),
         x0: x,
         y0: baseline - size * 0.2,
         x1: x + width,

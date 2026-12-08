@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 fn glyph(text: &str, x: f64, y: f64) -> TextChar {
     TextChar {
-        text: text.to_string(),
+        text: text.into(),
         x0: x,
         y0: y,
         x1: x + 8.0,
@@ -468,7 +468,10 @@ fn a_bullet_the_layout_put_in_front_of_a_cell_is_left_out_of_the_cell() {
     let mut chars = two_by_three_chars();
     let mut bullet = glyph("\u{25AA}", 108.0, 160.0);
     bullet.font = Arc::new(FontStyle::bullet());
-    let at = chars.iter().position(|char| char.text == "B").unwrap_or(0);
+    let at = chars
+        .iter()
+        .position(|char| &*char.text == "B")
+        .unwrap_or(0);
     chars.insert(at, bullet);
     let (tables, rest) = detect(&rulings, chars);
     assert!(rest.is_empty());

@@ -75,7 +75,7 @@ fn area(x0: f64, y0: f64, x1: f64, y1: f64, url: &str) -> LinkArea {
 
 fn glyph(x0: f64, y0: f64, x1: f64, y1: f64) -> TextChar {
     TextChar {
-        text: "a".to_string(),
+        text: "a".into(),
         x0,
         y0,
         x1,

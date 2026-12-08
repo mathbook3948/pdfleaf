@@ -602,12 +602,12 @@ fn claim(
     let built: Vec<Vec<Line>> = members
         .iter()
         .map(|indices| {
-            let mut chars = indices
+            let chars: Vec<TextChar> = indices
                 .iter()
                 .filter_map(|index| slots[*index].clone())
                 .filter(|char| !char.is_bullet())
                 .collect();
-            lines::build_with(&mut chars, siblings)
+            lines::build_with(&chars, siblings)
         })
         .collect();
     for member in members.iter().flatten() {

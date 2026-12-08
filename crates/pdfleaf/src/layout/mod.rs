@@ -19,6 +19,7 @@ pub(crate) use bullets::insert as insert_bullets;
 pub(crate) use inline::Inline;
 pub(crate) use inline::Run;
 pub(crate) use inline::Script;
+#[cfg(test)]
 pub(crate) use inline::Style;
 #[cfg(test)]
 pub(crate) use inline::plain_runs;
@@ -125,9 +126,36 @@ fn lay_out_group(
 
 /// The middle of the finite values, or 0 when there are none.
 pub(crate) fn median(values: impl Iterator<Item = f64>) -> f64 {
-    let mut values: Vec<f64> = values.filter(|value| value.is_finite()).collect();
-    values.sort_by(f64::total_cmp);
-    values.get(values.len() / 2).copied().unwrap_or(0.0)
+    const INLINE: usize = 32;
+    let mut inline = [0.0_f64; INLINE];
+    let mut count = 0;
+    let mut same = true;
+    let mut spilled: Vec<f64> = Vec::new();
+    for value in values.filter(|value| value.is_finite()) {
+        same &= count == 0 || value.to_bits() == inline[0].to_bits();
+        if count < INLINE {
+            inline[count] = value;
+        } else {
+            if spilled.is_empty() {
+                spilled.extend_from_slice(&inline);
+            }
+            spilled.push(value);
+        }
+        count += 1;
+    }
+    if same {
+        return inline[0];
+    }
+    let values = if count <= INLINE {
+        &mut inline[..count]
+    } else {
+        &mut spilled[..]
+    };
+    let middle = values.len() / 2;
+    if middle >= values.len() {
+        return 0.0;
+    }
+    *values.select_nth_unstable_by(middle, f64::total_cmp).1
 }
 
 /// An axis-aligned box on the upright page, y growing up.

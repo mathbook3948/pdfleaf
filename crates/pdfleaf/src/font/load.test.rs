@@ -70,7 +70,7 @@ fn load_with(objects: &Objects, entries: &[(&str, Object)]) -> Font {
 fn texts(font: &Font, bytes: &[u8]) -> Vec<String> {
     font.glyphs(bytes)
         .into_iter()
-        .map(|glyph| glyph.text)
+        .map(|glyph| glyph.text.to_string())
         .collect()
 }
 
@@ -241,7 +241,7 @@ fn identity_font() -> Font {
 fn type0_identity_h_reads_two_byte_codes_with_widths() {
     let font = identity_font();
     let glyphs = font.glyphs(&[0, 1, 0, 2, 0, 15, 0, 0x20, 0, 99]);
-    let texts: Vec<&str> = glyphs.iter().map(|glyph| glyph.text.as_str()).collect();
+    let texts: Vec<&str> = glyphs.iter().map(|glyph| &*glyph.text).collect();
     assert_eq!(texts, ["H", "i", "", " ", ""]);
     let widths: Vec<f64> = glyphs.iter().map(|glyph| glyph.width).collect();
     assert_eq!(widths, [0.25, 0.3, 0.9, 0.5, 0.5]);
@@ -595,7 +595,7 @@ fn unicode_coded_predefined_cmaps_give_text_without_to_unicode() {
         ("DescendantFonts", Object::Array(vec![])),
     ]);
     let glyphs = font.glyphs(&[0x30, 0x42, 0x00, 0x41]);
-    let texts: Vec<&str> = glyphs.iter().map(|glyph| glyph.text.as_str()).collect();
+    let texts: Vec<&str> = glyphs.iter().map(|glyph| &*glyph.text).collect();
     assert_eq!(texts, ["\u{3042}", "A"]);
     assert!(glyphs.iter().all(|glyph| glyph.width == 1.0));
 }
@@ -894,4 +894,27 @@ fn a_predefined_cmap_keeps_the_collection_ahead_of_the_font_program() {
 fn a_font_without_a_program_keeps_the_collection_even_with_a_cid_to_gid_stream() {
     let font = japan_font("FontFile2", None, None, "Identity-H");
     assert_eq!(texts(&font, &[0, 34]), ["A"]);
+}
+
+#[test]
+fn type0_glyphs_read_again_come_back_the_same() {
+    let font = identity_font();
+    let bytes = [0, 1, 0, 2, 0, 15, 0, 0x20, 0, 99, 0, 1];
+    assert_eq!(font.glyphs(&bytes), font.glyphs(&bytes));
+}
+
+#[test]
+fn shown_glyphs_borrow_from_a_simple_font_and_build_for_a_composite_one() {
+    let simple = type1(&[]);
+    assert!(
+        simple
+            .shown(b"AB")
+            .all(|glyph| matches!(glyph, Cow::Borrowed(_)))
+    );
+    let composite = identity_font();
+    assert!(
+        composite
+            .shown(&[0, 1])
+            .all(|glyph| matches!(glyph, Cow::Owned(_)))
+    );
 }

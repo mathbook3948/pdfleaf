@@ -42,6 +42,7 @@ mod filter;
 mod font;
 mod footnote;
 mod furniture;
+mod hash;
 mod heading;
 mod layout;
 mod list;

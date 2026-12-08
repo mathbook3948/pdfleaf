@@ -94,7 +94,7 @@ impl Direction {
 /// share it and are consecutive.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextChar {
-    pub(crate) text: String,
+    pub(crate) text: Arc<str>,
     pub(crate) x0: f64,
     pub(crate) y0: f64,
     pub(crate) x1: f64,

@@ -57,6 +57,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - The public API is now `Document` with `open`, `from_bytes`, `page_count`, and `markdown`, plus `Error`, `ErrorKind`, and `Result`. `Page`, `TextLine`, and `Document::page` are no longer public.
 - `Document::markdown` returns `ErrorKind::PageOutOfRange` when a bound of its range names a page past the end, instead of cutting the range to the pages that exist.
 - A line ends its paragraph when the first word of the next line would have fit after it, so a short line followed by a flush line, such as a source note above a sentence, is no longer merged into one paragraph.
+- Reading a page takes about two fifths less time: glyph text is shared instead of copied, a glyph is looked up once per font code, lines are cut from the glyphs in place, and glyphs that cannot overlap skip the search for redrawn copies. The Markdown is unchanged.
 
 ## 0.0.1
 

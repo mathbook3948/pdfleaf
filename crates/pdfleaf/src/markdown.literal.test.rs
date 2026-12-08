@@ -583,7 +583,7 @@ fn link_around(before: &str, text: &str, after: &str) -> String {
     let mut text = rendered.text;
     for (at, slot) in rendered.slots.iter().rev() {
         if matches!(slot, Slot::Link(_)) {
-            text.insert_str(*at, "1");
+            text.insert(*at, '1');
         }
     }
     text

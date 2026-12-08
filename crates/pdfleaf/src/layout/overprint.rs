@@ -1,10 +1,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::collections::hash_map::RandomState;
-use std::hash::BuildHasher;
-use std::hash::Hasher;
 
-use crate::text::Direction;
+use crate::hash::Seeded;
 use crate::text::TextChar;
 use crate::work;
 
@@ -18,54 +15,18 @@ const MAX_SCANNED: usize = 48;
 const MAX_VERIFIED: usize = 16;
 
 const MEMO_CELLS: usize = 1 << 14;
+const EMPTY_TEXT: u64 = 0x11_0000;
+const MANY_TEXTS: u64 = EMPTY_TEXT + 1;
 const NONE: usize = usize::MAX;
 const BUCKETS: usize = 2 * MAX_BUCKET as usize + 1;
-const MUM: u64 = 0x9e37_79b9_7f4a_7c15;
 
-type Key = (u64, i64, i64);
-
-#[derive(Clone, Copy)]
-struct Seeded(u64);
-
-struct Mixer(u64);
-
-impl Seeded {
-    fn new() -> Self {
-        Seeded(RandomState::new().hash_one(0_u8) | 1)
-    }
-}
-
-impl BuildHasher for Seeded {
-    type Hasher = Mixer;
-
-    fn build_hasher(&self) -> Mixer {
-        Mixer(self.0)
-    }
-}
-
-impl Hasher for Mixer {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for chunk in bytes.chunks(8) {
-            let mut word = [0_u8; 8];
-            word[..chunk.len()].copy_from_slice(chunk);
-            self.write_u64(u64::from_le_bytes(word) ^ (chunk.len() as u64) << 59);
-        }
-    }
-
-    fn write_u64(&mut self, word: u64) {
-        let product = u128::from(self.0 ^ word) * u128::from(MUM);
-        self.0 = (product as u64) ^ ((product >> 64) as u64);
-    }
-}
+type Key = (u64, i64, i64, usize);
 
 struct Grid {
     heads: HashMap<Key, usize, Seeded>,
     before: Vec<usize>,
     sizes: [bool; BUCKETS],
+    scope: usize,
 }
 
 /// The tables the glyph grid of a page is built in, kept between pages so each page does not
@@ -86,14 +47,6 @@ impl Default for Memo {
 }
 
 impl Grid {
-    fn new(len: usize, seed: Seeded) -> Self {
-        Grid {
-            heads: HashMap::with_capacity_and_hasher(len, seed),
-            before: vec![NONE; len],
-            sizes: [false; BUCKETS],
-        }
-    }
-
     fn from_memo(len: usize, memo: &mut Memo) -> Self {
         let mut heads = std::mem::replace(&mut memo.heads, HashMap::with_hasher(Seeded::new()));
         let mut before = std::mem::take(&mut memo.before);
@@ -105,6 +58,7 @@ impl Grid {
             heads,
             before,
             sizes: [false; BUCKETS],
+            scope: 0,
         }
     }
 
@@ -115,21 +69,32 @@ impl Grid {
         memo.before.shrink_to(MEMO_CELLS);
     }
 
+    fn enter(&mut self, scope: usize) {
+        self.scope = scope;
+        self.sizes = [false; BUCKETS];
+    }
+
     fn has(&self, bucket: i32) -> bool {
         usize::try_from(bucket + MAX_BUCKET as i32)
             .is_ok_and(|at| self.sizes.get(at) == Some(&true))
     }
 }
 
-fn intern(chars: &[TextChar], seed: Seeded) -> Vec<u32> {
-    let mut known: HashMap<(Direction, bool, &str), u32, Seeded> = HashMap::with_hasher(seed);
+fn intern(chars: &[TextChar], seed: Seeded) -> Vec<u64> {
+    let mut known: HashMap<&str, u64, Seeded> = HashMap::with_hasher(seed);
     chars
         .iter()
         .map(|char| {
-            let next = known.len() as u32;
-            *known
-                .entry((char.direction, char.vertical, char.text.as_str()))
-                .or_insert(next)
+            let mut letters = char.text.chars();
+            let payload = match (letters.next(), letters.next()) {
+                (None, _) => EMPTY_TEXT,
+                (Some(letter), None) => u64::from(letter),
+                _ => {
+                    let next = MANY_TEXTS + known.len() as u64;
+                    *known.entry(&*char.text).or_insert(next)
+                }
+            };
+            (payload << 3) | (char.direction as u64) << 1 | u64::from(char.vertical)
         })
         .collect()
 }
@@ -181,11 +146,12 @@ fn near_cells(value: f64, side: f64) -> [i64; 2] {
     ]
 }
 
-fn key_of(id: u32, bucket: i32, column: i64, row: i64) -> Key {
+fn key_of(id: u64, bucket: i32, column: i64, row: i64, scope: usize) -> Key {
     (
-        (u64::from(id) << 16) | (bucket + MAX_BUCKET as i32) as u64,
+        (id << 16) | (bucket + MAX_BUCKET as i32) as u64,
         column,
         row,
+        scope,
     )
 }
 
@@ -248,7 +214,7 @@ fn run_ends(ink: &[&TextChar]) -> Vec<usize> {
 
 fn scan(
     glyphs: &[&TextChar],
-    ids: &[u32],
+    ids: &[u64],
     grid: &Grid,
     index: usize,
     mut accepts: impl FnMut(usize) -> bool,
@@ -268,7 +234,7 @@ fn scan(
             for y in rows {
                 let mut at = grid
                     .heads
-                    .get(&key_of(ids[index], near, x, y))
+                    .get(&key_of(ids[index], near, x, y, grid.scope))
                     .copied()
                     .unwrap_or(NONE);
                 while at != NONE {
@@ -291,7 +257,7 @@ fn scan(
     false
 }
 
-fn put(grid: &mut Grid, glyphs: &[&TextChar], ids: &[u32], index: usize) {
+fn put(grid: &mut Grid, glyphs: &[&TextChar], ids: &[u64], index: usize) {
     work::add(1);
     let char = glyphs[index];
     let here = bucket(char.size);
@@ -300,6 +266,7 @@ fn put(grid: &mut Grid, glyphs: &[&TextChar], ids: &[u32], index: usize) {
         here,
         cell_of((char.x0 + char.x1) / 2.0, side(here)),
         cell_of((char.y0 + char.y1) / 2.0, side(here)),
+        grid.scope,
     );
     grid.sizes[(here + MAX_BUCKET as i32) as usize] = true;
     grid.before[index] = grid.heads.insert(key, index).unwrap_or(NONE);
@@ -307,7 +274,7 @@ fn put(grid: &mut Grid, glyphs: &[&TextChar], ids: &[u32], index: usize) {
 
 fn earlier_copy_of_run(
     ink: &[&TextChar],
-    ids: &[u32],
+    ids: &[u64],
     kept: &[bool],
     grid: &Grid,
     run: std::ops::Range<usize>,
@@ -327,8 +294,40 @@ fn earlier_copy_of_run(
     found
 }
 
-fn leave_out_overstruck(chars: &[TextChar], ids: &[u32], seed: Seeded, kept: &mut [bool]) {
+struct Reach {
+    x: (f64, f64),
+    y: (f64, f64),
+    size: f64,
+}
+
+impl Reach {
+    fn of(char: &TextChar) -> Self {
+        Reach {
+            x: (char.origin_x, char.origin_x),
+            y: (char.origin_y, char.origin_y),
+            size: char.size,
+        }
+    }
+
+    fn apart_from(&self, char: &TextChar) -> bool {
+        let slack = OVERLAP_ORIGIN * self.size.max(char.size);
+        char.origin_x - self.x.1 > slack
+            || self.x.0 - char.origin_x > slack
+            || char.origin_y - self.y.1 > slack
+            || self.y.0 - char.origin_y > slack
+    }
+
+    fn take(&mut self, char: &TextChar) {
+        self.x = (self.x.0.min(char.origin_x), self.x.1.max(char.origin_x));
+        self.y = (self.y.0.min(char.origin_y), self.y.1.max(char.origin_y));
+        self.size = self.size.max(char.size);
+    }
+}
+
+fn leave_out_overstruck(chars: &[TextChar], ids: &[u64], memo: &mut Memo, kept: &mut [bool]) {
     work::add(chars.len());
+    let glyphs: Vec<&TextChar> = chars.iter().collect();
+    let mut grid = Grid::from_memo(chars.len(), memo);
     let mut start = 0;
     while start < chars.len() {
         let run = chars[start].run;
@@ -338,20 +337,47 @@ fn leave_out_overstruck(chars: &[TextChar], ids: &[u32], seed: Seeded, kept: &mu
                 .take_while(|char| char.run == run)
                 .count();
         if end - start > 1 {
-            let glyphs: Vec<&TextChar> = chars[start..end].iter().collect();
-            let mut grid = Grid::new(glyphs.len(), seed);
-            for (at, glyph) in glyphs.iter().enumerate() {
-                if !is_ink(glyph) || !is_placed(glyph) {
-                    continue;
-                }
-                if scan(&glyphs, &ids[start..end], &grid, at, |_| true) {
-                    kept[start + at] = false;
-                } else {
-                    put(&mut grid, &glyphs, &ids[start..end], at);
-                }
-            }
+            leave_out_within_run(&glyphs, ids, &mut grid, start..end, kept);
         }
         start = end;
+    }
+    grid.give_back(memo);
+}
+
+fn leave_out_within_run(
+    glyphs: &[&TextChar],
+    ids: &[u64],
+    grid: &mut Grid,
+    run: std::ops::Range<usize>,
+    kept: &mut [bool],
+) {
+    let drawn = |at: usize| is_ink(glyphs[at]) && is_placed(glyphs[at]);
+    let mut reach: Option<Reach> = None;
+    let mut open = false;
+    for at in run.clone().filter(|&at| drawn(at)) {
+        let apart = reach
+            .as_ref()
+            .is_none_or(|reach| reach.apart_from(glyphs[at]));
+        match reach.as_mut() {
+            Some(reach) => reach.take(glyphs[at]),
+            None => reach = Some(Reach::of(glyphs[at])),
+        }
+        if apart && !open {
+            work::add(1);
+            continue;
+        }
+        if !open {
+            open = true;
+            grid.enter(run.start);
+            for earlier in (run.start..at).filter(|&earlier| drawn(earlier)) {
+                put(grid, glyphs, ids, earlier);
+            }
+        }
+        if !apart && scan(glyphs, ids, grid, at, |_| true) {
+            kept[at] = false;
+        } else {
+            put(grid, glyphs, ids, at);
+        }
     }
 }
 
@@ -373,20 +399,24 @@ fn leave_out_overstruck(chars: &[TextChar], ids: &[u32], seed: Seeded, kept: &mu
 /// different strings that happen to overlap lose nothing. The one exception is a glyph of such
 /// a run that redraws a glyph some whole run has already redrawn: a block shown several times
 /// with one copy joined to the text after it is still seen as a copy there.
+///
 /// Glyphs are looked up by a grid whose cells grow with the size, from the first glyph of the
 /// run, and only a bounded number of candidates is read per lookup, so the work stays near
-/// linear in the number of glyphs.
+/// linear in the number of glyphs. Within a run, a glyph whose origin lies farther than a fifth
+/// of the larger size from the box of the origins before it cannot redraw any of them, as with
+/// each glyph of a line shown from left to right, so such a run enters the grid only from its
+/// first glyph that lies nearer.
 pub(super) fn dedupe(chars: &mut Vec<TextChar>, memo: &mut Memo) {
     work::add(chars.len());
     let mut alive = vec![true; chars.len()];
     let seed = Seeded::new();
     let ids = intern(chars, seed);
-    leave_out_overstruck(chars, &ids, seed, &mut alive);
+    leave_out_overstruck(chars, &ids, memo, &mut alive);
     let inked: Vec<usize> = (0..chars.len())
         .filter(|&at| alive[at] && is_ink(&chars[at]))
         .collect();
     let ink: Vec<&TextChar> = inked.iter().map(|&at| &chars[at]).collect();
-    let ink_ids: Vec<u32> = inked.iter().map(|&at| ids[at]).collect();
+    let ink_ids: Vec<u64> = inked.iter().map(|&at| ids[at]).collect();
     let ends = run_ends(&ink);
     let mut kept = vec![true; ink.len()];
     let mut confirmed = vec![false; ink.len()];
