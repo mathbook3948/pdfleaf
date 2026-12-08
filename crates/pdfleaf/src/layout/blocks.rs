@@ -42,6 +42,41 @@ impl Block {
         }
     }
 
+    /// About how many bytes the block holds.
+    pub(crate) fn weight(&self) -> usize {
+        match self {
+            Block::Text(block) => {
+                std::mem::size_of::<TextBlock>()
+                    + block.lines.iter().map(Line::weight).sum::<usize>()
+            }
+            Block::Table(table) => {
+                std::mem::size_of::<Table>()
+                    + std::mem::size_of_val(table.cells.as_slice())
+                    + table
+                        .cells
+                        .iter()
+                        .flat_map(|cell| &cell.lines)
+                        .map(Line::weight)
+                        .sum::<usize>()
+            }
+        }
+    }
+
+    /// Lets go of what laying the lines of the block out left behind.
+    pub(crate) fn forget_words(&mut self) {
+        let lines = match self {
+            Block::Text(block) => block.lines.iter_mut().collect::<Vec<_>>(),
+            Block::Table(table) => table
+                .cells
+                .iter_mut()
+                .flat_map(|cell| cell.lines.iter_mut())
+                .collect(),
+        };
+        for line in lines {
+            line.forget_words();
+        }
+    }
+
     /// Every line of the block, a table's cells in row-major order.
     pub(crate) fn lines(&self) -> Vec<&Line> {
         match self {
