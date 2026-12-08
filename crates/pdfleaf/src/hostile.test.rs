@@ -338,6 +338,73 @@ pub fn shared_font_pages(pages: usize) -> Vec<u8> {
     assemble(&objects)
 }
 
+const FONT_PROGRAM_GROUPS: u32 = 3000;
+const FONT_PROGRAM_SHOWN: u32 = 20;
+
+fn font_program() -> Vec<u8> {
+    let mut subtable = Vec::new();
+    subtable.extend_from_slice(&12u16.to_be_bytes());
+    subtable.extend_from_slice(&0u16.to_be_bytes());
+    subtable.extend_from_slice(&(16 + 12 * FONT_PROGRAM_GROUPS).to_be_bytes());
+    subtable.extend_from_slice(&0u32.to_be_bytes());
+    subtable.extend_from_slice(&FONT_PROGRAM_GROUPS.to_be_bytes());
+    for index in 0..FONT_PROGRAM_GROUPS {
+        let code = 0x4E00 + index;
+        subtable.extend_from_slice(&code.to_be_bytes());
+        subtable.extend_from_slice(&code.to_be_bytes());
+        subtable.extend_from_slice(&(index + 1).to_be_bytes());
+    }
+    let mut cmap = Vec::new();
+    cmap.extend_from_slice(&0u16.to_be_bytes());
+    cmap.extend_from_slice(&1u16.to_be_bytes());
+    cmap.extend_from_slice(&3u16.to_be_bytes());
+    cmap.extend_from_slice(&10u16.to_be_bytes());
+    cmap.extend_from_slice(&12u32.to_be_bytes());
+    cmap.extend_from_slice(&subtable);
+    let mut font = 0x0001_0000u32.to_be_bytes().to_vec();
+    font.extend_from_slice(&1u16.to_be_bytes());
+    font.extend_from_slice(&[0; 6]);
+    font.extend_from_slice(b"cmap");
+    font.extend_from_slice(&0u32.to_be_bytes());
+    font.extend_from_slice(&28u32.to_be_bytes());
+    font.extend_from_slice(&(cmap.len() as u32).to_be_bytes());
+    font.extend_from_slice(&cmap);
+    font
+}
+
+pub fn shared_font_program_pages(pages: usize) -> Vec<u8> {
+    let mut objects = tree_objects(pages, 8);
+    let first = objects.len() + 1;
+    let shown: String = (1..=FONT_PROGRAM_SHOWN)
+        .map(|glyph| format!("{glyph:04X}"))
+        .collect();
+    objects[2] = format!(
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Big /Encoding /Identity-H /DescendantFonts [{first} 0 R] >>"
+    )
+    .into_bytes();
+    objects[3] = stream_object("", &format!("BT /F1 12 Tf 72 700 Td <{shown}> Tj ET"));
+    objects.push(
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Big /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /CIDToGIDMap /Identity >>",
+            first + 1
+        )
+        .into_bytes(),
+    );
+    objects.push(
+        format!(
+            "<< /Type /FontDescriptor /FontName /Big /Flags 4 /FontFile2 {} 0 R >>",
+            first + 2
+        )
+        .into_bytes(),
+    );
+    let hex: String = font_program()
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect();
+    objects.push(stream_object("/Filter /ASCIIHexDecode", &format!("{hex}>")));
+    assemble(&objects)
+}
+
 pub fn repeated_contents(references: usize) -> Vec<u8> {
     with_objects(|objects| {
         let listed = "4 0 R ".repeat(references);

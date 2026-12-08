@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::font::cff_data::STANDARD_STRINGS;
 use crate::font::encoding::BaseEncoding;
+use crate::work;
 
 const FIRST_CUSTOM_SID: usize = 391;
 const MAX_OPERANDS: usize = 48;
@@ -31,6 +32,7 @@ impl Index {
             return Some((Index { items: Vec::new() }, at + 2));
         }
         let size = u8_at(data, at + 2).filter(|size| (1..=4).contains(size))?;
+        work::add(count);
         let offsets_at = at + 3;
         let base = offsets_at.checked_add((count + 1) * size)?.checked_sub(1)?;
         let offset = |index: usize| -> Option<usize> {
@@ -129,6 +131,7 @@ fn operand(entries: &[(u16, Vec<i64>)], operator: u16) -> Option<i64> {
 
 fn read_charset(data: &[u8], offset: usize, glyphs: usize) -> Option<Vec<u16>> {
     let mut charset: Vec<u16> = vec![0];
+    work::add(glyphs);
     match u8_at(data, offset)? {
         0 => {
             for index in 0..glyphs.saturating_sub(1) {
@@ -218,6 +221,7 @@ fn read_custom_encoding(
             let (Some(code), Some(sid)) = (u8_at(data, base), u16_at(data, base + 1)) else {
                 break;
             };
+            work::add(charset.len());
             if let Some(glyph) = charset.iter().position(|candidate| *candidate == sid) {
                 assign(code, glyph as u32);
             }
@@ -265,6 +269,7 @@ impl Cff {
                 .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
         };
         if cid_keyed {
+            work::add(charset.len());
             let cid_to_glyph = charset
                 .iter()
                 .enumerate()
@@ -277,6 +282,7 @@ impl Cff {
                 encoding: Vec::new(),
             });
         }
+        work::add(charset.len());
         let names: Vec<Option<String>> = charset.iter().map(|sid| string(*sid)).collect();
         let encoding = match operand(&top, OP_ENCODING).unwrap_or(0) {
             0 => {

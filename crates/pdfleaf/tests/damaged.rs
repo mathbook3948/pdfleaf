@@ -520,6 +520,11 @@ fn one_font_shared_by_many_pages_is_survived() {
 }
 
 #[test]
+fn one_font_program_shared_by_many_pages_is_survived() {
+    survives(hostile::shared_font_program_pages(500));
+}
+
+#[test]
 fn huge_and_repeated_content_streams_are_survived() {
     survives(hostile::repeated_contents(2000));
     recovers(hostile::huge_content(200_000));
