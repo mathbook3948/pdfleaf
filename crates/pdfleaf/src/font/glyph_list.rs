@@ -34,8 +34,13 @@ fn uni_groups(digits: &str) -> Option<String> {
     Some(text)
 }
 
-fn component_unicode(component: &str) -> Option<String> {
-    if let Some(text) = lookup(&AGL, component).or_else(|| lookup(&ZAPF_DINGBATS, component)) {
+fn component_unicode(component: &str, dingbats: bool) -> Option<String> {
+    let listed = lookup(&AGL, component).or_else(|| {
+        dingbats
+            .then(|| lookup(&ZAPF_DINGBATS, component))
+            .flatten()
+    });
+    if let Some(text) = listed {
         return Some(text.to_owned());
     }
     if let Some(digits) = component.strip_prefix("uni") {
@@ -48,14 +53,24 @@ fn component_unicode(component: &str) -> Option<String> {
     parse_hex_scalar(digits).map(String::from)
 }
 
-/// The Unicode text a glyph name stands for, by the Adobe Glyph List specification.
-pub(crate) fn unicode_for_glyph_name(name: &str) -> Option<String> {
+fn name_unicode(name: &str, dingbats: bool) -> Option<String> {
     let base = name.split('.').next().unwrap_or_default();
     let mut text = String::new();
     for component in base.split('_') {
-        text.push_str(&component_unicode(component)?);
+        text.push_str(&component_unicode(component, dingbats)?);
     }
     if text.is_empty() { None } else { Some(text) }
+}
+
+/// The Unicode text a glyph name stands for, by the Adobe Glyph List specification.
+pub(crate) fn unicode_for_glyph_name(name: &str) -> Option<String> {
+    name_unicode(name, false)
+}
+
+/// Like `unicode_for_glyph_name`, but a name the Adobe Glyph List lacks may be one of the
+/// ZapfDingbats list, such as `a1`.
+pub(crate) fn unicode_for_dingbat_name(name: &str) -> Option<String> {
+    name_unicode(name, true)
 }
 
 #[cfg(test)]

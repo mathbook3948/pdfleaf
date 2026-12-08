@@ -326,7 +326,7 @@ fn many_empty_full_width_grids_over_much_text_finish_quickly_and_keep_the_text()
 }
 
 #[test]
-fn nested_grids_that_reject_their_glyphs_stop_at_the_budget_and_keep_the_text() {
+fn nested_grids_that_reject_their_glyphs_keep_the_text_and_leave_later_tables_found() {
     let mut rulings = Vec::new();
     let (mut origin, mut width) = (0.0, 1.0e8);
     let mut depth = 0;
@@ -354,19 +354,14 @@ fn nested_grids_that_reject_their_glyphs_stop_at_the_budget_and_keep_the_text() 
         ));
     }
     chars.extend(crowd.clone());
-    let late = word("L", 2.0e8 + 10.0, 100.0);
-    chars.extend(late.clone());
+    chars.extend(word("L", 2.0e8 + 10.0, 100.0));
     chars.extend(word("M", 4.0e8 + 10.0, 1.0e8 + 100.0));
-    let late_all: Vec<TextChar> = late
-        .into_iter()
-        .chain(word("M", 4.0e8 + 10.0, 1.0e8 + 100.0))
-        .collect();
-    let ceiling = work_ceiling(rulings.len(), chars.len());
+    let grids = rulings.len() / 6;
+    let ceiling = (chars.len() + grids * GRID_DESCENTS) as u64;
     let ((tables, rest), counted) = crate::work::measure(|| detect(&rulings, chars));
     assert!(counted <= ceiling, "{counted} > {ceiling}");
-    assert_eq!(tables.len(), 1);
-    assert_eq!(rest.len(), crowd.len() + late_all.len());
-    assert_eq!(rest[..crowd.len()], crowd[..]);
+    assert_eq!(tables.len(), 2);
+    assert_eq!(rest, crowd);
 }
 
 #[test]
@@ -407,4 +402,54 @@ fn a_frame_with_one_band_over_two_columns_is_not_a_table() {
     let (tables, rest) = detect(&rulings, chars);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), "OverviewLeftRight".len());
+}
+
+const CROWD: usize = 120_000;
+const GRID_DESCENTS: usize = 600;
+
+fn nested_grids(depth: usize, text_beside_crowd: bool) -> (Vec<Ruling>, Vec<TextChar>) {
+    let mut rulings = Vec::new();
+    let mut words = Vec::new();
+    let (mut origin, mut width) = (0.0, 1.0e8);
+    for _ in 0..depth {
+        let (mid, far) = (origin + width / 2.0, origin + width);
+        rulings.extend(grid_lines(&[origin, mid, far], &[origin, mid, far]));
+        if text_beside_crowd {
+            words.extend(word("T", origin + 0.75 * width, origin + 0.75 * width));
+        }
+        origin += 10.0;
+        width = width / 2.0 - 20.0;
+    }
+    let mut chars: Vec<TextChar> = (0..CROWD)
+        .map(|index| {
+            let text = char::from_u32(0x20000 + index as u32).unwrap().to_string();
+            glyph(&text, origin + 1.0 + 0.0001 * index as f64, origin + 1.0)
+        })
+        .collect();
+    chars.extend(words);
+    (rulings, chars)
+}
+
+fn work_to_detect(depth: usize, text_beside_crowd: bool) -> u64 {
+    let (rulings, chars) = nested_grids(depth, text_beside_crowd);
+    let count = chars.len();
+    let ((tables, rest), counted) = crate::work::measure(|| detect(&rulings, chars));
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), count);
+    counted
+}
+
+#[test]
+fn a_crowd_under_nested_grids_that_reject_it_costs_its_size_once_whatever_the_depth() {
+    for text_beside_crowd in [false, true] {
+        let shallow = work_to_detect(4, text_beside_crowd);
+        let deep = work_to_detect(18, text_beside_crowd);
+        let ceiling = |depth: usize| (CROWD + depth * GRID_DESCENTS) as u64;
+        assert!(shallow <= ceiling(4), "{shallow} > {}", ceiling(4));
+        assert!(deep <= ceiling(18), "{deep} > {}", ceiling(18));
+        assert!(
+            deep - shallow <= 14 * GRID_DESCENTS as u64,
+            "{shallow} at depth 4, {deep} at depth 18"
+        );
+    }
 }

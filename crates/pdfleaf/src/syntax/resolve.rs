@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::error::Result;
+use crate::font::cache::FontCache;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
 
@@ -20,5 +21,10 @@ pub(crate) trait Resolve {
             Object::Stream(stream) => self.decode(&stream).map(Arc::from),
             _ => Ok(Arc::from(Vec::new())),
         }
+    }
+
+    /// The fonts shared by every page of the file, or `None` when this reader keeps none.
+    fn font_cache(&self) -> Option<&FontCache> {
+        None
     }
 }
