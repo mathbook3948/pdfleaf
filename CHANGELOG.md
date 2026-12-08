@@ -20,6 +20,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Text and lines in optional content that the document's default configuration hides, through `/OC` marked content, form XObjects, and membership dictionaries with policies and visibility expressions (groups whose intent does not match the configuration's have no effect), are left out of the Markdown.
 - The predefined legacy CMaps of ISO 32000-1 Table 118, such as `GBK-EUC-H`, `B5pc-H`, `ETen-B5-H`, `90ms-RKSJ-H`, `EUC-H`, `KSCms-UHC-H`, and their `-V` forms, read their multibyte codes, and the `UniGB`, `UniCNS`, `UniJIS`, and `UniKS` `UTF16` CMaps give text.
 - A CIDFont of the Adobe GB1, CNS1, Japan1, or Korea1 collection with no `/ToUnicode` map reads its text through the collection's CID to Unicode table, with `Identity-H` or any legacy CMap.
+- Text in vertical writing mode, such as `Identity-V` or `UniJIS-UCS2-V` fonts, reads as one line per column from top to bottom with the columns right to left, using the `/DW2` and `/W2` vertical metrics and position vectors.
 
 ### Fixed
 

@@ -183,6 +183,18 @@ fn a_font_program_shared_by_pages_is_read_for_its_text() {
 }
 
 #[test]
+fn many_vertical_columns_cost_in_step_with_their_number() {
+    assert_scales("vertical columns", 100, hostile::many_vertical_columns);
+}
+
+#[test]
+fn vertical_columns_are_read_for_their_text() {
+    let document = Document::from_bytes(hostile::many_vertical_columns(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("あいうえ").count(), 3, "{text}");
+}
+
+#[test]
 fn contents_repeating_one_stream_cost_in_step_with_the_repeats() {
     assert_scales("repeated contents", 50, hostile::repeated_contents);
 }

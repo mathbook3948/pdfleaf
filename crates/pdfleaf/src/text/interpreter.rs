@@ -136,6 +136,53 @@ fn page_matrix(geometry: &PageGeometry) -> Matrix {
     shift.then(rotation)
 }
 
+struct Placed {
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    origin_x: f64,
+    origin_y: f64,
+    direction: Option<Direction>,
+    vertical: bool,
+}
+
+impl Placed {
+    fn new(
+        matrix: &Matrix,
+        corners: [(f64, f64); 2],
+        origin: (f64, f64),
+        run: (f64, f64),
+        vertical: bool,
+    ) -> Placed {
+        let [(left, low), (right, high)] = corners;
+        let points = [
+            matrix.apply(left, low),
+            matrix.apply(right, low),
+            matrix.apply(right, high),
+            matrix.apply(left, high),
+        ];
+        let xs = points.map(|point| point.0);
+        let ys = points.map(|point| point.1);
+        let (origin_x, origin_y) = matrix.apply(origin.0, origin.1);
+        let (run_x, run_y) = matrix.apply(origin.0 + run.0, origin.1 + run.1);
+        let angle = (run_y - origin_y).atan2(run_x - origin_x).to_degrees();
+        let finite = xs.iter().chain(ys.iter()).all(|value| value.is_finite())
+            && origin_x.is_finite()
+            && origin_y.is_finite();
+        Placed {
+            x0: xs.iter().copied().fold(f64::INFINITY, f64::min),
+            y0: ys.iter().copied().fold(f64::INFINITY, f64::min),
+            x1: xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            y1: ys.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            origin_x,
+            origin_y,
+            direction: Direction::nearest(angle, QUARTER_TURN_TOLERANCE_DEGREES).filter(|_| finite),
+            vertical,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct GraphicsState {
     ctm: Matrix,
@@ -520,8 +567,17 @@ impl<'a> Interpreter<'a> {
     }
 
     fn kern(&mut self, shift: f64) {
-        let advance = -shift / 1000.0 * self.state.size * self.state.horizontal_scale;
-        self.text_matrix = Matrix::translation(advance, 0.0).then(self.text_matrix);
+        let amount = -shift / 1000.0 * self.state.size;
+        let step = match self
+            .state
+            .font
+            .as_ref()
+            .is_some_and(|font| font.is_vertical())
+        {
+            true => (0.0, amount),
+            false => (amount * self.state.horizontal_scale, 0.0),
+        };
+        self.text_matrix = Matrix::translation(step.0, step.1).then(self.text_matrix);
     }
 
     fn show_operand(&mut self, operand: Option<&Object>) {
@@ -535,7 +591,6 @@ impl<'a> Interpreter<'a> {
             return;
         };
         let style = font.style();
-        let horizontal = !font.is_vertical();
         for glyph in font.glyphs(bytes) {
             work::add(1);
             if self.chars.len() >= MAX_GLYPHS {
@@ -547,51 +602,61 @@ impl<'a> Interpreter<'a> {
             let state = &self.state;
             let size = state.size;
             let scale = state.horizontal_scale;
-            let advance = glyph.width * size * scale;
-            if self.hidden == 0 && !glyph.text.is_empty() {
-                let matrix = self.text_matrix.then(state.ctm);
-                let low = font.descent() * size + state.rise;
-                let high = font.ascent() * size + state.rise;
-                let corners = [
-                    matrix.apply(0.0, low),
-                    matrix.apply(advance, low),
-                    matrix.apply(advance, high),
-                    matrix.apply(0.0, high),
-                ];
-                let (origin_x, origin_y) = matrix.apply(0.0, state.rise);
-                let (unit_x, unit_y) = matrix.apply(1.0, state.rise);
-                let angle = (unit_y - origin_y).atan2(unit_x - origin_x).to_degrees();
-                let xs = corners.map(|corner| corner.0);
-                let ys = corners.map(|corner| corner.1);
-                let finite = xs.iter().chain(ys.iter()).all(|value| value.is_finite())
-                    && origin_x.is_finite()
-                    && origin_y.is_finite();
-                let direction = Direction::nearest(angle, QUARTER_TURN_TOLERANCE_DEGREES)
-                    .filter(|_| horizontal);
-                if let Some(direction) = direction.filter(|_| finite) {
-                    self.chars.push(TextChar {
-                        text: glyph.text,
-                        x0: xs.iter().copied().fold(f64::INFINITY, f64::min),
-                        y0: ys.iter().copied().fold(f64::INFINITY, f64::min),
-                        x1: xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-                        y1: ys.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-                        origin_x,
-                        origin_y,
-                        size: (size * matrix.c.hypot(matrix.d)).abs(),
-                        direction,
-                        font: Arc::clone(&style),
-                        link: None,
-                    });
-                }
-            }
             let spacing = state.char_space
                 + if glyph.is_word_space {
                     state.word_space
                 } else {
                     0.0
                 };
-            let step = advance + spacing * scale;
-            self.text_matrix = Matrix::translation(step, 0.0).then(self.text_matrix);
+            let matrix = self.text_matrix.then(state.ctm);
+            let placed = match glyph.vertical {
+                Some(vertical) => {
+                    let cell = [
+                        (
+                            -vertical.origin_x * size,
+                            vertical.advance * size + state.rise,
+                        ),
+                        ((glyph.width - vertical.origin_x) * size, state.rise),
+                    ];
+                    Placed::new(&matrix, cell, (0.0, state.rise), (0.0, -1.0), true)
+                }
+                None => {
+                    let advance = glyph.width * size * scale;
+                    let low = font.descent() * size + state.rise;
+                    let high = font.ascent() * size + state.rise;
+                    Placed::new(
+                        &matrix,
+                        [(0.0, low), (advance, high)],
+                        (0.0, state.rise),
+                        (1.0, 0.0),
+                        false,
+                    )
+                }
+            };
+            if self.hidden == 0
+                && !glyph.text.is_empty()
+                && let Some(direction) = placed.direction
+            {
+                self.chars.push(TextChar {
+                    text: glyph.text,
+                    x0: placed.x0,
+                    y0: placed.y0,
+                    x1: placed.x1,
+                    y1: placed.y1,
+                    origin_x: placed.origin_x,
+                    origin_y: placed.origin_y,
+                    size: (size * matrix.c.hypot(matrix.d)).abs(),
+                    direction,
+                    vertical: placed.vertical,
+                    font: Arc::clone(&style),
+                    link: None,
+                });
+            }
+            let step = match glyph.vertical {
+                Some(vertical) => (0.0, vertical.advance * size + spacing),
+                None => (glyph.width * size * scale + spacing * scale, 0.0),
+            };
+            self.text_matrix = Matrix::translation(step.0, step.1).then(self.text_matrix);
         }
     }
 
