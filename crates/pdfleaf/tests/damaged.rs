@@ -497,6 +497,14 @@ fn many_empty_ruled_grids_over_much_text_are_survived() {
 }
 
 #[test]
+fn a_crowd_of_glyphs_under_nested_ruled_grids_keeps_its_text() {
+    match survives(hostile::crowd_under_nested_grids(5_000)) {
+        Outcome::Read(text) => assert!(text.contains('a'), "text lost"),
+        Outcome::Refused(kind) => panic!("refused: {kind:?}"),
+    }
+}
+
+#[test]
 fn many_references_to_huge_object_numbers_are_survived() {
     survives(hostile::huge_object_references(20_000));
 }
@@ -549,4 +557,13 @@ fn many_links_and_many_emphasis_runs_are_survived() {
 fn many_fonts_and_many_keys_are_survived() {
     survives(hostile::many_fonts_on_one_line(5000));
     recovers(hostile::huge_dictionary(100_000));
+}
+
+#[test]
+fn hostile_optional_content_is_survived() {
+    survives(hostile::nested_hidden_marks(100_000));
+    survives(hostile::many_memberships(5000));
+    survives(hostile::one_membership_drawn_many_times(20_000));
+    survives(hostile::huge_off_array(100_000));
+    survives(hostile::cyclic_expressions(20_000));
 }

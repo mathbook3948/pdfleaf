@@ -550,3 +550,19 @@ fn a_stream_with_its_own_crypt_filter_reads_like_the_plain_file() {
         pdfleaf::Document::open(fixture("encrypted-stream-with-its-own-crypt-filter.pdf")).unwrap();
     assert_eq!(document.markdown(..).unwrap(), plain);
 }
+
+#[test]
+fn text_in_a_layer_the_file_hides_by_default_is_left_out() {
+    let document = pdfleaf::Document::open(fixture("optional-content-hidden-layer.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(
+        markdown.contains("The visible layer says the report is final."),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("A second visible paragraph follows the hidden one."),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("hidden layer"), "{markdown}");
+    assert!(!markdown.contains("confidential"), "{markdown}");
+}

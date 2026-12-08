@@ -21,6 +21,7 @@ use crate::text::interpreter::MAX_CONTENT_BYTES;
 use crate::text::interpreter::PageGeometry;
 use crate::text::interpreter::extract_page;
 use crate::text::links;
+use crate::text::optional::OptionalContent;
 use crate::work;
 
 const MAX_TREE_DEPTH: usize = 64;
@@ -66,6 +67,7 @@ struct PageEntry {
 pub struct Document {
     store: Store,
     pages: Vec<PageEntry>,
+    optional: OptionalContent,
 }
 
 impl fmt::Debug for Document {
@@ -94,7 +96,15 @@ impl Document {
         if pages.is_empty() && matches!(root_pages, Object::Null) {
             return Err(Error::damaged("the document catalog has no page tree"));
         }
-        Ok(Document { store, pages })
+        let optional = catalog
+            .as_dictionary()
+            .map(|catalog| OptionalContent::read(&store, catalog))
+            .unwrap_or_default();
+        Ok(Document {
+            store,
+            pages,
+            optional,
+        })
     }
 
     /// Opens the PDF file at `path`.
@@ -220,7 +230,7 @@ impl Document {
         let geometry = PageGeometry { crop_box, rotate };
         let reader = self.store.page_reader();
         let contents = contents(&reader, page.get("Contents"), MAX_CONTENT_BYTES)?;
-        let content = extract_page(&reader, &contents, &resources, &geometry)?;
+        let content = extract_page(&reader, &contents, &resources, &geometry, &self.optional)?;
         let mut chars = content.chars;
         let areas = links::read(&reader, page.get("Annots"), &geometry);
         links::assign(&mut chars, &areas);

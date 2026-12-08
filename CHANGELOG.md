@@ -11,10 +11,12 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
+- Text and lines in optional content that the document's default configuration hides, through `/OC` marked content, form XObjects, and membership dictionaries with policies and visibility expressions (groups whose intent does not match the configuration's have no effect), are left out of the Markdown.
 
 ### Fixed
 
 - A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
+- A page with a crowd of glyphs under many nested ruled grids no longer reads the crowd once per grid, so ruled tables are still found on such a page instead of detection stopping at its budget.
 - A dictionary with many keys, a page that names many fonts or forms, and a line set in many fonts no longer cost time that grows with the square of their number.
 - Files whose user password is not empty but whose owner password is empty open, with the key found from the owner entries.
 - A content stream that cannot be decoded, such as one with an image-only filter, is skipped and the other streams of the page still run.
