@@ -20,6 +20,9 @@ const MAX_RISE: f64 = 0.8;
 const MIN_GAP: f64 = 0.2;
 const INLINE_GAP: f64 = 1.0;
 const COLUMN_TOLERANCE: f64 = 0.5;
+const NEST_CELL: f64 = 40.0;
+const NEST_RATIO: f64 = 1.2;
+const MAX_PER_CELL: usize = 8;
 const DISC: &str = "\u{2022}";
 const RING: &str = "\u{25E6}";
 const SQUARE: &str = "\u{25AA}";
@@ -138,6 +141,9 @@ fn candidate(
     let first_right = members.partition_point(|&at| chars[at].x0 < dot.x1 - MIN_SIDE * side);
     let anchor = *members.get(first_right)?;
     let size = chars[anchor].size;
+    if crate::list::is_marker_glyph(&chars[anchor].text) {
+        return None;
+    }
     let ink = inks.get(anchor)?;
     if !dot.ink.matches(*ink) {
         return None;
@@ -157,6 +163,55 @@ fn candidate(
         dot: *dot,
         size,
     })
+}
+
+fn side_of(dot: &Dot) -> f64 {
+    (dot.x1 - dot.x0).max(dot.y1 - dot.y0)
+}
+
+fn holds(outer: &Dot, inner: &Dot) -> bool {
+    outer.x0 <= inner.x0
+        && outer.y0 <= inner.y0
+        && outer.x1 >= inner.x1
+        && outer.y1 >= inner.y1
+        && side_of(outer) > NEST_RATIO * side_of(inner)
+}
+
+fn cell_of(dot: &Dot) -> (i64, i64) {
+    (
+        ((dot.x0 + dot.x1) / (2.0 * NEST_CELL)).floor() as i64,
+        ((dot.y0 + dot.y1) / (2.0 * NEST_CELL)).floor() as i64,
+    )
+}
+
+fn nested(dots: &[Dot]) -> Vec<bool> {
+    let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (at, dot) in dots.iter().enumerate() {
+        if [dot.x0, dot.y0, dot.x1, dot.y1]
+            .iter()
+            .all(|value| value.is_finite())
+        {
+            let cell = cells.entry(cell_of(dot)).or_default();
+            if cell.len() < MAX_PER_CELL {
+                cell.push(at);
+            }
+        }
+    }
+    work::add(dots.len() * 9);
+    let mut marks = vec![false; dots.len()];
+    for (at, dot) in dots.iter().enumerate() {
+        let (column, row) = cell_of(dot);
+        for near in (column - 1..=column + 1).flat_map(|c| (row - 1..=row + 1).map(move |r| (c, r)))
+        {
+            for &other in cells.get(&near).into_iter().flatten() {
+                if holds(&dots[other], dot) {
+                    marks[at] = true;
+                    marks[other] = true;
+                }
+            }
+        }
+    }
+    marks
 }
 
 fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
@@ -185,7 +240,9 @@ fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
 /// a list. A shape counts as a bullet when it is about as high as the middle of a letter, sits
 /// just left of the first glyph of a line with nothing near it on its left, is painted in the
 /// color of that glyph, and shares its column with another shape of its kind on the page. A
-/// shape in front of text larger than the body of the page leads a heading and is no bullet.
+/// shape in front of text larger than the body of the page leads a heading and is no bullet, and
+/// neither is a shape in front of a glyph that is a list marker already. A shape that holds a
+/// smaller one or sits inside a larger one is a check box or a radio button, not a bullet.
 /// `inks` holds the color of each glyph of `chars`.
 pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<TextChar> {
     work::add(dots.len());
@@ -194,9 +251,12 @@ pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<Te
     }
     let rows = rows_of(&chars);
     let body = body_size(&chars);
+    let boxed = nested(dots);
     let mut found: Vec<Candidate> = dots
         .iter()
-        .filter_map(|dot| candidate(&chars, inks, &rows, body, dot))
+        .zip(boxed)
+        .filter(|(_, boxed)| !boxed)
+        .filter_map(|(dot, _)| candidate(&chars, inks, &rows, body, dot))
         .collect();
     work::add(found.len());
     found.sort_by_key(|found| found.anchor);

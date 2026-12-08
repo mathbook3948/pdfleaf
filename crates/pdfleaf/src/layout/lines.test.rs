@@ -470,7 +470,8 @@ fn counting_lines_agrees_with_building_them() {
         }
     }
     for length in 0..=stream.len() {
-        let mut count = LineCount::default();
+        let siblings = Siblings::of(&stream[..length]);
+        let mut count = LineCount::new(&siblings);
         for char in &stream[..length] {
             count.push(char);
         }
@@ -485,17 +486,50 @@ fn marker_then_text(marker: &str, gap: f64) -> Vec<TextChar> {
     vec![mark, first, second]
 }
 
+fn marker_rows(markers: [(&str, f64); 2], gap: f64) -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    for (row, (marker, x)) in markers.into_iter().enumerate() {
+        let baseline = 100.0 - 20.0 * row as f64;
+        let mark = glyph(marker, x, baseline, 10.0);
+        let first = glyph("T", mark.x1 + gap, baseline, 10.0);
+        let second = next_to(&first, "x", 0.0);
+        chars.extend([mark, first, second]);
+    }
+    chars
+}
+
 #[test]
 fn a_bullet_alone_joins_text_set_apart_by_a_hanging_indent() {
-    assert_eq!(
-        texts(&build(marker_then_text("\u{2022}", 25.0))),
-        vec!["\u{2022} Tx"]
-    );
+    let chars = marker_rows([("\u{2022}", 10.0), ("\u{2022}", 10.0)], 25.0);
+    assert_eq!(texts(&build(chars)), vec!["\u{2022} Tx", "\u{2022} Tx"]);
 }
 
 #[test]
 fn a_number_alone_joins_text_set_apart_by_a_hanging_indent() {
-    assert_eq!(texts(&build(marker_then_text("12.", 25.0))), vec!["12. Tx"]);
+    let chars = marker_rows([("12.", 10.0), ("13.", 10.0)], 25.0);
+    assert_eq!(texts(&build(chars)), vec!["12. Tx", "13. Tx"]);
+}
+
+#[test]
+fn a_marker_alone_with_none_of_its_kind_in_its_column_stays_apart_from_text() {
+    assert_eq!(
+        texts(&build(marker_then_text("(99)", 25.0))),
+        vec!["(99)", "Tx"]
+    );
+    assert_eq!(
+        texts(&build(marker_then_text("\u{2022}", 25.0))),
+        vec!["\u{2022}", "Tx"]
+    );
+    let other_column = marker_rows([("\u{2022}", 10.0), ("\u{2022}", 200.0)], 25.0);
+    assert_eq!(texts(&build(other_column)).len(), 4);
+    let other_kind = marker_rows([("\u{2022}", 10.0), ("12.", 10.0)], 25.0);
+    assert_eq!(texts(&build(other_kind)).len(), 4);
+}
+
+#[test]
+fn joining_a_marker_to_its_text_keeps_the_marker_as_it_is() {
+    let chars = marker_rows([("(1)", 10.0), ("(2)", 10.0)], 25.0);
+    assert_eq!(texts(&build(chars)), vec!["(1) Tx", "(2) Tx"]);
 }
 
 #[test]
@@ -535,11 +569,13 @@ fn text_set_apart_on_another_baseline_does_not_join_a_marker() {
 #[test]
 fn the_line_count_follows_a_marker_that_joins_wide_text() {
     for chars in [
+        marker_rows([("\u{2022}", 10.0), ("\u{2022}", 10.0)], 25.0),
+        marker_rows([("\u{2022}", 10.0), ("\u{2022}", 10.0)], 45.0),
+        marker_rows([("-", 10.0), ("-", 10.0)], 25.0),
         marker_then_text("\u{2022}", 25.0),
-        marker_then_text("\u{2022}", 45.0),
-        marker_then_text("-", 25.0),
     ] {
-        let mut count = LineCount::default();
+        let siblings = Siblings::of(&chars);
+        let mut count = LineCount::new(&siblings);
         for char in &chars {
             count.push(char);
         }

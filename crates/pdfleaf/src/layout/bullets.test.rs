@@ -312,3 +312,83 @@ fn a_dot_in_front_of_text_larger_than_the_body_leads_a_heading_and_is_no_bullet(
     let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
     assert_eq!(insert(chars.clone(), &marks, &dots), chars);
 }
+
+fn frame(dot: &Dot) -> Dot {
+    Dot {
+        x0: dot.x0 - 2.0,
+        y0: dot.y0 - 2.0,
+        x1: dot.x1 + 2.0,
+        y1: dot.y1 + 2.0,
+        round: false,
+        filled: false,
+        ..*dot
+    }
+}
+
+#[test]
+fn a_filled_square_inside_a_stroked_square_is_a_checked_box_and_no_bullet() {
+    let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
+    let marks = inks(&chars);
+    let square = |baseline| Dot {
+        round: false,
+        ..disc(15.0, baseline)
+    };
+    let dots = [
+        frame(&square(100.0)),
+        square(100.0),
+        frame(&square(80.0)),
+        square(80.0),
+    ];
+    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+}
+
+#[test]
+fn a_disc_inside_a_ring_is_a_radio_button_and_no_bullet() {
+    let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
+    let marks = inks(&chars);
+    let ring = |baseline| Dot {
+        round: true,
+        ..frame(&disc(15.0, baseline))
+    };
+    let dots = [ring(100.0), disc(15.0, 100.0), ring(80.0), disc(15.0, 80.0)];
+    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+}
+
+#[test]
+fn a_shape_beside_another_of_its_size_is_not_nested_in_it() {
+    let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
+    let marks = inks(&chars);
+    let twin = Dot {
+        x0: 15.5,
+        x1: 18.5,
+        ..disc(15.0, 100.0)
+    };
+    let dots = [disc(15.0, 100.0), twin, disc(15.0, 80.0)];
+    let out = insert(chars, &marks, &dots);
+    assert_eq!(lines_of(out), vec!["\u{2022} One", "\u{2022} Two"]);
+}
+
+#[test]
+fn nesting_is_found_among_many_shapes_in_work_that_grows_in_step() {
+    let work_for = |rows: usize| {
+        let dots: Vec<Dot> = (0..rows)
+            .map(|row| disc(15.0, 700.0 - row as f64 * 12.0))
+            .collect();
+        crate::work::measure(|| nested(&dots)).1
+    };
+    let (small, large) = (work_for(200), work_for(2_000));
+    assert!(large <= small * 11, "{small} then {large}");
+}
+
+#[test]
+fn a_dot_before_a_glyph_that_is_a_marker_already_adds_no_bullet() {
+    for marker in ["*", "-", "\u{2022}", "\u{2013}"] {
+        let mut chars = word(marker, 30.0, 100.0);
+        chars.extend(word("One", 40.0, 100.0));
+        chars.extend(word(marker, 30.0, 80.0));
+        chars.extend(word("Two", 40.0, 80.0));
+        let marks = inks(&chars);
+        let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
+        assert_eq!(insert(chars.clone(), &marks, &dots), chars, "{marker:?}");
+    }
+}

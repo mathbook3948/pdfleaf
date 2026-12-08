@@ -4,6 +4,7 @@ use crate::layout::Rect;
 use crate::layout::join_inline;
 use crate::layout::lines;
 use crate::layout::lines::LineCount;
+use crate::layout::lines::Siblings;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TextChar;
@@ -341,7 +342,11 @@ fn rectangular_regions(
 /// Returns the tables and the glyphs that belong to none of them, in their original order.
 /// Detection stops once it has tested too many glyphs against grids, keeping the tables found
 /// so far.
-pub(crate) fn detect(rulings: &[Ruling], chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
+pub(crate) fn detect(
+    rulings: &[Ruling],
+    chars: Vec<TextChar>,
+    siblings: &Siblings,
+) -> (Vec<Table>, Vec<TextChar>) {
     let horizontals = joined(rulings, Orientation::Horizontal);
     let verticals = joined(rulings, Orientation::Vertical);
     let mut grids: Vec<Grid> = components(&horizontals, &verticals)
@@ -360,7 +365,7 @@ pub(crate) fn detect(rulings: &[Ruling], chars: Vec<TextChar>) -> (Vec<Table>, V
         if tests >= MAX_CLAIM_TESTS {
             break;
         }
-        if let Some(table) = claim(grid, &mut index, &mut slots, &mut tests) {
+        if let Some(table) = claim(grid, siblings, &mut index, &mut slots, &mut tests) {
             tables.push(table);
         }
     }
@@ -546,6 +551,7 @@ impl Region {
 
 fn claim(
     grid: &Grid,
+    siblings: &Siblings,
     index: &mut GlyphIndex,
     slots: &mut [Option<TextChar>],
     tests: &mut usize,
@@ -572,7 +578,11 @@ fn claim(
         return None;
     }
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); grid.regions.len()];
-    let mut counts: Vec<LineCount> = grid.regions.iter().map(|_| LineCount::default()).collect();
+    let mut counts: Vec<LineCount> = grid
+        .regions
+        .iter()
+        .map(|_| LineCount::new(siblings))
+        .collect();
     let mut tall = false;
     index.walk(&whole, Wanted::Any, tests, &mut |glyph| {
         let (x, y) = index.center_of(glyph);
@@ -594,7 +604,7 @@ fn claim(
                 .iter()
                 .filter_map(|index| slots[*index].clone())
                 .collect();
-            lines::build(chars)
+            lines::build_with(chars, siblings)
         })
         .collect();
     for member in members.iter().flatten() {

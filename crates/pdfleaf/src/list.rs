@@ -182,6 +182,12 @@ pub(crate) fn is_marker_alone(text: &str) -> bool {
     !text.starts_with(PLAIN_CHARS) && is_bare_marker(text)
 }
 
+/// Whether `text`, the text of one glyph, is a list marker by itself, with the hyphen, the
+/// asterisk, and the en dash included.
+pub(crate) fn is_marker_glyph(text: &str) -> bool {
+    is_bare_marker(text.trim())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Bullet,

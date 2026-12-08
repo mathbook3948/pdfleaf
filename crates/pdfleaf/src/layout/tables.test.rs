@@ -2,6 +2,10 @@ use super::*;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
+fn detect(rulings: &[Ruling], chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
+    super::detect(rulings, chars, &Siblings::default())
+}
+
 fn glyph(text: &str, x: f64, y: f64) -> TextChar {
     TextChar {
         text: text.to_string(),

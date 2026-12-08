@@ -304,6 +304,11 @@ fn bullets_drawn_as_shapes_cost_in_step_with_their_items() {
 }
 
 #[test]
+fn checked_boxes_before_lines_cost_in_step_with_their_rows() {
+    assert_scales("checked boxes", 500, hostile::checked_box_list);
+}
+
+#[test]
 fn markers_set_apart_from_their_text_cost_in_step_with_their_items() {
     assert_scales("set apart markers", 500, hostile::marker_set_apart_list);
 }

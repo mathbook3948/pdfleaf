@@ -978,3 +978,21 @@ fn a_bullet_list_that_goes_on_in_the_second_column_stays_at_the_first_level() {
     ];
     assert_eq!(page_markdown(&document, 0), expected.join("\n"));
 }
+
+#[test]
+fn a_checked_box_before_a_line_leaves_the_line_plain() {
+    let document = pdfleaf::Document::open(fixture("checked-boxes-before-lines.pdf")).unwrap();
+    let expected = [
+        "A paragraph of body text that sits above the rows here.",
+        "",
+        "Revenue grew this year",
+        "",
+        "Costs stayed flat",
+        "",
+        "Margin improved",
+        "",
+        "Cash on hand rose",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}

@@ -28,6 +28,9 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A painted shape is a bullet only when it is painted in the color of the glyph it leads and has nothing close to its left on the line, so chart legends and inline separators stay text.
 - A painted shape is a bullet only when another shape of its kind sits in its column on the page.
 - A painted shape in front of text larger than the body is no bullet.
+- A painted shape in front of a glyph that is a list marker already, such as a hyphen or an asterisk, adds no bullet.
+- A painted shape that holds a smaller one, or sits inside a larger one, is a check box or a radio button and no bullet, and the line after it stays plain text with no checked state kept.
+- A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
 - A list item that sits higher on the page than the item before it starts a new column, and it returns to the first level.
 - A line indented past a list item's marker joins that item.
 - A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
@@ -49,6 +52,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A letter or roman numeral that reads two ways, such as `i`, `v`, or `x`, continues the list under whichever reading gives the next value, and when neither does it starts a new list.
 - Letters and roman numerals never share a list, so `a. b. i. ii.` is two lists.
 - The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
+- The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
 - The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
 - Text that Markdown would read as structure is escaped, underscores and entity lookalikes included, so a page renders as what it says.

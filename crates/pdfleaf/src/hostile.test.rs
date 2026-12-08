@@ -696,6 +696,18 @@ pub fn vector_bullet_list(items: usize) -> Vec<u8> {
     page_of_content(&content, 12 * items + 60)
 }
 
+pub fn checked_box_list(items: usize) -> Vec<u8> {
+    let mut content = String::new();
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        content.push_str(&format!(
+            "60 {} 8 8 re S 61 {y} 5 5 re f\nBT /F1 10 Tf 1 0 0 1 72 {y} Tm (item number {row}) Tj ET\n",
+            y - 1
+        ));
+    }
+    page_of_content(&content, 12 * items + 60)
+}
+
 pub fn marker_set_apart_list(items: usize) -> Vec<u8> {
     let mut content = String::from("BT /F1 10 Tf\n");
     for row in 0..items {

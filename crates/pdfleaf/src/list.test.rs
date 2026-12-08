@@ -943,3 +943,13 @@ fn the_characters_a_cell_or_a_line_also_holds_are_not_a_marker_alone() {
         assert!(!is_marker_alone(text), "{text:?}");
     }
 }
+
+#[test]
+fn a_glyph_is_a_marker_by_itself_with_the_plain_characters_too() {
+    for glyph in ["\u{2022}", "-", "*", "\u{2013}", " \u{2022}"] {
+        assert!(is_marker_glyph(glyph), "{glyph:?}");
+    }
+    for glyph in ["a", "x", "", "OT"] {
+        assert!(!is_marker_glyph(glyph), "{glyph:?}");
+    }
+}
