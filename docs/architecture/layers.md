@@ -11,7 +11,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `syntax` holds the lexer, the object model, the object parser, and the content stream parser, and knows nothing about documents.
 - `filter` decodes stream data, and refuses the image-only filters.
 - `xref` reads the cross-reference index of a file, and rebuilds one by scanning when the file's own index does not hold up.
-- `crypt` holds MD5, RC4, AES, and SHA-2 and the Standard security handler, and opens a file protected with the empty user password to decrypt its strings and streams by object.
+- `crypt` holds MD5, RC4, AES, and SHA-2 and the Standard security handler, and opens a file protected with the empty user password, or failing that the empty owner password, to decrypt its strings and streams by object.
 - `store` owns the bytes of one file and hands out objects by reference, caching what it parsed, and implements the `Resolve` trait that every layer above uses to follow references and decode streams.
 - `font` turns a font dictionary into the text and the width of each character code.
 - `text` runs a page's content streams and places each glyph and each horizontal or vertical ruling on the page as it is displayed, with the direction a glyph's baseline runs.
@@ -28,7 +28,8 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - Each read of a page gets its own budget of decoded stream bytes, held by the reader for that page and shared with no other read, so pages read at once on different threads cannot spend or refill each other's budget.
 - A page also has caps on the content bytes it runs, the glyphs it shows, and the forms it draws.
 - A page past any cap or past its decoding budget is refused with `LimitExceeded`, never returned with part of its text missing.
-- Damage is skipped, not refused: a missing font, a form that draws itself, or nesting deeper than the interpreter follows leaves the rest of the page as it reads.
+- Damage is skipped, not refused: a missing font, a form that draws itself, nesting deeper than the interpreter follows, or a content stream or form that cannot be decoded leaves the rest of the page as it reads.
+- `document` reads the page tree through direct or indirect dictionaries, takes a node without `/Kids` as a page, and when the catalog gives no usable page tree falls back to the objects of `/Type /Page` that `store` finds in the file, in object order, with what they inherit through `/Parent`.
 - The content streams of a page are run one after another without being copied together, and an operand of the stream before it carries over.
 - The recovery scan records where each object starts, then reads each object's or trailer's dictionary only up to where the next one starts, so the scan reads every byte of the file at most twice however many objects it holds.
 

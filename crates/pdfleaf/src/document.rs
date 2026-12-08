@@ -80,12 +80,14 @@ impl Document {
     pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Result<Document> {
         let bytes: Arc<[u8]> = Arc::from(bytes.into());
         let store = Store::open(bytes)?;
-        let catalog = store.resolve(store.trailer().get("Root").unwrap_or(&Object::Null))?;
+        let catalog = store
+            .resolve(store.trailer().get("Root").unwrap_or(&Object::Null))
+            .unwrap_or(Object::Null);
         let root_pages = catalog
             .as_dictionary()
             .and_then(|catalog| catalog.get("Pages"))
             .cloned()
-            .ok_or_else(|| Error::damaged("the document catalog has no page tree"))?;
+            .unwrap_or(Object::Null);
         let mut document = Document {
             store,
             root_pages,
@@ -93,6 +95,9 @@ impl Document {
             every_page: OnceLock::new(),
         };
         document.page_count = document.declared_page_count();
+        if document.page_count == 0 && matches!(document.root_pages, Object::Null) {
+            return Err(Error::damaged("the document catalog has no page tree"));
+        }
         Ok(document)
     }
 
@@ -239,6 +244,13 @@ impl Document {
         None
     }
 
+    fn tree_root(&self) -> Option<Dictionary> {
+        match self.store.resolve(&self.root_pages) {
+            Ok(Object::Dictionary(root)) => Some(root),
+            _ => None,
+        }
+    }
+
     fn every_page(&self) -> &[PageNode] {
         self.every_page.get_or_init(|| {
             let mut pages = Vec::new();
@@ -250,8 +262,58 @@ impl Document {
                 &mut visited,
                 &mut pages,
             );
+            if pages.is_empty() && self.tree_names_no_pages() {
+                return self.scanned_pages();
+            }
             pages
         })
+    }
+
+    fn tree_names_no_pages(&self) -> bool {
+        let Some(root) = self.tree_root() else {
+            return true;
+        };
+        let kids = root
+            .get("Kids")
+            .and_then(|kids| self.store.resolve(kids).ok());
+        matches!(kids, Some(Object::Array(kids)) if !kids.is_empty())
+    }
+
+    fn scanned_pages(&self) -> Vec<PageNode> {
+        self.store
+            .page_dictionaries(MAX_PAGES)
+            .into_iter()
+            .map(|dict| PageNode {
+                inherited: self.inherited_through_parents(&dict),
+                dict,
+            })
+            .collect()
+    }
+
+    fn inherited_through_parents(&self, page: &Dictionary) -> Inherited {
+        let mut ancestors = Vec::new();
+        let mut visited = HashSet::new();
+        let mut next = page.get("Parent").cloned();
+        while let Some(parent) = next.take() {
+            if ancestors.len() >= MAX_TREE_DEPTH
+                || parent
+                    .as_reference()
+                    .is_some_and(|reference| !visited.insert(reference))
+            {
+                break;
+            }
+            let Ok(Object::Dictionary(dict)) = self.store.resolve(&parent) else {
+                break;
+            };
+            next = dict.get("Parent").cloned();
+            ancestors.push(dict);
+        }
+        let mut inherited = Inherited::default();
+        for ancestor in ancestors.iter().rev() {
+            inherited.take_from(ancestor);
+        }
+        inherited.take_from(page);
+        inherited
     }
 
     fn collect(
@@ -344,14 +406,24 @@ fn contents(reader: &PageReader<'_>, contents: Option<&Object>) -> Result<Vec<Ar
     let Some(contents) = contents else {
         return Ok(Vec::new());
     };
-    let streams = match reader.resolve(contents)? {
-        Object::Array(items) => items,
-        _ => vec![contents.clone()],
+    let streams = match skip_damage(reader.resolve(contents))? {
+        Some(Object::Array(items)) => items,
+        Some(_) => vec![contents.clone()],
+        None => Vec::new(),
     };
-    streams
-        .iter()
-        .map(|stream| reader.decode_shared(stream))
-        .collect()
+    let mut decoded = Vec::with_capacity(streams.len());
+    for stream in &streams {
+        decoded.extend(skip_damage(reader.decode_shared(stream))?);
+    }
+    Ok(decoded)
+}
+
+fn skip_damage<T>(result: Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == ErrorKind::LimitExceeded => Err(error),
+        Err(_) => Ok(None),
+    }
 }
 
 fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
