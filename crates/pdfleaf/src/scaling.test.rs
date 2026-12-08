@@ -95,6 +95,15 @@ fn a_balanced_page_tree_costs_in_step_with_its_pages() {
 }
 
 #[test]
+fn narrow_and_wide_page_trees_cost_in_step_with_their_pages() {
+    for fan_out in [4, 1000] {
+        assert_scales("fan-out tree", 100, |pages| {
+            hostile::page_tree(pages, fan_out)
+        });
+    }
+}
+
+#[test]
 fn a_flat_page_tree_costs_in_step_with_its_pages() {
     assert_scales("flat tree", 100, hostile::flat_page_tree);
 }
