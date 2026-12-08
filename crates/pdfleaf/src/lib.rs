@@ -28,6 +28,7 @@ mod furniture;
 mod layout;
 mod markdown;
 mod page;
+mod punctuation;
 mod store;
 mod syntax;
 mod text;

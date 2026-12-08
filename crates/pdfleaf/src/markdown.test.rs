@@ -82,7 +82,7 @@ fn block_of(lines: Vec<Line>) -> Block {
     Block::Text(TextBlock { lines, rect })
 }
 
-fn text_block(text: &str, size: f64) -> Block {
+pub(super) fn text_block(text: &str, size: f64) -> Block {
     block_of(vec![styled(text, size, false)])
 }
 
@@ -90,11 +90,11 @@ fn bold_block(text: &str, size: f64) -> Block {
     block_of(vec![styled(text, size, true)])
 }
 
-fn body() -> Block {
+pub(super) fn body() -> Block {
     text_block(BODY, 10.0)
 }
 
-fn lines_block(texts: &[&str]) -> Block {
+pub(super) fn lines_block(texts: &[&str]) -> Block {
     block_of(texts.iter().map(|text| styled(text, 10.0, false)).collect())
 }
 
@@ -335,15 +335,15 @@ fn a_paragraph_starting_like_markdown_structure_is_escaped() {
 
 #[test]
 fn a_dash_or_number_at_the_start_of_a_line_is_escaped_so_it_stays_text() {
-    assert_eq!(escape_line_start("- x"), "\\- x");
-    assert_eq!(escape_line_start("+ x"), "\\+ x");
-    assert_eq!(escape_line_start("1. x"), "1\\. x");
-    assert_eq!(escape_line_start("2) x"), "2\\) x");
+    assert_eq!(escape_line_start("- x", 3), "\\- x");
+    assert_eq!(escape_line_start("+ x", 3), "\\+ x");
+    assert_eq!(escape_line_start("1. x", 3), "1\\. x");
+    assert_eq!(escape_line_start("2) x", 3), "2\\) x");
 }
 
 #[test]
 fn plain_text_is_not_escaped() {
-    assert_eq!(escape_line_start("plain - text 1."), "plain - text 1.");
+    assert_eq!(escape_line_start("plain - text 1.", 3), "plain - text 1.");
     assert_eq!(escape_inline("plain text"), "plain text");
 }
 
@@ -384,10 +384,10 @@ fn a_bullet_list_and_a_numbered_list_are_kept_apart() {
 
 #[test]
 fn a_year_at_the_start_of_a_paragraph_is_escaped() {
-    assert_eq!(escape_line_start("2024. A year"), "2024\\. A year");
+    assert_eq!(escape_line_start("2024. A year", 3), "2024\\. A year");
 }
 
-fn table_of(rows: &[&[&str]]) -> Block {
+pub(super) fn table_of(rows: &[&[&str]]) -> Block {
     let mut cells = Vec::new();
     for (row, texts) in rows.iter().enumerate() {
         for (col, text) in texts.iter().enumerate() {
@@ -695,15 +695,15 @@ fn text_without_styles_or_links_renders_as_it_always_did() {
 }
 
 #[test]
-fn a_bold_stretch_that_ends_in_punctuation_before_a_letter_uses_html() {
+fn a_bold_stretch_that_ends_in_punctuation_before_a_letter_moves_the_punctuation_out() {
     let rendered = rich_page(&[&[plain("a "), bold("(note)"), plain("s b")]]);
-    assert_eq!(rendered, "a <strong>(note)</strong>s b\n");
+    assert_eq!(rendered, "a **(note**)s b\n");
 }
 
 #[test]
-fn a_bold_stretch_that_starts_with_punctuation_after_a_letter_uses_html() {
+fn a_bold_stretch_that_starts_with_punctuation_after_a_letter_moves_the_punctuation_out() {
     let rendered = rich_page(&[&[plain("a"), bold("(note)"), plain(" b")]]);
-    assert_eq!(rendered, "a<strong>(note)</strong> b\n");
+    assert_eq!(rendered, "a(**note)** b\n");
 }
 
 #[test]
@@ -749,9 +749,9 @@ fn emphasis_beside_a_link_edge_keeps_its_markers() {
 }
 
 #[test]
-fn emphasis_of_a_symbol_neighbor_that_cannot_be_classified_uses_html() {
-    let rendered = rich_page(&[&[plain("a "), bold("x"), plain("\u{20ac}b")]]);
-    assert_eq!(rendered, "a <strong>x</strong>\u{20ac}b\n");
+fn emphasis_next_to_a_character_of_unknown_class_uses_html() {
+    let rendered = rich_page(&[&[plain("a "), bold("x"), plain("\u{200b}b")]]);
+    assert_eq!(rendered, "a <strong>x</strong>\u{200b}b\n");
 }
 
 #[test]
@@ -824,4 +824,119 @@ fn many_runs_of_one_link_write_its_address_once() {
         .collect();
     let rendered = rich_page(&[&parts]);
     assert_eq!(rendered.matches("https://a.test/long").count(), 1);
+}
+
+#[test]
+fn a_heading_that_ends_in_hashes_keeps_them() {
+    for (text, expected) in [
+        ("C#", "# C#\n"),
+        ("Item ##", "# Item \\##\n"),
+        ("#", "# \\#\n"),
+        ("###", "# \\###\n"),
+        ("a # b", "# a # b\n"),
+    ] {
+        let rendered = render(&[text_block(text, 20.0), body()]);
+        assert!(rendered.starts_with(expected), "{text}: {rendered}");
+    }
+}
+
+#[test]
+fn structure_in_the_middle_of_a_line_is_left_alone() {
+    for text in [
+        "a - b",
+        "a # b",
+        "x > y",
+        "1.5 apples",
+        "a ~~~ b",
+        "v1. ok",
+        "a+ b",
+    ] {
+        assert_eq!(escape_line_start(text, 3), text);
+    }
+}
+
+#[test]
+fn every_block_start_is_escaped_so_it_stays_text() {
+    for (text, expected) in [
+        ("-", "\\-"),
+        ("+", "\\+"),
+        ("- x", "\\- x"),
+        ("-\tx", "\\-\tx"),
+        ("---", "\\---"),
+        ("- - -", "\\- - -"),
+        ("-- -", "\\-- -"),
+        ("~~~", "\\~~~"),
+        ("~~~ruby", "\\~~~ruby"),
+        ("1.", "1\\."),
+        ("12)", "12\\)"),
+        ("1.\tx", "1\\.\tx"),
+        ("=", "\\="),
+        ("#", "\\#"),
+        ("#tag", "\\#tag"),
+        (">", "\\>"),
+    ] {
+        assert_eq!(escape_line_start(text, 3), expected);
+    }
+    for text in ["-5", "--", "~~", "1.5", "1234567890. x", "a"] {
+        assert_eq!(escape_line_start(text, 3), text);
+    }
+}
+
+#[test]
+fn a_list_item_of_dashes_is_not_a_thematic_break() {
+    let rendered = page(vec![lines_block(&["\u{2022} --", "\u{2022} - -"])]);
+    assert_eq!(rendered, "- \\--\n- \\- -\n");
+}
+
+#[test]
+fn leading_white_space_never_makes_code_or_structure() {
+    assert_eq!(escape_line_start("    code", 3), "code");
+    assert_eq!(escape_line_start(" > x", 3), "\\> x");
+}
+
+#[test]
+fn a_list_item_starting_like_structure_is_escaped() {
+    let rendered = page(vec![lines_block(&["\u{2022} # title", "\u{2022} 1. one"])]);
+    assert_eq!(rendered, "- \\# title\n- 1\\. one\n");
+}
+
+#[test]
+fn bold_text_between_cjk_punctuation_keeps_its_markers_and_leaves_the_brackets_out() {
+    let rendered = rich_page(&[&[
+        plain("\u{6587}"),
+        bold("\u{300c}\u{5f37}\u{8abf}\u{300d}"),
+        plain("\u{6587}"),
+    ]]);
+    assert_eq!(
+        rendered,
+        "\u{6587}\u{300c}**\u{5f37}\u{8abf}**\u{300d}\u{6587}\n"
+    );
+}
+
+#[test]
+fn curly_quotes_and_a_no_break_space_follow_the_unicode_flanking_rules() {
+    let rendered = rich_page(&[&[plain("say\u{201c}"), bold("hi"), plain("\u{201d}now")]]);
+    assert_eq!(rendered, "say\u{201c}**hi**\u{201d}now\n");
+    let rendered = rich_page(&[&[plain("a\u{a0}"), bold("hi"), plain("\u{a0}b")]]);
+    assert_eq!(rendered, "a\u{a0}**hi**\u{a0}b\n");
+    let rendered = rich_page(&[&[plain("a"), bold("\u{201c}hi\u{201d}"), plain("b")]]);
+    assert_eq!(rendered, "a\u{201c}**hi**\u{201d}b\n");
+}
+
+#[test]
+fn punctuation_that_cannot_move_out_leaves_the_stretch_in_tags() {
+    let rendered = rich_page(&[&[plain("a"), bold("(x\u{200b}"), plain("b")]]);
+    assert_eq!(rendered, "a<strong>(x\u{200b}</strong>b\n");
+}
+
+#[test]
+fn escaped_punctuation_moves_out_whole() {
+    let rendered = rich_page(&[&[plain("a"), bold("*x*"), plain("b")]]);
+    assert_eq!(rendered, "a\\***x**\\*b\n");
+}
+
+#[test]
+fn a_neighboring_white_space_that_is_not_unicode_white_space_is_not_space() {
+    let rendered = rich_page(&[&[plain("a "), bold("x"), plain("\u{85}b")]]);
+    assert_eq!(rendered, "a <strong>x</strong>\u{85}b\n");
 }

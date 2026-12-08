@@ -9,6 +9,8 @@ use crate::layout::Run;
 use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::join_inline;
+use crate::punctuation::is_punctuation;
+use crate::punctuation::is_space;
 use crate::work;
 
 /// How much larger than the body size a block must be to read as a heading.
@@ -56,15 +58,20 @@ pub(crate) fn render_from(blocks: &[Block], first_label: usize) -> (String, usiz
             Markup::Heading(level, text) => {
                 out.push_str(&"#".repeat(*level));
                 out.push(' ');
-                out.push_str(&render_inline(text, false, &mut links));
+                out.push_str(&escape_closing_hashes(&render_inline(
+                    text, false, &mut links,
+                )));
             }
             Markup::Paragraph(text) => {
-                out.push_str(&escape_line_start(&render_inline(text, true, &mut links)));
+                let rendered = render_inline(text, true, &mut links);
+                out.push_str(&escape_line_start(&rendered, 3));
             }
             Markup::Bullet(marker, text) => {
                 out.push_str(marker);
                 out.push(' ');
-                out.push_str(&render_inline(text, true, &mut links));
+                let rendered = render_inline(text, true, &mut links);
+                let dashes = if is_numbered(marker) { 3 } else { 2 };
+                out.push_str(&escape_line_start(&rendered, dashes));
             }
             Markup::Table(rows) => out.push_str(&render_table(rows, &mut links)),
         }
@@ -281,16 +288,6 @@ fn list_marker(text: &str) -> Option<(String, String)> {
     is_number.then(|| (format!("{number}."), rest.trim_start().to_string()))
 }
 
-fn starts_like_a_numbered_item(text: &str) -> bool {
-    let Some((head, _)) = text.split_once(' ') else {
-        return false;
-    };
-    let Some(number) = head.strip_suffix('.').or_else(|| head.strip_suffix(')')) else {
-        return false;
-    };
-    !number.is_empty() && number.chars().all(|char| char.is_ascii_digit())
-}
-
 fn without_uniform_emphasis(inline: &Inline) -> Inline {
     let words: Vec<&Run> = inline
         .runs
@@ -365,8 +362,8 @@ impl Edge {
     fn of(char: Option<char>) -> Edge {
         match char {
             None => Edge::Space,
-            Some(char) if char.is_whitespace() => Edge::Space,
-            Some(char) if char.is_ascii_punctuation() => Edge::Punctuation,
+            Some(char) if is_space(char) => Edge::Space,
+            Some(char) if is_punctuation(char) => Edge::Punctuation,
             Some(char) if char.is_alphanumeric() => Edge::Word,
             Some(_) => Edge::Unknown,
         }
@@ -436,7 +433,7 @@ fn render_inline(inline: &Inline, emphasis: bool, links: &mut Links) -> String {
         push_group(&mut tokens, &merged.text, &merged.runs[start..end], links);
         start = end;
     }
-    write_tokens(&tokens)
+    write_tokens(tokens)
 }
 
 fn push_group(tokens: &mut Vec<Token>, text: &str, runs: &[Run], links: &mut Links) {
@@ -494,8 +491,9 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
     push_text(tokens, &piece[lead + core.len()..]);
 }
 
-fn write_tokens(tokens: &[Token]) -> String {
-    let html = html_marks(tokens);
+fn write_tokens(tokens: Vec<Token>) -> String {
+    let tokens = move_edges(tokens);
+    let html = html_marks(&tokens);
     let mut out = String::new();
     for (token, html) in tokens.iter().zip(html) {
         match token {
@@ -522,6 +520,119 @@ fn write_tokens(tokens: &[Token]) -> String {
                 out.push_str(close);
             }
         }
+    }
+    out
+}
+
+fn units(text: &str) -> Vec<&str> {
+    let mut units = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices();
+    while let Some((index, char)) = chars.next() {
+        let mut end = index + char.len_utf8();
+        if char == '\\'
+            && let Some((next, escaped)) = chars.next()
+        {
+            end = next + escaped.len_utf8();
+        }
+        units.push(&text[start..end]);
+        start = end;
+    }
+    units
+}
+
+fn is_punctuation_unit(unit: &str) -> bool {
+    unit.chars().next().is_some_and(is_punctuation)
+}
+
+fn opens(before: Option<char>, inside: Option<char>) -> bool {
+    left_flanking(Edge::of(before), Edge::of(inside))
+}
+
+fn closes(inside: Option<char>, after: Option<char>) -> bool {
+    right_flanking(Edge::of(inside), Edge::of(after))
+}
+
+fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
+    let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
+    let mut carry = String::new();
+    let mut tokens = tokens.into_iter().peekable();
+    while let Some(token) = tokens.next() {
+        if !carry.is_empty() {
+            match token {
+                Token::Text(text) => {
+                    out.push(Token::Text(std::mem::take(&mut carry) + &text));
+                    continue;
+                }
+                _ => out.push(Token::Text(std::mem::take(&mut carry))),
+            }
+        }
+        let Token::Emphasis { text, bold, italic } = token else {
+            out.push(token);
+            continue;
+        };
+        let touches = |neighbor: Option<&Token>| matches!(neighbor, Some(Token::Emphasis { .. }));
+        if touches(out.last()) || touches(tokens.peek()) {
+            out.push(Token::Emphasis { text, bold, italic });
+            continue;
+        }
+        let before = out.last().and_then(last_char);
+        let after = tokens.peek().and_then(first_char);
+        let parts = units(&text);
+        let mut head = 0;
+        let mut tail = parts.len();
+        let mut open_ok = opens(before, text.chars().next());
+        if !open_ok {
+            let moved = parts
+                .iter()
+                .take_while(|unit| is_punctuation_unit(unit))
+                .count();
+            let inside = parts.get(moved).and_then(|unit| unit.chars().next());
+            let outside = moved
+                .checked_sub(1)
+                .and_then(|last| parts[last].chars().next_back());
+            if moved > 0 && opens(outside, inside) {
+                head = moved;
+                open_ok = true;
+            }
+        }
+        let mut close_ok = closes(text.chars().next_back(), after);
+        if !close_ok {
+            let moved = parts[head..]
+                .iter()
+                .rev()
+                .take_while(|unit| is_punctuation_unit(unit))
+                .count();
+            let inside = (parts.len() - moved)
+                .checked_sub(1)
+                .and_then(|last| parts[last].chars().next_back());
+            let outside = parts
+                .get(parts.len() - moved)
+                .and_then(|unit| unit.chars().next());
+            if moved > 0 && closes(inside, outside) {
+                tail = parts.len() - moved;
+                close_ok = true;
+            }
+        }
+        if !(open_ok && close_ok) {
+            head = 0;
+            tail = parts.len();
+        }
+        if head > 0 {
+            match out.last_mut() {
+                Some(Token::Text(previous)) => previous.push_str(&parts[..head].concat()),
+                _ => out.push(Token::Text(parts[..head].concat())),
+            }
+        }
+        out.push(Token::Emphasis {
+            text: parts[head..tail].concat(),
+            bold,
+            italic,
+        });
+        carry = parts[tail..].concat();
+    }
+    if !carry.is_empty() {
+        out.push(Token::Text(carry));
     }
     out
 }
@@ -629,16 +740,43 @@ fn is_numbered(marker: &str) -> bool {
     marker != "-"
 }
 
-fn escape_line_start(text: &str) -> String {
-    let numbered = starts_like_a_numbered_item(text);
-    if numbered && let Some(position) = text.find(['.', ')']) {
-        let (number, rest) = text.split_at(position);
-        return format!("{number}\\{rest}");
+fn escape_line_start(text: &str, thematic_dashes: usize) -> String {
+    let text = text.trim_start_matches([' ', '\t']);
+    match structure_at_start(text, thematic_dashes) {
+        Some(at) => format!("{}\\{}", &text[..at], &text[at..]),
+        None => text.to_string(),
     }
-    let starts_structure =
-        text.starts_with(['#', '>', '|', '=']) || text.starts_with("- ") || text.starts_with("+ ");
-    if starts_structure {
-        format!("\\{text}")
+}
+
+fn structure_at_start(text: &str, thematic_dashes: usize) -> Option<usize> {
+    let first = text.chars().next()?;
+    let blank_after = |rest: &str| rest.is_empty() || rest.starts_with([' ', '\t']);
+    match first {
+        '#' | '>' | '|' | '=' => Some(0),
+        '+' => blank_after(&text[1..]).then_some(0),
+        '-' => {
+            let thematic = text.chars().all(|char| matches!(char, '-' | ' ' | '\t'))
+                && text.matches('-').count() >= thematic_dashes;
+            (blank_after(&text[1..]) || thematic).then_some(0)
+        }
+        '~' => text.starts_with("~~~").then_some(0),
+        '0'..='9' => {
+            let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+            let rest = &text[digits..];
+            (digits <= 9 && rest.starts_with(['.', ')']) && blank_after(&rest[1..]))
+                .then_some(digits)
+        }
+        _ => None,
+    }
+}
+
+fn escape_closing_hashes(text: &str) -> String {
+    let body = text.trim_end_matches([' ', '\t']);
+    let hashes = body.len() - body.trim_end_matches('#').len();
+    let start = body.len() - hashes;
+    let closes = hashes > 0 && (start == 0 || body[..start].ends_with([' ', '\t']));
+    if closes {
+        format!("{}\\{}", &text[..start], &text[start..])
     } else {
         text.to_string()
     }
@@ -647,3 +785,7 @@ fn escape_line_start(text: &str) -> String {
 #[cfg(test)]
 #[path = "markdown.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "markdown.literal.test.rs"]
+mod literal;
