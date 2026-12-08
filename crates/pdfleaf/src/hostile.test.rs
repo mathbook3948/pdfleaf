@@ -674,6 +674,51 @@ fn list_page(items: usize, line: impl Fn(usize) -> (usize, String)) -> Vec<u8> {
     })
 }
 
+const PROSE_WORDS: [&str; 7] = [
+    "lantern", "river", "quiet", "window", "harbor", "copper", "meadow",
+];
+
+fn prose_line(row: usize, column: usize) -> String {
+    (0..5)
+        .map(|word| PROSE_WORDS[(row * 3 + column * 2 + word) % PROSE_WORDS.len()])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn prose_columns(rows: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..rows {
+        let y = 12 * (rows - row) + 20;
+        for column in 0..3 {
+            let x = 40 + 190 * column;
+            let text = prose_line(row, column);
+            content.push_str(&format!("1 0 0 1 {x} {y} Tm ({text}) Tj\n"));
+        }
+    }
+    content.push_str("ET\n");
+    let media_height = 12 * rows + 60;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+pub fn numbered_prose(rows: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..rows {
+        let y = 12 * (rows - row) + 20;
+        let text = prose_line(row, 0);
+        content.push_str(&format!("1 0 0 1 40 {y} Tm ({}) Tj\n", row % 25 + 1));
+        content.push_str(&format!("1 0 0 1 100 {y} Tm ({text}) Tj\n"));
+    }
+    content.push_str("ET\n");
+    let media_height = 12 * rows + 60;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 pub fn long_list(items: usize) -> Vec<u8> {
     list_page(items, |row| (72, format!("- item number {row}")))
 }

@@ -575,6 +575,12 @@ fn many_links_and_many_emphasis_runs_are_survived() {
 }
 
 #[test]
+fn very_long_columns_of_prose_are_survived() {
+    survives(hostile::prose_columns(20_000));
+    survives(hostile::numbered_prose(20_000));
+}
+
+#[test]
 fn very_long_and_very_deep_lists_are_survived() {
     survives(hostile::long_list(20_000));
     survives(hostile::long_numbered_list(20_000));

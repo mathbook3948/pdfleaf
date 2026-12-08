@@ -136,6 +136,155 @@ fn a_source_line_below_the_table_stays_text() {
     assert_eq!(rest[0].text, "Source: OECD");
 }
 
+const WRAPPED: [&str; 6] = [
+    "the quick brown fox",
+    "jumps over the lazy",
+    "far across the hill",
+    "while the farmer sat",
+    "until the light fell",
+    "behind the old barn",
+];
+
+fn prose_columns(columns: &[f64], rows: usize) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for step in 0..rows {
+        let baseline = 700.0 - 12.0 * step as f64;
+        for (shift, x) in columns.iter().enumerate() {
+            lines.push(line(WRAPPED[(step + shift) % WRAPPED.len()], *x, baseline));
+        }
+    }
+    lines
+}
+
+#[test]
+fn columns_of_wrapped_prose_stay_text_however_short_their_lines() {
+    let lines = prose_columns(&[72.0, 330.0], 6);
+    let count = lines.len();
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), count);
+}
+
+#[test]
+fn three_columns_of_wrapped_prose_stay_text() {
+    let lines = prose_columns(&[40.0, 260.0, 480.0], 8);
+    let count = lines.len();
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), count);
+}
+
+#[test]
+fn a_column_of_line_numbers_beside_prose_is_not_a_table() {
+    let mut lines = Vec::new();
+    for (step, text) in WRAPPED.iter().enumerate() {
+        let baseline = 700.0 - 12.0 * step as f64;
+        lines.push(line(&(step + 1).to_string(), 40.0, baseline));
+        lines.push(line(text, 100.0, baseline));
+    }
+    let count = lines.len();
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), count);
+}
+
+#[test]
+fn two_columns_of_numbers_beside_prose_stay_a_table() {
+    let mut lines = Vec::new();
+    for (step, text) in WRAPPED.iter().enumerate() {
+        let baseline = 700.0 - 12.0 * step as f64;
+        lines.push(line(&format!("{}", 1990 + step), 40.0, baseline));
+        lines.push(line(text, 100.0, baseline));
+        lines.push(line(&format!("{},000", 100 + step), 400.0, baseline));
+    }
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_column_of_phrases_that_start_in_lower_case_is_a_table() {
+    let xs = [72.0, 130.0];
+    let mut lines = row(&["Mode", "Effect on the lamp today"], &xs, 700.0);
+    for (at, effect) in [
+        "turns the lamp on at sunset",
+        "dims the lamp to a low glow",
+        "brightens the lamp at sunrise",
+        "repeats the evening schedule",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let name = ["dusk", "night", "dawn", "away"][at];
+        lines.extend(row(&[name, effect], &xs, 680.0 - 12.0 * at as f64));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 5);
+}
+
+#[test]
+fn a_column_of_descriptions_that_each_end_a_sentence_is_a_table() {
+    let xs = [72.0, 150.0];
+    let mut lines = Vec::new();
+    for (at, (name, text)) in [
+        ("Open", "opens the file read only."),
+        ("Save", "writes the file back out."),
+        ("Quit", "leaves the program at once."),
+        ("Undo", "takes the last change back."),
+    ]
+    .iter()
+    .enumerate()
+    {
+        lines.extend(row(&[name, text], &xs, 700.0 - 12.0 * at as f64));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn two_lines_of_flowing_text_are_too_little_to_call_a_column_prose() {
+    let xs = [72.0, 330.0, 500.0];
+    let mut lines = row(&["Alpha", "Bravo", "Charlie"], &xs, 700.0);
+    lines.extend(row(&[WRAPPED[0], "echo", "foxtrot"], &xs, 688.0));
+    lines.extend(row(&[WRAPPED[1], "golf", "hotel"], &xs, 676.0));
+    lines.extend(row(&["india", "juliet", "kilo"], &xs, 664.0));
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+fn description_grid() -> (Vec<Line>, Grid) {
+    let mut lines = Vec::new();
+    let mut cells = Vec::new();
+    for (step, text) in WRAPPED.iter().enumerate() {
+        let baseline = 700.0 - 12.0 * step as f64;
+        let mut row = vec![Vec::new(); 3];
+        if step == 0 {
+            lines.push(line("Austria", 72.0, baseline));
+            row[0].push(lines.len() - 1);
+            lines.push(line("Yes", 150.0, baseline));
+            row[1].push(lines.len() - 1);
+        }
+        lines.push(line(text, 200.0, baseline));
+        row[2].push(lines.len() - 1);
+        cells.push(row);
+    }
+    let grid = Grid {
+        rows: 6,
+        aligned: 6,
+        cols: 3,
+        cells,
+    };
+    (lines, grid)
+}
+
+#[test]
+fn a_description_wrapped_beside_one_row_of_labels_is_not_read_as_columns_of_prose() {
+    let (lines, grid) = description_grid();
+    assert!(grid.is_table(&lines));
+}
+
 fn countries(last: &str, next: &str, widest: &str) -> (Vec<Table>, Vec<Line>) {
     let mut lines = row(&["Country", "GDP", "Growth"], &XS, 700.0);
     lines.extend(row(&[widest, "27.4", "2.5%"], &XS, 688.0));

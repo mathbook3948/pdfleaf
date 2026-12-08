@@ -100,6 +100,65 @@ fn a_table_without_rulings_is_found_from_its_aligned_text() {
 }
 
 #[test]
+fn three_columns_of_prose_read_down_each_column_and_are_not_a_table() {
+    let document = pdfleaf::Document::open(fixture("three-columns-of-prose.pdf")).unwrap();
+    assert_eq!(document.page_count(), 2);
+    let text = document.markdown(..).unwrap();
+    assert!(!text.contains('|'), "{text}");
+    let order: Vec<usize> = [
+        "Alpha paragraph",
+        "Bravo paragraph",
+        "Charlie paragraph",
+        "Delta paragraph",
+        "Echo paragraph",
+        "Foxtrot paragraph",
+        "Golf paragraph",
+        "Hotel paragraph",
+    ]
+    .iter()
+    .map(|marker| text.find(marker).unwrap())
+    .collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
+    let after_numbers = text.find("service has been extended").unwrap();
+    assert!(
+        text.find("Golf paragraph").unwrap() < after_numbers,
+        "{text}"
+    );
+    assert!(
+        after_numbers < text.find("Hotel paragraph").unwrap(),
+        "{text}"
+    );
+}
+
+#[test]
+fn line_numbers_beside_a_transcript_are_text_before_the_lines_they_number() {
+    let document = pdfleaf::Document::open(fixture("line-numbered-transcript.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(!markdown.contains('|'), "{markdown}");
+    let numbers: Vec<&str> = markdown.split("\n\n").take(13).collect();
+    let expected: Vec<String> = (1..=13).map(|number| number.to_string()).collect();
+    assert_eq!(numbers, expected, "{markdown}");
+    assert!(
+        markdown.contains("the witness said that he had walked along the river road toward the mill just after the church bell struck six"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.ends_with("That is all I remember, he finished.\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_table_of_phrases_in_lower_case_stays_a_table() {
+    let document = pdfleaf::Document::open(fixture("table-of-lowercase-phrases.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert_eq!(
+        markdown,
+        "Lamp settings by mode.\n\n| Mode | Effect on the lamp | Default |\n| --- | --- | --- |\n| dusk | turns the lamp on at sunset | on |\n| night | dims the lamp to a low glow | low |\n| dawn | brightens the lamp before sunrise | off |\n| away | repeats the evening schedule daily | off |\n| guest | keeps the hall light on all night | on |\n| quiet | mutes the chime when it switches | on |\n"
+    );
+}
+
+#[test]
 fn a_bordered_table_with_a_spanning_header_keeps_the_text_around_it() {
     let document =
         pdfleaf::Document::open(fixture("bordered-table-with-colspan-header.pdf")).unwrap();

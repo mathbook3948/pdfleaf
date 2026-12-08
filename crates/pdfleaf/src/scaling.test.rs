@@ -287,6 +287,26 @@ fn many_links_down_a_page_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_rows_of_prose_columns_cost_in_step_with_their_number() {
+    let markdown = Document::from_bytes(hostile::prose_columns(40))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert!(!markdown.contains('|'), "{markdown}");
+    assert_scales("prose columns", 400, hostile::prose_columns);
+}
+
+#[test]
+fn many_numbered_lines_of_prose_cost_in_step_with_their_number() {
+    let markdown = Document::from_bytes(hostile::numbered_prose(40))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert!(!markdown.contains('|'), "{markdown}");
+    assert_scales("numbered prose", 400, hostile::numbered_prose);
+}
+
+#[test]
 fn a_long_run_of_alternating_emphasis_costs_in_step_with_its_length() {
     assert_scales("alternating emphasis", 500, hostile::alternating_emphasis);
 }
