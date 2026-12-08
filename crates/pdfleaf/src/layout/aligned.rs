@@ -15,6 +15,15 @@ const TIGHT_PITCH: f64 = 0.15;
 const MIN_ROWS: usize = 3;
 const MIN_COLUMNS: usize = 2;
 const MAX_WORDS_PER_CELL: f64 = 4.0;
+const MIN_FLOWS: usize = 2;
+const MIN_FLOW_WIDTH: f64 = 6.0;
+const MIN_FLOW_WORDS: usize = 3;
+const WORDY_SHARE: (usize, usize) = (3, 4);
+const MAX_GUTTERS: usize = 1;
+const FIGURES_SHARE: (usize, usize) = (1, 2);
+const BREAK_SHARE: (usize, usize) = (1, 3);
+const LEVEL_SHARE: (usize, usize) = (1, 3);
+const STOP_SHARE: (usize, usize) = (1, 2);
 
 #[derive(Clone, Copy, Debug)]
 struct Band {
@@ -238,9 +247,141 @@ impl Edges {
     }
 }
 
+fn ends_sentence(text: &str) -> bool {
+    text.trim_end_matches(|char: char| "\"')]}\u{201d}\u{2019}\u{300d}\u{300f}".contains(char))
+        .ends_with(|char: char| {
+            ".!?:;\u{2026}\u{3002}\u{ff01}\u{ff1f}\u{ff1a}\u{ff1b}".contains(char)
+        })
+}
+
+fn starts_entry(text: &str) -> bool {
+    text.chars()
+        .next()
+        .is_some_and(|char| char.is_uppercase() || char.is_numeric())
+}
+
+fn is_wordy(text: &str) -> bool {
+    let words = text.split_whitespace().count();
+    let (letters, marks) = text
+        .chars()
+        .filter(|char| !char.is_whitespace())
+        .fold((0usize, 0usize), |(letters, marks), char| {
+            (letters + usize::from(char.is_alphabetic()), marks + 1)
+        });
+    words >= MIN_FLOW_WORDS && letters * WORDY_SHARE.1 >= marks * WORDY_SHARE.0
+}
+
+fn leads_on(above: &Line, below: &Line, edge: f64) -> bool {
+    above.rect.width() >= MIN_FLOW_WIDTH * above.size
+        && is_wordy(&above.text)
+        && (ends_sentence(&above.text) || !starts_entry(&below.text))
+        && above.is_full_before(below, edge)
+}
+
+#[derive(Default)]
+struct Flow {
+    pairs: usize,
+    flows: usize,
+    stops: usize,
+    breaks: usize,
+    digits: usize,
+    marks: usize,
+}
+
+impl Flow {
+    fn is_stacked(&self) -> bool {
+        self.breaks >= MIN_FLOWS && !self.is_figures()
+    }
+
+    fn is_figures(&self) -> bool {
+        self.marks > 0 && self.digits * FIGURES_SHARE.1 >= self.marks * FIGURES_SHARE.0
+    }
+
+    fn is_prose(&self) -> bool {
+        self.flows >= MIN_FLOWS
+            && self.breaks * BREAK_SHARE.1 <= self.pairs * BREAK_SHARE.0
+            && self.stops * STOP_SHARE.1 <= self.pairs * STOP_SHARE.0
+    }
+}
+
 impl Grid {
+    fn column_flow(&self, col: usize, lines: &[Line]) -> Flow {
+        let column: Vec<&Line> = self
+            .cells
+            .iter()
+            .flat_map(|row| row[col].iter())
+            .map(|index| &lines[*index])
+            .collect();
+        work::add(self.cells.len() + column.len());
+        let edge = column
+            .iter()
+            .map(|line| line.rect.x1)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let widest = column
+            .iter()
+            .map(|line| line.rect.width())
+            .fold(0.0, f64::max);
+        let mut flow = Flow::default();
+        for line in &column {
+            for char in line.text.chars().filter(|char| !char.is_whitespace()) {
+                flow.marks += 1;
+                flow.digits += usize::from(char.is_numeric());
+            }
+        }
+        let mut previous: Option<&Line> = None;
+        for cell in self.cells.iter().map(|row| &row[col]) {
+            let (Some(first), Some(last)) = (cell.first(), cell.last()) else {
+                continue;
+            };
+            let (first, last) = (&lines[*first], &lines[*last]);
+            if let Some(above) = previous {
+                let pitch = above.baseline - first.baseline;
+                if pitch > 0.0 && pitch <= MAX_LINE_PITCH * above.size.max(first.size) {
+                    flow.pairs += 1;
+                    let stops = ends_sentence(&above.text);
+                    let leads = leads_on(above, first, edge);
+                    let full = first.rect.width() * 2.0 >= widest;
+                    flow.stops += usize::from(stops);
+                    flow.flows += usize::from(leads && full);
+                    flow.breaks += usize::from(!stops && !leads);
+                }
+            }
+            previous = Some(last);
+        }
+        flow
+    }
+
+    fn reads_as_prose(&self, lines: &[Line]) -> bool {
+        let mut prose = false;
+        let mut gutters: Vec<usize> = Vec::new();
+        for col in 0..self.cols {
+            let flow = self.column_flow(col, lines);
+            if flow.is_prose() {
+                prose = true;
+            } else if flow.is_figures() {
+                gutters.push(col);
+            } else if flow.is_stacked() {
+                return false;
+            }
+        }
+        if !prose || gutters.len() > MAX_GUTTERS {
+            return false;
+        }
+        work::add(self.cells.len() * self.cols);
+        let level = self
+            .cells
+            .iter()
+            .filter(|row| {
+                row.iter()
+                    .enumerate()
+                    .all(|(col, cell)| !cell.is_empty() || gutters.contains(&col))
+            })
+            .count();
+        level * LEVEL_SHARE.1 >= self.cells.len() * LEVEL_SHARE.0
+    }
+
     fn is_table(&self, lines: &[Line]) -> bool {
-        if self.aligned < MIN_ROWS || self.cols < MIN_COLUMNS {
+        if self.aligned < MIN_ROWS || self.cols < MIN_COLUMNS || self.reads_as_prose(lines) {
             return false;
         }
         let text = |cell: &Vec<usize>| {

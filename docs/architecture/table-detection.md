@@ -28,6 +28,13 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Consecutive row candidates form a table when at least three of them share column edges, a column being a band of the page that every cell of those rows fits inside and that no cell crosses.
 - Rows join while each next baseline lies within two and a half times the font size below the one above, so a table ends where a paragraph or a heading begins.
 - An unruled table must have short cells, at most a few words each on average, or a column whose cells are mostly numbers, so two columns of prose that share baselines stay text.
+- A grid of unruled rows is columns of prose, not a table, when one of its columns flows and no other column holds stacked entries.
+- A column flows when its lines, read top to bottom at the line pitch, continue each other: a line flows into the one below when it is a wide line of several words that are mostly letters, the first word of the next line would not have fitted after it within the column's right edge, and the next line neither starts a new entry with a capital letter or a digit after a line that does not end a sentence nor is a short last line.
+- A column needs at least two such line breaks, no more than a third of its line breaks that are neither a flow nor the end of a sentence, and no more than half that end a sentence, so a column of descriptions that each end with a period stays a table.
+- A column of stacked entries is one with at least two line breaks that are neither a flow nor a sentence end and that is not a column of figures, so a column of names, labels, or lower case phrases keeps its grid a table.
+- A column of figures is one whose characters are at least half digits, and a grid of prose has at most one, the margin of line numbers.
+- A grid of prose also needs a third of its rows to hold a line in every column that is not figures, so wrapped lines that sit beside a single row of labels stay a table.
+- Line numbers beside prose stay text, in a block of their own that reads before the lines they number.
 - A line that fits inside one column and sits within the line pitch is a wrapped part of the cell above it only when its first word would not have fit after that cell's last line within the column's right edge.
 - The column's right edge for that test comes from the other rows, so a line under the widest cell of its column is a wrapped part only when it sits closer below that cell than the rows sit to each other.
 - Rows sit apart by the median pitch of rows that follow each other directly, and a line counts as closer when its pitch falls short of it by a clear fraction of the font size.
@@ -39,4 +46,5 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 
 ## Open
 
-None
+- A two column index of short entries with page numbers, and a few lines of footnotes next to a margin of line numbers, still read as tables because their runs hold too few flowing lines or none.
+- Prose in a script written without spaces never flows, so columns of it still read as tables.
