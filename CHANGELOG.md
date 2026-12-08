@@ -8,6 +8,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - Markdown keeps the nesting of lists, and reads bullets, `1.`, `1)`, `(1)`, lettered, and roman numeral markers, rendering ordered items as numbers.
 - Markdown keeps bold and italic text as `**bold**`, `*italic*`, and `***both***`, falling back to `<strong>` and `<em>` where CommonMark would not read the markers, and keeps web, mail, and FTP link annotations as `[text][n]` with each page's `[n]: address` definitions after its content.
+- Files encrypted with the Standard security handler open when the empty user password opens them, with RC4 or AES keys of 40 to 256 bits.
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.

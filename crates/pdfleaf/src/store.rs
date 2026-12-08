@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
 
+use crate::crypt::security::Security;
 use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::error::Result;
@@ -88,10 +89,12 @@ pub(crate) struct Store {
     streams: Mutex<HashMap<u32, Arc<ObjectStream>>>,
     decoded: Mutex<DecodedStreams>,
     rebuilt: OnceLock<Option<Xref>>,
+    security: Option<(Security, u32)>,
 }
 
 impl Store {
-    /// Checks the header, reads the cross-reference index, and refuses encrypted files.
+    /// Checks the header, reads the cross-reference index, and opens an encrypted file when the
+    /// empty user password does.
     pub(crate) fn open(bytes: Arc<[u8]>) -> Result<Store> {
         let window = bytes.get(..HEADER_WINDOW).unwrap_or(&bytes);
         if !window.windows(5).any(|candidate| candidate == b"%PDF-") {
@@ -101,19 +104,71 @@ impl Store {
             ));
         }
         let xref = Xref::read(&bytes)?;
-        if xref.trailer().get("Encrypt").is_some() {
-            return Err(Error::new(
-                ErrorKind::Encrypted,
-                "encrypted files are not supported yet",
-            ));
-        }
+        let encrypt = xref.trailer().get("Encrypt").cloned();
+        let plain = Store::plain(bytes, xref);
+        let Some(encrypt) = encrypt else {
+            return Ok(plain);
+        };
+        let security = plain.security_of(&encrypt)?;
+        let Store { bytes, xref, .. } = plain;
         Ok(Store {
+            security: Some(security),
+            ..Store::plain(bytes, xref)
+        })
+    }
+
+    fn plain(bytes: Arc<[u8]>, xref: Xref) -> Store {
+        Store {
             bytes,
             xref,
             cache: Mutex::new(HashMap::new()),
             streams: Mutex::new(HashMap::new()),
             decoded: Mutex::new(DecodedStreams::default()),
             rebuilt: OnceLock::new(),
+            security: None,
+        }
+    }
+
+    fn security_of(&self, encrypt: &Object) -> Result<(Security, u32)> {
+        let number = match encrypt {
+            Object::Reference(reference) => reference.number,
+            _ => 0,
+        };
+        let Object::Dictionary(dict) = self.resolve(encrypt)? else {
+            return Err(Error::new(
+                ErrorKind::Encrypted,
+                "the file's /Encrypt entry is not a dictionary",
+            ));
+        };
+        let mut resolved = Dictionary::new();
+        for (key, value) in dict.iter() {
+            resolved.insert(key.clone(), self.resolve_deep(value)?);
+        }
+        let first_id = self
+            .trailer()
+            .get("ID")
+            .and_then(Object::as_array)
+            .and_then(|ids| ids.first())
+            .and_then(Object::as_string)
+            .unwrap_or_default()
+            .to_vec();
+        Ok((Security::open(&resolved, &first_id)?, number))
+    }
+
+    fn resolve_deep(&self, value: &Object) -> Result<Object> {
+        Ok(match self.resolve(value)? {
+            Object::Dictionary(dict) => {
+                let mut resolved = Dictionary::new();
+                for (key, value) in dict.iter() {
+                    let value = match value {
+                        Object::Dictionary(_) => self.resolve_deep(value)?,
+                        other => self.resolve(other)?,
+                    };
+                    resolved.insert(key.clone(), value);
+                }
+                Object::Dictionary(resolved)
+            }
+            other => other,
         })
     }
 
@@ -202,7 +257,10 @@ impl Store {
         if header.number != number {
             return Err(Error::damaged("object header does not match its entry"));
         }
-        Ok(object)
+        Ok(match &self.security {
+            Some((security, encrypt)) if *encrypt != number => decrypt(security, header, object),
+            _ => object,
+        })
     }
 
     fn length_of(&self, reference: ObjRef) -> Option<usize> {
@@ -268,6 +326,62 @@ impl Store {
             other => Ok(other),
         }
     }
+}
+
+fn decrypt(security: &Security, at: ObjRef, object: Object) -> Object {
+    match object {
+        Object::String(data) => {
+            Object::String(security.decrypt_string(at.number, at.generation, &data))
+        }
+        Object::Array(items) => Object::Array(
+            items
+                .into_iter()
+                .map(|item| decrypt(security, at, item))
+                .collect(),
+        ),
+        Object::Dictionary(dict) => {
+            Object::Dictionary(dict.map_values(|value| decrypt(security, at, value)))
+        }
+        Object::Stream(stream) => {
+            let kind = stream.dict.get("Type").and_then(Object::as_name);
+            let plain = kind.is_some_and(|kind| kind.is("XRef"))
+                || (kind.is_some_and(|kind| kind.is("Metadata")) && !security.encrypts_metadata());
+            let raw = if plain {
+                stream.raw
+            } else {
+                let named = own_crypt_filter(&stream.dict);
+                security
+                    .decrypt_stream(at.number, at.generation, &stream.raw, named.as_deref())
+                    .into()
+            };
+            Object::Stream(Stream {
+                dict: stream.dict.map_values(|value| decrypt(security, at, value)),
+                raw,
+            })
+        }
+        other => other,
+    }
+}
+
+fn own_crypt_filter(dict: &Dictionary) -> Option<Vec<u8>> {
+    let filters = match dict.get("Filter")? {
+        Object::Array(filters) => filters.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let index = filters
+        .iter()
+        .position(|filter| filter.as_name().is_some_and(|name| name.is("Crypt")))?;
+    let params = match dict.get("DecodeParms") {
+        Some(Object::Array(params)) => params.get(index),
+        Some(single) if index == 0 => Some(single),
+        _ => None,
+    };
+    let name = params
+        .and_then(Object::as_dictionary)
+        .and_then(|params| params.get("Name"))
+        .and_then(Object::as_name)
+        .map_or(b"Identity".as_slice(), |name| name.as_bytes());
+    Some(name.to_vec())
 }
 
 fn integer_entry(dict: &Dictionary, key: &str) -> Result<usize> {
