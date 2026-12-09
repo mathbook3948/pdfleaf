@@ -20,6 +20,15 @@ const SAME_EDGE: f64 = 0.1;
 const TIGHT_PITCH: f64 = 0.15;
 const CHANNEL: f64 = 1.0;
 const MIN_ROWS: usize = 3;
+const MAX_HEADER_WRAPS: usize = 3;
+const MIN_GROW_ROWS: usize = 2;
+const MAX_GROWN_ROWS: usize = 16;
+const MAX_CLUSTER_GROUPS: usize = 6;
+const HEADER_GAP: f64 = 0.6;
+const BAND_GAP: f64 = 0.4;
+const HEADER_PITCH: f64 = 2.5;
+const HEADER_COVER: (usize, usize) = (1, 2);
+const MAX_HEADER_WORDS: usize = 8;
 const MIN_COLUMNS: usize = 2;
 const MAX_WORDS_PER_CELL: f64 = 4.0;
 const MIN_UNEVEN_ROWS: usize = 3;
@@ -47,6 +56,7 @@ struct Band {
 
 #[derive(Clone, Debug)]
 struct Entry {
+    group: usize,
     members: Vec<usize>,
     baseline: f64,
     size: f64,
@@ -58,6 +68,8 @@ struct Run {
     entries: Vec<Entry>,
     bands: Vec<Band>,
     settled: Vec<Band>,
+    spans: HashMap<usize, usize>,
+    header: usize,
     rows: usize,
     last_row: usize,
     gap_sum: f64,
@@ -222,6 +234,31 @@ impl Run {
         self.settled = merged;
     }
 
+    fn heads_every_column(&self, lines: &[Line]) -> bool {
+        let Some(head) = self.entries.first().filter(|head| head.is_row) else {
+            return false;
+        };
+        let mut cols: Vec<usize> = head
+            .members
+            .iter()
+            .filter_map(|index| self.col_of(*index, lines))
+            .collect();
+        cols.dedup();
+        let words: usize = head
+            .members
+            .iter()
+            .map(|index| lines[*index].text.split_whitespace().count())
+            .sum();
+        cols.len() == self.settled.len() && words as f64 <= MAX_WORDS_PER_CELL * cols.len() as f64
+    }
+
+    fn col_of(&self, index: usize, lines: &[Line]) -> Option<usize> {
+        match self.spans.get(&index) {
+            Some(col) => Some(*col),
+            None => band_of(&self.settled, &lines[index]),
+        }
+    }
+
     fn grid(&self, lines: &[Line]) -> Grid {
         let cols = self.settled.len();
         let edges = Edges::of(self, lines);
@@ -239,7 +276,7 @@ impl Run {
                 let continues = pitch <= MAX_LINE_PITCH * entry.size
                     && cells.last().is_some_and(|cell| {
                         entry.members.iter().all(|index| {
-                            band_of(&self.settled, &lines[*index]).is_some_and(|col| {
+                            self.col_of(*index, lines).is_some_and(|col| {
                                 match self.gaps >= MIN_AIR_GAPS {
                                     true => {
                                         edges.wraps_inside(col, &cell[col], &lines[*index], lines)
@@ -261,8 +298,7 @@ impl Run {
                     inside.push(pitch);
                 }
                 for index in &entry.members {
-                    if let (Some(cell), Some(col)) =
-                        (cells.last_mut(), band_of(&self.settled, &lines[*index]))
+                    if let (Some(cell), Some(col)) = (cells.last_mut(), self.col_of(*index, lines))
                     {
                         cell[col].push(*index);
                     }
@@ -272,7 +308,7 @@ impl Run {
             let [index] = entry.members.as_slice() else {
                 break;
             };
-            let Some(col) = band_of(&self.settled, &lines[*index]) else {
+            let Some(col) = self.col_of(*index, lines) else {
                 break;
             };
             let inner = at < self.last_row;
@@ -280,8 +316,9 @@ impl Run {
                 let typical = *row_pitch.get_or_insert_with(|| median(direct.iter().copied()));
                 pitch < typical - TIGHT_PITCH * entry.size
             };
+            let loose = at < self.header && pitch > MAX_LINE_PITCH * entry.size;
             let wraps = cells.last().is_some_and(|cell| match inner {
-                true => edges.wraps_inside(col, &cell[col], &lines[*index], lines),
+                true => !loose && edges.wraps_inside(col, &cell[col], &lines[*index], lines),
                 false => wraps_after(finished[col], &cell[col], &lines[*index], lines, tight),
             });
             if let (true, Some(cell)) = (wraps, cells.last_mut()) {
@@ -318,6 +355,9 @@ impl Edges {
     fn of(run: &Run, lines: &[Line]) -> Self {
         let mut reach = vec![f64::NEG_INFINITY; run.settled.len()];
         for line in run.entries.iter().flat_map(|entry| &entry.members) {
+            if run.spans.contains_key(line) {
+                continue;
+            }
             if let Some(col) = band_of(&run.settled, &lines[*line]) {
                 reach[col] = reach[col].max(lines[*line].rect.x1);
             }
@@ -625,17 +665,26 @@ fn row_groups(lines: &[Line]) -> Vec<Vec<usize>> {
     groups
 }
 
-fn entry_of(group: Vec<usize>, lines: &[Line], is_row: bool) -> Entry {
+fn entry_of(ordinal: usize, group: Vec<usize>, lines: &[Line], is_row: bool) -> Entry {
     let size = group
         .iter()
         .map(|index| lines[*index].size)
         .fold(1.0, f64::max);
     Entry {
+        group: ordinal,
         baseline: lines[group[0]].baseline,
         members: group,
         size,
         is_row,
     }
+}
+
+fn row_limit(run: &Run, size: f64) -> f64 {
+    let air = match run.gaps {
+        0 => MAX_ROW_PITCH * size,
+        gaps => (GAP_GROWTH * run.gap_sum / gaps as f64).min(MAX_ROW_PITCH * size),
+    };
+    air.max(MAX_LINE_PITCH * size)
 }
 
 fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
@@ -644,13 +693,9 @@ fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
     let size = last.size.max(entry.size);
     let pitch = last.baseline - entry.baseline;
     let ratio = last.size.max(entry.size) / last.size.min(entry.size).max(0.01);
-    let air = match run.gaps {
-        0 => MAX_ROW_PITCH * size,
-        gaps => (GAP_GROWTH * run.gap_sum / gaps as f64).min(MAX_ROW_PITCH * size),
-    };
     let limit = match entry.is_row {
         false => MAX_LINE_PITCH * size,
-        true => air.max(MAX_LINE_PITCH * size),
+        true => row_limit(run, size),
     };
     if pitch < MIN_LINE_PITCH * size || pitch > limit || (!entry.is_row && ratio > MAX_SIZE_RATIO) {
         return None;
@@ -704,13 +749,360 @@ fn build_table(grid: &Grid, lines: &mut [Option<Line>]) -> Table {
     }
 }
 
-fn finish(mut run: Run, lines: &[Line]) -> Option<Grid> {
+fn finish(mut run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usize) -> Option<Grid> {
     if run.entries.is_empty() {
         return None;
     }
-    run.consolidate(lines);
-    let grid = run.grid(lines);
-    grid.is_table(lines).then_some(grid)
+    run.consolidate(&page.lines);
+    let grid = run.grid(&page.lines);
+    let table = grid.is_table(&page.lines);
+    if !table && run.rows < MIN_GROW_ROWS {
+        return None;
+    }
+    let end = run.entries.last().map_or(0, |entry| entry.group + 1);
+    let limit = if table { MAX_GROWN_ROWS } else { 1 };
+    let above = grow_upward(page, &mut run, groups, *floor, limit);
+    if above {
+        let grown = run.grid(&page.lines);
+        if grown.is_table(&page.lines) && (table || run.heads_every_column(&page.lines)) {
+            *floor = end;
+            return Some(grown);
+        }
+    }
+    if table {
+        *floor = end;
+    }
+    table.then_some(grid)
+}
+
+struct Piece {
+    lines: Vec<Line>,
+    cols: Vec<usize>,
+}
+
+fn cut_wide(line: &Line, bands: &[Band], pieces: &mut Vec<Line>) {
+    let Some(spans) = line.word_spans() else {
+        pieces.push(line.clone());
+        return;
+    };
+    work::add(spans.len());
+    let wide = HEADER_GAP * line.size;
+    let near = BAND_GAP * line.size;
+    let band_at = |word: usize| {
+        let center = (spans[word].1 + spans[word].2) / 2.0;
+        bands_around(bands, center).find(|index| holds(&bands[*index], center))
+    };
+    let cuts: Vec<usize> = (1..spans.len())
+        .filter(|word| {
+            let gap = spans[*word].1 - spans[*word - 1].2;
+            gap >= wide
+                || (gap >= near && band_at(*word - 1) != band_at(*word) && band_at(*word).is_some())
+        })
+        .collect();
+    match cuts.is_empty() {
+        true => pieces.push(line.clone()),
+        false => pieces.extend(line.split_at_words(&spans, &cuts)),
+    }
+}
+
+fn pieces_in_bands(
+    group: &[usize],
+    lines: &[Line],
+    bands: &[Band],
+) -> Option<Vec<(Line, Option<usize>)>> {
+    let mut edged: Vec<Line> = Vec::new();
+    for index in group {
+        split_across(&lines[*index], bands, &mut edged);
+    }
+    let mut cut: Vec<Line> = Vec::with_capacity(edged.len());
+    for line in &edged {
+        cut_wide(line, bands, &mut cut);
+    }
+    cut.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
+    let mut pieces: Vec<(Line, Option<usize>)> = Vec::with_capacity(cut.len());
+    let mut last: Option<usize> = None;
+    for line in cut {
+        let crossed = hits(bands, line.rect.x0, line.rect.x1);
+        let col = (!crossed.is_empty()).then_some(crossed.start);
+        if let Some(col) = col {
+            if last.is_some_and(|last| col < last) {
+                return None;
+            }
+            if last == Some(col)
+                && let Some((piece, _)) = pieces.last_mut()
+            {
+                *piece = piece.joined_with(&line);
+                continue;
+            }
+            last = Some(col);
+        }
+        pieces.push((line, col));
+    }
+    Some(pieces)
+}
+
+fn settle_strays(members: &mut [(Line, Option<usize>)]) -> Option<Vec<(Line, usize)>> {
+    let mut settled: Vec<(Line, usize)> = Vec::with_capacity(members.len());
+    for at in 0..members.len() {
+        let col = match members[at].1 {
+            Some(col) => col,
+            None => {
+                work::add(members.len());
+                let stray = &members[at].0;
+                let near = members
+                    .iter()
+                    .filter_map(|(line, col)| col.map(|col| (line, col)))
+                    .map(|(line, col)| {
+                        let apart =
+                            (line.rect.x0 - stray.rect.x1).max(stray.rect.x0 - line.rect.x1);
+                        (apart, col)
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))?;
+                if near.0 > stray.size {
+                    return None;
+                }
+                near.1
+            }
+        };
+        settled.push((members[at].0.clone(), col));
+    }
+    Some(settled)
+}
+
+struct Seed {
+    baseline: f64,
+    size: f64,
+    lines: Vec<usize>,
+    members: Vec<(Line, Option<usize>)>,
+}
+
+fn staggered_seed(page: &Page, run: &Run, groups: &[Vec<usize>], floor: usize) -> Option<Seed> {
+    let first = run
+        .entries
+        .first()
+        .filter(|first| first.is_row && first.group > floor)?;
+    let above = &groups[first.group - 1];
+    let size = above
+        .iter()
+        .map(|index| page.lines[*index].size)
+        .fold(first.size, f64::max);
+    let pitch = page.lines[above[0]].baseline - first.baseline;
+    if run.entries.len() < 2 || pitch <= 0.0 || pitch >= MIN_LINE_PITCH * size {
+        return None;
+    }
+    let mut members = Vec::with_capacity(first.members.len());
+    for index in &first.members {
+        members.push((
+            page.lines[*index].clone(),
+            Some(run.col_of(*index, &page.lines)?),
+        ));
+    }
+    Some(Seed {
+        baseline: first.baseline,
+        size: first.size,
+        lines: first.members.clone(),
+        members,
+    })
+}
+
+struct Above {
+    groups: Range<usize>,
+    seed: Vec<usize>,
+    piece: Piece,
+    baseline: f64,
+    size: f64,
+}
+
+fn above_cluster(
+    page: &Page,
+    run: &Run,
+    groups: &[Vec<usize>],
+    from: usize,
+    floor: usize,
+    seed: Option<&Seed>,
+) -> Option<Above> {
+    let mut top = from;
+    let (mut baseline, mut size, mut members) = match seed {
+        Some(seed) => (seed.baseline, seed.size, seed.members.clone()),
+        None => (f64::NAN, 1.0, Vec::new()),
+    };
+    let mut last = baseline;
+    let seeded = !members.is_empty();
+    let mut lines: Vec<Line> = Vec::new();
+    let mut cols: Vec<usize> = Vec::new();
+    while top > floor && from - top < MAX_CLUSTER_GROUPS {
+        let group = &groups[top - 1];
+        work::add(group.len());
+        if group.iter().any(|index| page.dead[*index]) {
+            break;
+        }
+        let group_baseline = page.lines[group[0]].baseline;
+        let group_size = group
+            .iter()
+            .map(|index| page.lines[*index].size)
+            .fold(1.0, f64::max);
+        if (seeded || top < from) && group_baseline - last >= MIN_LINE_PITCH * size.max(group_size)
+        {
+            break;
+        }
+        let Some(piece) = pieces_in_bands(group, &page.lines, &run.settled) else {
+            break;
+        };
+        if top == from && !seeded {
+            baseline = group_baseline;
+        }
+        last = group_baseline;
+        size = size.max(group_size);
+        members.extend(piece);
+        top -= 1;
+    }
+    if top == from {
+        return None;
+    }
+    let mut members = settle_strays(&mut members)?;
+    members.sort_by(|a, b| a.1.cmp(&b.1).then(b.0.baseline.total_cmp(&a.0.baseline)));
+    for (line, col) in members {
+        lines.push(line);
+        cols.push(col);
+    }
+    Some(Above {
+        seed: seed.map_or_else(Vec::new, |seed| seed.lines.clone()),
+        groups: top..from,
+        piece: Piece { lines, cols },
+        baseline,
+        size,
+    })
+}
+
+fn is_spread(piece: &Piece, bands: &[Band], stacked: bool) -> bool {
+    let mut cols = piece.cols.clone();
+    cols.dedup();
+    work::add(piece.lines.len());
+    let covered: usize = piece
+        .lines
+        .iter()
+        .map(|line| hits(bands, line.rect.x0, line.rect.x1).len())
+        .sum();
+    let single = covered == piece.lines.len();
+    let reaches = covered * HEADER_COVER.1 >= bands.len() * HEADER_COVER.0;
+    match cols.len() {
+        0 | 1 => false,
+        2 => single && (stacked || covered == bands.len()) || (stacked && reaches),
+        _ => reaches,
+    }
+}
+
+fn is_brief(piece: &Piece) -> bool {
+    let mut cols = piece.cols.clone();
+    cols.dedup();
+    let words: usize = piece
+        .lines
+        .iter()
+        .map(|line| line.text.split_whitespace().count())
+        .sum();
+    words <= MAX_HEADER_WORDS * cols.len()
+}
+
+fn grow_upward(
+    page: &mut Page,
+    run: &mut Run,
+    groups: &[Vec<usize>],
+    floor: usize,
+    limit: usize,
+) -> bool {
+    let mut accepted: Vec<Vec<Above>> = Vec::new();
+    let mut pending: Vec<Above> = Vec::new();
+    let mut cursor = run.entries[0].group;
+    let mut below = (run.entries[0].baseline, run.entries[0].size);
+    let body = run.entries.last().map_or(below.1, |last| last.size);
+    let mut seed = staggered_seed(page, run, groups, floor);
+    if let (Some(_), Some(next)) = (&seed, run.entries.get(1)) {
+        below = (next.baseline, next.size);
+    }
+    let mut seeded = false;
+    while cursor > floor && accepted.len() < limit {
+        let Some(above) = above_cluster(page, run, groups, cursor, floor, seed.as_ref()) else {
+            break;
+        };
+        if !is_brief(&above.piece) || above.size > MAX_SIZE_RATIO * body {
+            break;
+        }
+        let pitch = above.baseline - below.0;
+        let gap = above.size.max(below.1);
+        if pitch < MIN_LINE_PITCH * gap || pitch > row_limit(run, gap).min(HEADER_PITCH * gap) {
+            break;
+        }
+        seeded |= seed.take().is_some();
+        cursor = above.groups.start;
+        below = (above.baseline, above.size);
+        if !is_spread(&above.piece, &run.settled, !accepted.is_empty()) {
+            pending.push(above);
+            if pending.len() > MAX_HEADER_WRAPS {
+                break;
+            }
+            continue;
+        }
+        let rooted = pending.iter().all(|wrap| {
+            let wrap_col = wrap.piece.cols[0];
+            wrap.piece.cols.iter().all(|col| *col == wrap_col)
+                && hits(
+                    &run.settled,
+                    wrap.piece.lines[0].rect.x0,
+                    wrap.piece.lines[0].rect.x1,
+                )
+                .len()
+                    == 1
+                && above.piece.cols.contains(&wrap_col)
+        });
+        if !rooted {
+            pending.clear();
+            break;
+        }
+        let mut stack = vec![above];
+        stack.extend(pending.drain(..).rev());
+        accepted.push(stack);
+    }
+    if accepted.is_empty() {
+        return false;
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    for stack in accepted.into_iter().rev() {
+        for above in stack {
+            let mut members: Vec<usize> = above
+                .groups
+                .clone()
+                .rev()
+                .flat_map(|at| groups[at].iter().copied())
+                .collect();
+            members.extend(&above.seed);
+            let is_row = is_spread(&above.piece, &run.settled, true);
+            let old = Entry {
+                group: above.groups.start,
+                members,
+                baseline: above.baseline,
+                size: above.size,
+                is_row,
+            };
+            let mut made = page.put(&old, above.piece.lines);
+            made.is_row = is_row;
+            page.replace(&old, made.members.clone());
+            for (index, col) in made.members.iter().zip(above.piece.cols) {
+                run.spans.insert(*index, col);
+            }
+            entries.push(made);
+        }
+    }
+    if seeded {
+        run.entries.remove(0);
+        run.rows -= 1;
+        run.last_row -= 1;
+    }
+    let rows = entries.iter().filter(|entry| entry.is_row).count();
+    run.rows += rows;
+    run.last_row += entries.len();
+    run.header += entries.len();
+    run.entries.splice(0..0, entries);
+    true
 }
 
 fn split_across(line: &Line, bands: &[Band], pieces: &mut Vec<Line>) {
@@ -903,9 +1295,10 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
     let mut grids: Vec<Grid> = Vec::new();
     let mut run = Run::default();
     let mut orphan: Option<Entry> = None;
-    for group in groups {
+    let mut floor = 0;
+    for (ordinal, group) in groups.iter().enumerate() {
         let is_row = group.len() >= 2;
-        let mut entry = entry_of(group, &page.lines, is_row);
+        let mut entry = entry_of(ordinal, group.clone(), &page.lines, is_row);
         let mut bands = continues(&run, &entry, &page.lines);
         if bands.is_none()
             && let Some((fixed, fixed_bands)) = mend(&mut page, &run, &entry)
@@ -926,7 +1319,12 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
             [only] if only.is_row => Some(only.clone()),
             _ => None,
         };
-        grids.extend(finish(std::mem::take(&mut run), &page.lines));
+        grids.extend(finish(
+            std::mem::take(&mut run),
+            &mut page,
+            &groups,
+            &mut floor,
+        ));
         let members: Vec<&Line> = entry
             .members
             .iter()
@@ -937,7 +1335,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
             _ => orphan = None,
         }
     }
-    grids.extend(finish(run, &page.lines));
+    grids.extend(finish(run, &mut page, &groups, &mut floor));
     page.restore_unused(&grids);
     let mut slots: Vec<Option<Line>> = page
         .lines

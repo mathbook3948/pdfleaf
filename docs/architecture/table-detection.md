@@ -14,6 +14,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Collinear rulings that touch or overlap are joined, and rulings that cross or meet within two points of each other form one grid.
 - A grid's column edges are the distinct positions of its vertical rulings and its row edges those of its horizontal rulings, and a missing ruling between two cells merges them into one spanning cell.
 - A grid becomes a table only when it has at least two rows and two columns, at least two of its cells hold text, and no cell holds more lines than a table cell plausibly does, so a page border or a boxed layout stays text.
+- A cell with more lines than a table cell usually holds is accepted when the grid has at least three rows, at least six cells with text, and no more than a third of its text cells that long, and no cell is ever accepted past five times that length.
 - A grid whose missing rulings would merge cells into a shape that is not a rectangle is not a table.
 - A grid becomes a table only when at least two of its rows are split into two or more cells, so a frame that puts one band over columns, as a slide does, stays text.
 - A glyph belongs to the cell that holds its center, and glyphs outside every cell stay in the page's text.
@@ -52,6 +53,14 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A run of lines that reads as columns and is not a table comes out row by row where its entries line up, and column by column where they do not.
 - A table of contents, with titles and page numbers set apart, and a list of short labels with values become tables, since their entries line up as cells.
 - The first row of an unruled table is its header, as in a ruled one.
+- Lines above the first row of an unruled table that fit its columns join it as header rows, judged by the columns the rows below establish and not by the line builder's gaps.
+- A header line is cut at the gaps that separate its words into different columns, and cells that fall in one column join again.
+- A header cell wider than one column is kept whole in the first column it covers and leaves the others empty.
+- A header row needs words in at least two columns and half of all columns, or in all columns when only two have words and neither spans columns, unless a header row already sits below it.
+- Header lines that overlap in height, as centered cells do, make one row, and a lone line above a row at a wider pitch than a wrapped line is a row of its own.
+- A header line may sit up to two and a half lines above the row below it, must be no larger than the rows, and has at most a few words in each column, so a caption, a title, or a running header stays text.
+- Header rows are looked for above runs that are tables, and above runs of two rows only when one header row, set over every column, makes them a table.
+- Looking for header rows costs a fixed number of lines for each run, whatever the page holds.
 
 ## Open
 

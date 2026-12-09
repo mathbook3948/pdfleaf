@@ -17,6 +17,10 @@ const MIN_ROWS: usize = 2;
 const MIN_COLUMNS: usize = 2;
 const MIN_SPLIT_ROWS: usize = 2;
 const MAX_CELL_LINES: usize = 12;
+const MAX_LATTICE_CELL_LINES: usize = 60;
+const MIN_LATTICE_ROWS: usize = 3;
+const MIN_LATTICE_TEXT_CELLS: usize = 6;
+const LATTICE_TALL_SHARE: usize = 3;
 const MAX_GRID_CELLS: usize = 10_000;
 const MAX_CLAIM_TESTS: usize = 2_000_000;
 
@@ -551,6 +555,18 @@ impl Region {
     }
 }
 
+fn plausible_cells(grid: &Grid, members: &[Vec<usize>], counts: &[LineCount]) -> bool {
+    let tall = counts
+        .iter()
+        .filter(|count| count.lines() > MAX_CELL_LINES)
+        .count();
+    let filled = members.iter().filter(|cell| !cell.is_empty()).count();
+    tall == 0
+        || (grid.rows() >= MIN_LATTICE_ROWS
+            && filled >= MIN_LATTICE_TEXT_CELLS
+            && tall * LATTICE_TALL_SHARE <= filled)
+}
+
 fn claim(
     grid: &Grid,
     siblings: &Siblings,
@@ -593,10 +609,10 @@ fn claim(
         };
         members[region].push(glyph);
         counts[region].push(char);
-        tall = counts[region].lines() > MAX_CELL_LINES;
+        tall = counts[region].lines() > MAX_LATTICE_CELL_LINES;
         !tall
     });
-    if tall {
+    if tall || !plausible_cells(grid, &members, &counts) {
         return None;
     }
     let built: Vec<Vec<Line>> = members

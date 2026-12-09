@@ -15,6 +15,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Files encrypted with the Standard security handler open when the empty user password opens them, with RC4 or AES keys of 40 to 256 bits.
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables, including tables with padded cells, wrapped descriptions beside short entries, and cells that a justified line fuses together.
+- Tables drawn without ruling lines keep their header rows: header cells set closer than a line's gap, two-line and vertically centered headers, a unit line under a header, and a header cell over several columns (its text in the first of them) join the table instead of staying text above it, and a ruled grid with long cells is a table when it is a lattice of text cells.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
 - Type3 fonts read as text: glyph names that carry their own character code, such as `a73` or `g100`, give that character, and the glyph box follows the font matrix and the font bounding box.
 - A composite font with no usable `/ToUnicode` map reads its text from the embedded TrueType, OpenType, or CFF file, through `/CIDToGIDMap`, the Unicode `cmap`, and the `post` or charset glyph names.
