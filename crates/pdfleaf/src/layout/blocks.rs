@@ -118,7 +118,8 @@ impl TextBlock {
         pitch > 0.0
             && pitch <= limit * size
             && (pitch <= MAX_LINE_PITCH * size
-                || (!starts_item(line)
+                || (!last.ends_in_set_apart_cell()
+                    && !starts_item(line)
                     && leading
                         .margin(last)
                         .is_some_and(|margin| wraps_onto(last, line, margin))))
@@ -272,18 +273,27 @@ impl Type {
 
     fn agreed_step(&self) -> Option<i64> {
         let total: u32 = self.steps.iter().map(|(_, count)| count).sum();
+        let agrees = |count: u32| count >= MIN_LEADING_SAMPLES && count * 2 >= total;
         let at = |step: i64| {
             self.steps
                 .iter()
                 .find(|(seen, _)| *seen == step)
                 .map_or(0, |(_, count)| *count)
         };
+        let majority = self
+            .steps
+            .iter()
+            .filter(|(_, count)| agrees(*count))
+            .max_by_key(|(step, count)| (*count, std::cmp::Reverse(*step)));
+        if let Some((step, _)) = majority {
+            return Some(*step);
+        }
         let (step, count) = self
             .steps
             .iter()
             .map(|(step, count)| (*step, count + at(step - 1)))
             .max_by_key(|(step, count)| (*count, std::cmp::Reverse(*step)))?;
-        (count >= MIN_LEADING_SAMPLES && count * 2 >= total).then_some(step)
+        agrees(count).then_some(step)
     }
 
     fn margin(&self, line: &Line) -> Option<Margin> {

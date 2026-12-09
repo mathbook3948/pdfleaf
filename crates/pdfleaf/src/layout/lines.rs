@@ -171,13 +171,24 @@ impl Line {
     /// the widest of the other gaps between words of the line, and of a word space, which a
     /// justified line stretches.
     pub(crate) fn ends_in_page_number(&self) -> bool {
+        self.ends_in_cell(true)
+    }
+
+    /// Whether the line closes with a cell set apart from the text before it as a page number
+    /// is, which may be any short token, such as the arrow that points at the box of a form.
+    pub(crate) fn ends_in_set_apart_cell(&self) -> bool {
+        self.ends_in_cell(false)
+    }
+
+    fn ends_in_cell(&self, numeral_only: bool) -> bool {
         let text = self.text.trim_end();
         let Some(number) = text.rsplit(char::is_whitespace).next() else {
             return false;
         };
         let numeral = !number.is_empty()
             && number.chars().count() <= MAX_PAGE_NUMBER_CHARS
-            && (number.chars().all(|char| char.is_ascii_digit())
+            && (!numeral_only
+                || number.chars().all(|char| char.is_ascii_digit())
                 || crate::list::roman_value(number).is_some());
         if !numeral {
             return false;

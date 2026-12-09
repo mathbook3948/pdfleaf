@@ -462,6 +462,17 @@ fn one_stray_pitch_in_a_third_step_does_not_break_the_teaching() {
 }
 
 #[test]
+fn one_step_that_holds_the_majority_is_the_limit_beside_a_neighbouring_step() {
+    let lines: Vec<Line> = [700.0, 684.4, 668.8, 653.2, 637.6, 621.7, 592.0]
+        .iter()
+        .map(|baseline| line(CJK_LINE, 0.0, 300.0, *baseline, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 2, "{:?}", texts(&blocks));
+    assert_eq!(blocks[0].lines.len(), 6);
+}
+
+#[test]
 fn pitches_spread_over_three_steps_teach_nothing() {
     let lines: Vec<Line> = [700.0, 685.0, 669.5, 653.5, 637.0]
         .iter()
@@ -652,4 +663,27 @@ fn blocks_stacked_in_one_style_chain_and_a_change_of_style_does_not() {
     assert!(!far.stacks_under(&above));
     assert!(!beside.stacks_under(&above));
     assert!(!TextBlock::new(bold).stacks_under(&above));
+}
+
+#[test]
+fn a_line_ending_in_a_set_apart_cell_does_not_join_the_next_at_loose_pitch() {
+    let mut lines = page_at_pitch(14.0);
+    lines[2].text = "pack my box with five dozen . . . . \u{25b6}".into();
+    let blocks = build(lines);
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|block| block.lines.len())
+            .collect::<Vec<_>>(),
+        vec![3, 2],
+        "{:?}",
+        texts(&blocks)
+    );
+}
+
+#[test]
+fn a_line_ending_in_a_set_apart_cell_still_joins_the_next_at_usual_pitch() {
+    let mut lines = page_at_pitch(11.0);
+    lines[2].text = "pack my box with five dozen . . . . \u{25b6}".into();
+    assert_eq!(build(lines).len(), 1);
 }
