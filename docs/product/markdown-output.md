@@ -96,6 +96,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A backtick run is escaped when a later run of the same length, counting each escaped backtick as a run of one, could close it, and a run of three or more at the line start is always escaped.
 - A backslash is escaped only before ASCII punctuation, and an ampersand only where an entity could start.
 - A heading that ends in `#` characters keeps them.
+- A paragraph that is bold or italic from end to end renders plain, unless it is stacked right under or over, in the same style and size, a paragraph that is not wholly in that style, so the lines of a bold quotation that broke into several paragraphs keep their bold.
 - Bold text renders between double asterisks, italic between single ones, and both between triple ones.
 - Emphasis markers never touch white space, so spaces at the edge of an emphasized stretch move outside them.
 - A stretch gets `*` markers only where the opening run is left-flanking and the closing run is right-flanking in the final text, as CommonMark defines them with Unicode white space and Unicode punctuation and symbols, so full-width and curly punctuation and no-break spaces count as the spec says.

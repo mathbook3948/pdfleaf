@@ -542,3 +542,84 @@ fn finding_the_leading_costs_a_bounded_amount_of_work_per_line() {
     let (_, large) = crate::work::measure(|| build(many(1000)));
     assert!(large * 100 <= small * 205, "{small} {large}");
 }
+
+const LONG_WORDS: [&str; 2] = [
+    "internationalization characteristics responsibilities communications",
+    "unconstitutional representations extraordinarily professionalism",
+];
+
+fn column_of_paragraphs(x0: f64, x1: f64, ends: &[f64]) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut baseline = 760.0;
+    for (at, end) in ends.iter().enumerate() {
+        for end in [x1, x1, *end] {
+            lines.push(spaced(LONG_WORDS[at % 2], x0, end, baseline));
+            baseline -= 14.0;
+        }
+        baseline -= 14.0;
+    }
+    lines
+}
+
+#[test]
+fn two_columns_of_dense_paragraph_ends_keep_their_paragraphs() {
+    let right: Vec<f64> = (1..=18).map(|at| 570.0 - 12.0 * at as f64).collect();
+    let mut lines = column_of_paragraphs(40.0, 300.0, &[200.0; 6]);
+    lines.extend(column_of_paragraphs(302.0, 570.0, &right));
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 6 + 18, "{:?}", texts(&blocks));
+}
+
+fn settled_type(lines: &[Line]) -> Type {
+    let mut kind = Type::new(&lines[0]);
+    lines.iter().for_each(|line| kind.note(line));
+    kind.settle();
+    kind
+}
+
+#[test]
+fn a_line_borrows_no_margin_from_a_column_beside_it() {
+    let left: Vec<Line> = [150.0, 200.0, 250.0, 280.0]
+        .iter()
+        .enumerate()
+        .map(|(at, end)| line(CJK_LINE, 40.0, *end, 700.0 - 15.8 * at as f64, 10.0))
+        .collect();
+    let right: Vec<Line> = (0..4)
+        .map(|at| line(CJK_LINE, 310.0, 560.0, 700.0 - 15.8 * at as f64, 10.0))
+        .collect();
+    let kind = settled_type(&[left.clone(), right.clone()].concat());
+    assert_eq!(kind.columns.len(), 2);
+    assert!(kind.margin(&left[3]).is_none());
+    assert_eq!(
+        kind.margin(&right[0]).map(|margin| margin.edge),
+        Some(560.0)
+    );
+    assert!(settled_type(&left).margin(&left[3]).is_none());
+}
+
+#[test]
+fn lines_that_overlap_across_the_page_make_one_column() {
+    let lines = [
+        line(CJK_LINE, 40.0, 300.0, 700.0, 10.0),
+        line(CJK_LINE, 290.0, 560.0, 684.0, 10.0),
+    ];
+    assert_eq!(settled_type(&lines).columns.len(), 1);
+}
+
+#[test]
+fn blocks_stacked_in_one_style_chain_and_a_change_of_style_does_not() {
+    let above = TextBlock::new(line("one two three", 0.0, 100.0, 700.0, 10.0));
+    let below = TextBlock::new(line("four five six", 0.0, 100.0, 686.0, 10.0));
+    let far = TextBlock::new(line("four five six", 0.0, 100.0, 600.0, 10.0));
+    let beside = TextBlock::new(line("four five six", 200.0, 300.0, 686.0, 10.0));
+    let mut bold = line("four five six", 0.0, 100.0, 686.0, 10.0);
+    bold.font = Arc::new(FontStyle {
+        bold: true,
+        ..FontStyle::default()
+    });
+    assert!(below.stacks_under(&above));
+    assert!(!above.stacks_under(&below));
+    assert!(!far.stacks_under(&above));
+    assert!(!beside.stacks_under(&above));
+    assert!(!TextBlock::new(bold).stacks_under(&above));
+}

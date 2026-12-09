@@ -6,6 +6,7 @@ use crate::layout::Inline;
 use crate::layout::Rect;
 use crate::layout::Run;
 use crate::layout::Script;
+use crate::layout::kinsoku;
 use crate::layout::median;
 use crate::list::Kind;
 use crate::text::FontStyle;
@@ -26,7 +27,6 @@ const MAX_SCRIPT_SHIFT: f64 = 0.6;
 const MAX_PAGE_NUMBER_CHARS: usize = 4;
 const LEADER_DOTS: usize = 4;
 const SET_APART: f64 = 2.0;
-const UNSPACED_SHARE: f64 = 0.9;
 const WORD_SPACE: f64 = 0.5;
 
 /// A run of glyphs on one baseline, read left to right.
@@ -218,15 +218,18 @@ impl Line {
         self.reach_with_first_word_of(next) > edge
     }
 
-    /// Whether the first word of `next` would not have fit after this line within `edge`, where a
-    /// line that is one word from end to end, as a line of unspaced script is, breaks after any
-    /// character and so has a first word one character wide.
+    /// Whether the first word of `next` would not have fit after this line within `edge`, where
+    /// unspaced script breaks after any character, so that a line that starts with one has a
+    /// first word one character wide, wider by the characters that the line breaking rules for
+    /// East Asian text would pull down with it.
     pub(crate) fn is_full_before_any_character(&self, next: &Line, edge: f64) -> bool {
-        let unspaced = next.first_word >= UNSPACED_SHARE * next.rect.width();
-        let word = if unspaced {
-            next.first_word.min(next.size)
-        } else {
+        let word = if next
+            .text
+            .starts_with(|char: char| char.is_ascii_alphanumeric())
+        {
             next.first_word
+        } else {
+            (1 + kinsoku::pulled(&next.text)) as f64 * next.size
         };
         self.rect.x1 + SPACE * self.size + word > edge
     }

@@ -2,6 +2,16 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- Lines of verse set on loose leading stay lines: a line above counts as reaching the right margin only when at least three other lines of the page and style end near the same place, and the leading of a page is learned only from such lines.
+- Adjacent lists of different shapes, such as a bullet list and then a lettered list, no longer merge into one Markdown list: their bullets alternate `-` and `*`.
+- A line of unspaced script counts as full when it falls short of its right margin by less than one more character plus the characters the line breaking rules for East Asian text would move down with it, such as a character before `。` or `，` and an opening bracket with the characters up to its closing one, where a fixed allowance of three characters stood before. A paragraph whose last line ends within two characters of the margin and whose next paragraph is indented now starts a new paragraph.
+- The right margin of a line is confirmed only by lines of the same column, those that overlap it across the page, so the line ends of one column of a page no longer make a margin for the lines of another.
+- A bold or italic quotation that its lines broke into several paragraphs keeps its bold or italic, as a paragraph set wholly in one style loses it only when the paragraphs stacked right under and over it in the same style are wholly in it too.
+
 ## 0.1.0
 
 ### Added
@@ -31,8 +41,6 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- Lines of verse set on loose leading stay lines: a line above counts as reaching the right margin only when at least three other lines of the page and style end near the same place, and the leading of a page is learned only from such lines.
-- Adjacent lists of different shapes, such as a bullet list and then a lettered list, no longer merge into one Markdown list: their bullets alternate `-` and `*`.
 - Lines of a paragraph set on loose leading, such as 9 point text on 14 point leading, join into one paragraph and one list item, where each used to be its own paragraph. A page's leading is read from its wrapped lines, so a gap wider than that leading still breaks, a line that starts an item starts a block, and the entries of a table of contents with leader dots stay apart. A line joins above the usual pitch only when the line above is full and wide enough to wrap, whatever script it is set in, and a line that starts left of the marker of an item above, such as a heading numbered `(三)`, stays apart. A line closes a table of contents entry when its page number is set apart by at least twice the widest other gap of the line, so a justified line that ends in a year does not.
 - A table of contents with titles and page numbers reads as one line or list item per entry, and its bold entries are no longer headings, where it used to become a two column table.
 - Lettered, roman, and bracketed single digit items whose bodies run over several paragraphs are found as lists when the next marker is a few blocks away at the same indent.

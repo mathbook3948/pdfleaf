@@ -8,6 +8,7 @@ mod blocks;
 mod bullets;
 mod columns;
 mod inline;
+mod kinsoku;
 mod lines;
 mod order;
 mod overprint;

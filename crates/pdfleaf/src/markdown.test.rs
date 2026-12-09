@@ -1716,3 +1716,53 @@ fn an_item_that_is_only_a_blank_keeps_it() {
     let rendered = page(vec![lines_block(&["\u{2022} ________"])]);
     assert_eq!(rendered, "- \\_\\_\\_\\_\\_\\_\\_\\_\n");
 }
+
+fn stacked(parts: &[Part], baseline: f64) -> Block {
+    let mut line = rich(parts);
+    line.baseline = baseline;
+    line.font = Arc::new(FontStyle {
+        bold: parts.iter().any(|part| part.1),
+        ..FontStyle::default()
+    });
+    block_of(vec![line])
+}
+
+const QUOTE: [&str; 3] = [
+    "There were instances when women were humiliated in public and on",
+    "social media after they were labelled as part of the community",
+    "of condemning the act",
+];
+
+#[test]
+fn a_bold_quotation_broken_into_stacked_blocks_keeps_its_bold() {
+    let rendered = page(vec![
+        stacked(&[bold(QUOTE[0])], 500.0),
+        stacked(&[bold(QUOTE[1])], 488.0),
+        stacked(&[bold(QUOTE[2]), plain(" .")], 476.0),
+    ]);
+    assert_eq!(
+        rendered,
+        format!(
+            "**{}**\n\n**{}**\n\n**{}** .\n",
+            QUOTE[0], QUOTE[1], QUOTE[2]
+        )
+    );
+}
+
+#[test]
+fn stacked_blocks_that_are_bold_throughout_render_plain() {
+    let rendered = page(vec![
+        stacked(&[bold(QUOTE[0])], 500.0),
+        stacked(&[bold(QUOTE[1])], 488.0),
+    ]);
+    assert_eq!(rendered, format!("{}\n\n{}\n", QUOTE[0], QUOTE[1]));
+}
+
+#[test]
+fn a_bold_block_apart_from_a_mixed_one_renders_plain() {
+    let rendered = page(vec![
+        stacked(&[bold(QUOTE[0])], 500.0),
+        stacked(&[bold(QUOTE[2]), plain(" .")], 300.0),
+    ]);
+    assert_eq!(rendered, format!("{}\n\n**{}** .\n", QUOTE[0], QUOTE[2]));
+}

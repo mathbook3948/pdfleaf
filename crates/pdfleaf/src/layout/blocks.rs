@@ -11,7 +11,6 @@ const MIN_LEADING_SAMPLES: u32 = 3;
 const MIN_WRAP_WIDTH: f64 = 5.0;
 const MAX_TYPES: usize = 16;
 const MAX_WORD_WIDTH: f64 = 4.0;
-const UNSPACED_SLACK: f64 = 3.0;
 const MAX_WRAP_SHIFT: f64 = 3.0;
 const MAX_SIZE_RATIO: f64 = 1.08;
 const SHORT_LINE: f64 = 0.15;
@@ -129,6 +128,22 @@ impl TextBlock {
             && !self.starts_paragraph(last, line, size)
     }
 
+    /// Whether the block sits right below `above` in the same style and size, so that a reader
+    /// takes the two for parts of one passage, such as the lines of a quotation that broke into
+    /// blocks.
+    pub(crate) fn stacks_under(&self, above: &TextBlock) -> bool {
+        let (Some(last), Some(first)) = (above.lines.last(), self.lines.first()) else {
+            return false;
+        };
+        let size = last.size.max(first.size).max(1.0);
+        let pitch = last.baseline - first.baseline;
+        pitch > 0.0
+            && pitch <= MAX_LOOSE_PITCH * size
+            && style_of(last) == style_of(first)
+            && same_size(last.size, first.size)
+            && last.rect.horizontal_overlap(&first.rect) > 0.0
+    }
+
     fn starts_paragraph(&self, last: &Line, line: &Line, size: f64) -> bool {
         let flush = (line.rect.x0 - self.rect.x0).abs() <= SAME_EDGE * size;
         if !flush && Self::is_centered_with(last, line, size) {
@@ -189,11 +204,9 @@ struct Type {
     style: (bool, bool),
     steps: Vec<(i64, u32)>,
     limit: f64,
-    ends: Vec<f64>,
-    anchors: Vec<usize>,
-    reach: Vec<f64>,
+    spans: Vec<(f64, f64)>,
+    columns: Vec<Column>,
     tolerance: f64,
-    slack: f64,
     spaced: bool,
     word_width: f64,
     words: u32,
@@ -210,11 +223,9 @@ impl Type {
             style: style_of(line),
             steps: Vec::new(),
             limit: MAX_LINE_PITCH,
-            ends: Vec::new(),
-            anchors: Vec::new(),
-            reach: Vec::new(),
+            spans: Vec::new(),
+            columns: Vec::new(),
             tolerance: 0.0,
-            slack: 0.0,
             spaced: false,
             word_width: 0.0,
             words: 0,
@@ -223,7 +234,7 @@ impl Type {
 
     fn note(&mut self, line: &Line) {
         if line.rect.width() >= MIN_WRAP_WIDTH * line.size.max(1.0) {
-            self.ends.push(line.rect.x1);
+            self.spans.push((line.rect.x0, line.rect.x1));
         }
         if line.words.len() > 1 {
             self.word_width += line.words.iter().map(|(x0, x1)| x1 - x0).sum::<f64>();
@@ -234,12 +245,68 @@ impl Type {
     fn settle(&mut self) {
         let size = self.size.max(1.0);
         let word = self.word_width / f64::from(self.words.max(1));
-        (self.tolerance, self.slack, self.spaced) =
-            if self.words > 0 && word <= MAX_WORD_WIDTH * size {
-                (word.max(size), 0.0, true)
+        (self.tolerance, self.spaced) = if self.words > 0 && word <= MAX_WORD_WIDTH * size {
+            (word.max(size), true)
+        } else {
+            (size, false)
+        };
+        self.spans
+            .sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        work::add(self.spans.len());
+        let mut spans = std::mem::take(&mut self.spans).into_iter();
+        let Some((x0, x1)) = spans.next() else {
+            return;
+        };
+        let mut column = Column::new(x0, x1);
+        for (x0, x1) in spans {
+            if x0 < column.x1 {
+                column.x1 = column.x1.max(x1);
+                column.ends.push(x1);
             } else {
-                (size, UNSPACED_SLACK * size, false)
-            };
+                let done = std::mem::replace(&mut column, Column::new(x0, x1));
+                self.columns.push(done.settled(self.tolerance));
+            }
+        }
+        self.columns.push(column.settled(self.tolerance));
+    }
+
+    fn margin(&self, line: &Line) -> Option<Margin> {
+        work::add(1);
+        let center = (line.rect.x0 + line.rect.x1) / 2.0;
+        let at = self.columns.partition_point(|column| column.x1 <= center);
+        let column = self.columns.get(at).filter(|column| column.x0 <= center)?;
+        let from = column
+            .ends
+            .partition_point(|end| *end < line.rect.x1 - self.tolerance);
+        let anchor = *column.anchors.get(from)?;
+        Some(Margin {
+            edge: *column.reach.get(anchor)?,
+            spaced: self.spaced,
+        })
+    }
+}
+
+#[derive(Debug)]
+struct Column {
+    x0: f64,
+    x1: f64,
+    ends: Vec<f64>,
+    anchors: Vec<usize>,
+    reach: Vec<f64>,
+}
+
+impl Column {
+    fn new(x0: f64, x1: f64) -> Column {
+        Column {
+            x0,
+            x1,
+            ends: vec![x1],
+            anchors: Vec::new(),
+            reach: Vec::new(),
+        }
+    }
+
+    fn settled(mut self, tolerance: f64) -> Column {
         self.ends.sort_unstable_by(f64::total_cmp);
         let count = self.ends.len();
         self.anchors = vec![count; count + 1];
@@ -248,10 +315,10 @@ impl Type {
         let mut high = 0;
         for at in 0..count {
             let end = self.ends[at];
-            while self.ends[low] < end - self.tolerance {
+            while self.ends[low] < end - tolerance {
                 low += 1;
             }
-            while high < count && self.ends[high] <= end + self.tolerance {
+            while high < count && self.ends[high] <= end + tolerance {
                 high += 1;
             }
             if high - low >= MIN_LEADING_SAMPLES as usize {
@@ -262,23 +329,11 @@ impl Type {
             if self.anchors[at] == count {
                 self.anchors[at] = self.anchors[at + 1];
             }
-            if at + 1 < count && self.ends[at + 1] - self.ends[at] <= self.tolerance {
+            if at + 1 < count && self.ends[at + 1] - self.ends[at] <= tolerance {
                 self.reach[at] = self.reach[at + 1];
             }
         }
-        work::add(count);
-    }
-
-    fn margin(&self, line: &Line) -> Option<Margin> {
-        work::add(1);
-        let from = self
-            .ends
-            .partition_point(|end| *end < line.rect.x1 - self.tolerance);
-        let anchor = *self.anchors.get(from)?;
-        Some(Margin {
-            edge: *self.reach.get(anchor)? - self.slack,
-            spaced: self.spaced,
-        })
+        self
     }
 }
 
