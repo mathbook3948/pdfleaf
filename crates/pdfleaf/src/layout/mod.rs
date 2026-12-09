@@ -3,6 +3,7 @@ use crate::text::Ruling;
 use crate::text::Shading;
 use crate::text::TextChar;
 use crate::work;
+use order::Item;
 
 mod aligned;
 mod banded;
@@ -175,34 +176,37 @@ fn read_group(
         .chain(aligned)
         .chain(bare);
     let text = blocks::build(lines);
-    let marks: Vec<Block> = found
+    let marks = found
         .panels
         .iter()
         .enumerate()
-        .map(|(at, panels)| Block::Table(Table::mark(panels.rect, at)))
-        .collect();
+        .map(|(at, panels)| Item::Panels {
+            at,
+            rect: panels.rect,
+        });
     let items = text
         .into_iter()
         .map(Block::Text)
         .chain(tables.map(Block::Table))
+        .map(Item::Block)
         .chain(marks);
     let ordered = order::reading_order(items.collect(), horizontal);
     let mut held: Vec<Option<tables::Panels>> = found.panels.into_iter().map(Some).collect();
     let mut spread = Vec::with_capacity(ordered.len());
-    for block in ordered {
-        let panels = match &block {
-            Block::Table(table) if table.is_mark() => held[table.cols].take(),
-            _ => None,
-        };
-        match panels {
-            Some(panels) => spread.extend(
-                panels
-                    .lines
-                    .into_iter()
-                    .flat_map(blocks::build)
-                    .map(Block::Text),
-            ),
-            None => spread.push(block),
+    for item in ordered {
+        match item {
+            Item::Block(block) => spread.push(block),
+            Item::Panels { at, .. } => {
+                if let Some(panels) = held[at].take() {
+                    spread.extend(
+                        panels
+                            .lines
+                            .into_iter()
+                            .flat_map(blocks::build)
+                            .map(Block::Text),
+                    );
+                }
+            }
         }
     }
     spread

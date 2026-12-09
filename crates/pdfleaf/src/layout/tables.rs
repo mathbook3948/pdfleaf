@@ -54,22 +54,6 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    /// A table with no cells that stands for the panels at `at` while the blocks of a page are put
-    /// in reading order.
-    pub(super) fn mark(rect: Rect, at: usize) -> Table {
-        Table {
-            rect,
-            rows: 0,
-            cols: at,
-            cells: Vec::new(),
-        }
-    }
-
-    /// Whether the table is a `mark`, which a table read from a page never is for it has rows.
-    pub(super) fn is_mark(&self) -> bool {
-        self.rows == 0
-    }
-
     /// The text and styles of each grid cell, row by row, with the cells a spanning cell covers empty.
     pub(crate) fn rows(&self) -> Vec<Vec<Inline>> {
         let mut grid = vec![vec![Inline::default(); self.cols]; self.rows];
@@ -860,13 +844,13 @@ fn claim(
         slots[*member] = None;
         index.remove(*member);
     }
-    let held: Vec<(usize, &[Line])> = grid
+    let held: Vec<(usize, usize, &[Line])> = grid
         .regions
         .iter()
         .zip(&built)
-        .map(|(region, lines)| (region.col, lines.as_slice()))
+        .map(|(region, lines)| (region.row, region.col, lines.as_slice()))
         .collect();
-    if panels::are_panels(&held, grid.cols()) {
+    if panels::are_panels(&held, grid.rows()) {
         let mut order: Vec<usize> = (0..built.len()).collect();
         order.sort_by_key(|at| (grid.regions[*at].row, grid.regions[*at].col));
         let mut built: Vec<Option<Vec<Line>>> = built.into_iter().map(Some).collect();

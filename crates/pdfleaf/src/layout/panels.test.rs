@@ -50,38 +50,31 @@ fn short(text: &str) -> Vec<Line> {
     vec![line(text, 0.0, 100.0, 10.0, false)]
 }
 
-fn grid<'a>(cells: &'a [(usize, &'a Vec<Line>)]) -> Vec<(usize, &'a [Line])> {
+fn grid<'a>(cells: &'a [(usize, usize, &'a Vec<Line>)]) -> Vec<(usize, usize, &'a [Line])> {
     cells
         .iter()
-        .map(|(col, lines)| (*col, lines.as_slice()))
+        .map(|(row, col, lines)| (*row, *col, lines.as_slice()))
         .collect()
 }
 
-#[test]
-fn cells_that_each_wrap_into_a_paragraph_are_panels() {
-    let paragraph = wrapped();
-    let cells = [
-        (0, &paragraph),
-        (1, &paragraph),
-        (0, &paragraph),
-        (1, &paragraph),
-    ];
-    assert!(are_panels(&grid(&cells), 2));
+fn bold_head() -> Vec<Line> {
+    let mut card = wrapped();
+    card.truncate(2);
+    card.insert(0, line("Fast growth", 0.0, 112.0, 10.0, true));
+    card
 }
 
 #[test]
 fn a_heading_over_two_lines_of_words_is_a_panel() {
     let card = headed();
-    let cells = [(0, &card), (1, &card), (0, &card), (1, &card)];
+    let cells = [(0, 0, &card), (0, 1, &card), (1, 0, &card), (1, 1, &card)];
     assert!(are_panels(&grid(&cells), 2));
 }
 
 #[test]
 fn a_bold_first_line_over_plain_words_is_a_panel() {
-    let mut card = wrapped();
-    card.truncate(2);
-    card.insert(0, line("Fast growth", 0.0, 112.0, 10.0, true));
-    let cells = [(0, &card), (1, &card), (0, &card), (1, &card)];
+    let card = bold_head();
+    let cells = [(0, 0, &card), (0, 1, &card), (1, 0, &card), (1, 1, &card)];
     assert!(are_panels(&grid(&cells), 2));
 }
 
@@ -89,62 +82,88 @@ fn a_bold_first_line_over_plain_words_is_a_panel() {
 fn a_heading_over_a_short_value_is_not_a_panel() {
     let mut card = short("1,200");
     card.insert(0, line("Sales", 0.0, 112.0, 14.0, true));
-    let cells = [(0, &card), (1, &card), (0, &card), (1, &card)];
+    let cells = [(0, 0, &card), (0, 1, &card), (1, 0, &card), (1, 1, &card)];
     assert!(!are_panels(&grid(&cells), 2));
 }
 
 #[test]
-fn a_column_of_short_data_next_to_wrapped_cells_is_a_table() {
-    let (name, paragraph) = (short("Fees"), wrapped());
+fn wrapped_cells_without_headings_are_a_table_of_prose() {
+    let paragraph = wrapped();
     let cells = [
-        (0, &name),
-        (1, &paragraph),
-        (0, &name),
-        (1, &paragraph),
-        (0, &name),
-        (1, &paragraph),
+        (0, 0, &paragraph),
+        (0, 1, &paragraph),
+        (1, 0, &paragraph),
+        (1, 1, &paragraph),
+        (2, 0, &paragraph),
+        (2, 1, &paragraph),
     ];
-    assert!(!are_panels(&grid(&cells), 2));
+    assert!(!are_panels(&grid(&cells), 3));
 }
 
 #[test]
-fn a_header_row_over_wrapped_cells_is_still_panels_of_prose_in_most_cells() {
-    let (head, paragraph) = (short("Pros"), wrapped());
+fn a_header_row_of_short_labels_makes_a_table_even_over_headed_cells() {
+    let (head, card) = (short("Pros"), headed());
     let cells = [
-        (0, &head),
-        (1, &head),
-        (0, &paragraph),
-        (1, &paragraph),
-        (0, &paragraph),
-        (1, &paragraph),
+        (0, 0, &head),
+        (0, 1, &head),
+        (1, 0, &card),
+        (1, 1, &card),
+        (2, 0, &card),
+        (2, 1, &card),
     ];
-    assert!(are_panels(&grid(&cells), 2));
+    assert!(!are_panels(&grid(&cells), 3));
+}
+
+#[test]
+fn a_first_column_of_short_labels_makes_a_table() {
+    let (label, paragraph, empty) = (short("Cost"), wrapped(), Vec::new());
+    let cells = [
+        (0, 0, &empty),
+        (0, 1, &paragraph),
+        (1, 0, &label),
+        (1, 1, &paragraph),
+        (2, 0, &label),
+        (2, 1, &paragraph),
+    ];
+    assert!(!are_panels(&grid(&cells), 3));
+}
+
+#[test]
+fn a_single_row_of_wrapped_columns_is_panels() {
+    let paragraph = wrapped();
+    let cells = [(0, 0, &paragraph), (0, 1, &paragraph)];
+    assert!(are_panels(&grid(&cells), 1));
+}
+
+#[test]
+fn a_single_row_of_short_labels_is_a_table() {
+    let cell = short("1,200");
+    let cells = [(0, 0, &cell), (0, 1, &cell)];
+    assert!(!are_panels(&grid(&cells), 1));
 }
 
 #[test]
 fn a_grid_of_short_cells_is_a_table() {
     let cell = short("1,200");
-    let cells = [(0, &cell), (1, &cell), (0, &cell), (1, &cell)];
+    let cells = [(0, 0, &cell), (0, 1, &cell), (1, 0, &cell), (1, 1, &cell)];
     assert!(!are_panels(&grid(&cells), 2));
 }
 
 #[test]
-fn one_line_of_many_words_is_not_a_paragraph() {
-    let cell = short("The fees we charge for opening the account");
-    let cells = [(0, &cell), (1, &cell), (0, &cell), (1, &cell)];
-    assert!(!are_panels(&grid(&cells), 2));
-}
-
-#[test]
-fn prose_in_half_of_the_cells_is_not_most_of_them() {
-    let (paragraph, cell) = (wrapped(), short("1,200"));
-    let cells = [(0, &paragraph), (1, &cell), (0, &paragraph), (1, &cell)];
+fn headed_cells_in_half_of_the_cells_are_not_most_of_them() {
+    let (card, paragraph) = (headed(), wrapped());
+    let cells = [
+        (0, 0, &card),
+        (0, 1, &paragraph),
+        (1, 0, &card),
+        (1, 1, &paragraph),
+    ];
     assert!(!are_panels(&grid(&cells), 2));
 }
 
 #[test]
 fn empty_cells_are_not_counted() {
-    let (paragraph, empty) = (wrapped(), Vec::new());
-    let cells = [(0, &paragraph), (1, &empty), (0, &empty), (1, &paragraph)];
+    let (card, empty) = (headed(), Vec::new());
+    let cells = [(0, 0, &card), (0, 1, &empty), (1, 0, &empty), (1, 1, &card)];
     assert!(are_panels(&grid(&cells), 2));
 }

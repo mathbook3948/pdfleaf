@@ -6,38 +6,40 @@ use crate::work;
 const MIN_FLOWS: usize = 2;
 const SAME_SIZE: f64 = 1.08;
 
-/// Whether the cells of a ruled or shaded grid are panels, each its own piece of prose, and
-/// not the cells of a table.
+/// Whether the cells of a ruled or shaded grid are panels, each its own piece of prose with its
+/// own title, and not the cells of a table.
 ///
-/// A cell is prose when its lines wrap into a paragraph, at least two line breaks that fall
-/// where the text ran out of room, or when a first line set apart by its size or weight heads
-/// body text that reads as words. A column of a table carries short data, so the grid is a table
-/// as soon as one of its columns holds more cells that are not prose than cells that are. A grid
-/// whose columns all lean to prose is panels only when prose is most of its cells.
-pub(super) fn are_panels(cells: &[(usize, &[Line])], cols: usize) -> bool {
-    let mut prose = vec![0usize; cols];
-    let mut short = vec![0usize; cols];
-    for (col, lines) in cells {
-        work::add(lines.len());
-        if lines.is_empty() {
-            continue;
-        }
-        if is_prose(lines) {
-            prose[*col] += 1;
-        } else {
-            short[*col] += 1;
-        }
+/// A header names the columns or rows of a table from outside its cells, so a grid whose every
+/// cell in the top row, or in the first column, is one short line is a table. Otherwise the grid
+/// is panels when most of its cells are headed: a first line set apart by its size or weight
+/// over lines that read as words. Wrapping alone makes no panels, for the cells of a table of
+/// prose wrap too. A grid of a single row has no rows to pair, so there most of its cells
+/// wrapping into paragraphs is enough, as in a boxed article of two columns.
+pub(super) fn are_panels(cells: &[(usize, usize, &[Line])], rows: usize) -> bool {
+    work::add(cells.iter().map(|(_, _, lines)| lines.len()).sum());
+    let held: Vec<&(usize, usize, &[Line])> = cells
+        .iter()
+        .filter(|(_, _, lines)| !lines.is_empty())
+        .collect();
+    if names_from_outside(&held, |(row, _, _)| *row == 0)
+        || names_from_outside(&held, |(_, col, _)| *col == 0)
+    {
+        return false;
     }
-    let (prose_cells, short_cells) = (prose.iter().sum::<usize>(), short.iter().sum::<usize>());
-    prose_cells > short_cells
-        && prose
-            .iter()
-            .zip(&short)
-            .all(|(prose, short)| short <= prose)
+    let single_row = rows == 1;
+    let panels = held
+        .iter()
+        .filter(|(_, _, lines)| is_headed(lines) || (single_row && wraps(lines)))
+        .count();
+    panels * 2 > held.len()
 }
 
-fn is_prose(lines: &[Line]) -> bool {
-    wraps(lines) || is_headed(lines)
+fn names_from_outside(
+    held: &[&(usize, usize, &[Line])],
+    on_edge: impl Fn(&(usize, usize, &[Line])) -> bool,
+) -> bool {
+    let mut edge = held.iter().filter(|cell| on_edge(cell)).peekable();
+    edge.peek().is_some() && edge.all(|(_, _, lines)| lines.len() == 1)
 }
 
 fn wraps(lines: &[Line]) -> bool {
