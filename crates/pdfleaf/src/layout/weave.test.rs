@@ -157,3 +157,73 @@ fn glyphs_are_neither_lost_nor_repeated() {
     after.sort();
     assert_eq!(before, after);
 }
+
+fn work_to_weave(mut chars: Vec<TextChar>) -> u64 {
+    crate::work::measure(|| weave(&mut chars)).1
+}
+
+fn drawn_right_to_left(glyphs: usize) -> Vec<TextChar> {
+    (0..glyphs)
+        .rev()
+        .map(|at| glyph("n", 11.0 * at as f64, 100.0))
+        .collect()
+}
+
+fn on_many_baselines(glyphs: usize) -> Vec<TextChar> {
+    let per_row = 400;
+    (0..glyphs)
+        .map(|at| {
+            glyph(
+                "n",
+                40.0 * (at % per_row) as f64,
+                50.0 + 1.5 * (at / per_row) as f64,
+            )
+        })
+        .collect()
+}
+
+fn assert_in_step(shape: fn(usize) -> Vec<TextChar>, size: usize) {
+    let small = work_to_weave(shape(size));
+    let large = work_to_weave(shape(size * 4));
+    assert!(
+        large <= 5 * small + 2_000,
+        "{small} at {size}, then {large}"
+    );
+}
+
+#[test]
+fn pieces_drawn_right_to_left_cost_in_step_with_their_number() {
+    assert_in_step(drawn_right_to_left, 2_000);
+}
+
+#[test]
+fn pieces_on_many_neighbouring_baselines_cost_in_step_with_their_number() {
+    assert_in_step(on_many_baselines, 4_000);
+}
+
+#[test]
+fn the_work_counter_sees_every_step_of_a_weave() {
+    assert!(work_to_weave(drawn_right_to_left(1_000)) > 1_000);
+    assert!(work_to_weave(on_many_baselines(1_000)) > 1_000);
+}
+
+#[test]
+fn pieces_drawn_right_to_left_become_one_line_in_order() {
+    let mut chars = drawn_right_to_left(50);
+    for (at, char) in chars.iter_mut().enumerate() {
+        char.text = format!("{:02}", 49 - at).into();
+    }
+    weave(&mut chars);
+    let texts: Vec<String> = chars.iter().map(|char| char.text.to_string()).collect();
+    let expected: Vec<String> = (0..50).map(|at| format!("{at:02}")).collect();
+    assert_eq!(texts, expected);
+}
+
+#[test]
+fn a_piece_that_steps_back_keeps_its_own_order_when_it_joins() {
+    let mut mark = glyph("^", 12.0, 100.0);
+    mark.x1 = 14.0;
+    let mut chars = vec![mark, glyph("c", 10.0, 100.0), glyph("d", 22.0, 100.0)];
+    chars.extend(row("ab", -10.0, 100.0));
+    assert_eq!(read(chars), "ab^cd");
+}

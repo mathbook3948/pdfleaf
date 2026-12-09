@@ -596,6 +596,39 @@ pub fn one_long_line(glyphs: usize) -> Vec<u8> {
     ))
 }
 
+pub fn glyphs_drawn_right_to_left(glyphs: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 1 Tf\n");
+    for at in (0..glyphs).rev() {
+        content.push_str(&format!(
+            "1 0 0 1 {} 100 Tm (n) Tj\n",
+            10.0 + at as f64 * 0.5
+        ));
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40000 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec();
+        objects[3] = stream_object("", &content);
+    })
+}
+
+pub fn glyphs_on_many_baselines(glyphs: usize) -> Vec<u8> {
+    const PER_BASELINE: usize = 400;
+    let mut content = String::from("BT /F1 1 Tf\n");
+    for at in 0..glyphs {
+        let (x, y) = (
+            5.0 + (at % PER_BASELINE) as f64 * 3.5,
+            50.0 + (at / PER_BASELINE) as f64 * 1.5,
+        );
+        content.push_str(&format!("1 0 0 1 {x} {y} Tm (n) Tj\n"));
+    }
+    content.push_str("ET\n");
+    let height = 100 + glyphs / PER_BASELINE * 2;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 2000 {height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 const FUSED_PITCH: usize = 30;
 const FUSED_ROWS: usize = 3;
 
