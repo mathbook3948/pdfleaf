@@ -235,6 +235,46 @@ fn a_cell_of_twelve_lines_is_still_a_table() {
     assert_eq!(tables.len(), 1);
 }
 
+fn lattice_with_tall_cells(tall: &[(usize, usize)], lines: usize) -> (Vec<Ruling>, Vec<TextChar>) {
+    let xs = [0.0, 200.0, 400.0, 600.0];
+    let ys = [0.0, 1000.0, 2000.0, 3000.0];
+    let mut chars = Vec::new();
+    for row in 0..3 {
+        for (col, x) in xs.iter().take(3).enumerate() {
+            let top = ys[3 - row] - 20.0;
+            let count = if tall.contains(&(row, col)) { lines } else { 1 };
+            for line in 0..count {
+                chars.extend(word("Cell", x + 10.0, top - 14.0 * line as f64));
+            }
+        }
+    }
+    (grid_lines(&xs, &ys), chars)
+}
+
+#[test]
+fn a_long_cell_in_a_lattice_of_text_cells_is_still_a_table() {
+    let (rulings, chars) = lattice_with_tall_cells(&[(1, 2)], 20);
+    let (tables, rest) = detect(&rulings, chars);
+    assert_eq!(tables.len(), 1);
+    assert!(rest.is_empty());
+}
+
+#[test]
+fn a_lattice_where_a_third_of_the_text_cells_are_long_is_not_a_table() {
+    let (rulings, chars) = lattice_with_tall_cells(&[(0, 0), (1, 1), (2, 2), (0, 2)], 20);
+    let (tables, rest) = detect(&rulings, chars.clone());
+    assert!(tables.is_empty());
+    assert_eq!(rest, chars);
+}
+
+#[test]
+fn a_cell_longer_than_any_table_cell_plausibly_is_never_a_table() {
+    let (rulings, chars) = lattice_with_tall_cells(&[(1, 2)], 70);
+    let (tables, rest) = detect(&rulings, chars.clone());
+    assert!(tables.is_empty());
+    assert_eq!(rest, chars);
+}
+
 #[test]
 fn a_glyph_outside_the_grid_stays_in_the_flow() {
     let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[100.0, 150.0, 200.0]);

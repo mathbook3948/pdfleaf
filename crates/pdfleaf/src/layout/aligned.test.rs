@@ -775,3 +775,422 @@ fn a_line_fused_from_three_cells_is_cut_at_both_columns() {
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables[0].rows()[3], vec!["Gizmo", "East", "40"]);
 }
+
+fn fused(cells: &[(&str, f64)], baseline: f64) -> Line {
+    let text: Vec<&str> = cells.iter().map(|(text, _)| *text).collect();
+    let spans: Vec<(f64, f64)> = cells
+        .iter()
+        .map(|(text, x)| (*x, *x + 5.0 * text.chars().count() as f64))
+        .collect();
+    let end = spans.last().map_or(0.0, |span| span.1);
+    with_words(line(&text.join(" "), cells[0].1, baseline), &spans, end)
+}
+
+const WIDE: [f64; 3] = [72.0, 130.0, 190.0];
+
+fn body_rows(baseline: f64) -> Vec<Line> {
+    let mut lines = row(&["Widget", "North", "1,200"], &WIDE, baseline);
+    lines.extend(row(&["Gadget", "South", "950"], &WIDE, baseline - 20.0));
+    lines.extend(row(&["Gizmo", "East", "40"], &WIDE, baseline - 40.0));
+    lines
+}
+
+#[test]
+fn a_header_fused_into_one_line_joins_the_rows_below_it() {
+    let mut lines = vec![fused(
+        &[("Item", 72.0), ("Region", 130.0), ("Sales", 190.0)],
+        720.0,
+    )];
+    lines.extend(body_rows(700.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(
+        tables[0].rows(),
+        vec![
+            vec!["Item", "Region", "Sales"],
+            vec!["Widget", "North", "1,200"],
+            vec!["Gadget", "South", "950"],
+            vec!["Gizmo", "East", "40"],
+        ]
+    );
+}
+
+#[test]
+fn a_fused_header_makes_a_table_of_two_rows_under_it() {
+    let mut lines = vec![fused(
+        &[("Item", 72.0), ("Region", 130.0), ("Sales", 190.0)],
+        720.0,
+    )];
+    lines.extend(row(&["Widget", "North", "1,200"], &WIDE, 700.0));
+    lines.extend(row(&["Gadget", "South", "950"], &WIDE, 680.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[0], vec!["Item", "Region", "Sales"]);
+    assert_eq!(tables[0].rows, 3);
+}
+
+#[test]
+fn two_rows_under_a_line_that_covers_too_few_columns_stay_text() {
+    let mut lines = vec![fused(&[("Item", 72.0), ("Sales", 190.0)], 720.0)];
+    lines.extend(row(&["Widget", "North", "1,200"], &WIDE, 700.0));
+    lines.extend(row(&["Gadget", "South", "950"], &WIDE, 680.0));
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 7);
+}
+
+#[test]
+fn a_line_over_too_few_columns_above_a_table_stays_outside_it() {
+    let mut lines = vec![fused(&[("Item", 72.0), ("Sales", 190.0)], 720.0)];
+    lines.extend(body_rows(700.0));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 3);
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0].text, "Item Sales");
+}
+
+#[test]
+fn a_unit_line_under_a_header_at_a_wider_pitch_is_a_row_of_its_own() {
+    let mut lines = row(&["Item", "Region", "Sales"], &WIDE, 740.0);
+    lines.push(line("(kg)", 190.0, 720.0));
+    lines.extend(body_rows(700.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[0], vec!["Item", "Region", "Sales"]);
+    assert_eq!(tables[0].rows()[1], vec!["", "", "(kg)"]);
+    assert_eq!(tables[0].rows, 5);
+}
+
+#[test]
+fn a_header_wrapped_over_two_lines_is_one_row_when_the_second_line_sits_close() {
+    let mut lines = row(&["Item", "Region", "Sales"], &WIDE, 732.0);
+    lines.push(line("total", 190.0, 722.0));
+    lines.extend(body_rows(700.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables[0].rows()[0], vec!["Item", "Region", "Sales total"]);
+}
+
+#[test]
+fn header_cells_that_sit_at_staggered_heights_make_one_row() {
+    let mut lines = row(&["Observed", "Forecast"], &WIDE[1..], 706.0);
+    lines.push(line("Time", 72.0, 700.0));
+    lines.extend(row(&["returns", "returns"], &WIDE[1..], 694.0));
+    lines.extend(body_rows(676.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(
+        tables[0].rows()[0],
+        vec!["Time", "Observed returns", "Forecast returns"]
+    );
+    assert_eq!(tables[0].rows, 4);
+}
+
+#[test]
+fn a_header_cell_over_two_columns_puts_its_text_in_the_first_of_them() {
+    let xs = [72.0, 130.0, 190.0, 250.0];
+    let mut lines = vec![
+        line("Name", 72.0, 720.0),
+        with_words(
+            line("Q1 totals", 130.0, 720.0),
+            &[(130.0, 143.0), (148.0, 215.0)],
+            215.0,
+        ),
+        line("Sum", 250.0, 720.0),
+    ];
+    lines.extend(row(&["Widget", "N", "12", "40"], &xs, 700.0));
+    lines.extend(row(&["Gadget", "S", "13", "41"], &xs, 680.0));
+    lines.extend(row(&["Gizmo", "E", "14", "42"], &xs, 660.0));
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables[0].rows()[0], vec!["Name", "Q1 totals", "", "Sum"]);
+}
+
+#[test]
+fn a_header_line_much_larger_than_the_rows_stays_outside_the_table() {
+    let mut caption = fused(
+        &[("Item", 72.0), ("Region", 130.0), ("Sales", 190.0)],
+        720.0,
+    );
+    caption.size = 14.0;
+    let mut lines = vec![caption];
+    lines.extend(body_rows(700.0));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 3);
+    assert_eq!(rest.len(), 1);
+}
+
+#[test]
+fn a_header_line_too_far_above_the_rows_stays_outside_the_table() {
+    let mut lines = vec![fused(
+        &[("Item", 72.0), ("Region", 130.0), ("Sales", 190.0)],
+        760.0,
+    )];
+    lines.extend(body_rows(700.0));
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 3);
+    assert_eq!(rest.len(), 1);
+}
+
+#[test]
+fn a_page_of_two_prose_columns_under_a_fused_line_stays_text() {
+    let left = "the quick brown fox jumps over the lazy dog again";
+    let right = "pack my box with five dozen liquor jugs right now";
+    let mut lines = vec![fused(&[("Title", 72.0), ("Page", 330.0)], 720.0)];
+    for step in 0..2 {
+        let baseline = 700.0 - 12.0 * f64::from(step);
+        lines.push(line(left, 72.0, baseline));
+        lines.push(line(right, 330.0, baseline));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 5);
+}
+
+fn tables_with_fused_headers(count: u32) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for index in 0..count {
+        let top = 1_000_000.0 - 200.0 * f64::from(index);
+        lines.push(fused(
+            &[("Item", 72.0), ("Region", 130.0), ("Sales", 190.0)],
+            top,
+        ));
+        lines.extend(body_rows(top - 20.0));
+    }
+    lines
+}
+
+#[test]
+fn the_work_on_tables_with_fused_headers_grows_in_step_with_their_number() {
+    let (found, small) = crate::work::measure(|| detect(tables_with_fused_headers(500)));
+    let (grown, large) = crate::work::measure(|| detect(tables_with_fused_headers(2_000)));
+
+    assert_eq!(found.0.len(), 500);
+    assert_eq!(grown.0.len(), 2_000);
+    assert!(grown.0.iter().all(|table| table.rows == 4));
+    assert!(grown.1.is_empty());
+    assert!(large <= 4 * small + 1_000, "{small} then {large}");
+}
+
+fn staggered_pairs(count: u32) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for index in 0..count {
+        let top = 1_000_000.0 - 400.0 * f64::from(index);
+        for step in 0..12 {
+            lines.push(line(
+                "x",
+                72.0 + f64::from(step % 3) * 60.0,
+                top - 5.0 * f64::from(step),
+            ));
+        }
+        lines.extend(row(&["Widget", "North"], &WIDE, top - 100.0));
+        lines.extend(row(&["Gadget", "South"], &WIDE, top - 120.0));
+    }
+    lines
+}
+
+#[test]
+fn the_work_on_runs_that_look_upward_grows_in_step_with_their_number() {
+    let (_, small) = crate::work::measure(|| detect(staggered_pairs(500)));
+    let (_, large) = crate::work::measure(|| detect(staggered_pairs(2_000)));
+
+    assert!(large <= 4 * small + 1_000, "{small} then {large}");
+}
+
+const PAIR: [f64; 2] = [72.0, 327.0];
+
+fn pair_rows(baseline: f64) -> Vec<Line> {
+    let mut lines = row(&["north", "1,200"], &PAIR, baseline);
+    lines.extend(row(&["south", "950"], &PAIR, baseline - 20.0));
+    lines.extend(row(&["east", "40"], &PAIR, baseline - 40.0));
+    lines
+}
+
+fn assert_table_alone(lines: Vec<Line>, rows: usize, outside: usize) {
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1, "{rest:?}");
+    assert_eq!(tables[0].rows, rows, "{tables:?}");
+    assert_eq!(rest.len(), outside, "{rest:?}");
+}
+
+#[test]
+fn a_sentence_over_two_columns_above_a_small_table_stays_outside_it() {
+    let text = "the quick brown fox jumps over the lazy dog today. pack my box";
+    let mut lines = vec![line(text, 72.0, 712.0)];
+    lines.extend(pair_rows(700.0));
+    assert_table_alone(lines, 3, 1);
+}
+
+#[test]
+fn a_sentence_that_runs_on_into_the_first_row_of_its_column_is_not_a_header() {
+    let text = "the quick brown fox jumps over the lazy dog today, pack my box";
+    let mut lines = vec![line(text, 72.0, 712.0)];
+    lines.extend(pair_rows(700.0));
+    assert_table_alone(lines, 3, 1);
+}
+
+#[test]
+fn a_heading_between_a_row_and_a_table_does_not_join_the_header_cell() {
+    let mut heading = line("Substance and Sexual Activity", 72.0, 712.0);
+    heading.size = 9.0;
+    let mut lines = row(&["Smoking status:", "Not on file"], &PAIR, 724.0);
+    lines.push(heading);
+    lines.extend(pair_rows(700.0));
+    assert_table_alone(lines, 3, 3);
+}
+
+#[test]
+fn rows_of_numbers_set_above_a_table_are_not_its_header() {
+    let mut lines = vec![
+        fused(&[("375", 72.0), ("400", 130.0), ("39", 190.0)], 724.0),
+        fused(&[("400", 72.0), ("425", 130.0), ("41", 190.0)], 712.0),
+    ];
+    lines.extend(row(&["425", "450", "44"], &WIDE, 700.0));
+    lines.extend(row(&["450", "475", "46"], &WIDE, 680.0));
+    lines.extend(row(&["475", "500", "49"], &WIDE, 660.0));
+    assert_table_alone(lines, 3, 2);
+}
+
+#[test]
+fn a_header_does_not_make_a_table_of_a_run_with_enough_rows_that_is_not_one() {
+    let mut lines = vec![fused(&[("pairscore", 72.0), ("total", 327.0)], 720.0)];
+    for (step, text) in [
+        "if the first value is",
+        "and the second value is",
+        "link the first pair to",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let baseline = 700.0 - 20.0 * step as f64;
+        lines.push(line(text, 72.0, baseline));
+        lines.push(line("then take the next one", 327.0, baseline));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty(), "{tables:?} {rest:?}");
+}
+
+const REFERENCE: [f64; 4] = [40.0, 90.0, 320.0, 370.0];
+
+fn reference(cells: &[&str], baseline: f64) -> Vec<Line> {
+    row(cells, &REFERENCE, baseline)
+}
+
+fn reference_columns(first: [&str; 4], second: [&str; 4], third: [&str; 4]) -> Vec<Line> {
+    let mut lines = vec![fused(
+        &[
+            ("[Cop13]", 40.0),
+            ("Cope", 90.0),
+            ("[Cur14]", 320.0),
+            ("Curtis", 370.0),
+        ],
+        720.0,
+    )];
+    lines.extend(reference(&first, 700.0));
+    lines.extend(reference(&second, 688.0));
+    lines.extend(reference(&third, 676.0));
+    lines
+}
+
+#[test]
+fn a_reference_list_cut_into_rows_does_not_grow_a_header_row() {
+    let lines = reference_columns(
+        [
+            "[Gad06]",
+            "a dictionary of english for on-",
+            "[Gat15]",
+            "a neural algorithm of artistic",
+        ],
+        [
+            "[Hoc97]",
+            "line learners and for teachers of",
+            "[Vin15]",
+            "style transfer and a neural conv-",
+        ],
+        [
+            "[Vit15]",
+            "english as a second language",
+            "[Zei14]",
+            "ersational model for open chat",
+        ],
+    );
+    let (tables, rest) = detect(lines);
+    let rows: usize = tables.iter().map(|table| table.rows).sum();
+    assert!(rows == 3, "{} {rows} {}", tables.len(), rest.len());
+}
+
+#[test]
+fn a_run_of_prose_that_continues_across_rows_does_not_grow_a_header_row() {
+    let lines = reference_columns(
+        [
+            "[Gad06]",
+            "a dictionary of english for",
+            "[Gat15]",
+            "a neural algorithm of artistic",
+        ],
+        [
+            "[Hoc97]",
+            "learners and for teachers of",
+            "[Vin15]",
+            "style transfer and a neural c",
+        ],
+        [
+            "[Vit15]",
+            "english as a second language",
+            "[Zei14]",
+            "onversational model for chat",
+        ],
+    );
+    let (tables, rest) = detect(lines);
+    let rows: usize = tables.iter().map(|table| table.rows).sum();
+    assert!(rows == 3, "{} {rows} {}", tables.len(), rest.len());
+}
+
+#[test]
+fn a_table_of_long_one_sentence_descriptions_keeps_its_header() {
+    let xs = [72.0, 150.0, 200.0];
+    let mut lines = vec![fused(
+        &[("Feature", 72.0), ("Limit", 150.0), ("Description", 200.0)],
+        720.0,
+    )];
+    for (baseline, cells) in [
+        (
+            700.0,
+            [
+                "Caching",
+                "64",
+                "Stores each result of the lookup so that later requests are answered quickly.",
+            ],
+        ),
+        (
+            680.0,
+            [
+                "Logging",
+                "8",
+                "Writes a line for every request that the server handles to the log file.",
+            ],
+        ),
+        (
+            660.0,
+            [
+                "Retries",
+                "3",
+                "Sends a failed request again after a short wait, up to a fixed number of times.",
+            ],
+        ),
+    ] {
+        lines.extend(row(&cells, &xs, baseline));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows().len(), 4);
+    assert_eq!(tables[0].rows()[0], vec!["Feature", "Limit", "Description"]);
+}
