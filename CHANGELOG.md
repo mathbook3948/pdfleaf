@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Two columns that sit above, below, or between full-width blocks such as a figure and its caption are read column by column, where the paragraph gaps of the two columns used to line up and make the reading alternate between them. A gutter narrower than four fifths of the font size counts when prose wraps against it on both sides, and a form or a listing of code and its comments that sits in rows is still read row by row.
 - Lines of verse set on loose leading stay lines: a line above counts as reaching the right margin only when at least three other lines of the page and style end near the same place, and the leading of a page is learned only from such lines.
 - Adjacent lists of different shapes, such as a bullet list and then a lettered list, no longer merge into one Markdown list: their bullets alternate `-` and `*`.
 - A line of unspaced script counts as full when it falls short of its right margin by less than one more character plus the characters the line breaking rules for East Asian text would move down with it, such as a character before `。` or `，` and an opening bracket with the characters up to its closing one, where a fixed allowance of three characters stood before. A paragraph whose last line ends within two characters of the margin and whose next paragraph is indented now starts a new paragraph.
