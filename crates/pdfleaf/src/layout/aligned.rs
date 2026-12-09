@@ -251,6 +251,14 @@ impl Run {
         cols.len() == self.settled.len() && words as f64 <= MAX_WORDS_PER_CELL * cols.len() as f64
     }
 
+    fn is_prose(&self, lines: &[Line]) -> bool {
+        let cells = self.entries.iter().flat_map(|entry| &entry.members);
+        let (wordy, all) = cells.fold((0usize, 0usize), |(wordy, all), index| {
+            (wordy + usize::from(is_wordy(&lines[*index].text)), all + 1)
+        });
+        wordy * 3 >= all
+    }
+
     fn col_of(&self, index: usize, lines: &[Line]) -> Option<usize> {
         match self.spans.get(&index) {
             Some(col) => Some(*col),
@@ -1061,6 +1069,9 @@ fn grow_upward(
     floor: usize,
     limit: usize,
 ) -> bool {
+    if run.is_prose(&page.lines) {
+        return false;
+    }
     let mut accepted: Vec<Vec<Above>> = Vec::new();
     let mut pending: Vec<Above> = Vec::new();
     let mut cursor = run.entries[0].group;

@@ -1076,3 +1076,52 @@ fn a_header_does_not_make_a_table_of_a_run_with_enough_rows_that_is_not_one() {
     let (tables, rest) = detect(lines);
     assert!(tables.is_empty(), "{tables:?} {rest:?}");
 }
+
+const REFERENCE: [f64; 4] = [40.0, 90.0, 320.0, 370.0];
+
+fn reference(cells: &[&str], baseline: f64) -> Vec<Line> {
+    row(cells, &REFERENCE, baseline)
+}
+
+#[test]
+fn a_reference_list_of_prose_entries_does_not_grow_a_header_row() {
+    let mut lines = vec![fused(
+        &[
+            ("[Cop13]", 40.0),
+            ("Cope", 90.0),
+            ("[Cur14]", 320.0),
+            ("Curtis", 370.0),
+        ],
+        720.0,
+    )];
+    lines.extend(reference(
+        &[
+            "[Gad06]",
+            "a dictionary of english for learners",
+            "[Gat15]",
+            "a neural algorithm of artistic style",
+        ],
+        700.0,
+    ));
+    lines.extend(reference(
+        &[
+            "[Hoc97]",
+            "long short term memory neural computation",
+            "[Vin15]",
+            "a neural conversational model for chat",
+        ],
+        680.0,
+    ));
+    lines.extend(reference(
+        &[
+            "[Vit15]",
+            "algorithmic music generation with networks",
+            "[Zei14]",
+            "visualizing and understanding convolution",
+        ],
+        660.0,
+    ));
+    let (tables, rest) = detect(lines);
+    let rows: usize = tables.iter().map(|table| table.rows).sum();
+    assert!(rows == 3, "{} {rows} {}", tables.len(), rest.len());
+}
