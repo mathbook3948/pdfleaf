@@ -7,6 +7,7 @@ pub(crate) mod interpreter;
 pub(crate) mod links;
 pub(crate) mod optional;
 mod path;
+mod shade;
 
 /// How a font looks, as far as layout cares: its name and style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -161,7 +162,20 @@ impl Dot {
     }
 }
 
+/// What the shaded rectangles of a page show of tables, as rulings.
+///
+/// `grids` holds the edges of rectangles that tile a region in a grid of cells, and `bands` the
+/// top and bottom edges of rectangles that stack as the shaded rows of a zebra table do.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Shading {
+    pub(crate) grids: Vec<Ruling>,
+    pub(crate) bands: Vec<Ruling>,
+}
+
 /// What a page's content streams show: its glyphs, its rulings, and its small shapes.
+///
+/// `shading` holds what the filled rectangles of the page show of tables, apart from `rulings`
+/// since it is weaker evidence of one.
 ///
 /// `inks` holds the color of each glyph of `chars`, in the same order.
 #[derive(Clone, Debug, Default)]
@@ -169,5 +183,6 @@ pub(crate) struct PageContent {
     pub(crate) chars: Vec<TextChar>,
     pub(crate) inks: Vec<Ink>,
     pub(crate) rulings: Vec<Ruling>,
+    pub(crate) shading: Shading,
     pub(crate) dots: Vec<Dot>,
 }

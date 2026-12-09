@@ -888,13 +888,19 @@ fn clip_to_page(content: &mut PageContent, geometry: &PageGeometry) {
             keep[index - 1]
         });
     }
-    content.rulings.retain(|ruling| {
-        let (across, along) = match ruling.orientation {
-            Orientation::Horizontal => (height, width),
-            Orientation::Vertical => (width, height),
-        };
-        overlaps(ruling.at, ruling.at, across) && overlaps(ruling.from, ruling.to, along)
-    });
+    for rulings in [
+        &mut content.rulings,
+        &mut content.shading.grids,
+        &mut content.shading.bands,
+    ] {
+        rulings.retain(|ruling| {
+            let (across, along) = match ruling.orientation {
+                Orientation::Horizontal => (height, width),
+                Orientation::Vertical => (width, height),
+            };
+            overlaps(ruling.at, ruling.at, across) && overlaps(ruling.from, ruling.to, along)
+        });
+    }
     content
         .dots
         .retain(|dot| overlaps(dot.x0, dot.x1, width) && overlaps(dot.y0, dot.y1, height));
@@ -929,10 +935,12 @@ pub(crate) fn extract_page(
     match interpreter.stopped {
         Some(error) => Err(error),
         None => {
+            let (rulings, shading) = interpreter.rulings.into_found();
             let mut content = PageContent {
                 chars: interpreter.chars,
                 inks: interpreter.inks,
-                rulings: interpreter.rulings.into_found(),
+                rulings,
+                shading,
                 dots: interpreter.dots.into_found(),
             };
             clip_to_page(&mut content, geometry);

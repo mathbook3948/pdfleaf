@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Tables marked only by filled background rectangles are found. Shaded cells that tile a region edge to edge make a table where the text and the rulings of the page give none, and the shaded rows of a zebra table, three or more bands of one width that repeat a color, decide where each wrapped entry of an aligned table ends. A box around a paragraph, a page background, a highlighted run, and a bar chart's segments stay text.
 - Text that lives in form fields and annotations is read: the normal appearance of each visible widget, free text, and stamp annotation is drawn through its rectangle, so filled-in forms keep their values, and a text or choice field whose appearance draws nothing has its value placed in the field's rectangle. Hidden and no-view annotations, annotations in hidden layers, password fields, and push button captions are left out.
 
 ### Fixed

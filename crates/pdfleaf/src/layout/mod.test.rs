@@ -22,7 +22,12 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
 }
 
 fn lay_out(mut chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
-    super::lay_out(&mut chars, rulings, &mut Default::default())
+    super::lay_out(
+        &mut chars,
+        rulings,
+        &Default::default(),
+        &mut Default::default(),
+    )
 }
 
 fn texts(blocks: &[Block]) -> Vec<String> {
@@ -236,4 +241,43 @@ fn the_median_agrees_with_sorting_for_equal_few_and_many_values() {
         .chain(std::iter::once(9.0))
         .collect();
     assert_eq!(median(almost.into_iter()), 1.0);
+}
+
+fn shaded(mut chars: Vec<TextChar>, rulings: &[Ruling], grids: Vec<Ruling>) -> Vec<Block> {
+    let shading = Shading {
+        grids,
+        bands: Vec::new(),
+    };
+    super::lay_out(&mut chars, rulings, &shading, &mut Default::default())
+}
+
+fn four_cells() -> Vec<TextChar> {
+    vec![
+        glyph("a", 10.0, 160.0, Direction::Rightward),
+        glyph("b", 110.0, 160.0, Direction::Rightward),
+        glyph("c", 10.0, 110.0, Direction::Rightward),
+        glyph("d", 110.0, 110.0, Direction::Rightward),
+    ]
+}
+
+#[test]
+fn the_edges_of_shaded_cells_make_a_table_where_no_ruling_does() {
+    let grids = rule_lines(&[0.0, 100.0, 200.0], &[100.0, 150.0, 200.0]);
+    let blocks = shaded(four_cells(), &[], grids);
+    assert!(matches!(blocks[..], [Block::Table(_)]));
+    assert!(
+        lay_out(four_cells(), &[])
+            .iter()
+            .all(|block| matches!(block, Block::Text(_)))
+    );
+}
+
+#[test]
+fn shaded_cells_never_replace_a_table_the_rulings_found() {
+    let rulings = rule_lines(&[0.0, 100.0, 200.0], &[100.0, 150.0, 200.0]);
+    let grids = rule_lines(&[0.0, 50.0, 100.0, 200.0], &[100.0, 125.0, 150.0, 200.0]);
+    assert_eq!(
+        shaded(four_cells(), &rulings, grids),
+        lay_out(four_cells(), &rulings)
+    );
 }

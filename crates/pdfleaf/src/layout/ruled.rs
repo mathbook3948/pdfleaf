@@ -12,7 +12,7 @@ use crate::work;
 const MAX_RULES: usize = 256;
 const MAX_FRAMES: usize = 32;
 const SAME_EXTENT: f64 = 3.0;
-const EDGE_SLACK: f64 = 2.0;
+pub(super) const EDGE_SLACK: f64 = 2.0;
 const OVERLAP_SHARE: f64 = 0.5;
 const GUTTER: f64 = 0.7;
 const NEW_ROW_PITCH: f64 = 1.4;
@@ -37,17 +37,17 @@ pub(crate) enum Framing {
     Bare,
 }
 
-struct Frame {
-    from: f64,
-    to: f64,
-    rules: Vec<f64>,
+pub(super) struct Frame {
+    pub(super) from: f64,
+    pub(super) to: f64,
+    pub(super) rules: Vec<f64>,
 }
 
 fn same_extent(frame: &Frame, rule: &Segment) -> bool {
     (frame.from - rule.from).abs() <= SAME_EXTENT && (frame.to - rule.to).abs() <= SAME_EXTENT
 }
 
-fn frames(horizontals: &[Segment]) -> Vec<Frame> {
+pub(super) fn frames(horizontals: &[Segment]) -> Vec<Frame> {
     if horizontals.len() > MAX_RULES {
         return Vec::new();
     }
@@ -148,7 +148,7 @@ fn pieces_of(line: &Line, bands: &[(f64, f64)]) -> Vec<Piece> {
         .collect()
 }
 
-fn crosses_rule(frame: &Frame, line: &Line) -> bool {
+pub(super) fn crosses_rule(frame: &Frame, line: &Line) -> bool {
     let slack = RULE_SLACK * line.size;
     frame
         .rules
@@ -156,7 +156,7 @@ fn crosses_rule(frame: &Frame, line: &Line) -> bool {
         .any(|rule| line.rect.y0 + slack < *rule && *rule < line.rect.y1 - slack)
 }
 
-fn section_of(frame: &Frame, baseline: f64) -> usize {
+pub(super) fn section_of(frame: &Frame, baseline: f64) -> usize {
     frame.rules.partition_point(|rule| *rule >= baseline)
 }
 
