@@ -7,6 +7,9 @@ use crate::layout::median;
 use crate::text::Direction;
 use crate::text::Dot;
 use crate::text::FontStyle;
+use crate::text::Orientation;
+use crate::text::Pic;
+use crate::text::Ruling;
 use crate::text::TextChar;
 use crate::text::ink::Ink;
 use crate::work;
@@ -22,6 +25,11 @@ const COLUMN_TOLERANCE: f64 = 0.5;
 const NEST_CELL: f64 = 40.0;
 const NEST_RATIO: f64 = 1.2;
 const MAX_PER_CELL: usize = 8;
+const MIN_PIC_SIDE: f64 = 0.3;
+const MAX_PIC_SIDE: f64 = 1.5;
+const SAME_LOOK: f64 = 0.15;
+const MIN_PICS: usize = 2;
+const MAX_WALL_PROBE: usize = 16;
 const DISC: &str = "\u{2022}";
 const RING: &str = "\u{25E6}";
 const SQUARE: &str = "\u{25AA}";
@@ -31,6 +39,7 @@ enum Shape {
     Disc,
     Ring,
     Square,
+    Picture,
 }
 
 impl Shape {
@@ -45,7 +54,7 @@ impl Shape {
 
     fn glyph(self) -> &'static str {
         match self {
-            Shape::Disc => DISC,
+            Shape::Disc | Shape::Picture => DISC,
             Shape::Ring => RING,
             Shape::Square => SQUARE,
         }
@@ -108,58 +117,131 @@ fn rows_of(chars: &[TextChar]) -> Vec<Row> {
         .collect()
 }
 
+struct Mark {
+    shape: Shape,
+    bounds: [f64; 4],
+    ink: Option<Ink>,
+}
+
+impl Mark {
+    fn of_dot(dot: &Dot) -> Option<Mark> {
+        Some(Mark {
+            shape: Shape::of(dot)?,
+            bounds: [dot.x0, dot.y0, dot.x1, dot.y1],
+            ink: Some(dot.ink),
+        })
+    }
+
+    fn of_pic(pic: &Pic) -> Mark {
+        Mark {
+            shape: Shape::Picture,
+            bounds: [pic.x0, pic.y0, pic.x1, pic.y1],
+            ink: pic.ink.is_known().then_some(pic.ink),
+        }
+    }
+
+    fn width(&self) -> f64 {
+        self.bounds[2] - self.bounds[0]
+    }
+
+    fn height(&self) -> f64 {
+        self.bounds[3] - self.bounds[1]
+    }
+
+    fn side(&self) -> f64 {
+        self.width().max(self.height())
+    }
+}
+
 struct Candidate {
     shape: Shape,
     anchor: usize,
-    dot: Dot,
+    bounds: [f64; 4],
     size: f64,
+    look: usize,
+}
+
+struct Walls {
+    xs: Vec<(f64, f64, f64)>,
+}
+
+impl Walls {
+    fn of(rulings: &[Ruling]) -> Walls {
+        let mut xs: Vec<(f64, f64, f64)> = rulings
+            .iter()
+            .filter(|ruling| ruling.orientation == Orientation::Vertical)
+            .filter(|ruling| {
+                [ruling.at, ruling.from, ruling.to]
+                    .iter()
+                    .all(|v| v.is_finite())
+            })
+            .map(|ruling| (ruling.at, ruling.from, ruling.to))
+            .collect();
+        work::add(xs.len());
+        xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Walls { xs }
+    }
+
+    fn between(&self, left: f64, right: f64, y: f64) -> bool {
+        let first = self.xs.partition_point(|wall| wall.0 < left);
+        self.xs[first..]
+            .iter()
+            .take(MAX_WALL_PROBE)
+            .take_while(|wall| wall.0 <= right)
+            .any(|wall| wall.1 <= y && y <= wall.2)
+    }
 }
 
 fn candidate(
     chars: &[TextChar],
     inks: &[Ink],
     rows: &[Row],
+    walls: &Walls,
     body: f64,
-    dot: &Dot,
+    mark: &Mark,
 ) -> Option<Candidate> {
-    let shape = Shape::of(dot)?;
-    let side = side_of(dot);
-    let center = (dot.y0 + dot.y1) / 2.0;
-    if ![dot.x0, dot.x1, center]
-        .iter()
-        .all(|value| value.is_finite())
-        || !dot.is_squarish()
-    {
+    let [x0, y0, x1, y1] = mark.bounds;
+    let side = mark.side();
+    let center = (y0 + y1) / 2.0;
+    if ![x0, x1, center].iter().all(|value| value.is_finite()) {
         return None;
     }
     let below = rows
         .partition_point(|row| row.baseline <= center)
         .checked_sub(1)?;
     let members = &rows[below].members;
-    let first_right = members.partition_point(|&at| chars[at].x0 < dot.x1 - MIN_SIDE * side);
+    let first_right = members.partition_point(|&at| chars[at].x0 < x1 - MIN_SIDE * side);
     let anchor = *members.get(first_right)?;
     let size = chars[anchor].size;
     if crate::list::is_marker_glyph(&chars[anchor].text) {
         return None;
     }
-    let ink = inks.get(anchor)?;
-    if !dot.ink.matches(*ink) {
+    if let Some(ink) = mark.ink
+        && !ink.matches(*inks.get(anchor)?)
+    {
         return None;
     }
     let rise = center - chars[anchor].origin_y;
-    let gap = chars[anchor].x0 - dot.x1;
+    let gap = chars[anchor].x0 - x1;
+    let sides = if mark.shape == Shape::Picture {
+        MIN_PIC_SIDE * size..=MAX_PIC_SIDE * size
+    } else {
+        MIN_SIDE * size..=MAX_SIDE * size
+    };
     let fits = size < HEADING_RATIO * body
-        && (MIN_SIDE * size..=MAX_SIDE * size).contains(&side)
+        && sides.contains(&side)
         && (MIN_RISE * size..=MAX_RISE * size).contains(&rise)
         && (MIN_GAP * size..=MARKER_GAP * size).contains(&gap);
     let starts_line = first_right
         .checked_sub(1)
-        .is_none_or(|before| chars[members[before]].x1 < dot.x0 - INLINE_GAP * size);
-    (fits && starts_line).then_some(Candidate {
-        shape,
+        .is_none_or(|before| chars[members[before]].x1 < x0 - INLINE_GAP * size);
+    let walled = mark.shape == Shape::Picture && walls.between(x1, chars[anchor].x0, center);
+    (fits && starts_line && !walled).then_some(Candidate {
+        shape: mark.shape,
         anchor,
-        dot: *dot,
+        bounds: mark.bounds,
         size,
+        look: 0,
     })
 }
 
@@ -221,20 +303,63 @@ fn nested(dots: &[Dot]) -> Vec<bool> {
     marks
 }
 
+fn extent(bounds: &[f64; 4]) -> (f64, f64) {
+    (bounds[2] - bounds[0], bounds[3] - bounds[1])
+}
+
+fn same_look(a: &[f64; 4], b: &[f64; 4]) -> bool {
+    let ((aw, ah), (bw, bh)) = (extent(a), extent(b));
+    (aw - bw).abs() <= SAME_LOOK * aw.max(bw) && (ah - bh).abs() <= SAME_LOOK * ah.max(bh)
+}
+
+fn assign_looks(candidates: &mut [Candidate]) {
+    let mut order: Vec<usize> = (0..candidates.len())
+        .filter(|&at| candidates[at].shape == Shape::Picture)
+        .collect();
+    order.sort_by(|&a, &b| {
+        extent(&candidates[a].bounds)
+            .0
+            .total_cmp(&extent(&candidates[b].bounds).0)
+    });
+    work::add(order.len());
+    let mut look = 0;
+    let mut previous: Option<[f64; 4]> = None;
+    for at in order {
+        let current = candidates[at].bounds;
+        if previous.is_some_and(|before| !same_look(&before, &current)) {
+            look += 1;
+        }
+        candidates[at].look = look;
+        previous = Some(current);
+    }
+}
+
 fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
-    candidates.sort_by(|a, b| a.shape.cmp(&b.shape).then(a.dot.x0.total_cmp(&b.dot.x0)));
+    assign_looks(candidates);
+    candidates.sort_by(|a, b| {
+        a.shape
+            .cmp(&b.shape)
+            .then(a.look.cmp(&b.look))
+            .then(a.bounds[0].total_cmp(&b.bounds[0]))
+    });
     let mut keep = vec![false; candidates.len()];
     let mut start = 0;
     while start < candidates.len() {
         let mut end = start + 1;
         while end < candidates.len()
             && candidates[end].shape == candidates[start].shape
-            && candidates[end].dot.x0 - candidates[end - 1].dot.x0
+            && candidates[end].look == candidates[start].look
+            && candidates[end].bounds[0] - candidates[end - 1].bounds[0]
                 <= COLUMN_TOLERANCE * candidates[end].size
         {
             end += 1;
         }
-        if end - start >= 2 {
+        let needed = if candidates[start].shape == Shape::Picture {
+            MIN_PICS
+        } else {
+            2
+        };
+        if end - start >= needed {
             keep[start..end].fill(true);
         }
         start = end;
@@ -252,20 +377,37 @@ fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
 /// smaller one or sits inside a larger one is a check box or a radio button, not a bullet, unless
 /// it is only filled and the smaller one is only filled in white, the color of the paper, which
 /// makes a hollow bullet that counts as the one bullet of the larger shape.
+/// A small image the page places counts the same way, with its own size range, and it needs
+/// another image of its size and shape in its column, no ruled cell wall between it and the
+/// text, and, for a stencil mask, the color of the glyph. The pixels are never read.
 /// `inks` holds the color of each glyph of `chars`.
-pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<TextChar> {
-    work::add(dots.len());
-    if dots.is_empty() {
+pub(crate) fn insert(
+    chars: Vec<TextChar>,
+    inks: &[Ink],
+    dots: &[Dot],
+    pics: &[Pic],
+    rulings: &[Ruling],
+) -> Vec<TextChar> {
+    work::add(dots.len() + pics.len());
+    if dots.is_empty() && pics.is_empty() {
         return chars;
     }
     let rows = rows_of(&chars);
     let body = body_size(&chars);
     let boxed = nested(dots);
-    let mut found: Vec<Candidate> = dots
+    let walls = if pics.is_empty() {
+        Walls { xs: Vec::new() }
+    } else {
+        Walls::of(rulings)
+    };
+    let marks = dots
         .iter()
         .zip(boxed)
-        .filter(|(_, boxed)| !boxed)
-        .filter_map(|(dot, _)| candidate(&chars, inks, &rows, body, dot))
+        .filter(|(dot, boxed)| !boxed && dot.is_squarish())
+        .filter_map(|(dot, _)| Mark::of_dot(dot))
+        .chain(pics.iter().map(Mark::of_pic));
+    let mut found: Vec<Candidate> = marks
+        .filter_map(|mark| candidate(&chars, inks, &rows, &walls, body, &mark))
         .collect();
     work::add(found.len());
     found.sort_by_key(|found| found.anchor);
@@ -288,11 +430,11 @@ pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<Te
         while let Some(found) = next.next_if(|found| found.anchor == at) {
             out.push(TextChar {
                 text: found.shape.glyph().into(),
-                x0: found.dot.x0,
-                y0: found.dot.y0,
-                x1: found.dot.x1,
-                y1: found.dot.y1,
-                origin_x: found.dot.x0,
+                x0: found.bounds[0],
+                y0: found.bounds[1],
+                x1: found.bounds[2],
+                y1: found.bounds[3],
+                origin_x: found.bounds[0],
                 origin_y: char.origin_y,
                 size: char.size,
                 direction: Direction::Rightward,

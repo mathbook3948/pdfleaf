@@ -600,6 +600,8 @@ fn very_long_and_very_deep_lists_are_survived() {
     survives(hostile::deepening_list(20_000));
     survives(hostile::sawtooth_list(20_000));
     survives(hostile::vector_bullet_list(20_000));
+    survives(hostile::image_bullet_list(20_000));
+    survives(hostile::inline_image_bullet_list(20_000));
     survives(hostile::checked_box_list(20_000));
     survives(hostile::marker_set_apart_list(20_000));
     survives(hostile::list_in_two_columns(20_000));

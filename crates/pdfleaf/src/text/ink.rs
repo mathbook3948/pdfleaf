@@ -49,6 +49,11 @@ impl Ink {
         }
     }
 
+    /// Whether a color is named by numbers.
+    pub(crate) fn is_known(self) -> bool {
+        self.0.is_some()
+    }
+
     /// Whether the color is known and white, up to a shade.
     pub(crate) fn is_white(self) -> bool {
         self.0

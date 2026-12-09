@@ -370,6 +370,16 @@ fn bullets_drawn_as_shapes_cost_in_step_with_their_items() {
 }
 
 #[test]
+fn bullets_drawn_as_images_cost_in_step_with_their_items() {
+    assert_scales("image bullets", 500, hostile::image_bullet_list);
+    assert_scales(
+        "inline image bullets",
+        500,
+        hostile::inline_image_bullet_list,
+    );
+}
+
+#[test]
 fn checked_boxes_before_lines_cost_in_step_with_their_rows() {
     assert_scales("checked boxes", 500, hostile::checked_box_list);
 }
@@ -485,6 +495,8 @@ fn the_list_files_are_read_as_lists() {
         (hostile::deepening_list(30), 0),
         (hostile::sawtooth_list(30), 0),
         (hostile::vector_bullet_list(30), 0),
+        (hostile::image_bullet_list(30), 0),
+        (hostile::inline_image_bullet_list(30), 0),
         (hostile::marker_set_apart_list(30), 0),
         (hostile::list_in_two_columns(30), 1),
     ] {

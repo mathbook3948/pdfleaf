@@ -65,7 +65,7 @@ fn two_dots_in_one_column_become_bullets_in_front_of_their_lines() {
     let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
     let marks = inks(&chars);
     let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
-    let out = insert(chars, &marks, &dots);
+    let out = insert(chars, &marks, &dots, &[], &[]);
     assert_eq!(lines_of(out), vec!["\u{2022} One", "\u{2022} Two"]);
 }
 
@@ -74,7 +74,7 @@ fn a_bullet_goes_just_before_the_glyph_it_leads_in_the_content_stream() {
     let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
     let marks = inks(&chars);
     let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
-    let out = insert(chars, &marks, &dots);
+    let out = insert(chars, &marks, &dots, &[], &[]);
     let texts: Vec<&str> = out.iter().map(|char| &*char.text).collect();
     assert_eq!(
         texts,
@@ -88,7 +88,7 @@ fn a_bullet_goes_just_before_the_glyph_it_leads_in_the_content_stream() {
 fn a_lone_dot_is_no_bullet() {
     let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
     let marks = inks(&chars);
-    let out = insert(chars.clone(), &marks, &[disc(15.0, 100.0)]);
+    let out = insert(chars.clone(), &marks, &[disc(15.0, 100.0)], &[], &[]);
     assert_eq!(out, chars);
 }
 
@@ -97,7 +97,7 @@ fn dots_in_different_columns_do_not_vouch_for_each_other() {
     let chars = page(&[(30.0, 100.0, "One"), (90.0, 80.0, "Two")]);
     let marks = inks(&chars);
     let dots = [disc(15.0, 100.0), disc(75.0, 80.0)];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn dots_of_different_shapes_do_not_vouch_for_each_other() {
         ..disc(15.0, 80.0)
     };
     let dots = [disc(15.0, 100.0), square];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
@@ -124,9 +124,9 @@ fn each_shape_has_its_own_glyph() {
         round: false,
         ..disc(15.0, baseline)
     };
-    let rings = insert(chars.clone(), &marks, &[ring(100.0), ring(80.0)]);
+    let rings = insert(chars.clone(), &marks, &[ring(100.0), ring(80.0)], &[], &[]);
     assert_eq!(lines_of(rings), vec!["\u{25E6} One", "\u{25E6} Two"]);
-    let squares = insert(chars, &marks, &[square(100.0), square(80.0)]);
+    let squares = insert(chars, &marks, &[square(100.0), square(80.0)], &[], &[]);
     assert_eq!(lines_of(squares), vec!["\u{25AA} One", "\u{25AA} Two"]);
 }
 
@@ -140,7 +140,7 @@ fn an_outline_that_is_neither_round_nor_filled_is_no_bullet() {
         ..disc(15.0, baseline)
     };
     let dots = [hollow(100.0), hollow(80.0)];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
@@ -153,14 +153,14 @@ fn a_dot_painted_in_another_color_than_the_text_is_no_bullet() {
         ..disc(15.0, baseline)
     };
     let dots = [swatch(100.0), swatch(80.0)];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
 fn a_dot_whose_glyph_has_no_known_color_is_no_bullet() {
     let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
     let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
-    assert_eq!(insert(chars.clone(), &[], &dots), chars);
+    assert_eq!(insert(chars.clone(), &[], &dots, &[], &[]), chars);
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn a_dot_after_text_on_its_line_is_part_of_the_line() {
     chars.extend(word("B", 10.0, 80.0));
     let marks = inks(&chars);
     let dots = [disc(15.5, 100.0), disc(15.5, 80.0)];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn text_set_apart_on_the_left_does_not_stop_a_dot_from_leading_its_line() {
     chars.extend(page(&[(10.0, 100.0, "Left"), (10.0, 80.0, "Text")]));
     let marks = inks(&chars);
     let dots = [disc(115.0, 100.0), disc(115.0, 80.0)];
-    let out = insert(chars, &marks, &dots);
+    let out = insert(chars, &marks, &dots, &[], &[]);
     assert_eq!(
         out.iter().filter(|char| *char.text == *"\u{2022}").count(),
         2
@@ -191,11 +191,11 @@ fn a_dot_has_to_sit_a_gap_away_from_the_text_but_not_beyond_a_hanging_indent() {
     let near = page(&[(18.5, 100.0, "One"), (18.5, 80.0, "Two")]);
     let marks = inks(&near);
     let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
-    assert_eq!(insert(near.clone(), &marks, &dots), near);
+    assert_eq!(insert(near.clone(), &marks, &dots, &[], &[]), near);
     let far = page(&[(85.0, 100.0, "One"), (85.0, 80.0, "Two")]);
-    assert_eq!(insert(far.clone(), &inks(&far), &dots), far);
+    assert_eq!(insert(far.clone(), &inks(&far), &dots, &[], &[]), far);
     let hanging = page(&[(50.0, 100.0, "One"), (50.0, 80.0, "Two")]);
-    let out = insert(hanging.clone(), &inks(&hanging), &dots);
+    let out = insert(hanging.clone(), &inks(&hanging), &dots, &[], &[]);
     assert_eq!(lines_of(out), vec!["\u{2022} One", "\u{2022} Two"]);
 }
 
@@ -210,7 +210,11 @@ fn a_dot_the_size_of_a_letter_or_a_speck_is_no_bullet() {
     };
     for side in [0.5, 9.0] {
         let dots = [sized(side, 100.0), sized(side, 80.0)];
-        assert_eq!(insert(chars.clone(), &marks, &dots), chars, "{side}");
+        assert_eq!(
+            insert(chars.clone(), &marks, &dots, &[], &[]),
+            chars,
+            "{side}"
+        );
     }
 }
 
@@ -223,7 +227,7 @@ fn a_dot_that_is_not_about_square_is_no_bullet() {
         ..disc(15.0, baseline)
     };
     let dots = [bar(100.0), bar(80.0)];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
@@ -237,7 +241,11 @@ fn a_dot_below_the_baseline_or_above_the_letters_is_no_bullet() {
             ..disc(15.0, baseline)
         };
         let dots = [moved(100.0), moved(80.0)];
-        assert_eq!(insert(chars.clone(), &marks, &dots), chars, "{lift}");
+        assert_eq!(
+            insert(chars.clone(), &marks, &dots, &[], &[]),
+            chars,
+            "{lift}"
+        );
     }
 }
 
@@ -246,7 +254,7 @@ fn two_dots_over_one_glyph_make_one_bullet() {
     let chars = page(&[(30.0, 100.0, "One"), (30.0, 80.0, "Two")]);
     let marks = inks(&chars);
     let dots = [disc(15.0, 100.0), disc(15.2, 100.0), disc(15.0, 80.0)];
-    let out = insert(chars, &marks, &dots);
+    let out = insert(chars, &marks, &dots, &[], &[]);
     assert_eq!(
         out.iter().filter(|char| *char.text == *"\u{2022}").count(),
         2
@@ -261,13 +269,13 @@ fn glyphs_that_are_not_upright_or_not_horizontal_never_take_a_bullet() {
     }
     let marks = inks(&chars);
     let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
 fn a_page_without_dots_is_returned_as_it_is() {
     let chars = page(&[(30.0, 100.0, "One")]);
-    assert_eq!(insert(chars.clone(), &inks(&chars), &[]), chars);
+    assert_eq!(insert(chars.clone(), &inks(&chars), &[], &[], &[]), chars);
 }
 
 fn counted(items: usize) -> u64 {
@@ -279,7 +287,7 @@ fn counted(items: usize) -> u64 {
         dots.push(disc(15.0, baseline));
     }
     let marks = inks(&chars);
-    work::measure(|| insert(chars, &marks, &dots)).1
+    work::measure(|| insert(chars, &marks, &dots, &[], &[])).1
 }
 
 #[test]
@@ -299,7 +307,7 @@ fn many_dots_on_one_crowded_line_still_cost_in_step_with_their_number() {
         let dots: Vec<Dot> = (0..glyphs)
             .map(|at| disc(15.0 + at as f64 * 0.01, 100.0))
             .collect();
-        work::measure(|| insert(chars, &marks, &dots)).1
+        work::measure(|| insert(chars, &marks, &dots, &[], &[])).1
     };
     let small = count(1_000);
     let large = count(4_000);
@@ -319,7 +327,7 @@ fn a_dot_in_front_of_text_larger_than_the_body_leads_a_heading_and_is_no_bullet(
     )]));
     let marks = inks(&chars);
     let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 fn frame(dot: &Dot) -> Dot {
@@ -349,7 +357,7 @@ fn a_filled_square_inside_a_stroked_square_is_a_checked_box_and_no_bullet() {
         frame(&square(80.0)),
         square(80.0),
     ];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
@@ -361,7 +369,7 @@ fn a_disc_inside_a_ring_is_a_radio_button_and_no_bullet() {
         ..frame(&disc(15.0, baseline))
     };
     let dots = [ring(100.0), disc(15.0, 100.0), ring(80.0), disc(15.0, 80.0)];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
 }
 
 #[test]
@@ -374,7 +382,7 @@ fn a_shape_beside_another_of_its_size_is_not_nested_in_it() {
         ..disc(15.0, 100.0)
     };
     let dots = [disc(15.0, 100.0), twin, disc(15.0, 80.0)];
-    let out = insert(chars, &marks, &dots);
+    let out = insert(chars, &marks, &dots, &[], &[]);
     assert_eq!(lines_of(out), vec!["\u{2022} One", "\u{2022} Two"]);
 }
 
@@ -399,7 +407,11 @@ fn a_dot_before_a_glyph_that_is_a_marker_already_adds_no_bullet() {
         chars.extend(word("Two", 40.0, 80.0));
         let marks = inks(&chars);
         let dots = [disc(15.0, 100.0), disc(15.0, 80.0)];
-        assert_eq!(insert(chars.clone(), &marks, &dots), chars, "{marker:?}");
+        assert_eq!(
+            insert(chars.clone(), &marks, &dots, &[], &[]),
+            chars,
+            "{marker:?}"
+        );
     }
 }
 
@@ -429,7 +441,7 @@ fn a_filled_shape_holding_a_smaller_one_in_white_is_a_hollow_bullet() {
         outer(80.0),
         white_core(&outer(80.0)),
     ];
-    let out = insert(chars, &marks, &dots);
+    let out = insert(chars, &marks, &dots, &[], &[]);
     assert_eq!(lines_of(out), vec!["\u{2022} One", "\u{2022} Two"]);
 }
 
@@ -449,5 +461,302 @@ fn a_stroked_and_filled_frame_holding_a_white_shape_is_still_a_box() {
         outer(80.0),
         white_core(&outer(80.0)),
     ];
-    assert_eq!(insert(chars.clone(), &marks, &dots), chars);
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
+}
+
+fn pic(x: f64, baseline: f64) -> Pic {
+    Pic {
+        x0: x,
+        y0: baseline + 0.5,
+        x1: x + 8.0,
+        y1: baseline + 8.5,
+        ink: Ink::UNKNOWN,
+    }
+}
+
+fn picture_page() -> Vec<TextChar> {
+    page(&[
+        (30.0, 100.0, "One"),
+        (30.0, 80.0, "Two"),
+        (30.0, 60.0, "Three"),
+    ])
+}
+
+#[test]
+fn images_of_one_size_in_one_column_become_bullets_in_front_of_their_lines() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let pics = [pic(18.0, 100.0), pic(18.0, 80.0), pic(18.0, 60.0)];
+    let out = insert(chars, &marks, &[], &pics, &[]);
+    assert_eq!(
+        lines_of(out),
+        vec!["\u{2022} One", "\u{2022} Two", "\u{2022} Three"]
+    );
+}
+
+#[test]
+fn a_lone_image_before_a_line_is_no_bullet() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    assert_eq!(
+        insert(chars.clone(), &marks, &[], &[pic(18.0, 100.0)], &[]),
+        chars
+    );
+}
+
+#[test]
+fn images_of_different_sizes_do_not_vouch_for_each_other() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let mut small = pic(18.0, 80.0);
+    small.x1 = small.x0 + 4.0;
+    small.y1 = small.y0 + 4.0;
+    let pics = [pic(18.0, 100.0), small];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn images_in_different_columns_do_not_vouch_for_each_other() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let pics = [pic(18.0, 100.0), pic(2.0, 80.0)];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn an_image_taller_than_the_text_is_no_bullet() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let big = |baseline: f64| {
+        let mut big = pic(10.0, baseline);
+        big.x1 = big.x0 + 16.0;
+        big.y1 = big.y0 + 16.0;
+        big
+    };
+    let pics = [big(100.0), big(80.0), big(60.0)];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn a_speck_of_an_image_is_no_bullet() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let speck = |baseline: f64| {
+        let mut speck = pic(24.0, baseline);
+        speck.x1 = speck.x0 + 1.0;
+        speck.y1 = speck.y0 + 1.0;
+        speck
+    };
+    let pics = [speck(100.0), speck(80.0), speck(60.0)];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn an_image_off_the_height_of_the_letters_is_no_bullet() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let low = |baseline: f64| {
+        let mut low = pic(18.0, baseline);
+        low.y0 = baseline - 12.0;
+        low.y1 = baseline - 4.0;
+        low
+    };
+    let pics = [low(100.0), low(80.0), low(60.0)];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn an_image_before_text_larger_than_the_body_leads_a_heading_and_is_no_bullet() {
+    let mut chars = page(&[(30.0, 100.0, "Title")]);
+    chars.iter_mut().for_each(|char| char.size = 18.0);
+    chars.extend(page(&[
+        (30.0, 60.0, "Body one is here"),
+        (30.0, 48.0, "Body two is here"),
+        (30.0, 36.0, "Body three is here"),
+    ]));
+    let marks = inks(&chars);
+    let out = insert(
+        chars.clone(),
+        &marks,
+        &[],
+        &[pic(14.0, 100.0), pic(14.0, 100.0)],
+        &[],
+    );
+    assert_eq!(out, chars);
+}
+
+#[test]
+fn a_ruled_cell_wall_between_the_image_and_the_text_keeps_the_image_a_cell_picture() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let pics = [pic(18.0, 100.0), pic(18.0, 80.0), pic(18.0, 60.0)];
+    let wall = Ruling {
+        orientation: Orientation::Vertical,
+        at: 28.0,
+        from: 40.0,
+        to: 120.0,
+    };
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[wall]), chars);
+    let far = Ruling { at: 10.0, ..wall };
+    let out = insert(chars, &marks, &[], &pics, &[far]);
+    assert_eq!(lines_of(out)[0], "\u{2022} One");
+}
+
+#[test]
+fn a_stencil_image_must_be_the_color_of_the_text() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let red = Ink::from_operator(b"rg", &[], &[1.0, 0.0, 0.0]).unwrap();
+    let stencil = |baseline: f64, ink: Ink| Pic {
+        ink,
+        ..pic(18.0, baseline)
+    };
+    let wrong = [stencil(100.0, red), stencil(80.0, red), stencil(60.0, red)];
+    assert_eq!(insert(chars.clone(), &marks, &[], &wrong, &[]), chars);
+    let right = [
+        stencil(100.0, Ink::BLACK),
+        stencil(80.0, Ink::BLACK),
+        stencil(60.0, Ink::BLACK),
+    ];
+    assert_eq!(
+        lines_of(insert(chars, &marks, &[], &right, &[]))[0],
+        "\u{2022} One"
+    );
+}
+
+#[test]
+fn an_image_in_front_of_a_list_marker_adds_no_bullet() {
+    let chars = page(&[(30.0, 100.0, "- One"), (30.0, 80.0, "- Two")]);
+    let marks = inks(&chars);
+    let pics = [pic(18.0, 100.0), pic(18.0, 80.0)];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn a_vector_bullet_and_an_image_over_one_glyph_make_one_bullet() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let pics = [pic(18.0, 100.0), pic(18.0, 80.0), pic(18.0, 60.0)];
+    let dots = [disc(18.0, 100.0), disc(18.0, 80.0)];
+    let out = insert(chars.clone(), &marks, &dots, &pics[..2], &[]);
+    assert_eq!(out.len(), chars.len() + 2);
+}
+
+fn picture_work(rows: usize, rulings: usize) -> u64 {
+    let chars = page(
+        &(0..rows)
+            .map(|row| (30.0, 12.0 * (rows - row) as f64 + 20.0, "item"))
+            .collect::<Vec<_>>(),
+    );
+    let marks = inks(&chars);
+    let pics: Vec<Pic> = (0..rows)
+        .map(|row| pic(18.0, 12.0 * (rows - row) as f64 + 20.0))
+        .collect();
+    let walls: Vec<Ruling> = (0..rulings)
+        .map(|at| Ruling {
+            orientation: Orientation::Vertical,
+            at: 10.0 + (at % 3) as f64,
+            from: 0.0,
+            to: 1.0,
+        })
+        .collect();
+    work::measure(|| insert(chars, &marks, &[], &pics, &walls)).1
+}
+
+#[test]
+fn the_work_grows_with_the_number_of_images_and_not_faster() {
+    let small = picture_work(500, 0);
+    let large = picture_work(2_000, 0);
+    assert!(large <= 5 * small, "{small} then {large}");
+}
+
+#[test]
+fn many_rulings_beside_many_images_cost_in_step_with_their_number() {
+    let small = picture_work(500, 500);
+    let large = picture_work(2_000, 2_000);
+    assert!(large <= 5 * small, "{small} then {large}");
+}
+
+fn markdown_of(file: Vec<u8>) -> String {
+    crate::Document::from_bytes(file)
+        .unwrap()
+        .markdown(..)
+        .unwrap()
+}
+
+fn items_of(markdown: &str) -> Vec<&str> {
+    markdown
+        .lines()
+        .filter(|line| line.contains("item number"))
+        .collect()
+}
+
+#[test]
+fn a_list_bulleted_with_image_xobjects_reads_as_a_list() {
+    let markdown = markdown_of(crate::hostile::image_bullet_list(6));
+    let items = items_of(&markdown);
+    assert_eq!(items.len(), 6, "{markdown}");
+    assert!(
+        items.iter().all(|line| line.starts_with("- ")),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_list_bulleted_with_inline_images_reads_as_a_list() {
+    let markdown = markdown_of(crate::hostile::inline_image_bullet_list(6));
+    let items = items_of(&markdown);
+    assert_eq!(items.len(), 6, "{markdown}");
+    assert!(
+        items.iter().all(|line| line.starts_with("- ")),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn one_icon_before_one_heading_is_no_list() {
+    let content = "q 14 0 0 14 60 700 cm /Im1 Do Q\nBT /F1 18 Tf 1 0 0 1 80 700 Tm (Chapter heading) Tj ET\n\
+                   BT /F1 10 Tf 1 0 0 1 72 660 Tm (A paragraph of plain body text follows the heading.) Tj ET\n";
+    let markdown = markdown_of(crate::hostile::page_with_image(content, 792));
+    assert!(markdown.contains("Chapter heading"), "{markdown}");
+    assert!(
+        !markdown.lines().any(|line| line.starts_with("- ")),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn one_icon_before_one_plain_line_is_no_list() {
+    let content = "q 8 0 0 8 60 701 cm /Im1 Do Q\nBT /F1 10 Tf 1 0 0 1 72 700 Tm (item number 0) Tj ET\n\
+                   BT /F1 10 Tf 1 0 0 1 72 680 Tm (item number 1) Tj ET\n";
+    let markdown = markdown_of(crate::hostile::page_with_image(content, 792));
+    assert!(
+        !markdown.lines().any(|line| line.starts_with("- ")),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn icons_in_the_cells_of_a_ruled_table_are_no_bullets() {
+    let mut content = String::from(
+        "0.5 w\n50 600 m 300 600 l S\n50 600 m 50 700 l S\n100 600 m 100 700 l S\n300 600 m 300 700 l S\n",
+    );
+    for row in 0..4 {
+        let y = 676 - 24 * row;
+        content.push_str(&format!(
+            "50 {} m 300 {} l S\nq 8 0 0 8 60 {} cm /Im1 Do Q\nBT /F1 10 Tf 1 0 0 1 104 {y} Tm (item number {row}) Tj ET\n",
+            y - 6,
+            y - 6,
+            y
+        ));
+    }
+    let markdown = markdown_of(crate::hostile::page_with_image(&content, 792));
+    assert_eq!(items_of(&markdown).len(), 4, "{markdown}");
+    assert!(markdown.contains("| item number 0 |"), "{markdown}");
+    assert!(
+        items_of(&markdown)
+            .iter()
+            .all(|line| !line.starts_with("- ")),
+        "{markdown}"
+    );
 }

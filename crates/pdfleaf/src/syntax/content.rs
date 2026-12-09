@@ -171,13 +171,15 @@ fn find_inline_image_end(bytes: &[u8], start: usize, length: Option<usize>) -> O
             return Some(end + skipped);
         }
     }
-    work::add(bytes.len().saturating_sub(start).saturating_mul(2));
     [true, false].into_iter().find_map(|strict| {
-        (start..bytes.len()).find(|position| {
+        let found = (start..bytes.len()).find(|position| {
             *position > 0
                 && bytes.get(position - 1).copied().is_some_and(is_whitespace)
                 && is_end_marker(bytes, *position, strict)
-        })
+        });
+        let scanned = found.map_or(bytes.len(), |position| position + 1);
+        work::add(scanned.saturating_sub(start).saturating_mul(2));
+        found
     })
 }
 

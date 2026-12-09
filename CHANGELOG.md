@@ -6,10 +6,12 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Markdown reads bullets that a page draws as small images, image objects and inline images such as a check mark or an icon, as list items when the same image repeats in one column in front of several lines, and a lone icon, an icon in a table cell, or an image larger than the text stays out of the list.
 - Text that lives in form fields and annotations is read: the normal appearance of each visible widget, free text, and stamp annotation is drawn through its rectangle, so filled-in forms keep their values, and a text or choice field whose appearance draws nothing has its value placed in the field's rectangle. Hidden and no-view annotations, annotations in hidden layers, password fields, and push button captions are left out.
 
 ### Fixed
 
+- A page with many inline images that carry no length no longer counts the rest of its content stream again for each image, so a long list of inline image bullets stays within the work allowed for a page.
 - Two columns that sit above, below, or between full-width blocks such as a figure and its caption are read column by column, where the paragraph gaps of the two columns used to line up and make the reading alternate between them. A gutter narrower than four fifths of the font size counts when prose wraps against it on both sides, and a form or a listing of code and its comments that sits in rows is still read row by row.
 - Lines of verse set on loose leading stay lines: a line above counts as reaching the right margin only when at least three other lines of the page and style end near the same place, and the leading of a page is learned only from such lines.
 - Adjacent lists of different shapes, such as a bullet list and then a lettered list, no longer merge into one Markdown list: their bullets alternate `-` and `*`.

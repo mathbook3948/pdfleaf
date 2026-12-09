@@ -161,7 +161,21 @@ impl Dot {
     }
 }
 
-/// What a page's content streams show: its glyphs, its rulings, and its small shapes.
+/// A small image the page places, such as a picture bullet, with the box it covers on the
+/// upright page, y growing up. The pixels are never read.
+///
+/// `ink` is the color a stencil mask is painted in, and unknown for any other image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pic {
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) x1: f64,
+    pub(crate) y1: f64,
+    pub(crate) ink: Ink,
+}
+
+/// What a page's content streams show: its glyphs, its rulings, its small shapes, and its small
+/// images.
 ///
 /// `inks` holds the color of each glyph of `chars`, in the same order.
 #[derive(Clone, Debug, Default)]
@@ -170,4 +184,5 @@ pub(crate) struct PageContent {
     pub(crate) inks: Vec<Ink>,
     pub(crate) rulings: Vec<Ruling>,
     pub(crate) dots: Vec<Dot>,
+    pub(crate) pics: Vec<Pic>,
 }
