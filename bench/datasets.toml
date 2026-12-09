@@ -1,0 +1,90 @@
+[opendataloader-bench]
+url = "https://github.com/opendataloader-project/opendataloader-bench"
+commit = "7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109"
+license = "Apache-2.0 for the repository, its notices list DP-Bench (MIT) as the dataset source"
+documents = 200
+
+[[speed]]
+group = "small text"
+source = "pdfplumber"
+path = "tests/pdfs/scotus-transcript-p1.pdf"
+
+[[speed]]
+group = "small text"
+source = "pdfplumber"
+path = "tests/pdfs/issue-33-lorem-ipsum.pdf"
+
+[[speed]]
+group = "small text"
+source = "pdfjs"
+path = "test/pdfs/alphatrans.pdf"
+
+[[speed]]
+group = "paper and report"
+source = "pdfjs"
+path = "test/pdfs/tracemonkey.pdf"
+
+[[speed]]
+group = "paper and report"
+source = "pdfplumber"
+path = "tests/pdfs/federal-register-2020-17221.pdf"
+
+[[speed]]
+group = "paper and report"
+source = "pdfplumber"
+path = "tests/pdfs/issue-71-duplicate-chars-2.pdf"
+
+[[speed]]
+group = "paper and report"
+source = "pdfminer-six"
+path = "samples/nonfree/dmca.pdf"
+
+[[speed]]
+group = "long book"
+source = "pdfplumber"
+path = "tests/pdfs/chelsea_pdta.pdf"
+
+[[speed]]
+group = "long book"
+source = "pdfjs"
+path = "test/pdfs/freeculture.pdf"
+
+[[speed]]
+group = "table and form"
+source = "pdfplumber"
+path = "tests/pdfs/nics-background-checks-2015-11.pdf"
+
+[[speed]]
+group = "table and form"
+source = "pdfminer-six"
+path = "samples/nonfree/f1040nr.pdf"
+
+[[speed]]
+group = "table and form"
+source = "pdfplumber"
+path = "tests/pdfs/WARN-Report-for-7-1-2015-to-03-25-2016.pdf"
+
+[[speed]]
+group = "table and form"
+source = "pdfminer-six"
+path = "samples/nonfree/i1040nr.pdf"
+
+[[speed]]
+group = "CJK"
+source = "pdfminer-six"
+path = "samples/nonfree/kampo.pdf"
+
+[[speed]]
+group = "CJK"
+source = "pdfplumber"
+path = "tests/pdfs/issue-67-example.pdf"
+
+[[speed]]
+group = "CJK"
+source = "pdfminer-six"
+path = "samples/nonfree/nlp2004slides.pdf"
+
+[[speed]]
+group = "CJK"
+source = "pdfjs"
+path = "test/pdfs/perf_text_cjk_nonembedded.pdf"

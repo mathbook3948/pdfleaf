@@ -102,15 +102,40 @@ Every call returns `pdfleaf::Result`. `Error::kind` gives an `ErrorKind`:
 
 A damaged file yields what can be read, or an error. A page that cannot be read, including one that passes a limit, appears as its marker alone, and `markdown` returns an error only when no page in the range could be read. Then the error is the first page's, with `ErrorKind::LimitExceeded` when that was a limit. Reading is built not to panic, and tests with hostile and damaged files check it, though no fuzzer has run. Every allocation that a file's own numbers decide is bounded. Among other limits, one decoded stream may not pass 128 MiB, the streams of one page may not decode past 512 MiB together, objects may not nest deeper than 64 levels, and the cross-reference index may not name more than 8 million objects. A file past a limit fails or loses the page, and does not crash on memory, which makes pdfleaf fit for files from strangers.
 
-## Performance
-
-The first partial read surveys every page once to rank headings across the document, so it costs about a full read. Later reads cost only their range, and every allocation a file's own numbers decide is bounded. Timings and memory against other tools come from the benchmark in this repository, and its results go here.
-
 ## Contributing and security
 
 Contributions are welcome. [CONTRIBUTING.md](https://github.com/mathbook3948/pdfleaf/blob/main/.github/CONTRIBUTING.md) explains how to set up, which checks run, and how to write a commit. The design decisions are in [docs](https://github.com/mathbook3948/pdfleaf/blob/main/docs/README.md), and changes are in the [changelog](https://github.com/mathbook3948/pdfleaf/blob/main/CHANGELOG.md).
 
 To report a vulnerability, such as a file that makes pdfleaf panic, hang, or run out of memory, use [private vulnerability reporting](https://github.com/mathbook3948/pdfleaf/security/advisories/new) as [SECURITY.md](https://github.com/mathbook3948/pdfleaf/blob/main/.github/SECURITY.md) describes, not a public issue.
+
+## Performance
+
+Converting PDFs to text or Markdown on one machine (4 cores of a Xeon at 2.3 GHz, 15.7 GiB), in one process after a warm-up, with the peak memory of a separate process that converts the file once:
+
+| Input | pdfleaf | pdf.js | pdfminer.six | pdfplumber | markitdown | pymupdf4llm | opendataloader-pdf |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 14-page paper | 38.5 ms, 13 MiB | 3 x slower, 138 MiB | 22 x slower, 42 MiB | 46 x slower, 202 MiB | 42 x slower, 125 MiB | 101 x slower, 402 MiB | 9 x slower, 298 MiB |
+| 50-page form | 131 ms, 11 MiB | 2 x slower, 160 MiB | 18 x slower, 44 MiB | 48 x slower, 616 MiB | 36 x slower, 112 MiB | 191 x slower, 547 MiB | 8 x slower, 884 MiB |
+| 352-page book | 242 ms, 21 MiB | 3 x slower, 170 MiB | 19 x slower, 46 MiB | 65 x slower, 1428 MiB | 51 x slower, 113 MiB | 169 x slower, 598 MiB | 9 x slower, 1167 MiB |
+| 526-page generated text | 907 ms, 40 MiB | 4 x slower, 165 MiB | 64 x slower, 94 MiB | 95 x slower, 4494 MiB | failed | 85 x slower, 397 MiB | 25 x slower, 3058 MiB |
+
+Over all 18 files measured (17 for markitdown, which failed on the 526-page file), the geometric mean of the in-process time against pdfleaf is 4.1 x for pdf.js, 25 x for pdfminer.six, 43 x for pdfplumber, 45 x for markitdown, 169 x for pymupdf4llm, and 9.2 x for opendataloader-pdf. A cold process, which is what a command line user waits for, takes 2 to 8 ms for a one page file in pdfleaf and 86 ms to 3.2 s in the other tools, since they start a runtime and load a library first. pdfleaf has the lowest peak memory of the seven on every file measured, and pdfplumber and opendataloader-pdf grow with the page count, to several GiB on the 526-page file. The first partial read of a document surveys every page once to rank headings, so it costs about a full read, and later reads cost only their range.
+
+Output quality is close to the best tool, and pdfleaf leads on some metrics and trails on others. On the 200 documents of opendataloader-bench, scored with metrics rebuilt from its description:
+
+| Tool | Overall | NID | TEDS | MHS | Heading F1 | List F1 | Table cell F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| pdfleaf | 0.866 | 0.929 | 0.827 | 0.841 | 0.874 | 0.561 | 0.688 |
+| pymupdf4llm | 0.859 | 0.944 | 0.779 | 0.854 | 0.888 | 0.608 | 0.697 |
+| opendataloader-pdf | 0.713 | 0.943 | 0.444 | 0.754 | 0.791 | 0.642 | 0.423 |
+| markitdown | 0.334 | 0.874 | 0.127 | 0.000 | 0.000 | 0.323 | 0.026 |
+| pdf.js | 0.304 | 0.913 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| pdfminer.six | 0.302 | 0.906 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| pdfplumber | 0.292 | 0.876 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+
+pdfleaf has the highest overall score (0.866 against 0.859 for pymupdf4llm) and the highest table structure score (TEDS 0.827 against 0.779). It trails on table cells (cell F1 0.688 against 0.697 for pymupdf4llm), on reading order and text (NID 0.929 against 0.944 for pymupdf4llm and 0.943 for opendataloader-pdf), on headings (MHS 0.841 against 0.854, heading F1 0.874 against 0.888), and on lists (F1 0.561 against 0.608 and 0.642 for opendataloader-pdf). The plain text tools score 0 on structure by construction. On 18 generated documents of known structure, pdfleaf reads text and order about as well as opendataloader-pdf (NID 0.999 and 0.998, against 0.980 for pymupdf4llm), a heading F1 second only to pymupdf4llm (0.995 against 0.996), the best list F1 (0.909 against 0.899 for pymupdf4llm), and the best table TEDS (0.803 against 0.621 for pymupdf4llm), with a cell F1 of 0.572 just below pymupdf4llm's 0.577. It reads multi-column pages, flowing text, running headers and footers, and the LibreOffice Chinese document without a reading order error. Its table losses on this set concentrate in tables.lo (TEDS 0.479, where pymupdf4llm scores 0.835) and in the LibreOffice CJK documents (cjk-chinese.lo TEDS 0.619, cjk-japanese.lo 0.662, cjk-korean.lo 0.717, with cell F1 between 0.0 and 0.333), and cjk-korean.lo has a list F1 of 0.0.
+
+Method: each tool is called through its documented entry point on pinned versions, and one run on one machine produced every number here, so treat the ratios as indicative and rerun on your own hardware. The full tables, the versions, the method, and the limits are in [bench/results.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/results.md) and [bench/README.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/README.md). Rerun them with `python3 bench/run.py`. Tools differ in what they produce, so read the speed numbers together with the quality ones.
 
 ## License
 
