@@ -1003,3 +1003,76 @@ fn the_work_on_runs_that_look_upward_grows_in_step_with_their_number() {
 
     assert!(large <= 4 * small + 1_000, "{small} then {large}");
 }
+
+const PAIR: [f64; 2] = [72.0, 327.0];
+
+fn pair_rows(baseline: f64) -> Vec<Line> {
+    let mut lines = row(&["north", "1,200"], &PAIR, baseline);
+    lines.extend(row(&["south", "950"], &PAIR, baseline - 20.0));
+    lines.extend(row(&["east", "40"], &PAIR, baseline - 40.0));
+    lines
+}
+
+fn assert_table_alone(lines: Vec<Line>, rows: usize, outside: usize) {
+    let (tables, rest) = detect(lines);
+    assert_eq!(tables.len(), 1, "{rest:?}");
+    assert_eq!(tables[0].rows, rows, "{tables:?}");
+    assert_eq!(rest.len(), outside, "{rest:?}");
+}
+
+#[test]
+fn a_sentence_over_two_columns_above_a_small_table_stays_outside_it() {
+    let text = "the quick brown fox jumps over the lazy dog today. pack my box";
+    let mut lines = vec![line(text, 72.0, 712.0)];
+    lines.extend(pair_rows(700.0));
+    assert_table_alone(lines, 3, 1);
+}
+
+#[test]
+fn a_sentence_that_runs_on_into_the_first_row_of_its_column_is_not_a_header() {
+    let text = "the quick brown fox jumps over the lazy dog today, pack my box";
+    let mut lines = vec![line(text, 72.0, 712.0)];
+    lines.extend(pair_rows(700.0));
+    assert_table_alone(lines, 3, 1);
+}
+
+#[test]
+fn a_heading_between_a_row_and_a_table_does_not_join_the_header_cell() {
+    let mut heading = line("Substance and Sexual Activity", 72.0, 712.0);
+    heading.size = 9.0;
+    let mut lines = row(&["Smoking status:", "Not on file"], &PAIR, 724.0);
+    lines.push(heading);
+    lines.extend(pair_rows(700.0));
+    assert_table_alone(lines, 3, 3);
+}
+
+#[test]
+fn rows_of_numbers_set_above_a_table_are_not_its_header() {
+    let mut lines = vec![
+        fused(&[("375", 72.0), ("400", 130.0), ("39", 190.0)], 724.0),
+        fused(&[("400", 72.0), ("425", 130.0), ("41", 190.0)], 712.0),
+    ];
+    lines.extend(row(&["425", "450", "44"], &WIDE, 700.0));
+    lines.extend(row(&["450", "475", "46"], &WIDE, 680.0));
+    lines.extend(row(&["475", "500", "49"], &WIDE, 660.0));
+    assert_table_alone(lines, 3, 2);
+}
+
+#[test]
+fn a_header_does_not_make_a_table_of_a_run_with_enough_rows_that_is_not_one() {
+    let mut lines = vec![fused(&[("pairscore", 72.0), ("total", 327.0)], 720.0)];
+    for (step, text) in [
+        "if the first value is",
+        "and the second value is",
+        "link the first pair to",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let baseline = 700.0 - 20.0 * step as f64;
+        lines.push(line(text, 72.0, baseline));
+        lines.push(line("then take the next one", 327.0, baseline));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty(), "{tables:?} {rest:?}");
+}

@@ -26,9 +26,8 @@ const MAX_GROWN_ROWS: usize = 16;
 const MAX_CLUSTER_GROUPS: usize = 6;
 const HEADER_GAP: f64 = 0.6;
 const BAND_GAP: f64 = 0.4;
-const HEADER_PITCH: f64 = 2.5;
 const HEADER_COVER: (usize, usize) = (1, 2);
-const MAX_HEADER_WORDS: usize = 8;
+const MAX_HEADER_NUMBERS: usize = 2;
 const MIN_COLUMNS: usize = 2;
 const MAX_WORDS_PER_CELL: f64 = 4.0;
 const MIN_UNEVEN_ROWS: usize = 3;
@@ -764,7 +763,9 @@ fn finish(mut run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usiz
     let above = grow_upward(page, &mut run, groups, *floor, limit);
     if above {
         let grown = run.grid(&page.lines);
-        if grown.is_table(&page.lines) && (table || run.heads_every_column(&page.lines)) {
+        if grown.is_table(&page.lines)
+            && (table || (grid.aligned < MIN_ROWS && run.heads_every_column(&page.lines)))
+        {
             *floor = end;
             return Some(grown);
         }
@@ -945,6 +946,9 @@ fn above_cluster(
         {
             break;
         }
+        if !members.is_empty() && size.max(group_size) > MAX_SIZE_RATIO * size.min(group_size) {
+            break;
+        }
         let Some(piece) = pieces_in_bands(group, &page.lines, &run.settled) else {
             break;
         };
@@ -992,15 +996,62 @@ fn is_spread(piece: &Piece, bands: &[Band], stacked: bool) -> bool {
     }
 }
 
-fn is_brief(piece: &Piece) -> bool {
-    let mut cols = piece.cols.clone();
-    cols.dedup();
-    let words: usize = piece
-        .lines
-        .iter()
-        .map(|line| line.text.split_whitespace().count())
-        .sum();
-    words <= MAX_HEADER_WORDS * cols.len()
+struct Below {
+    col: usize,
+    line: Line,
+}
+
+fn number_count(text: &str) -> usize {
+    text.split_whitespace()
+        .filter(|word| is_number(word))
+        .count()
+}
+
+fn is_numeric_row(piece: &Piece, below: &[Below]) -> bool {
+    piece.lines.len() >= MIN_COLUMNS
+        && piece.lines.iter().zip(&piece.cols).all(|(line, col)| {
+            is_number(&line.text)
+                && below
+                    .iter()
+                    .any(|next| next.col == *col && is_number(&next.line.text))
+        })
+}
+
+fn is_prose_cell(line: &Line, col: usize, below: &[Below], edges: &Edges) -> bool {
+    let reach = edges.reach.get(col).copied().unwrap_or(f64::NEG_INFINITY);
+    is_wordy(&line.text)
+        && below.iter().filter(|next| next.col == col).any(|next| {
+            let pitch = line.baseline - next.line.baseline;
+            pitch > 0.0
+                && pitch <= MAX_LINE_PITCH * line.size.max(next.line.size)
+                && leads_on(line, &next.line, reach)
+        })
+}
+
+fn reads_as_body(piece: &Piece, wraps: &[Above], below: &[Below], edges: &Edges) -> bool {
+    work::add(piece.lines.len() * (below.len() + 1));
+    is_numeric_row(piece, below)
+        || piece.lines.iter().zip(&piece.cols).any(|(line, col)| {
+            let stacked: usize = wraps
+                .iter()
+                .flat_map(|wrap| wrap.piece.lines.iter().zip(&wrap.piece.cols))
+                .filter(|(_, wrap_col)| *wrap_col == col)
+                .map(|(wrap, _)| number_count(&wrap.text))
+                .sum();
+            number_count(&line.text) + stacked >= MAX_HEADER_NUMBERS
+                || is_prose_cell(line, *col, below, edges)
+        })
+}
+
+fn is_bold(piece: &Piece) -> bool {
+    piece.lines.iter().all(|line| line.font.bold)
+}
+
+fn wraps_in_style(wraps: &[Above], top: &Above) -> bool {
+    wraps.iter().all(|wrap| {
+        let (high, low) = (wrap.size.max(top.size), wrap.size.min(top.size));
+        high <= MAX_SIZE_RATIO * low && !(is_bold(&wrap.piece) && !is_bold(&top.piece))
+    })
 }
 
 fn grow_upward(
@@ -1016,20 +1067,37 @@ fn grow_upward(
     let mut below = (run.entries[0].baseline, run.entries[0].size);
     let body = run.entries.last().map_or(below.1, |last| last.size);
     let mut seed = staggered_seed(page, run, groups, floor);
+    let mut under = run.entries.first();
     if let (Some(_), Some(next)) = (&seed, run.entries.get(1)) {
         below = (next.baseline, next.size);
+        under = Some(next);
     }
+    let edges = Edges::of(run, &page.lines);
+    let body_cells: Vec<Below> = under.map_or_else(Vec::new, |entry| {
+        entry
+            .members
+            .iter()
+            .filter_map(|index| {
+                Some(Below {
+                    col: run.col_of(*index, &page.lines)?,
+                    line: page.lines[*index].clone(),
+                })
+            })
+            .collect()
+    });
     let mut seeded = false;
     while cursor > floor && accepted.len() < limit {
         let Some(above) = above_cluster(page, run, groups, cursor, floor, seed.as_ref()) else {
             break;
         };
-        if !is_brief(&above.piece) || above.size > MAX_SIZE_RATIO * body {
+        if above.size > MAX_SIZE_RATIO * body
+            || reads_as_body(&above.piece, &pending, &body_cells, &edges)
+        {
             break;
         }
         let pitch = above.baseline - below.0;
         let gap = above.size.max(below.1);
-        if pitch < MIN_LINE_PITCH * gap || pitch > row_limit(run, gap).min(HEADER_PITCH * gap) {
+        if pitch < MIN_LINE_PITCH * gap || pitch > row_limit(run, gap) {
             break;
         }
         seeded |= seed.take().is_some();
@@ -1054,7 +1122,7 @@ fn grow_upward(
                     == 1
                 && above.piece.cols.contains(&wrap_col)
         });
-        if !rooted {
+        if !rooted || !wraps_in_style(&pending, &above) {
             pending.clear();
             break;
         }

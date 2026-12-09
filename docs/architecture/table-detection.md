@@ -54,12 +54,15 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A table of contents, with titles and page numbers set apart, and a list of short labels with values become tables, since their entries line up as cells.
 - The first row of an unruled table is its header, as in a ruled one.
 - Lines above the first row of an unruled table that fit its columns join it as header rows, judged by the columns the rows below establish and not by the line builder's gaps.
-- A header line is cut at the gaps that separate its words into different columns, and cells that fall in one column join again.
+- A header line is cut where two words are set apart by more than a half of its size, or by more than a third where they lie in different columns, which is wider than any ordinary space, and cells that fall in one column join again.
 - A header cell wider than one column is kept whole in the first column it covers and leaves the others empty.
 - A header row needs words in at least two columns and half of all columns, or in all columns when only two have words and neither spans columns, unless a header row already sits below it.
 - Header lines that overlap in height, as centered cells do, make one row, and a lone line above a row at a wider pitch than a wrapped line is a row of its own.
-- A header line may sit up to two and a half lines above the row below it, must be no larger than the rows, and has at most a few words in each column, so a caption, a title, or a running header stays text.
-- Header rows are looked for above runs that are tables, and above runs of two rows only when one header row, set over every column, makes them a table.
+- A header line may sit as far above the row below it as the rows of the table sit apart, and must be no larger than the rows, so a caption, a title, or a running header stays text.
+- Lines join one header row only when their sizes agree, and a wrapped line set bolder than the line it wraps under is a heading and stays outside, so a heading between a row and a table does not become a header cell.
+- A header cell that reads as prose is not a header: a line of several words that runs on into the line below it in the same column of the rows, as a column of a page does, stays text.
+- A header cell that reads as data is not a header: two numbers in one cell, or a row of numbers set over numbers in the same columns, is a row of the table or of a table next to it.
+- Header rows are looked for above runs that are tables, and above runs that are short of rows only when one header row, set over every column, makes them a table, so a run with enough rows that is not a table stays text whatever is set over it.
 - Looking for header rows costs a fixed number of lines for each run, whatever the page holds.
 
 ## Open
