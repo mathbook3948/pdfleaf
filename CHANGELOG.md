@@ -29,6 +29,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A line that a file shows in several fonts, one font after the other, such as a body font with a fallback font for the characters it lacks, reads as one line in order instead of falling apart into fragments.
 - Markdown escapes text that CommonMark would read as structure or lose, so headings keep a closing `#` such as `C#`, list items and lone markers such as `-`, `+`, `1.`, `---`, and `~~~` stay text, and emphasis next to Unicode punctuation, such as CJK brackets, curly quotes, and no-break spaces, gets `*` markers where they parse and moves edge punctuation outside them instead of falling back to tags.
 - Text drawn twice at nearly the same spot, as fake bold by overprinting, a drop shadow, or a string shown twice does, comes out once instead of doubled, while different strings that overlap by chance keep every glyph.
 - A page tree no longer keeps a copy of each page dictionary while the document is open, so a file whose page tree names one page many times, or a tree of many pages, opens in memory that grows with the page count and not with the size of the page dictionaries.

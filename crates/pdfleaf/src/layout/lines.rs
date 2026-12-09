@@ -173,7 +173,7 @@ struct Builder<'a> {
     chars: &'a [TextChar],
 }
 
-fn continues(last: &TextChar, next: &TextChar) -> bool {
+pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
     let size = last.size.max(next.size).max(1.0);
     let shift = (next.origin_y - last.origin_y).abs();
     let same_baseline = shift <= SAME_BASELINE * size || is_script_shift(last, next, shift);

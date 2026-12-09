@@ -12,6 +12,7 @@ mod lines;
 mod order;
 mod overprint;
 mod tables;
+mod weave;
 
 pub(crate) use blocks::Block;
 pub(crate) use blocks::TextBlock;
@@ -105,6 +106,9 @@ fn lay_out_group(
     let horizontal = direction == Direction::Rightward && !vertical;
     if vertical {
         *group = columns::in_columns(std::mem::take(group));
+    }
+    if horizontal {
+        weave::weave(group);
     }
     let siblings = lines::Siblings::of(group);
     let tables = match horizontal {

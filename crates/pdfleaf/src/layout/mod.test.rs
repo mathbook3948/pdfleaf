@@ -183,6 +183,22 @@ fn a_vertical_column_leaves_horizontal_text_intact() {
 }
 
 #[test]
+fn a_line_shown_in_two_fonts_one_after_the_other_reads_as_one_line() {
+    let mut chars: Vec<TextChar> = [("a", 0.0), ("b", 10.0), ("e", 40.0), ("f", 50.0)]
+        .into_iter()
+        .map(|(text, x)| glyph(text, x, 100.0, Direction::Rightward))
+        .collect();
+    chars.extend(
+        [("c", 20.0), ("d", 30.0)].map(|(text, x)| glyph(text, x, 101.0, Direction::Rightward)),
+    );
+    chars.extend(
+        [("g", 0.0), ("h", 10.0)].map(|(text, x)| glyph(text, x, 80.0, Direction::Rightward)),
+    );
+
+    assert_eq!(texts(&lay_out(chars, &[])), vec!["abcdef", "gh"]);
+}
+
+#[test]
 fn the_median_agrees_with_sorting_for_equal_few_and_many_values() {
     assert_eq!(median([4.0, 4.0, 4.0].into_iter()), 4.0);
     assert_eq!(median([-0.0, 0.0].into_iter()).to_bits(), 0.0_f64.to_bits());
