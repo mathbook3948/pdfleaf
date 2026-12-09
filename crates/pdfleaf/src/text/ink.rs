@@ -50,13 +50,16 @@ impl Ink {
         }
     }
 
-    /// Whether the color is known and white, up to a shade.
+    /// Whether the color is known and white, up to a shade. A dot cut out of a bullet is painted
+    /// white by hand, so a faint tint still counts as the hole it leaves.
     pub(crate) fn is_white(self) -> bool {
         self.0
             .is_some_and(|channels| channels.iter().all(|value| 1.0 - value <= SAME_INK))
     }
 
-    /// Whether the color is known and white as far as the rounding of an eight bit channel.
+    /// Whether the color is known and white as far as the rounding of an eight bit channel. A
+    /// rectangle painted in it hides the page and shows nothing, while any visible tint can be a
+    /// shaded cell, so this takes a far narrower margin than `is_white`.
     pub(crate) fn is_paper(self) -> bool {
         self.0
             .is_some_and(|channels| channels.iter().all(|value| 1.0 - value <= ROUNDING))

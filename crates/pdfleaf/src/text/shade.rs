@@ -8,6 +8,11 @@ const SHARED_EDGE: f64 = 2.0;
 const MIN_GRID_CELLS: usize = 4;
 const MIN_GRID_EDGES: usize = 3;
 const MIN_BANDS: usize = 3;
+const MIN_SHAPES: usize = if MIN_BANDS < MIN_GRID_CELLS {
+    MIN_BANDS
+} else {
+    MIN_GRID_CELLS
+};
 
 /// A filled upright rectangle too thick to be a ruling, with the color it is painted in.
 #[derive(Clone, Copy, Debug)]
@@ -61,7 +66,7 @@ impl Sets {
 pub(super) fn shading(shades: &[Shade]) -> Shading {
     let cells = cells_of(shades);
     let mut out = Shading::default();
-    if cells.len() < MIN_BANDS {
+    if cells.len() < MIN_SHAPES {
         return out;
     }
     let mut gridded = vec![false; cells.len()];

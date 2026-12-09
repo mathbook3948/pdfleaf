@@ -14,6 +14,7 @@ mod kinsoku;
 mod lines;
 mod order;
 mod overprint;
+mod panels;
 mod ruled;
 mod tables;
 mod weave;
@@ -122,9 +123,10 @@ fn lay_out_group(
     let plain = read_group(horizontal, group, rulings, &shading.bands);
     let drawn: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
     let richer = read_group(horizontal, &mut shaded, &drawn, &shading.bands);
-    match adds_only_tables(&plain, &richer) {
-        true => richer,
-        false => plain,
+    if adds_only_tables(&plain, &richer) {
+        richer
+    } else {
+        plain
     }
 }
 
@@ -143,10 +145,11 @@ fn read_group(
     bands: &[Ruling],
 ) -> Vec<Block> {
     let siblings = lines::Siblings::of(group);
-    let tables = match horizontal {
+    let found = match horizontal {
         true => tables::detect(rulings, group, &siblings),
-        false => Vec::new(),
+        false => tables::Found::default(),
     };
+    let tables = found.tables;
     let lines = lines::build_with(group, &siblings);
     let (sectioned, lines) = match horizontal {
         true => ruled::detect(rulings, lines, ruled::Framing::Sectioned, &held(&tables)),
@@ -172,11 +175,37 @@ fn read_group(
         .chain(aligned)
         .chain(bare);
     let text = blocks::build(lines);
+    let marks: Vec<Block> = found
+        .panels
+        .iter()
+        .enumerate()
+        .map(|(at, panels)| Block::Table(Table::mark(panels.rect, at)))
+        .collect();
     let items = text
         .into_iter()
         .map(Block::Text)
-        .chain(tables.map(Block::Table));
-    order::reading_order(items.collect(), horizontal)
+        .chain(tables.map(Block::Table))
+        .chain(marks);
+    let ordered = order::reading_order(items.collect(), horizontal);
+    let mut held: Vec<Option<tables::Panels>> = found.panels.into_iter().map(Some).collect();
+    let mut spread = Vec::with_capacity(ordered.len());
+    for block in ordered {
+        let panels = match &block {
+            Block::Table(table) if table.is_mark() => held[table.cols].take(),
+            _ => None,
+        };
+        match panels {
+            Some(panels) => spread.extend(
+                panels
+                    .lines
+                    .into_iter()
+                    .flat_map(blocks::build)
+                    .map(Block::Text),
+            ),
+            None => spread.push(block),
+        }
+    }
+    spread
 }
 
 fn held<'a>(tables: impl IntoIterator<Item = &'a Table>) -> Vec<Rect> {

@@ -23,8 +23,8 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
 }
 
 fn detect(rulings: &[Ruling], mut chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
-    let tables = super::detect(rulings, &mut chars, &Siblings::default());
-    (tables, chars)
+    let found = super::detect(rulings, &mut chars, &Siblings::default());
+    (found.tables, chars)
 }
 
 fn work_ceiling(rulings: usize, glyphs: usize) -> u64 {

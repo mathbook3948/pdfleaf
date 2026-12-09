@@ -50,6 +50,11 @@ fn shaded_cells_past_the_shade_cap_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_grids_of_shaded_panels_cost_in_step_with_their_number() {
+    assert_scales("shaded panels", 60, hostile::shaded_panels);
+}
+
+#[test]
 fn many_shaded_rows_cost_in_step_with_their_number() {
     assert_scales("shaded rows", 200, hostile::shaded_rows);
 }

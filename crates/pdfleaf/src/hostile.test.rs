@@ -147,6 +147,37 @@ pub fn shaded_cells(count: usize) -> Vec<u8> {
     shaded_page(&drawing, count)
 }
 
+const PANEL_ROWS: usize = 10;
+const PANEL_LINES: [&str; 3] = [
+    "our team grew fast this",
+    "year and shipped three",
+    "products to customers.",
+];
+
+pub fn shaded_panels(count: usize) -> Vec<u8> {
+    let mut drawing = String::from(CONTENT);
+    drawing.push('\n');
+    let mut text = String::from("BT /F1 6 Tf\n");
+    for index in 0..count {
+        let (left, bottom) = (100 * (index % PANEL_ROWS), 300 + 100 * (index / PANEL_ROWS));
+        for cell in 0..4 {
+            let (x, y) = (left + 50 * (cell % 2), bottom + 50 * (cell / 2));
+            let shade = 0.6 + 0.1 * (cell as f64);
+            drawing.push_str(&format!("{shade} g {x} {y} 50 50 re f\n"));
+            for (at, line) in PANEL_LINES.iter().enumerate() {
+                text.push_str(&format!(
+                    "1 0 0 1 {} {} Tm ({line}) Tj\n",
+                    x + 2,
+                    y + 40 - 8 * at
+                ));
+            }
+        }
+    }
+    text.push_str("ET\n");
+    drawing.push_str(&text);
+    with_content(&drawing)
+}
+
 pub fn shaded_rows(count: usize) -> Vec<u8> {
     let mut drawing = String::new();
     for index in 0..count {

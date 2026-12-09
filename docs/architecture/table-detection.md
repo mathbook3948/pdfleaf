@@ -32,6 +32,10 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A cell's lines join with a space, a word hyphenated across them joined without the hyphen.
 - A table renders as a GitHub table whose first row is the header, with each spanning cell's text in its top left grid cell and the cells it covers left empty.
 
+- A ruled or shaded grid whose cells are panels is not a table: each panel is read as its own text, row by row and left to right, and takes part in reading order as one unit with the box of its grid, so the heading of a panel stays a heading.
+- A cell is a panel when its lines wrap into a paragraph, with at least two line breaks that fall where the text ran out of room, or when its first line is set larger or bolder than the lines under it and those lines read as words.
+- A grid is panels when more of its cells that hold text are panels than are not and no column holds more cells that are not panels than cells that are, so a column of short data keeps its grid a table however much its wrapped descriptions weigh.
+
 - A filled upright rectangle that is not thin and not white is a shade, and a page that draws more shades than pdfleaf collects has none.
 - Shades that tile a region without a hole, at least four of them in at least two rows and two columns whose edges meet, give the edges of their cells as the rulings of a shaded grid.
 - Cells whose shared edges differ by less than the two points that join rulings count as sharing them, and a lone box, two boxes, a box with an accent bar, a backdrop, and a highlight are no grid.
