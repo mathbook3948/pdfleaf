@@ -471,6 +471,66 @@ fn a_column_of_short_numbers_on_a_loosely_set_page_stays_apart() {
     assert_eq!(blocks.len(), 14, "{:?}", texts(&blocks));
 }
 
+fn spaced(text: &str, x0: f64, x1: f64, baseline: f64) -> Line {
+    let mut line = line(text, x0, x1, baseline, 9.0);
+    let width = (x1 - x0) / text.chars().count() as f64;
+    let mut at = 0.0;
+    for word in text.split(' ') {
+        let length = word.chars().count() as f64;
+        line.words
+            .push((x0 + at * width, x0 + (at + length) * width));
+        at += length + 1.0;
+    }
+    line
+}
+
+fn set_loosely(ends: &[f64]) -> Vec<Line> {
+    ends.iter()
+        .enumerate()
+        .map(|(at, end)| spaced(BODY[at % 5], 0.0, *end, 700.0 - 14.0 * at as f64))
+        .collect()
+}
+
+#[test]
+fn verse_with_ragged_line_ends_set_loosely_stays_in_lines() {
+    let blocks = build(set_loosely(&[
+        160.0, 170.0, 180.0, 210.0, 150.0, 260.0, 300.0, 180.0,
+    ]));
+    assert_eq!(blocks.len(), 8, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn verse_of_unspaced_script_with_ragged_line_ends_stays_in_lines() {
+    let ends = [
+        150.0, 170.0, 120.0, 140.0, 210.0, 200.0, 250.0, 240.0, 180.0,
+    ];
+    let lines: Vec<Line> = ends
+        .iter()
+        .enumerate()
+        .map(|(at, end)| line(CJK_LINE, 0.0, *end, 700.0 - 15.8 * at as f64, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), ends.len(), "{:?}", texts(&blocks));
+}
+
+#[test]
+fn justified_prose_set_loosely_joins() {
+    let blocks = build(set_loosely(&[300.0; 5]));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn ragged_right_prose_set_loosely_joins() {
+    let blocks = build(set_loosely(&[300.0, 295.0, 290.0, 300.0, 292.0, 297.0]));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_page_whose_lines_do_not_agree_on_a_margin_learns_no_loose_pitch() {
+    let blocks = build(set_loosely(&[300.0, 200.0, 250.0, 150.0, 280.0]));
+    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
+}
+
 #[test]
 fn finding_the_leading_costs_a_bounded_amount_of_work_per_line() {
     let many = |count: usize| {

@@ -31,6 +31,8 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Lines of verse set on loose leading stay lines: a line above counts as reaching the right margin only when at least three other lines of the page and style end near the same place, and the leading of a page is learned only from such lines.
+- Adjacent lists of different shapes, such as a bullet list and then a lettered list, no longer merge into one Markdown list: their bullets alternate `-` and `*`.
 - Lines of a paragraph set on loose leading, such as 9 point text on 14 point leading, join into one paragraph and one list item, where each used to be its own paragraph. A page's leading is read from its wrapped lines, so a gap wider than that leading still breaks, a line that starts an item starts a block, and the entries of a table of contents with leader dots stay apart. A line joins above the usual pitch only when the line above is full and wide enough to wrap, whatever script it is set in, and a line that starts left of the marker of an item above, such as a heading numbered `(三)`, stays apart. A line closes a table of contents entry when its page number is set apart by at least twice the widest other gap of the line, so a justified line that ends in a year does not.
 - A table of contents with titles and page numbers reads as one line or list item per entry, and its bold entries are no longer headings, where it used to become a two column table.
 - Lettered, roman, and bracketed single digit items whose bodies run over several paragraphs are found as lists when the next marker is a few blocks away at the same indent.

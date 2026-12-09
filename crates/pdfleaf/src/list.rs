@@ -589,6 +589,7 @@ struct Level {
     label_width: usize,
     shape: Option<Shape>,
     parenthesis: bool,
+    star: bool,
     next: u32,
     expected: Option<u32>,
 }
@@ -658,6 +659,11 @@ impl Nesting {
                 (level.shape, shape),
                 (Some(Shape::Numbered(_)), Shape::Numbered(_))
             ) && !level.parenthesis;
+            level.star = number.is_none()
+                && level
+                    .shape
+                    .is_some_and(|before| !matches!(before, Shape::Numbered(_)))
+                && !level.star;
             level.shape = Some(shape);
             level.next = number.unwrap_or(1);
         }
@@ -670,7 +676,7 @@ impl Nesting {
             level.next += 1;
             label
         } else {
-            "- ".to_string()
+            if level.star { "* " } else { "- " }.to_string()
         };
         level.label_width = label.len();
         Placed {
@@ -689,6 +695,7 @@ impl Level {
             label_width: 0,
             shape: None,
             parenthesis: false,
+            star: false,
             next: 1,
             expected: None,
         }

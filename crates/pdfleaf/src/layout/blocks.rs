@@ -10,6 +10,9 @@ const LEADING_SLACK: f64 = 0.1;
 const MIN_LEADING_SAMPLES: u32 = 3;
 const MIN_WRAP_WIDTH: f64 = 5.0;
 const MAX_TYPES: usize = 16;
+const MAX_WORD_WIDTH: f64 = 4.0;
+const UNSPACED_SLACK: f64 = 3.0;
+const MAX_WRAP_SHIFT: f64 = 3.0;
 const MAX_SIZE_RATIO: f64 = 1.08;
 const SHORT_LINE: f64 = 0.15;
 const INDENT: f64 = 0.8;
@@ -116,7 +119,10 @@ impl TextBlock {
         pitch > 0.0
             && pitch <= limit * size
             && (pitch <= MAX_LINE_PITCH * size
-                || (!starts_item(line) && wraps_onto(last, line, self.rect.x1.max(line.rect.x1))))
+                || (!starts_item(line)
+                    && leading
+                        .margin(last)
+                        .is_some_and(|margin| wraps_onto(last, line, margin))))
             && !last.ends_in_page_number()
             && ratio <= MAX_SIZE_RATIO
             && last.rect.horizontal_overlap(&line.rect) > 0.0
@@ -150,12 +156,22 @@ impl TextBlock {
     }
 }
 
-fn wraps_onto(last: &Line, line: &Line, edge: f64) -> bool {
+fn wraps_onto(last: &Line, line: &Line, margin: Margin) -> bool {
     let size = last.size.max(line.size).max(1.0);
     let left_of_marker = line.rect.x0 < last.rect.x0 - SAME_EDGE * size && starts_item(last);
     !left_of_marker
         && last.rect.width() >= MIN_WRAP_WIDTH * size
-        && last.is_full_before_any_character(line, edge)
+        && if margin.spaced {
+            last.is_full_before(line, margin.edge)
+        } else {
+            last.is_full_before_any_character(line, margin.edge)
+        }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Margin {
+    edge: f64,
+    spaced: bool,
 }
 
 fn starts_item(line: &Line) -> bool {
@@ -173,11 +189,96 @@ struct Type {
     style: (bool, bool),
     steps: Vec<(i64, u32)>,
     limit: f64,
+    ends: Vec<f64>,
+    anchors: Vec<usize>,
+    reach: Vec<f64>,
+    tolerance: f64,
+    slack: f64,
+    spaced: bool,
+    word_width: f64,
+    words: u32,
 }
 
 impl Type {
     fn is(&self, line: &Line) -> bool {
         self.style == style_of(line) && same_size(self.size, line.size)
+    }
+
+    fn new(line: &Line) -> Type {
+        Type {
+            size: line.size,
+            style: style_of(line),
+            steps: Vec::new(),
+            limit: MAX_LINE_PITCH,
+            ends: Vec::new(),
+            anchors: Vec::new(),
+            reach: Vec::new(),
+            tolerance: 0.0,
+            slack: 0.0,
+            spaced: false,
+            word_width: 0.0,
+            words: 0,
+        }
+    }
+
+    fn note(&mut self, line: &Line) {
+        if line.rect.width() >= MIN_WRAP_WIDTH * line.size.max(1.0) {
+            self.ends.push(line.rect.x1);
+        }
+        if line.words.len() > 1 {
+            self.word_width += line.words.iter().map(|(x0, x1)| x1 - x0).sum::<f64>();
+            self.words += line.words.len() as u32;
+        }
+    }
+
+    fn settle(&mut self) {
+        let size = self.size.max(1.0);
+        let word = self.word_width / f64::from(self.words.max(1));
+        (self.tolerance, self.slack, self.spaced) =
+            if self.words > 0 && word <= MAX_WORD_WIDTH * size {
+                (word.max(size), 0.0, true)
+            } else {
+                (size, UNSPACED_SLACK * size, false)
+            };
+        self.ends.sort_unstable_by(f64::total_cmp);
+        let count = self.ends.len();
+        self.anchors = vec![count; count + 1];
+        self.reach = self.ends.clone();
+        let mut low = 0;
+        let mut high = 0;
+        for at in 0..count {
+            let end = self.ends[at];
+            while self.ends[low] < end - self.tolerance {
+                low += 1;
+            }
+            while high < count && self.ends[high] <= end + self.tolerance {
+                high += 1;
+            }
+            if high - low >= MIN_LEADING_SAMPLES as usize {
+                self.anchors[at] = at;
+            }
+        }
+        for at in (0..count).rev() {
+            if self.anchors[at] == count {
+                self.anchors[at] = self.anchors[at + 1];
+            }
+            if at + 1 < count && self.ends[at + 1] - self.ends[at] <= self.tolerance {
+                self.reach[at] = self.reach[at + 1];
+            }
+        }
+        work::add(count);
+    }
+
+    fn margin(&self, line: &Line) -> Option<Margin> {
+        work::add(1);
+        let from = self
+            .ends
+            .partition_point(|end| *end < line.rect.x1 - self.tolerance);
+        let anchor = *self.anchors.get(from)?;
+        Some(Margin {
+            edge: *self.reach.get(anchor)? - self.slack,
+            spaced: self.spaced,
+        })
     }
 }
 
@@ -192,6 +293,20 @@ fn same_size(a: f64, b: f64) -> bool {
 impl Leading {
     fn of(lines: &[Line]) -> Leading {
         let mut leading = Leading::default();
+        for line in lines {
+            let kind = match leading.kinds.iter().position(|kind| kind.is(line)) {
+                Some(kind) => kind,
+                None if leading.kinds.len() >= MAX_TYPES => continue,
+                None => {
+                    leading.kinds.push(Type::new(line));
+                    leading.kinds.len() - 1
+                }
+            };
+            leading.kinds[kind].note(line);
+        }
+        for kind in &mut leading.kinds {
+            kind.settle();
+        }
         for (at, line) in lines.iter().enumerate() {
             let from = at.saturating_sub(OPEN_BLOCKS_SCANNED);
             work::add(at - from + 1);
@@ -204,30 +319,21 @@ impl Leading {
                     && style_of(above) == style_of(line)
                     && same_size(above.size, line.size)
                     && above.rect.horizontal_overlap(&line.rect) > 0.0
+                    && line.rect.x0 >= above.rect.x0 - SAME_EDGE * size
+                    && line.rect.x0 - above.rect.x0 <= MAX_WRAP_SHIFT * size
             });
             let Some(above) = above else {
                 continue;
             };
-            let edge = window
-                .iter()
-                .filter(|other| other.rect.horizontal_overlap(&line.rect) > 0.0)
-                .fold(line.rect.x1, |edge, other| edge.max(other.rect.x1));
-            if !wraps_onto(above, line, edge) {
+            if !leading
+                .margin(above)
+                .is_some_and(|margin| wraps_onto(above, line, margin))
+            {
                 continue;
             }
             let step = ((above.baseline - line.baseline) / size / LEADING_STEP).round() as i64;
-            let kind = match leading.kinds.iter().position(|kind| kind.is(line)) {
-                Some(kind) => kind,
-                None if leading.kinds.len() >= MAX_TYPES => continue,
-                None => {
-                    leading.kinds.push(Type {
-                        size: line.size,
-                        style: style_of(line),
-                        steps: Vec::new(),
-                        limit: MAX_LINE_PITCH,
-                    });
-                    leading.kinds.len() - 1
-                }
+            let Some(kind) = leading.kinds.iter().position(|kind| kind.is(line)) else {
+                continue;
             };
             let steps = &mut leading.kinds[kind].steps;
             match steps.iter_mut().find(|(seen, _)| *seen == step) {
@@ -251,6 +357,13 @@ impl Leading {
             work::add(kind.steps.len());
         }
         leading
+    }
+
+    fn margin(&self, line: &Line) -> Option<Margin> {
+        self.kinds
+            .iter()
+            .find(|kind| kind.is(line))
+            .and_then(|kind| kind.margin(line))
     }
 
     fn limit(&self, line: &Line) -> f64 {

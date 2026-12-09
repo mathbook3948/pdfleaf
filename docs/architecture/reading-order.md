@@ -46,6 +46,9 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - The leading of a page is read from the lines that wrap, those whose line above is wide enough to wrap and left no room for their first word, and never from a one line caption, a column of numbers, or the gaps between paragraphs.
 - Whatever the leading, a line is never joined to the paragraph above when it is more than one and four fifths lines below it, and a line that starts a list item starts a block of its own when it sits further than one and a half lines below.
 - A line more than one and a half lines below joins the line above only when that line is wide enough to wrap and left no room for the first word of the line or, in unspaced script, for one more character, and never when it starts left of the marker of an item above, so a short run of numbers and a heading that starts with a marker stay apart.
+- A line above counts as reaching the right margin only when at least three lines of the same page, font, size, weight, and slant confirm it by ending within one character of it in unspaced script, or within the average word width in spaced text, so lines of verse and the short lines of a list do not make a margin of their own.
+- The margin is the right end of the stretch of confirmed line ends, and in unspaced script a line may fall three characters short of it.
+- The leading of a page is learned only from lines that reach such a margin and whose line below does not start left of them or far to their right.
 - A line never joins a block whose last line ends in a page number set apart by leader dots or by a gap at least twice the widest other gap between words of its line, since that line closes an entry of a table of contents.
 - Finding the leading of a page looks at a bounded number of lines above each line, so its cost grows with the number of lines.
 - Outside centered text, a short last line followed by an indented line starts a new block.
