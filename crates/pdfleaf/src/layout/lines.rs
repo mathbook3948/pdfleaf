@@ -181,6 +181,17 @@ pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
     !next.apart && same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
 }
 
+pub(super) fn glued(last: &TextChar, next: &TextChar) -> bool {
+    let size = last.size.max(next.size).max(1.0);
+    let solid = |char: &TextChar| {
+        !char.vertical
+            && char.text.chars().any(|piece| !piece.is_whitespace())
+            && !char.text.starts_with(' ')
+            && !char.text.ends_with(' ')
+    };
+    solid(last) && solid(next) && continues(last, next) && next.x0 - last.x1 <= WORD_GAP * size
+}
+
 fn follows_marker(last: &TextChar, next: &TextChar) -> bool {
     let size = last.size.max(next.size).max(1.0);
     let gap = next.x0 - last.x1;

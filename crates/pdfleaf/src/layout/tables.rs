@@ -5,6 +5,7 @@ use crate::layout::join_inline;
 use crate::layout::lines;
 use crate::layout::lines::LineCount;
 use crate::layout::lines::Siblings;
+use crate::layout::median;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TextChar;
@@ -22,6 +23,14 @@ const MIN_LATTICE_ROWS: usize = 3;
 const MIN_LATTICE_TEXT_CELLS: usize = 6;
 const LATTICE_TALL_SHARE: usize = 3;
 const MAX_GRID_CELLS: usize = 10_000;
+const MIN_STACKED_ROWS: usize = 3;
+const MIN_LEADER_ROWS: usize = 2;
+const LEADER_RUN: usize = 4;
+const SAME_LINE: f64 = 0.4;
+const MIN_WRAP_WORDS: usize = 3;
+const WRAP_PITCH: f64 = 0.8;
+const OVERFLOW: f64 = 1.5;
+const OVERFLOW_SHARE: (usize, usize) = (1, 2);
 const MAX_CLAIM_TESTS: usize = 2_000_000;
 
 /// One cell of a table: the grid cell at `row` and `col`, extended over the cells it spans.
@@ -55,13 +64,13 @@ impl Table {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Segment {
-    at: f64,
-    from: f64,
-    to: f64,
+pub(super) struct Segment {
+    pub(super) at: f64,
+    pub(super) from: f64,
+    pub(super) to: f64,
 }
 
-fn joined(rulings: &[Ruling], orientation: Orientation) -> Vec<Segment> {
+pub(super) fn joined(rulings: &[Ruling], orientation: Orientation) -> Vec<Segment> {
     let mut segments: Vec<Segment> = rulings
         .iter()
         .filter(|ruling| ruling.orientation == orientation)
@@ -217,6 +226,15 @@ struct Grid {
     ys: Vec<f64>,
     regions: Vec<Region>,
     owner: Vec<usize>,
+    reach: Reach,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Reach {
+    left: Option<f64>,
+    right: Option<f64>,
+    top: Option<f64>,
+    bottom: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -293,12 +311,143 @@ fn grid_of(horizontals: &[Segment], verticals: &[Segment]) -> Option<Grid> {
     if split_rows < MIN_SPLIT_ROWS {
         return None;
     }
+    let reach = Reach {
+        left: horizontals
+            .iter()
+            .map(|segment| segment.from)
+            .reduce(f64::min)
+            .filter(|from| *from < xs[0] - TOLERANCE),
+        right: horizontals
+            .iter()
+            .map(|segment| segment.to)
+            .reduce(f64::max)
+            .filter(|to| *to > xs[cols] + TOLERANCE),
+        top: verticals
+            .iter()
+            .map(|segment| segment.to)
+            .reduce(f64::max)
+            .filter(|to| *to > ys[0] + TOLERANCE),
+        bottom: verticals
+            .iter()
+            .map(|segment| segment.from)
+            .reduce(f64::min)
+            .filter(|from| *from < ys[rows] - TOLERANCE),
+    };
     Some(Grid {
         xs,
         ys,
         regions: regions.0,
         owner: regions.1,
+        reach,
     })
+}
+
+impl Grid {
+    fn extended(&self, index: &GlyphIndex, tests: &mut usize) -> Option<Grid> {
+        let (left, right) = (self.xs[0], self.xs[self.cols()]);
+        let (bottom, top) = (self.ys[self.rows()], self.ys[0]);
+        let holds = |window: Window, tests: &mut usize| index.count_text(&window, tests) > 0;
+        let reach = Reach {
+            left: self.reach.left.filter(|edge| {
+                holds(
+                    Window {
+                        left: *edge,
+                        right: left,
+                        bottom,
+                        top,
+                    },
+                    tests,
+                )
+            }),
+            right: self.reach.right.filter(|edge| {
+                holds(
+                    Window {
+                        left: right,
+                        right: *edge,
+                        bottom,
+                        top,
+                    },
+                    tests,
+                )
+            }),
+            top: self.reach.top.filter(|edge| {
+                holds(
+                    Window {
+                        left,
+                        right,
+                        bottom: top,
+                        top: *edge,
+                    },
+                    tests,
+                )
+            }),
+            bottom: self.reach.bottom.filter(|edge| {
+                holds(
+                    Window {
+                        left,
+                        right,
+                        bottom: *edge,
+                        top: bottom,
+                    },
+                    tests,
+                )
+            }),
+        };
+        if reach.left.is_none()
+            && reach.right.is_none()
+            && reach.top.is_none()
+            && reach.bottom.is_none()
+        {
+            return None;
+        }
+        let mut xs: Vec<f64> = reach.left.into_iter().collect();
+        xs.extend(&self.xs);
+        xs.extend(reach.right);
+        let mut ys: Vec<f64> = reach.top.into_iter().collect();
+        ys.extend(&self.ys);
+        ys.extend(reach.bottom);
+        let (shift_row, shift_col) = (
+            usize::from(reach.top.is_some()),
+            usize::from(reach.left.is_some()),
+        );
+        let (rows, cols) = (ys.len() - 1, xs.len() - 1);
+        let mut regions: Vec<Region> = self
+            .regions
+            .iter()
+            .map(|region| Region {
+                row: region.row + shift_row,
+                col: region.col + shift_col,
+                ..*region
+            })
+            .collect();
+        let mut owner = vec![usize::MAX; rows * cols];
+        for row in 0..self.rows() {
+            for col in 0..self.cols() {
+                owner[(row + shift_row) * cols + col + shift_col] =
+                    self.owner[row * self.cols() + col];
+            }
+        }
+        for row in 0..rows {
+            for col in 0..cols {
+                if owner[row * cols + col] == usize::MAX {
+                    owner[row * cols + col] = regions.len();
+                    regions.push(Region {
+                        row,
+                        col,
+                        row_span: 1,
+                        col_span: 1,
+                    });
+                }
+            }
+        }
+        Some(Grid {
+            xs,
+            ys,
+            regions,
+            owner,
+            reach: Reach::default(),
+        })
+    }
 }
 
 fn rectangular_regions(
@@ -370,6 +519,8 @@ pub(crate) fn detect(
         if tests >= MAX_CLAIM_TESTS {
             break;
         }
+        let wider = grid.extended(&index, &mut tests);
+        let grid = wider.as_ref().unwrap_or(grid);
         if let Some(table) = claim(grid, siblings, &mut index, &mut slots, &mut tests) {
             tables.push(table);
         }
@@ -437,8 +588,9 @@ impl GlyphIndex {
         work::add(chars.len());
         let size = chars.len().next_power_of_two().max(1);
         let mut nodes = vec![ABSENT; 2 * size];
+        let anchors = word_centers(chars);
         for (index, char) in chars.iter().enumerate() {
-            let (x, y) = center(char);
+            let (x, y) = anchors[index];
             if x.is_finite() && y.is_finite() {
                 nodes[size + index] = Node {
                     left: x,
@@ -540,8 +692,34 @@ fn merged(a: &Node, b: &Node) -> Node {
     }
 }
 
-fn center(char: &TextChar) -> (f64, f64) {
-    ((char.x0 + char.x1) / 2.0, (char.y0 + char.y1) / 2.0)
+fn word_centers(chars: &[TextChar]) -> Vec<(f64, f64)> {
+    let mut centers = Vec::with_capacity(chars.len());
+    let mut start = 0;
+    for at in 1..=chars.len() {
+        if at == chars.len() || !lines::glued(&chars[at - 1], &chars[at]) {
+            let word = &chars[start..at];
+            let bounds = word.iter().fold(
+                (
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ),
+                |(x0, y0, x1, y1), char| {
+                    (
+                        x0.min(char.x0),
+                        y0.min(char.y0),
+                        x1.max(char.x1),
+                        y1.max(char.y1),
+                    )
+                },
+            );
+            let center = ((bounds.0 + bounds.2) / 2.0, (bounds.1 + bounds.3) / 2.0);
+            centers.extend(word.iter().map(|_| center));
+            start = at;
+        }
+    }
+    centers
 }
 
 impl Region {
@@ -565,6 +743,24 @@ fn plausible_cells(grid: &Grid, members: &[Vec<usize>], counts: &[LineCount]) ->
         || (grid.rows() >= MIN_LATTICE_ROWS
             && filled >= MIN_LATTICE_TEXT_CELLS
             && tall * LATTICE_TALL_SHARE <= filled)
+}
+
+fn overflows(grid: &Grid, members: &[Vec<usize>], slots: &[Option<TextChar>]) -> bool {
+    let mut filled = 0;
+    let mut over = 0;
+    for (region, glyphs) in grid.regions.iter().zip(members) {
+        let height = grid.ys[region.row] - grid.ys[region.row + region.row_span];
+        let tallest = glyphs
+            .iter()
+            .filter_map(|glyph| slots[*glyph].as_ref())
+            .filter(|char| char.text.chars().any(|char| !char.is_whitespace()))
+            .map(|char| char.y1 - char.y0)
+            .fold(0.0, f64::max);
+        work::add(glyphs.len());
+        filled += usize::from(tallest > 0.0);
+        over += usize::from(tallest > OVERFLOW * height);
+    }
+    over * OVERFLOW_SHARE.1 > filled * OVERFLOW_SHARE.0
 }
 
 fn claim(
@@ -612,7 +808,7 @@ fn claim(
         tall = counts[region].lines() > MAX_LATTICE_CELL_LINES;
         !tall
     });
-    if tall || !plausible_cells(grid, &members, &counts) {
+    if tall || !plausible_cells(grid, &members, &counts) || overflows(grid, &members, slots) {
         return None;
     }
     let built: Vec<Vec<Line>> = members
@@ -643,6 +839,9 @@ fn claim(
         })
         .collect();
     cells.sort_by_key(|cell| (cell.row, cell.col));
+    let (rows, cells) = unstack(grid.rows(), cells, &grid.xs);
+    let (rows, cells) = merge_empty_rows(rows, cells);
+    let (cols, cells) = drop_empty_columns(grid.cols(), cells);
     Some(Table {
         rect: Rect {
             x0: left,
@@ -650,10 +849,200 @@ fn claim(
             x1: right,
             y1: grid.ys[0],
         },
-        rows: grid.rows(),
-        cols: grid.cols(),
+        rows,
+        cols,
         cells,
     })
+}
+
+fn merge_empty_rows(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {
+    let mut held = vec![false; rows];
+    for cell in cells
+        .iter()
+        .filter(|cell| cell.lines.iter().any(|line| !line.text.trim().is_empty()))
+    {
+        held[cell.row..cell.row + cell.row_span].fill(true);
+    }
+    work::add(rows + cells.len());
+    let mut new_row = Vec::with_capacity(rows);
+    let mut count = 0;
+    for row in 0..rows {
+        if row == 0 || held[row] || held[row - 1] {
+            count += 1;
+        }
+        new_row.push(count - 1);
+    }
+    let kept = cells
+        .into_iter()
+        .filter(|cell| held[cell.row] || cell.row == 0 || held[cell.row - 1])
+        .map(|cell| {
+            let last = new_row[cell.row + cell.row_span - 1];
+            Cell {
+                row: new_row[cell.row],
+                row_span: last - new_row[cell.row] + 1,
+                ..cell
+            }
+        })
+        .collect();
+    (count, kept)
+}
+
+fn drop_empty_columns(cols: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {
+    let mut used = vec![false; cols];
+    let holds = |cell: &Cell| cell.lines.iter().any(|line| !line.text.trim().is_empty());
+    for cell in cells.iter().filter(|cell| holds(cell)) {
+        used[cell.col] = true;
+    }
+    let mut before = vec![0; cols + 1];
+    for col in 0..cols {
+        before[col + 1] = before[col] + usize::from(used[col]);
+    }
+    let kept = cells
+        .into_iter()
+        .filter_map(|cell| {
+            let span = before[cell.col + cell.col_span] - before[cell.col];
+            (span > 0).then_some(Cell {
+                col: before[cell.col],
+                col_span: span,
+                ..cell
+            })
+        })
+        .collect();
+    (before[cols], kept)
+}
+
+fn has_leader(text: &str) -> bool {
+    let mut run = 0;
+    for char in text.chars().filter(|char| !char.is_whitespace()) {
+        run = if char == '.' { run + 1 } else { 0 };
+        if run >= LEADER_RUN {
+            return true;
+        }
+    }
+    false
+}
+
+fn stacked_lines(cells: &[&Cell], xs: &[f64]) -> Option<Vec<Vec<(usize, Line)>>> {
+    let wraps = cells.iter().any(|cell| {
+        cell.lines.windows(2).any(|pair| {
+            pair[0].text.split_whitespace().count() >= MIN_WRAP_WORDS
+                && pair[1].text.chars().next().is_some_and(char::is_lowercase)
+        })
+    });
+    if wraps {
+        return None;
+    }
+    let mut lines: Vec<(usize, &Line)> = cells
+        .iter()
+        .flat_map(|cell| cell.lines.iter().map(|line| (cell.col, line)))
+        .collect();
+    work::add(lines.len());
+    lines.sort_by(|a, b| b.1.baseline.total_cmp(&a.1.baseline));
+    let mut groups: Vec<Vec<(usize, Line)>> = Vec::new();
+    let mut tops: Vec<f64> = Vec::new();
+    for (col, line) in lines {
+        let same = tops
+            .last()
+            .is_some_and(|top| top - line.baseline <= SAME_LINE * line.size);
+        match groups.last_mut() {
+            Some(group) if same => group.push((col, line.clone())),
+            _ => {
+                tops.push(line.baseline);
+                groups.push(vec![(col, line.clone())]);
+            }
+        }
+    }
+    let columns = cells.len();
+    let typical = median(tops.windows(2).map(|pair| pair[0] - pair[1]));
+    let distinct = |group: &Vec<(usize, Line)>| {
+        let mut cols: Vec<usize> = group.iter().map(|(col, _)| *col).collect();
+        cols.sort_unstable();
+        cols.dedup();
+        cols.len()
+    };
+    let mut rows: Vec<Vec<(usize, Line)>> = Vec::new();
+    let mut last_top = f64::NAN;
+    for (group, top) in groups.into_iter().zip(tops) {
+        let closer = last_top - top < WRAP_PITCH * typical;
+        let wraps = distinct(&group) < columns
+            && (closer
+                || rows.last().is_some_and(|row| {
+                    group.iter().all(|(col, line)| {
+                        row.iter()
+                            .rev()
+                            .find(|(above, _)| above == col)
+                            .is_some_and(|(_, above)| above.is_full_before(line, xs[col + 1]))
+                    })
+                }));
+        match rows.last_mut() {
+            Some(row) if wraps => row.extend(group),
+            _ => rows.push(group),
+        }
+        last_top = top;
+    }
+    let whole = rows.iter().filter(|row| distinct(row) == columns).count();
+    let partial = rows.iter().all(|row| distinct(row) >= MIN_COLUMNS);
+    let leaders = rows
+        .iter()
+        .all(|row| row.iter().any(|(_, line)| has_leader(&line.text)));
+    let needed = match leaders {
+        true => MIN_LEADER_ROWS,
+        false => MIN_STACKED_ROWS,
+    };
+    (columns >= MIN_COLUMNS && whole >= needed && partial).then_some(rows)
+}
+
+fn unstack(rows: usize, cells: Vec<Cell>, xs: &[f64]) -> (usize, Vec<Cell>) {
+    let mut out: Vec<Cell> = Vec::with_capacity(cells.len());
+    let tall: Vec<&Cell> = cells.iter().filter(|cell| cell.row_span > 1).collect();
+    let mut shift = 0;
+    let mut at = 0;
+    for row in 0..rows {
+        let start = at;
+        while at < cells.len() && cells[at].row == row {
+            at += 1;
+        }
+        let band: Vec<&Cell> = cells[start..at]
+            .iter()
+            .filter(|cell| !cell.lines.is_empty())
+            .collect();
+        let spanned = band.iter().any(|cell| cell.col_span > 1)
+            || tall
+                .iter()
+                .any(|cell| cell.row <= row && row < cell.row + cell.row_span);
+        let split = match spanned {
+            true => None,
+            false => stacked_lines(&band, xs),
+        };
+        match split {
+            Some(groups) => {
+                let count = groups.len();
+                for (k, group) in groups.into_iter().enumerate() {
+                    let mut stacked: Vec<Cell> = Vec::new();
+                    for (col, line) in group {
+                        match stacked.iter_mut().find(|cell| cell.col == col) {
+                            Some(cell) => cell.lines.push(line),
+                            None => stacked.push(Cell {
+                                row: row + shift + k,
+                                col,
+                                row_span: 1,
+                                col_span: 1,
+                                lines: vec![line],
+                            }),
+                        }
+                    }
+                    stacked.sort_by_key(|cell| cell.col);
+                    out.extend(stacked);
+                }
+                shift += count - 1;
+            }
+            None => out.extend(cells[start..at].iter().map(|cell| Cell {
+                row: cell.row + shift,
+                ..cell.clone()
+            })),
+        }
+    }
+    (rows + shift, out)
 }
 
 #[cfg(test)]

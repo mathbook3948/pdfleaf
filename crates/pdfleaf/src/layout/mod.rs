@@ -11,6 +11,7 @@ mod inline;
 mod lines;
 mod order;
 mod overprint;
+mod ruled;
 mod tables;
 mod weave;
 
@@ -115,17 +116,39 @@ fn lay_out_group(
         true => tables::detect(rulings, group, &siblings),
         false => Vec::new(),
     };
-    let (aligned, lines) = match horizontal {
-        true => aligned::detect(lines::build_with(group, &siblings)),
-        false => (Vec::new(), lines::build_with(group, &siblings)),
+    let lines = lines::build_with(group, &siblings);
+    let (sectioned, lines) = match horizontal {
+        true => ruled::detect(rulings, lines, ruled::Framing::Sectioned, &held(&tables)),
+        false => (Vec::new(), lines),
     };
-    let tables = tables.into_iter().chain(aligned);
+    let (aligned, lines) = match horizontal {
+        true => aligned::detect(lines),
+        false => (Vec::new(), lines),
+    };
+    let (bare, lines) = match horizontal {
+        true => ruled::detect(
+            rulings,
+            lines,
+            ruled::Framing::Bare,
+            &held(tables.iter().chain(&sectioned).chain(&aligned)),
+        ),
+        false => (Vec::new(), lines),
+    };
+    let tables = tables
+        .into_iter()
+        .chain(sectioned)
+        .chain(aligned)
+        .chain(bare);
     let text = blocks::build(lines);
     let items = text
         .into_iter()
         .map(Block::Text)
         .chain(tables.map(Block::Table));
     order::reading_order(items.collect(), horizontal)
+}
+
+fn held<'a>(tables: impl IntoIterator<Item = &'a Table>) -> Vec<Rect> {
+    tables.into_iter().map(|table| table.rect).collect()
 }
 
 /// The middle of the finite values, or 0 when there are none.
