@@ -63,7 +63,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A header cell that reads as prose is not a header: a line of several words that runs on into the line below it in the same column of the rows, as a column of a page does, stays text.
 - A header cell that reads as data is not a header: two numbers in one cell, or a row of numbers set over numbers in the same columns, is a row of the table or of a table next to it.
 - Header rows are looked for above runs that are tables, and above runs that are short of rows only when one header row, set over every column, makes them a table, so a run with enough rows that is not a table stays text whatever is set over it.
-- No header rows are looked for above a run in which a third or more of the cells read as prose, so a list of references set in columns keeps its first entry as a row.
+- No header rows are looked for above a run whose cells carry a sentence on from one row into the next within a column, as prose cut into rows does, so a list of references set in columns keeps its first entry as a row and a table whose cells each end within their row keeps its header.
 - Looking for header rows costs a fixed number of lines for each run, whatever the page holds.
 
 ## Open

@@ -1083,8 +1083,7 @@ fn reference(cells: &[&str], baseline: f64) -> Vec<Line> {
     row(cells, &REFERENCE, baseline)
 }
 
-#[test]
-fn a_reference_list_of_prose_entries_does_not_grow_a_header_row() {
+fn reference_columns(first: [&str; 4], second: [&str; 4], third: [&str; 4]) -> Vec<Line> {
     let mut lines = vec![fused(
         &[
             ("[Cop13]", 40.0),
@@ -1094,34 +1093,104 @@ fn a_reference_list_of_prose_entries_does_not_grow_a_header_row() {
         ],
         720.0,
     )];
-    lines.extend(reference(
-        &[
+    lines.extend(reference(&first, 700.0));
+    lines.extend(reference(&second, 688.0));
+    lines.extend(reference(&third, 676.0));
+    lines
+}
+
+#[test]
+fn a_reference_list_cut_into_rows_does_not_grow_a_header_row() {
+    let lines = reference_columns(
+        [
             "[Gad06]",
-            "a dictionary of english for learners",
+            "a dictionary of english for on-",
             "[Gat15]",
-            "a neural algorithm of artistic style",
+            "a neural algorithm of artistic",
         ],
-        700.0,
-    ));
-    lines.extend(reference(
-        &[
+        [
             "[Hoc97]",
-            "long short term memory neural computation",
+            "line learners and for teachers of",
             "[Vin15]",
-            "a neural conversational model for chat",
+            "style transfer and a neural conv-",
         ],
-        680.0,
-    ));
-    lines.extend(reference(
-        &[
+        [
             "[Vit15]",
-            "algorithmic music generation with networks",
+            "english as a second language",
             "[Zei14]",
-            "visualizing and understanding convolution",
+            "ersational model for open chat",
         ],
-        660.0,
-    ));
+    );
     let (tables, rest) = detect(lines);
     let rows: usize = tables.iter().map(|table| table.rows).sum();
     assert!(rows == 3, "{} {rows} {}", tables.len(), rest.len());
+}
+
+#[test]
+fn a_run_of_prose_that_continues_across_rows_does_not_grow_a_header_row() {
+    let lines = reference_columns(
+        [
+            "[Gad06]",
+            "a dictionary of english for",
+            "[Gat15]",
+            "a neural algorithm of artistic",
+        ],
+        [
+            "[Hoc97]",
+            "learners and for teachers of",
+            "[Vin15]",
+            "style transfer and a neural c",
+        ],
+        [
+            "[Vit15]",
+            "english as a second language",
+            "[Zei14]",
+            "onversational model for chat",
+        ],
+    );
+    let (tables, rest) = detect(lines);
+    let rows: usize = tables.iter().map(|table| table.rows).sum();
+    assert!(rows == 3, "{} {rows} {}", tables.len(), rest.len());
+}
+
+#[test]
+fn a_table_of_long_one_sentence_descriptions_keeps_its_header() {
+    let xs = [72.0, 150.0, 200.0];
+    let mut lines = vec![fused(
+        &[("Feature", 72.0), ("Limit", 150.0), ("Description", 200.0)],
+        720.0,
+    )];
+    for (baseline, cells) in [
+        (
+            700.0,
+            [
+                "Caching",
+                "64",
+                "Stores each result of the lookup so that later requests are answered quickly.",
+            ],
+        ),
+        (
+            680.0,
+            [
+                "Logging",
+                "8",
+                "Writes a line for every request that the server handles to the log file.",
+            ],
+        ),
+        (
+            660.0,
+            [
+                "Retries",
+                "3",
+                "Sends a failed request again after a short wait, up to a fixed number of times.",
+            ],
+        ),
+    ] {
+        lines.extend(row(&cells, &xs, baseline));
+    }
+    let (tables, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows().len(), 4);
+    assert_eq!(tables[0].rows()[0], vec!["Feature", "Limit", "Description"]);
 }

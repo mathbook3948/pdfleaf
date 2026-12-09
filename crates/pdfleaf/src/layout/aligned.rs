@@ -251,12 +251,34 @@ impl Run {
         cols.len() == self.settled.len() && words as f64 <= MAX_WORDS_PER_CELL * cols.len() as f64
     }
 
-    fn is_prose(&self, lines: &[Line]) -> bool {
-        let cells = self.entries.iter().flat_map(|entry| &entry.members);
-        let (wordy, all) = cells.fold((0usize, 0usize), |(wordy, all), index| {
-            (wordy + usize::from(is_wordy(&lines[*index].text)), all + 1)
-        });
-        wordy * 3 >= all
+    fn runs_on_between_rows(&self, lines: &[Line]) -> bool {
+        let edges = Edges::of(self, lines);
+        let mut above: Vec<Option<&Line>> = vec![None; self.settled.len()];
+        let mut continuing = vec![0usize; self.settled.len()];
+        for entry in &self.entries {
+            let mut here: Vec<Option<&Line>> = vec![None; self.settled.len()];
+            for index in &entry.members {
+                work::add(1);
+                let Some(col) = self.col_of(*index, lines) else {
+                    continue;
+                };
+                let line = &lines[*index];
+                if here[col].is_none() {
+                    let flows = above[col].is_some_and(|last| {
+                        last.baseline - line.baseline <= MAX_LINE_PITCH * last.size.max(line.size)
+                            && (is_hyphenated(&last.text) || leads_on(last, line, edges.reach[col]))
+                    });
+                    continuing[col] += usize::from(flows);
+                }
+                here[col] = Some(line);
+            }
+            for (col, line) in here.into_iter().enumerate() {
+                if line.is_some() {
+                    above[col] = line;
+                }
+            }
+        }
+        continuing.iter().any(|count| *count >= MIN_FLOWS)
     }
 
     fn col_of(&self, index: usize, lines: &[Line]) -> Option<usize> {
@@ -429,6 +451,11 @@ fn is_wordy(text: &str) -> bool {
             (letters + usize::from(char.is_alphabetic()), marks + 1)
         });
     words >= MIN_FLOW_WORDS && letters * WORDY_SHARE.1 >= marks * WORDY_SHARE.0
+}
+
+fn is_hyphenated(text: &str) -> bool {
+    let mut chars = text.chars().rev();
+    chars.next() == Some('-') && chars.next().is_some_and(char::is_alphabetic)
 }
 
 fn leads_on(above: &Line, below: &Line, edge: f64) -> bool {
@@ -1069,7 +1096,7 @@ fn grow_upward(
     floor: usize,
     limit: usize,
 ) -> bool {
-    if run.is_prose(&page.lines) {
+    if run.runs_on_between_rows(&page.lines) {
         return false;
     }
     let mut accepted: Vec<Vec<Above>> = Vec::new();
