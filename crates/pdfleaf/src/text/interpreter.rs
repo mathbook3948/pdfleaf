@@ -10,17 +10,21 @@ use crate::syntax::content::Operation;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
+use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
 use crate::text::Orientation;
 use crate::text::PageContent;
 use crate::text::TextChar;
 use crate::text::ink::Ink;
+use crate::text::interpreter::annotations::PageForms;
 use crate::text::optional::OptionalContent;
 use crate::text::path::Dots;
 use crate::text::path::Path;
 use crate::text::path::Rulings;
 use crate::work;
+
+pub(crate) mod annotations;
 
 const MAX_STACK: usize = 64;
 const MAX_FORM_DEPTH: usize = 12;
@@ -235,6 +239,23 @@ struct GraphicsState {
     stroke: Ink,
 }
 
+impl GraphicsState {
+    fn initial(ctm: Matrix) -> GraphicsState {
+        GraphicsState {
+            ctm,
+            font: None,
+            size: 0.0,
+            char_space: 0.0,
+            word_space: 0.0,
+            horizontal_scale: 1.0,
+            leading: 0.0,
+            rise: 0.0,
+            fill: Ink::BLACK,
+            stroke: Ink::BLACK,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Marks {
     open: Vec<bool>,
@@ -262,6 +283,7 @@ struct Interpreter<'a> {
     rulings: Rulings,
     dots: Dots,
     state: GraphicsState,
+    base: Matrix,
     text_matrix: Matrix,
     line_matrix: Matrix,
     page_fonts: HashMap<ObjRef, Arc<Font>>,
@@ -270,6 +292,7 @@ struct Interpreter<'a> {
     content_read: usize,
     stopped: Option<Error>,
     values: Vec<f64>,
+    annotating: bool,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -313,18 +336,8 @@ impl<'a> Interpreter<'a> {
             path: Path::default(),
             rulings: Rulings::default(),
             dots: Dots::default(),
-            state: GraphicsState {
-                ctm: page_matrix(geometry),
-                font: None,
-                size: 0.0,
-                char_space: 0.0,
-                word_space: 0.0,
-                horizontal_scale: 1.0,
-                leading: 0.0,
-                rise: 0.0,
-                fill: Ink::BLACK,
-                stroke: Ink::BLACK,
-            },
+            state: GraphicsState::initial(page_matrix(geometry)),
+            base: page_matrix(geometry),
             text_matrix: Matrix::IDENTITY,
             line_matrix: Matrix::IDENTITY,
             page_fonts: HashMap::new(),
@@ -333,6 +346,7 @@ impl<'a> Interpreter<'a> {
             content_read: 0,
             stopped: None,
             values: Vec::new(),
+            annotating: false,
         }
     }
 
@@ -740,6 +754,7 @@ impl<'a> Interpreter<'a> {
                     run: self.run,
                     apart: false,
                     cell: placed.cell,
+                    annotation: self.annotating,
                 });
                 self.inks.push(state.fill);
             }
@@ -772,7 +787,10 @@ impl<'a> Interpreter<'a> {
         else {
             return;
         };
-        let entry = &entry;
+        self.draw_form(&entry, resources, depth);
+    }
+
+    fn draw_form(&mut self, entry: &Object, resources: &Dictionary, depth: usize) {
         let reference = entry.as_reference();
         if reference.is_some_and(|reference| self.forms_open.contains(&reference)) {
             return;
@@ -780,6 +798,20 @@ impl<'a> Interpreter<'a> {
         let Object::Stream(stream) = resolved(self.resolver, entry) else {
             return;
         };
+        self.draw_stream(entry, &stream, resources, depth);
+    }
+
+    fn draw_stream(
+        &mut self,
+        entry: &Object,
+        stream: &Stream,
+        resources: &Dictionary,
+        depth: usize,
+    ) {
+        let reference = entry.as_reference();
+        if reference.is_some_and(|reference| self.forms_open.contains(&reference)) {
+            return;
+        }
         let is_form = stream
             .dict
             .get("Subtype")
@@ -795,7 +827,7 @@ impl<'a> Interpreter<'a> {
         }
         let content = match entry.as_reference() {
             Some(_) => self.resolver.decode_shared(entry),
-            None => self.resolver.decode(&stream).map(Arc::from),
+            None => self.resolver.decode(stream).map(Arc::from),
         };
         let content = match content {
             Ok(content) => content,
@@ -904,11 +936,15 @@ pub(crate) fn extract_page(
     resources: &Dictionary,
     geometry: &PageGeometry,
     optional: &OptionalContent,
+    forms: Option<&PageForms<'_>>,
     chars: Vec<TextChar>,
 ) -> Result<PageContent> {
     let chunks: Vec<&[u8]> = contents.iter().map(|content| &content[..]).collect();
     let mut interpreter = Interpreter::new(resolver, optional, geometry, chars);
     interpreter.run_chunks(&chunks, resources, 0);
+    if let Some(forms) = forms {
+        interpreter.draw_annotations(forms);
+    }
     match interpreter.stopped {
         Some(error) => Err(error),
         None => {

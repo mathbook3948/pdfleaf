@@ -140,7 +140,8 @@ impl Direction {
 /// `run` names the text-showing operator that produced the glyph, so the glyphs of one operator
 /// share it and are consecutive. `apart` is set on a glyph that starts a piece of text which
 /// layout moved away from the glyphs it followed in the stream, so that glyph is never joined to
-/// the one before it.
+/// the one before it. `annotation` is set on a glyph drawn from the appearance of an annotation,
+/// which no heading is made of.
 ///
 /// A glyph whose baseline is tilted has in `cell` the box it fills in the frame of its baseline,
 /// where it stands upright: its left, lower, right, and upper edges, as offsets from its origin
@@ -163,6 +164,7 @@ pub(crate) struct TextChar {
     pub(crate) run: usize,
     pub(crate) apart: bool,
     pub(crate) cell: Option<[f64; 4]>,
+    pub(crate) annotation: bool,
 }
 
 /// Which way a ruling runs on the displayed page.

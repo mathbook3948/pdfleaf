@@ -302,6 +302,7 @@ pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<Te
                 run: char.run,
                 apart: false,
                 cell: None,
+                annotation: char.annotation,
             });
         }
         out.push(char);

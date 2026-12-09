@@ -25,6 +25,7 @@ fn line(parts: &[(&str, Script)], size: f64, y: f64) -> Line {
         );
     }
     Line {
+        annotation: false,
         rect: Rect {
             x0: 72.0,
             y0: y,

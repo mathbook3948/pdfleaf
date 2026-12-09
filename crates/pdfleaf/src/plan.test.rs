@@ -92,6 +92,7 @@ fn blocks_taken_out_for_a_read_are_put_back_where_they_were() {
 fn text(word: &str) -> crate::layout::TextBlock {
     crate::layout::TextBlock {
         lines: vec![crate::layout::Line {
+            annotation: false,
             text: word.to_string(),
             runs: crate::layout::plain_runs(word),
             rect: Rect::default(),

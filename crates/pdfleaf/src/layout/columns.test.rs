@@ -20,6 +20,7 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         run: 0,
         apart: false,
         cell: None,
+        annotation: false,
     }
 }
 

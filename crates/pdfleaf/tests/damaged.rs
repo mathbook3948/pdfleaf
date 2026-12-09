@@ -639,3 +639,43 @@ fn a_line_fused_from_very_many_cells_is_survived() {
     survives(hostile::fused_cells(16_000));
     survives(hostile::fused_cells(32_000));
 }
+
+#[test]
+fn a_widget_whose_appearance_runs_past_the_content_cap_leaves_the_page_read() {
+    assert_eq!(
+        first_page_refusal(hostile::widgets_sharing_appearance_of(1, 100 << 20)),
+        None
+    );
+}
+
+#[test]
+fn widgets_sharing_one_large_appearance_leave_the_page_read() {
+    assert_eq!(
+        first_page_refusal(hostile::widgets_sharing_appearance_of(4, 33 << 20)),
+        None
+    );
+}
+
+#[test]
+fn widgets_under_a_fat_parent_are_read() {
+    assert_eq!(
+        first_page_refusal(hostile::widgets_under_parent(2_000, 40_000)),
+        None
+    );
+}
+
+#[test]
+fn many_widgets_sharing_one_appearance_are_read() {
+    assert_eq!(
+        first_page_refusal(hostile::widgets_sharing_appearance(20_000)),
+        None
+    );
+}
+
+#[test]
+fn a_widget_under_a_deep_chain_of_parents_is_read() {
+    assert_eq!(
+        first_page_refusal(hostile::widget_nested_under_parents(100_000)),
+        None
+    );
+}
