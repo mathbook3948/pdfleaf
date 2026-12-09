@@ -573,6 +573,13 @@ fn a_page_of_very_many_glyphs_is_survived() {
 }
 
 #[test]
+fn glyphs_drawn_one_by_one_right_to_left_or_on_many_baselines_are_survived() {
+    survives(hostile::glyphs_drawn_right_to_left(60_000));
+    survives(hostile::glyphs_on_many_baselines(60_000));
+    survives(hostile::two_big_pieces_then_many_small(20_000));
+}
+
+#[test]
 fn many_links_and_many_emphasis_runs_are_survived() {
     survives(hostile::many_links(20_000));
     survives(hostile::alternating_emphasis(100_000));

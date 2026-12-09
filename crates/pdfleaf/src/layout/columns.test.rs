@@ -18,6 +18,7 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         font: Arc::new(crate::text::FontStyle::default()),
         link: None,
         run: 0,
+        apart: false,
     }
 }
 
