@@ -112,7 +112,27 @@ fn flags(texts: &[(usize, &str)]) -> Vec<bool> {
         .iter()
         .map(|(block, text)| (*block, marker(text)))
         .collect();
-    confirmed(&candidates)
+    let spots = vec![spot(0.0, 0); candidates.len()];
+    confirmed(&candidates, &spots)
+}
+
+fn spot(x: f64, structure: usize) -> Spot {
+    Spot {
+        x,
+        size: 10.0,
+        margin: x,
+        lines: 3,
+        structure,
+    }
+}
+
+fn across(placed: &[(usize, &str, f64, usize)]) -> Vec<bool> {
+    let candidates: Vec<(usize, Marker)> = placed
+        .iter()
+        .map(|(block, text, _, _)| (*block, marker(text)))
+        .collect();
+    let spots: Vec<Spot> = placed.iter().map(|(_, _, x, at)| spot(*x, *at)).collect();
+    confirmed(&candidates, &spots)
 }
 
 #[test]
@@ -160,7 +180,10 @@ fn letters_of_different_style_do_not_back_each_other() {
 
 #[test]
 fn letters_far_apart_do_not_back_each_other() {
-    assert_eq!(flags(&[(0, "A. one"), (2, "B. two")]), [false, false]);
+    assert_eq!(
+        across(&[(0, "A. one", 0.0, 0), (20, "B. two", 0.0, 0)]),
+        [false, false]
+    );
 }
 
 #[test]
@@ -438,10 +461,63 @@ fn a_two_way_marker_looks_up_each_reading_once_per_neighbour() {
 
 #[test]
 fn a_run_is_indexed_apart_from_the_runs_around_it() {
+    assert_eq!(flags(&[(0, "a. x"), (50, "b. y")]), [false, false]);
+}
+
+#[test]
+fn letters_apart_by_a_few_blocks_of_body_text_are_items() {
     assert_eq!(
-        confirmed(&[(0, marker("a. x")), (5, marker("b. y"))]),
+        across(&[(0, "b. x", 72.0, 0), (3, "c. y", 72.0, 0)]),
+        [true, true]
+    );
+    assert_eq!(
+        across(&[(0, "ii) x", 72.0, 0), (4, "iii) y", 72.5, 0)]),
+        [true, true]
+    );
+}
+
+#[test]
+fn letters_apart_are_not_items_when_something_else_stands_between_or_they_do_not_line_up() {
+    assert_eq!(
+        across(&[(0, "b. x", 72.0, 0), (3, "c. y", 72.0, 1)]),
         [false, false]
     );
+    assert_eq!(
+        across(&[(0, "b. x", 72.0, 0), (3, "c. y", 120.0, 0)]),
+        [false, false]
+    );
+    assert_eq!(
+        across(&[(0, "b. x", 72.0, 0), (30, "c. y", 72.0, 0)]),
+        [false, false]
+    );
+    assert_eq!(
+        across(&[(0, "b. x", 72.0, 0), (3, "d. y", 72.0, 0)]),
+        [false, false]
+    );
+    assert_eq!(
+        across(&[(0, "b. x", 72.0, 0), (3, "C. y", 72.0, 0)]),
+        [false, false]
+    );
+}
+
+fn lettered_run(count: usize) -> Vec<bool> {
+    let texts: Vec<String> = (0..count)
+        .map(|at| format!("{}. x", char::from(b'a' + (at % 26) as u8)))
+        .collect();
+    let placed: Vec<(usize, &str, f64, usize)> = texts
+        .iter()
+        .enumerate()
+        .map(|(at, text)| (at * 3, text.as_str(), 72.0, 0))
+        .collect();
+    across(&placed)
+}
+
+#[test]
+fn bridging_costs_a_fixed_amount_of_work_for_each_marker() {
+    let (kept, small) = crate::work::measure(|| lettered_run(1000));
+    assert!(kept.iter().all(|kept| *kept));
+    let (_, large) = crate::work::measure(|| lettered_run(2000));
+    assert!(large * 100 <= small * 201, "{small} {large}");
 }
 
 fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
@@ -954,4 +1030,34 @@ fn a_glyph_is_a_marker_by_itself_with_the_plain_characters_too() {
     for glyph in ["a", "x", "", "OT"] {
         assert!(!is_marker_glyph(glyph), "{glyph:?}");
     }
+}
+
+#[test]
+fn a_one_line_block_or_an_indented_start_does_not_bridge_letters() {
+    let candidates = [(0, marker("b. x")), (3, marker("c. y"))];
+    let alone = |lines: usize, margin: f64| {
+        let spot = Spot {
+            x: 72.0,
+            size: 10.0,
+            margin,
+            lines,
+            structure: 0,
+        };
+        confirmed(&candidates, &[spot, spot])
+    };
+    assert_eq!(alone(4, 72.0), [true, true]);
+    assert_eq!(alone(1, 72.0), [false, false]);
+    assert_eq!(alone(4, 50.0), [false, false]);
+}
+
+#[test]
+fn a_marker_that_already_has_a_neighbour_does_not_reach_across_body_text() {
+    assert_eq!(
+        across(&[
+            (0, "a. x", 72.0, 0),
+            (1, "b. y", 72.0, 0),
+            (4, "c. z", 72.0, 0),
+        ]),
+        [true, true, false]
+    );
 }

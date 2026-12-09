@@ -4,6 +4,12 @@ use crate::layout::Table;
 use crate::work;
 
 const MAX_LINE_PITCH: f64 = 1.55;
+const MAX_LOOSE_PITCH: f64 = 1.8;
+const LEADING_STEP: f64 = 0.05;
+const LEADING_SLACK: f64 = 0.1;
+const MIN_LEADING_SAMPLES: u32 = 3;
+const MIN_LOOSE_WORDS: usize = 3;
+const MAX_TYPES: usize = 16;
 const MAX_SIZE_RATIO: f64 = 1.08;
 const SHORT_LINE: f64 = 0.15;
 const INDENT: f64 = 0.8;
@@ -99,15 +105,18 @@ impl TextBlock {
         }
     }
 
-    fn continues_with(&self, line: &Line) -> bool {
+    fn continues_with(&self, line: &Line, leading: &Leading) -> bool {
         let Some(last) = self.lines.last() else {
             return false;
         };
         let size = last.size.max(line.size).max(1.0);
         let pitch = last.baseline - line.baseline;
         let ratio = last.size.max(line.size) / last.size.min(line.size).max(0.01);
+        let limit = leading.limit(last);
         pitch > 0.0
-            && pitch <= MAX_LINE_PITCH * size
+            && pitch <= limit * size
+            && (pitch <= MAX_LINE_PITCH * size || (wraps(last) && !starts_item(line)))
+            && !last.ends_in_page_number()
             && ratio <= MAX_SIZE_RATIO
             && last.rect.horizontal_overlap(&line.rect) > 0.0
             && !self.starts_paragraph(last, line, size)
@@ -140,6 +149,114 @@ impl TextBlock {
     }
 }
 
+fn wraps(line: &Line) -> bool {
+    line.text.split_whitespace().count() >= MIN_LOOSE_WORDS
+}
+
+fn starts_item(line: &Line) -> bool {
+    crate::list::Marker::parse(&line.text).is_some()
+}
+
+#[derive(Debug, Default)]
+struct Leading {
+    kinds: Vec<Type>,
+}
+
+#[derive(Debug)]
+struct Type {
+    size: f64,
+    style: (bool, bool),
+    steps: Vec<(i64, u32)>,
+    limit: f64,
+}
+
+impl Type {
+    fn is(&self, line: &Line) -> bool {
+        self.style == style_of(line) && same_size(self.size, line.size)
+    }
+}
+
+fn style_of(line: &Line) -> (bool, bool) {
+    (line.font.bold, line.font.italic)
+}
+
+fn same_size(a: f64, b: f64) -> bool {
+    a.max(b) / a.min(b).max(0.01) <= MAX_SIZE_RATIO
+}
+
+impl Leading {
+    fn of(lines: &[Line]) -> Leading {
+        let mut leading = Leading::default();
+        for (at, line) in lines.iter().enumerate() {
+            let from = at.saturating_sub(OPEN_BLOCKS_SCANNED);
+            work::add(at - from + 1);
+            let size = line.size.max(1.0);
+            let window = &lines[from..at];
+            let above = window.iter().rev().find(|above| {
+                let pitch = above.baseline - line.baseline;
+                pitch > 0.0
+                    && pitch <= MAX_LOOSE_PITCH * size
+                    && style_of(above) == style_of(line)
+                    && same_size(above.size, line.size)
+                    && wraps(above)
+                    && above.rect.horizontal_overlap(&line.rect) > 0.0
+            });
+            let Some(above) = above else {
+                continue;
+            };
+            let edge = window
+                .iter()
+                .filter(|other| other.rect.horizontal_overlap(&line.rect) > 0.0)
+                .fold(line.rect.x1, |edge, other| edge.max(other.rect.x1));
+            if !above.is_full_before(line, edge) {
+                continue;
+            }
+            let step = ((above.baseline - line.baseline) / size / LEADING_STEP).round() as i64;
+            let kind = match leading.kinds.iter().position(|kind| kind.is(line)) {
+                Some(kind) => kind,
+                None if leading.kinds.len() >= MAX_TYPES => continue,
+                None => {
+                    leading.kinds.push(Type {
+                        size: line.size,
+                        style: style_of(line),
+                        steps: Vec::new(),
+                        limit: MAX_LINE_PITCH,
+                    });
+                    leading.kinds.len() - 1
+                }
+            };
+            let steps = &mut leading.kinds[kind].steps;
+            match steps.iter_mut().find(|(seen, _)| *seen == step) {
+                Some((_, count)) => *count += 1,
+                None => steps.push((step, 1)),
+            }
+        }
+        for kind in &mut leading.kinds {
+            let total: u32 = kind.steps.iter().map(|(_, count)| count).sum();
+            let best = kind
+                .steps
+                .iter()
+                .max_by_key(|(step, count)| (*count, std::cmp::Reverse(*step)));
+            if let Some((step, count)) = best
+                && *count >= MIN_LEADING_SAMPLES
+                && count * 2 >= total
+            {
+                let pitch = *step as f64 * LEADING_STEP + LEADING_SLACK;
+                kind.limit = pitch.clamp(MAX_LINE_PITCH, MAX_LOOSE_PITCH);
+            }
+            work::add(kind.steps.len());
+        }
+        leading
+    }
+
+    fn limit(&self, line: &Line) -> f64 {
+        self.kinds
+            .iter()
+            .find(|kind| kind.is(line))
+            .map_or(MAX_LINE_PITCH, |kind| kind.limit)
+    }
+}
+
 /// Stacks lines into blocks, each line joining the nearest block it continues directly below.
 pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
     work::add(lines.len());
@@ -148,6 +265,7 @@ pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
             .total_cmp(&a.baseline)
             .then(a.rect.x0.total_cmp(&b.rect.x0))
     });
+    let leading = Leading::of(&lines);
     let mut blocks: Vec<TextBlock> = Vec::new();
     for line in lines {
         work::add(blocks.len().min(OPEN_BLOCKS_SCANNED) + 1);
@@ -155,7 +273,7 @@ pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
             .iter_mut()
             .rev()
             .take(OPEN_BLOCKS_SCANNED)
-            .filter(|block| block.continues_with(&line))
+            .filter(|block| block.continues_with(&line, &leading))
             .min_by(|a, b| distance(a, &line).total_cmp(&distance(b, &line)));
         match target {
             Some(block) => block.push(line),

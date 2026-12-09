@@ -525,3 +525,28 @@ fn a_sparse_page_adds_its_shapes_at_the_end_with_the_body_size_of_the_document()
     assert_eq!(model.body_of(1), 10.0);
     assert_eq!(levels_in(&model, 1, &pages[1]), [None, Some(1)]);
 }
+
+#[test]
+fn a_bold_entry_of_a_table_of_contents_is_not_a_heading() {
+    let mut entry = line(
+        "Part I: New Children, Different Toys 21",
+        10.0,
+        true,
+        50.0,
+        90.0,
+    );
+    entry.text = "Part I New Different 21".to_string();
+    entry.words = vec![
+        (50.0, 70.0),
+        (75.0, 80.0),
+        (85.0, 100.0),
+        (105.0, 150.0),
+        (400.0, 410.0),
+    ];
+    let page = page_of(vec![
+        block_of(vec![entry]),
+        at("Part I: New Children, Different Toys", 10.0, true, 60.0),
+    ]);
+    let levels = levels_of(vec![page]);
+    assert_eq!(levels[0][6..], [None, Some(1)]);
+}

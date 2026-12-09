@@ -1,6 +1,8 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+const MIN_BLANK_RUN: usize = 4;
+
 /// Where a stretch of text sits against the baseline of its line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Script {
@@ -150,6 +152,19 @@ impl Inline {
             }
         }
         tail
+    }
+
+    /// The text without the fill-in blank that ends it, a run of underscores after other text,
+    /// and the space before the blank. Text that is only a blank, whose underscores are fewer than
+    /// a blank takes, or that has no space before them, is returned as it is.
+    pub(crate) fn without_blank(&self) -> Inline {
+        let kept = self.text.trim_end_matches('_');
+        let blank = self.text.len() - kept.len();
+        let before = kept.trim_end();
+        if blank < MIN_BLANK_RUN || before.is_empty() || before.len() == kept.len() {
+            return self.clone();
+        }
+        self.slice(0..before.len())
     }
 
     /// The same text with every run of white space made one space and none left at either end,

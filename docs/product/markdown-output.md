@@ -51,6 +51,8 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.
 - A long number, such as a year, is never a marker.
 - A letter, a roman numeral, or a single digit with a bracket is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, so a sentence that starts with an initial stays a paragraph and a descending run never backs itself.
+- A letter, a roman numeral, or a single digit with a bracket that has no neighbour also counts when the marker of the same style one step higher opens a block within six blocks after it, at the same indent, with no heading or table between them, and each of the two opens a block of more than one line at the block's left edge, so a lettered item with several paragraphs keeps its sequence and a one line subsection title or an indented paragraph start does not.
+- A marker that already has a neighbour does not reach across body text to the next one.
 - A bullet or a number that stands alone on its line joins the text after it on the same baseline across a hanging indent, except the hyphen, the asterisk, and the en dash, which a cell or a line also holds.
 - A small round shape, or a small filled square, that a page paints just left of the first glyph of a line is a bullet.
 - A painted shape is a bullet only when it is painted in the color of the glyph it leads and has nothing close to its left on the line, so chart legends and inline separators stay text.
@@ -104,6 +106,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A neighbor whose character class is not known for certain, such as an invisible format character, counts as not flanking.
 - A stretch of only white space or punctuation gets no emphasis markers.
 - A white space only stretch between two stretches of the same style takes that style, so a space set in another font does not split a phrase.
+- A fill-in blank of four or more underscores that ends a paragraph or a list item, after a space and some text, is left out with that space, so a form field reads as its label, and text that is only a blank keeps it.
 - Emphasis that covers a whole paragraph or list item is left out, since it says nothing about any one word.
 - A glyph that sits clearly above or below the baseline of the body glyphs of its line, and is set clearly smaller, is raised or lowered text of that line, and it never starts a line or a block of its own.
 - A line takes its baseline and size from its body glyphs, so raised and lowered glyphs do not move them.

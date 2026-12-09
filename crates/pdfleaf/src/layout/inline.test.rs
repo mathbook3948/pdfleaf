@@ -146,3 +146,23 @@ fn pushing_the_parts_of_a_style_joins_a_run_of_the_same_style() {
     assert_eq!(ranges(&inline), vec![(0, 2, true), (2, 3, true)]);
     assert_eq!(inline.runs[1].style.script, Script::Superscript);
 }
+
+#[test]
+fn a_blank_that_ends_the_text_is_left_out_with_the_space_before_it() {
+    let text = Inline {
+        text: "Name of the student ________".into(),
+        runs: plain_runs("Name of the student ________"),
+    };
+    assert_eq!(text.without_blank(), "Name of the student");
+}
+
+#[test]
+fn a_short_run_a_glued_run_or_a_lone_blank_is_kept() {
+    for text in ["Fill in ___", "snake____", "________", "________ then text"] {
+        let inline = Inline {
+            text: text.into(),
+            runs: plain_runs(text),
+        };
+        assert_eq!(inline.without_blank(), text);
+    }
+}

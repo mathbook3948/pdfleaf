@@ -23,6 +23,9 @@ const SPACE: f64 = 0.25;
 const SCRIPT_SIZE: f64 = 0.8;
 const SCRIPT_RISE: f64 = 0.06;
 const MAX_SCRIPT_SHIFT: f64 = 0.6;
+const MAX_PAGE_NUMBER_CHARS: usize = 4;
+const LEADER_DOTS: usize = 4;
+const SET_APART: f64 = 1.0;
 
 /// A run of glyphs on one baseline, read left to right.
 ///
@@ -159,6 +162,38 @@ impl Line {
             words: self.words.iter().chain(&next.words).copied().collect(),
             ..self.clone()
         }
+    }
+
+    /// Whether the line closes with a page number, as an entry of a table of contents does: a
+    /// short number set apart from the text before it, by leader dots or by a gap wider than any
+    /// word space.
+    pub(crate) fn ends_in_page_number(&self) -> bool {
+        let text = self.text.trim_end();
+        let Some(number) = text.rsplit(char::is_whitespace).next() else {
+            return false;
+        };
+        let numeral = !number.is_empty()
+            && number.chars().count() <= MAX_PAGE_NUMBER_CHARS
+            && (number.chars().all(|char| char.is_ascii_digit())
+                || crate::list::roman_value(number).is_some());
+        if !numeral {
+            return false;
+        }
+        let before = text[..text.len() - number.len()].trim_end();
+        let mut dots = 0;
+        for char in before.chars().rev().filter(|char| !char.is_whitespace()) {
+            match char {
+                '.' => dots += 1,
+                '\u{2026}' => dots += LEADER_DOTS,
+                _ => break,
+            }
+        }
+        if dots >= LEADER_DOTS {
+            return true;
+        }
+        self.words.len() == text.split_whitespace().count()
+            && matches!(self.words.as_slice(), [.., (_, before_end), (number_start, _)]
+                if number_start - before_end > SET_APART * self.size)
     }
 
     /// Whether the first word of `next` would not have fit after this line within `edge`, so

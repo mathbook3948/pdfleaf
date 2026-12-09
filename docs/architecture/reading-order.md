@@ -42,6 +42,11 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Redraws are found through a grid of cells that grow with the glyph size, so the cost stays near linear in the number of glyphs.
 - A lookup starts from the first glyph of a run and reads a bounded number of candidates.
 - Lines join a block while they are close in baseline, overlap horizontally, and keep the same size.
+- Lines are close in baseline within one and a half lines of leading, or within the leading their own page sets that type with, when most of the wrapped lines of that size, weight, and slant sit one pitch from the line above, with at least three such lines and at most a tenth over that pitch, so a page set on loose leading joins its paragraphs and a gap wider than its own leading still breaks them.
+- The leading of a page is read from the lines that wrap, those whose line above is a line of several words that left no room for their first word, and never from a one line caption, a column of numbers, or the gaps between paragraphs.
+- Whatever the leading, a line is never joined to the paragraph above when it is more than one and four fifths lines below it, and a line that starts a list item starts a block of its own when it sits further than one and a half lines below.
+- A line never joins a block whose last line ends in a page number set apart by leader dots or by a gap wider than a word space, since that line closes an entry of a table of contents.
+- Finding the leading of a page looks at a bounded number of lines above each line, so its cost grows with the number of lines.
 - Outside centered text, a short last line followed by an indented line starts a new block.
 - A line ends its paragraph when the first word of the next line would have fit after it within the block's right edge, unless the line ends with a hyphen.
 - A line keeps its block when the next line is centered on it, with both ends of the next line away from its ends and the margins on either side nearly equal, as in a centered title, unless the next line starts at the block's left edge.

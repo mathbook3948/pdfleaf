@@ -8,6 +8,8 @@ const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
 const MAX_DEPTH: usize = 8;
 const INDENT_STEP: f64 = 0.5;
 const MAX_ROMAN: u32 = 39;
+const MAX_BRIDGE_BLOCKS: usize = 6;
+const MIN_BODY_LINES: usize = 2;
 const MAX_NUMBER_DIGITS: usize = 3;
 const MAX_CJK_NUMERAL_CHARS: usize = 3;
 const MAX_TIGHT_TOKEN_CHARS: usize = 6;
@@ -407,7 +409,8 @@ fn ordinal(token: &str) -> Option<Ordinal> {
     (ordinal.letter.is_some() || ordinal.roman.is_some()).then_some(ordinal)
 }
 
-fn roman_value(text: &str) -> Option<u32> {
+/// The value of `text` as a roman numeral, in one case, up to the largest a list counts.
+pub(crate) fn roman_value(text: &str) -> Option<u32> {
     let lower = text.to_ascii_lowercase();
     let cased = text == lower || text == text.to_ascii_uppercase();
     (cased && !text.is_empty())
@@ -482,13 +485,71 @@ fn confirm(candidates: &[(usize, Marker)]) -> (Vec<bool>, usize) {
     (keep, lookups)
 }
 
+/// Where a candidate marker sits on the page: how far its line is indented, the size of the
+/// line, the left edge of its block, how many lines its block has, and how many headings and
+/// tables came before its block, which end a list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Spot {
+    pub(crate) x: f64,
+    pub(crate) size: f64,
+    pub(crate) margin: f64,
+    pub(crate) lines: usize,
+    pub(crate) structure: usize,
+}
+
+impl Spot {
+    fn is_flush(&self) -> bool {
+        self.x - self.margin <= INDENT_STEP * self.size
+    }
+}
+
 /// Says which markers are real list items. A candidate is its marker with the index of the
 /// block it sits in. A marker that could start a sentence, such as a letter, a roman numeral, or
 /// a single digit and a bracket, counts only when another such marker of the same style, one
 /// step away, sits in the same stretch of neighbouring blocks. Each stretch is indexed once, and
-/// a marker looks up only its two neighbours.
-pub(crate) fn confirmed(candidates: &[(usize, Marker)]) -> Vec<bool> {
-    confirm(candidates).0
+/// a marker looks up only its two neighbours. Such a marker also counts when the marker of its
+/// style with the number after it sits at the same indent within a few blocks, with no heading
+/// or table between them, the first of the two stands alone, and both open a block of more than
+/// one line and sit at its left edge, so an item whose body runs over several paragraphs still
+/// has its sequence found while a one line subsection title and a paragraph that starts with an
+/// indent do not. A marker looks up only the last marker of its style, and `spots` has one entry
+/// for each candidate.
+pub(crate) fn confirmed(candidates: &[(usize, Marker)], spots: &[Spot]) -> Vec<bool> {
+    let mut keep = confirm(candidates).0;
+    let apart = keep.clone();
+    let mut last: HashMap<((Delimiter, Face), Axis), (usize, u32)> = HashMap::new();
+    for (at, (block, marker)) in candidates.iter().enumerate() {
+        let Kind::Ordered(ordinal) = marker.kind else {
+            continue;
+        };
+        if !marker.is_weak() {
+            continue;
+        }
+        for (axis, value) in ordinal.keys() {
+            let key = (ordinal.style(), axis);
+            if let Some(&(prior, prior_value)) = last.get(&key) {
+                let (before, here) = (spots[prior], spots[at]);
+                let near = block - candidates[prior].0 <= MAX_BRIDGE_BLOCKS;
+                let aligned = (here.x - before.x).abs() <= INDENT_STEP * here.size;
+                if !apart[prior]
+                    && before.lines >= MIN_BODY_LINES
+                    && here.lines >= MIN_BODY_LINES
+                    && before.is_flush()
+                    && here.is_flush()
+                    && prior_value.checked_add(1) == Some(value)
+                    && near
+                    && aligned
+                    && before.structure == here.structure
+                {
+                    keep[prior] = true;
+                    keep[at] = true;
+                }
+            }
+            last.insert(key, (at, value));
+        }
+    }
+    work::add(candidates.len() * 2);
+    keep
 }
 
 /// Whether `line` carries on the line above, because that line was full, so that the first word of `line` would not have fit after it within `edge`. A

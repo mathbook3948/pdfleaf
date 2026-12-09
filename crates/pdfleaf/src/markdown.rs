@@ -400,11 +400,14 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
         .collect();
     let mut places = Vec::new();
     let mut candidates = Vec::new();
+    let mut spots = Vec::new();
+    let mut structure = 0;
     for (at, block) in blocks.iter().enumerate() {
         let Some(text) = block
             .as_text()
             .filter(|_| levels.get(at).copied().flatten().is_none())
         else {
+            structure += 1;
             continue;
         };
         work::add(text.lines.len());
@@ -425,10 +428,17 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
                 open = Some((marker, line.rect.x0));
                 places.push((at, line_at));
                 candidates.push((at, marker));
+                spots.push(crate::list::Spot {
+                    x: line.rect.x0,
+                    size: line.size,
+                    margin: text.rect.x0,
+                    lines: text.lines.len(),
+                    structure,
+                });
             }
         }
     }
-    let keep = crate::list::confirmed(&candidates);
+    let keep = crate::list::confirmed(&candidates, &spots);
     for (((at, line_at), (_, marker)), keep) in places.into_iter().zip(candidates).zip(keep) {
         if keep {
             markers[at][line_at] = Some(marker);
@@ -482,9 +492,11 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker
             x: first.rect.x0,
             y: first.baseline,
             size: first.size,
-            text: without_uniform_emphasis(&text.slice_from(marker.len())),
+            text: without_uniform_emphasis(&text.slice_from(marker.len()).without_blank()),
         })),
-        None => items.push(Markup::Paragraph(without_uniform_emphasis(&text))),
+        None => items.push(Markup::Paragraph(without_uniform_emphasis(
+            &text.without_blank(),
+        ))),
     }
 }
 

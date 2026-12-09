@@ -31,6 +31,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Lines of a paragraph set on loose leading, such as 9 point text on 14 point leading, join into one paragraph and one list item, where each used to be its own paragraph. A page's leading is read from its wrapped lines, so a gap wider than that leading still breaks, a line that starts an item starts a block, and the entries of a table of contents with leader dots stay apart.
+- A table of contents with titles and page numbers reads as one line or list item per entry, and its bold entries are no longer headings, where it used to become a two column table.
+- Lettered, roman, and bracketed single digit items whose bodies run over several paragraphs are found as lists when the next marker is a few blocks away at the same indent.
+- A fill-in blank of underscores that ends a paragraph or a list item is left out.
 - A line that a file shows in several fonts, one font after the other, such as a body font with a fallback font for the characters it lacks, reads as one line in order instead of falling apart into fragments.
 - Markdown escapes text that CommonMark would read as structure or lose, so headings keep a closing `#` such as `C#`, list items and lone markers such as `-`, `+`, `1.`, `---`, and `~~~` stay text, and emphasis next to Unicode punctuation, such as CJK brackets, curly quotes, and no-break spaces, gets `*` markers where they parse and moves edge punctuation outside them instead of falling back to tags.
 - Text drawn twice at nearly the same spot, as fake bold by overprinting, a drop shadow, or a string shown twice does, comes out once instead of doubled, while different strings that overlap by chance keep every glyph.

@@ -1673,3 +1673,21 @@ fn items_each_lower_than_the_one_before_nest_by_their_markers_alone() {
     ]);
     assert_eq!(rendered, "- one\n  - inner\n");
 }
+
+#[test]
+fn a_fill_in_blank_that_ends_an_item_or_a_paragraph_is_left_out() {
+    let rendered = page(vec![
+        lines_block(&["1. Record the question being investigated. ________________"]),
+        text_block("Name of the student ________", 10.0),
+    ]);
+    assert_eq!(
+        rendered,
+        "1. Record the question being investigated.\n\nName of the student\n"
+    );
+}
+
+#[test]
+fn an_item_that_is_only_a_blank_keeps_it() {
+    let rendered = page(vec![lines_block(&["\u{2022} ________"])]);
+    assert_eq!(rendered, "- \\_\\_\\_\\_\\_\\_\\_\\_\n");
+}
