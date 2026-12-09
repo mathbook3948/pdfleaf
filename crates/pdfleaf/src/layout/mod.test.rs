@@ -16,6 +16,7 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
         font: Arc::new(crate::text::FontStyle::default()),
         link: None,
         run: 0,
+        apart: false,
     }
 }
 
@@ -180,6 +181,46 @@ fn a_vertical_column_leaves_horizontal_text_intact() {
     chars.push(column_glyph("き", 200.0, 180.0));
 
     assert_eq!(texts(&lay_out(chars, &[])), vec!["縦書き", "ab"]);
+}
+
+#[test]
+fn a_line_shown_in_two_fonts_one_after_the_other_reads_as_one_line() {
+    let mut chars: Vec<TextChar> = [("a", 0.0), ("b", 10.0), ("e", 40.0), ("f", 50.0)]
+        .into_iter()
+        .map(|(text, x)| glyph(text, x, 100.0, Direction::Rightward))
+        .collect();
+    chars.extend(
+        [("c", 20.0), ("d", 30.0)].map(|(text, x)| glyph(text, x, 101.0, Direction::Rightward)),
+    );
+    chars.extend(
+        [("g", 0.0), ("h", 10.0)].map(|(text, x)| glyph(text, x, 80.0, Direction::Rightward)),
+    );
+
+    assert_eq!(texts(&lay_out(chars, &[])), vec!["abcdef", "gh"]);
+}
+
+#[test]
+fn a_glyph_drawn_twice_between_the_pieces_of_a_line_is_kept_once() {
+    let mut chars: Vec<TextChar> = [("a", 0.0), ("b", 10.0), ("e", 40.0), ("f", 50.0)]
+        .into_iter()
+        .map(|(text, x)| glyph(text, x, 100.0, Direction::Rightward))
+        .collect();
+    chars.extend(
+        [("c", 20.0), ("d", 30.0)].map(|(text, x)| glyph(text, x, 101.0, Direction::Rightward)),
+    );
+    chars.insert(
+        2,
+        TextChar {
+            run: 9,
+            ..glyph("b", 10.0, 100.0, Direction::Rightward)
+        },
+    );
+    chars.push(TextChar {
+        run: 9,
+        ..glyph("e", 40.0, 100.0, Direction::Rightward)
+    });
+
+    assert_eq!(texts(&lay_out(chars, &[])), vec!["abcdef"]);
 }
 
 #[test]

@@ -15,6 +15,8 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Files encrypted with the Standard security handler open when the empty user password opens them, with RC4 or AES keys of 40 to 256 bits.
 - Tables drawn with ruling lines are found and rendered as GitHub tables, with spanning cells, and read in reading order as one unit.
 - Tables drawn without ruling lines are found from text aligned in columns and rendered as GitHub tables, including tables with padded cells, wrapped descriptions beside short entries, and cells that a justified line fuses together.
+- Tables drawn without ruling lines keep their header rows: header cells set closer than a line's gap, two-line and vertically centered headers, a unit line under a header, and a header cell over several columns (its text in the first of them) join the table instead of staying text above it, and a ruled grid with long cells is a table when it is a lattice of text cells.
+- Tables whose rulings are thin filled shapes or one filled frame outline are found, a ruled grid reaches the text beside it where its horizontal rulings run past the outer verticals or its verticals run past the last ruling, a band of lines that share baselines in every column is read as rows, and a column with no text is dropped. Tables framed by horizontal rulings alone, with rows set apart by the rules or by a bold header over single entries, are found, including tables of only two rows. A table never cuts a word at a cell edge, rows of dot leaders stack into rows, and runs of blank rows are one row.
 - `Document::markdown` leaves out page numbers that form a sequence across the pages it reads, and keeps the first copy of a running header or footer while leaving out the later copies.
 - Type3 fonts read as text: glyph names that carry their own character code, such as `a73` or `g100`, give that character, and the glyph box follows the font matrix and the font bounding box.
 - A composite font with no usable `/ToUnicode` map reads its text from the embedded TrueType, OpenType, or CFF file, through `/CIDToGIDMap`, the Unicode `cmap`, and the `post` or charset glyph names.
@@ -29,6 +31,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A line that a file shows in several fonts, one font after the other, such as a body font with a fallback font for the characters it lacks, reads as one line in order instead of falling apart into fragments.
 - Markdown escapes text that CommonMark would read as structure or lose, so headings keep a closing `#` such as `C#`, list items and lone markers such as `-`, `+`, `1.`, `---`, and `~~~` stay text, and emphasis next to Unicode punctuation, such as CJK brackets, curly quotes, and no-break spaces, gets `*` markers where they parse and moves edge punctuation outside them instead of falling back to tags.
 - Text drawn twice at nearly the same spot, as fake bold by overprinting, a drop shadow, or a string shown twice does, comes out once instead of doubled, while different strings that overlap by chance keep every glyph.
 - A page tree no longer keeps a copy of each page dictionary while the document is open, so a file whose page tree names one page many times, or a tree of many pages, opens in memory that grows with the page count and not with the size of the page dictionaries.

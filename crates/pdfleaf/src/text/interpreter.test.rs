@@ -399,6 +399,58 @@ fn a_thin_filled_rectangle_is_one_ruling_along_its_long_axis() {
 }
 
 #[test]
+fn a_thin_filled_polygon_with_bevelled_ends_is_one_ruling() {
+    assert_eq!(
+        rulings_of("10 50 m 110 50 l 109 51 l 11 51 l h f"),
+        vec![horizontal(50.5, 10.0, 110.0)]
+    );
+    assert_eq!(
+        rulings_of("10 20 m 10 80 l 11 79 l 11 21 l f"),
+        vec![vertical(10.5, 20.0, 80.0)]
+    );
+}
+
+#[test]
+fn a_filled_polygon_that_is_not_thin_is_not_a_ruling() {
+    assert!(rulings_of("10 10 m 60 10 l 60 30 l 10 30 l h f").is_empty());
+}
+
+#[test]
+fn a_filled_frame_drawn_as_one_outline_with_a_hole_gives_its_edges() {
+    let rulings = rulings_of(
+        "10 10 m 110 10 l 110 60 l 10 60 l 10.7 59.3 l 109.3 59.3 l 109.3 10.7 l 10.7 10.7 l 10.7 59.3 l h f",
+    );
+    assert!(
+        rulings
+            .iter()
+            .any(|r| r.orientation == Orientation::Horizontal && r.at < 11.0)
+    );
+    assert!(
+        rulings
+            .iter()
+            .any(|r| r.orientation == Orientation::Horizontal && r.at > 59.0)
+    );
+    assert!(
+        rulings
+            .iter()
+            .any(|r| r.orientation == Orientation::Vertical && r.at < 11.0)
+    );
+    assert!(
+        rulings
+            .iter()
+            .any(|r| r.orientation == Orientation::Vertical && r.at > 109.0)
+    );
+}
+
+#[test]
+fn a_small_filled_outline_with_many_sides_gives_no_ruling() {
+    assert!(
+        rulings_of("0 0 m 6 0 l 6 2 l 4 2 l 4 6 l 6 6 l 6 8 l 0 8 l 0 6 l 2 6 l 2 2 l 0 2 l h f")
+            .is_empty()
+    );
+}
+
+#[test]
 fn a_filled_rectangle_that_is_not_thin_is_not_a_ruling() {
     assert!(rulings_of("10 10 50 20 re f").is_empty());
     assert!(rulings_of("10 10 50 4 re f").is_empty());

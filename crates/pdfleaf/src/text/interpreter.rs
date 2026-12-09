@@ -707,6 +707,7 @@ impl<'a> Interpreter<'a> {
                     font: Arc::clone(&style),
                     link: None,
                     run: self.run,
+                    apart: false,
                 });
                 self.inks.push(state.fill);
             }

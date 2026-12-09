@@ -91,7 +91,9 @@ impl Direction {
 /// address of the web link the glyph sits in, when it sits in one.
 ///
 /// `run` names the text-showing operator that produced the glyph, so the glyphs of one operator
-/// share it and are consecutive.
+/// share it and are consecutive. `apart` is set on a glyph that starts a piece of text which
+/// layout moved away from the glyphs it followed in the stream, so that glyph is never joined to
+/// the one before it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextChar {
     pub(crate) text: Arc<str>,
@@ -107,6 +109,7 @@ pub(crate) struct TextChar {
     pub(crate) font: Arc<FontStyle>,
     pub(crate) link: Option<Arc<str>>,
     pub(crate) run: usize,
+    pub(crate) apart: bool,
 }
 
 /// Which way a ruling runs on the displayed page.

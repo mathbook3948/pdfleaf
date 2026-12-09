@@ -9,6 +9,11 @@ const MAX_DOT_SIDE: f64 = 40.0;
 const AXIS_TOLERANCE: f64 = 1.0;
 const MIN_LENGTH: f64 = 2.0;
 const MAX_THIN_SIDE: f64 = 3.0;
+const MIN_POLYGON_SIDES: usize = 3;
+const MAX_POLYGON_SIDES: usize = 8;
+const MIN_FRAME_SIDES: usize = 8;
+const MIN_FRAME_EDGES: usize = 4;
+const MIN_FRAME_SIZE: f64 = 4.0 * MAX_THIN_SIDE;
 
 pub(super) type Point = (f64, f64);
 
@@ -71,20 +76,31 @@ impl Rulings {
     }
 
     fn add_filled(&mut self, corners: &[Point; 4]) {
-        if !self.count(1) {
-            return;
-        }
-        let xs = corners.map(|corner| corner.0);
-        let ys = corners.map(|corner| corner.1);
-        let (left, right) = (min_of(&xs), max_of(&xs));
-        let (bottom, top) = (min_of(&ys), max_of(&ys));
-        let (width, height) = (right - left, top - bottom);
         let upright = (0..4).all(|index| {
             let (from, to) = (corners[index], corners[(index + 1) % 4]);
             (to.0 - from.0).abs() <= AXIS_TOLERANCE || (to.1 - from.1).abs() <= AXIS_TOLERANCE
         });
+        if upright {
+            self.add_thin_box(
+                corners.map(|corner| corner.0),
+                corners.map(|corner| corner.1),
+            );
+        }
+    }
+
+    fn add_polygon(&mut self, [x0, y0, x1, y1]: [f64; 4]) {
+        self.add_thin_box([x0, x1, x1, x0], [y0, y0, y1, y1]);
+    }
+
+    fn add_thin_box(&mut self, xs: [f64; 4], ys: [f64; 4]) {
+        if !self.count(1) {
+            return;
+        }
+        let (left, right) = (min_of(&xs), max_of(&xs));
+        let (bottom, top) = (min_of(&ys), max_of(&ys));
+        let (width, height) = (right - left, top - bottom);
         let thin = width.min(height) <= MAX_THIN_SIDE;
-        if !(upright && thin && width.max(height) >= MIN_LENGTH && width.is_finite()) {
+        if !(thin && width.max(height) >= MIN_LENGTH && width.is_finite()) {
             return;
         }
         if width >= height {
@@ -138,6 +154,8 @@ pub(super) struct Path {
     curved: bool,
     lines: Vec<(Point, Point)>,
     rects: Vec<[Point; 4]>,
+    polygons: Vec<[f64; 4]>,
+    frames: Vec<(Point, Point)>,
     full: bool,
     bounds: Option<[f64; 4]>,
     subpaths: usize,
@@ -221,9 +239,38 @@ impl Path {
         if self.curved {
             self.open.clear();
         } else {
+            if (MIN_POLYGON_SIDES..=MAX_POLYGON_SIDES).contains(&self.open.len()) && self.room() {
+                let points = self.open.iter().flat_map(|(from, to)| [*from, *to]);
+                let bounds = points.fold(
+                    [
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                    ],
+                    |[x0, y0, x1, y1], (x, y)| [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
+                );
+                self.polygons.push(bounds);
+            }
+            self.keep_frame();
             self.lines.append(&mut self.open);
         }
         self.curved = false;
+    }
+
+    fn keep_frame(&mut self) {
+        if self.open.len() < MIN_FRAME_SIDES || !self.room() {
+            return;
+        }
+        let long = |(from, to): &(Point, Point)| {
+            let (dx, dy) = ((to.0 - from.0).abs(), (to.1 - from.1).abs());
+            (dy <= AXIS_TOLERANCE && dx >= MIN_FRAME_SIZE)
+                || (dx <= AXIS_TOLERANCE && dy >= MIN_FRAME_SIZE)
+        };
+        if self.open.iter().filter(|edge| long(edge)).count() >= MIN_FRAME_EDGES {
+            self.frames
+                .extend(self.open.iter().filter(|edge| long(edge)).copied());
+        }
     }
 
     pub(super) fn discard(&mut self) {
@@ -273,6 +320,12 @@ impl Path {
         if fill && !out.is_overflowed() {
             for corners in &self.rects {
                 out.add_filled(corners);
+            }
+            for bounds in &self.polygons {
+                out.add_polygon(*bounds);
+            }
+            for (from, to) in &self.frames {
+                out.add_stroked(*from, *to);
             }
         }
         self.discard();
