@@ -1,9 +1,9 @@
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::Table;
+use crate::layout::lines::MAX_LINE_PITCH;
 use crate::work;
 
-const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_LOOSE_PITCH: f64 = 1.8;
 const LEADING_STEP: f64 = 0.05;
 const LEADING_SLACK: f64 = 0.1;

@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::heading::HEADING_RATIO;
+use crate::layout::lines::LINE_BREAK_GAP;
 use crate::layout::lines::MARKER_GAP;
+use crate::layout::lines::MAX_LINE_PITCH;
 use crate::layout::lines::SPACE;
 use crate::layout::median;
 use crate::text::Direction;
@@ -31,9 +33,6 @@ const PLACED_SIZE_STEP: f64 = 0.001;
 const LONE_LINE_LEADING: f64 = 1.2;
 const MAX_ROW_PROBE: usize = 16;
 const MARKER_PROBE: usize = 6;
-const MAX_FLOW_PITCH: f64 = 1.55;
-const MAX_LINE_WALK: usize = 512;
-const LINE_GAP: f64 = 1.5;
 const MIN_PICS: usize = 2;
 const MAX_WALL_PROBE: usize = 16;
 const DISC: &str = "\u{2022}";
@@ -78,9 +77,61 @@ fn body_size(chars: &[TextChar]) -> f64 {
         .map_or(0.0, |(size, _)| size as f64 / 2.0)
 }
 
+struct Seg {
+    first: usize,
+    start: f64,
+    end: f64,
+}
+
 struct Row {
     baseline: f64,
     members: Vec<usize>,
+    segs: Vec<Seg>,
+    word_end: Vec<f64>,
+}
+
+impl Row {
+    fn of(chars: &[TextChar], mut members: Vec<usize>) -> Row {
+        work::add(members.len());
+        members.sort_by(|&a, &b| chars[a].x0.total_cmp(&chars[b].x0));
+        let mut segs: Vec<Seg> = Vec::new();
+        let mut word_end = vec![0.0; members.len()];
+        let mut word = f64::NEG_INFINITY;
+        for (at, &member) in members.iter().enumerate().rev() {
+            let char = &chars[member];
+            let gap = members.get(at + 1).map(|&next| chars[next].x0 - char.x1);
+            if gap.is_none_or(|gap| gap > SPACE * char.size) {
+                word = char.x1;
+            }
+            word_end[at] = word;
+        }
+        for (at, &member) in members.iter().enumerate() {
+            let char = &chars[member];
+            let apart = at.checked_sub(1).is_none_or(|before| {
+                let last = &chars[members[before]];
+                char.x0 - last.x1 > LINE_BREAK_GAP * last.size
+            });
+            match segs.last_mut() {
+                Some(seg) if !apart => seg.end = char.x1,
+                _ => segs.push(Seg {
+                    first: at,
+                    start: char.x0,
+                    end: char.x1,
+                }),
+            }
+        }
+        Row {
+            baseline: median(members.iter().map(|&at| chars[at].origin_y)),
+            members,
+            segs,
+            word_end,
+        }
+    }
+
+    fn seg_over(&self, left: f64, right: f64) -> Option<&Seg> {
+        let first = self.segs.partition_point(|seg| seg.end < left);
+        self.segs.get(first).filter(|seg| seg.start <= right)
+    }
 }
 
 fn can_anchor(char: &TextChar) -> bool {
@@ -112,14 +163,7 @@ fn rows_of(chars: &[TextChar]) -> Vec<Row> {
         }
     }
     rows.into_iter()
-        .map(|mut members| {
-            work::add(members.len());
-            members.sort_by(|&a, &b| chars[a].x0.total_cmp(&chars[b].x0));
-            Row {
-                baseline: median(members.iter().map(|&at| chars[at].origin_y)),
-                members,
-            }
-        })
+        .map(|members| Row::of(chars, members))
         .collect()
 }
 
@@ -231,84 +275,53 @@ fn leading(chars: &[TextChar], rows: &[Row], at: usize, anchor: &TextChar) -> Op
     }
 }
 
-fn extent(chars: &[TextChar], members: &[usize], first: usize) -> (f64, f64) {
-    let size = chars[members[first]].size;
-    let start = chars[members[first]].x0;
-    let mut end = chars[members[first]].x1;
-    let mut word = None;
-    for &member in members[first + 1..].iter().take(MAX_LINE_WALK) {
-        let char = &chars[member];
-        let spaced = char.text.trim().is_empty();
-        let gap = char.x0 - end;
-        if gap > LINE_GAP * size && !spaced {
-            break;
-        }
-        if (spaced || gap > SPACE * size) && word.is_none() {
-            word = Some(end - start);
-        }
-        if !spaced {
-            end = char.x1;
-        }
-    }
-    work::add(MAX_LINE_WALK.min(members.len()));
-    (end, word.unwrap_or(end - start))
-}
-
 fn flush_under(marker_x: f64, text_x: f64, next_x: f64, slack: f64) -> bool {
     let off = (next_x - marker_x).abs();
     off <= slack && off < (next_x - text_x).abs()
 }
 
-fn flows_under(
+fn continues_above(
     chars: &[TextChar],
     rows: &[Row],
     at: usize,
     marker_x: f64,
-    anchor: &TextChar,
+    anchor: usize,
     anchor_at: usize,
 ) -> bool {
-    let slack = COLUMN_TOLERANCE * anchor.size;
-    let here = rows[at].baseline;
-    let mut below = rows[..at]
+    let text = &chars[anchor_at];
+    let slack = COLUMN_TOLERANCE * text.size;
+    let (left, right) = (marker_x - slack, text.x0 + slack);
+    let above = rows[at + 1..]
         .iter()
-        .rev()
         .take(MAX_ROW_PROBE)
-        .filter_map(|row| {
-            let first = row
-                .members
-                .partition_point(|&member| chars[member].x1 < marker_x - slack);
-            let start = *row.members.get(first)?;
-            (chars[start].x0 <= anchor.x0 + slack).then_some((row, first))
-        });
+        .find_map(|row| row.seg_over(left, right).map(|seg| (row, seg)));
     work::add(MAX_ROW_PROBE.min(rows.len()));
-    let Some((row, first)) = below.next() else {
+    let Some((row, seg)) = above else {
         return false;
     };
-    let pitch = here - row.baseline;
-    let start = &chars[row.members[first]];
-    let head: String = row.members[first..]
+    let pitch = row.baseline - rows[at].baseline;
+    let start = &chars[row.members[seg.first]];
+    let head: String = row.members[seg.first..]
         .iter()
         .take(MARKER_PROBE)
         .map(|&member| &*chars[member].text)
         .collect();
     let flush = pitch > 0.0
-        && pitch <= MAX_FLOW_PITCH * anchor.size
-        && flush_under(marker_x, anchor.x0, start.x0, slack)
+        && pitch <= MAX_LINE_PITCH * text.size
+        && flush_under(marker_x, text.x0, start.x0, slack)
         && !crate::list::is_marker_glyph(&start.text)
         && crate::list::Marker::parse(&head).is_none();
     if !flush {
         return false;
     }
-    let members = &rows[at].members;
-    let Some(from) = members.iter().position(|&member| member == anchor_at) else {
-        return false;
-    };
-    let (end, _) = extent(chars, members, from);
-    let (next_end, next_word) = extent(chars, &row.members, first);
-    let edge = below.next().map_or(next_end, |(after, at)| {
-        extent(chars, &after.members, at).0.max(next_end)
-    });
-    end + SPACE * anchor.size + next_word > edge.max(end)
+    let near = at.saturating_sub(MAX_ROW_PROBE)..(at + 1 + MAX_ROW_PROBE).min(rows.len());
+    work::add(near.len());
+    let edge = rows[near]
+        .iter()
+        .filter_map(|row| row.seg_over(left, right))
+        .fold(seg.end, |edge, seg| edge.max(seg.end));
+    let word = rows[at].word_end[anchor] - marker_x;
+    seg.end + SPACE * text.size + word > edge
 }
 
 fn candidate(
@@ -355,7 +368,7 @@ fn candidate(
     let starts_line = first_right
         .checked_sub(1)
         .is_none_or(|before| chars[members[before]].x1 < x0 - INLINE_GAP * size);
-    let flowing = flows_under(chars, rows, below, x0, &chars[anchor], anchor);
+    let flowing = continues_above(chars, rows, below, x0, first_right, anchor);
     let walled = mark.shape == Shape::Picture && walls.between(x1, chars[anchor].x0, center);
     (fits && starts_line && !walled && !flowing).then_some(Candidate {
         shape: mark.shape,
@@ -486,10 +499,11 @@ fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
 /// smaller one or sits inside a larger one is a check box or a radio button, not a bullet, unless
 /// it is only filled and the smaller one is only filled in white, the color of the paper, which
 /// makes a hollow bullet that counts as the one bullet of the larger shape.
-/// A shape or image is no bullet when the next line of its column, at the pace of running text,
-/// carries no marker and starts at the shape's own x instead of under the text, and the line of
-/// the shape is full, because the items of a list hang and a line that comes back to the
-/// shape's x continues a paragraph that starts with an inline picture.
+/// A shape or image is no bullet when the line right above it in its column, at the pace of
+/// running text, carries no marker, starts at the shape's own x, and is full, so that the shape
+/// and the first word after it would not have fitted on that line: the shape then sits inside a
+/// paragraph that wrapped, as an inline picture does. The last line of the item before a bullet
+/// is usually short, and the first item has no line above.
 /// A small image the page places counts the same way, no higher than the leading of its line, and
 /// it needs another placement of the same image at the same size in its column, no ruled cell wall between it and the
 /// text, and, for a stencil mask, the color of the glyph. The pixels are never read.

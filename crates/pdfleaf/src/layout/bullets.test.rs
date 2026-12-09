@@ -633,6 +633,106 @@ fn a_one_line_item_followed_by_another_item_stays_a_bullet() {
     assert_eq!(lines_of(out), vec!["\u{2022} One", "\u{2022} Two"]);
 }
 
+const WRAPPED: [(&str, &str); 4] = [
+    (
+        "Install the package from the registry and pin the",
+        "version you tested against.",
+    ),
+    (
+        "Open the settings page and turn on the sync option for",
+        "every device you own.",
+    ),
+    (
+        "Restart the service so that it reads the new settings",
+        "from disk again.",
+    ),
+    (
+        "Check the log for errors and report anything that looks",
+        "wrong to the team.",
+    ),
+];
+
+fn wrapped_items(wraps: [bool; 4], second_x: f64) -> (Vec<TextChar>, Vec<f64>) {
+    let mut rows = Vec::new();
+    let mut ys = Vec::new();
+    let mut y = 700.0;
+    for ((first, second), wrap) in WRAPPED.iter().zip(wraps) {
+        ys.push(y);
+        rows.push((30.0, y, *first));
+        if wrap {
+            y -= 12.0;
+            rows.push((second_x, y, *second));
+        }
+        y -= 16.0;
+    }
+    (page(&rows), ys)
+}
+
+fn bullets_in(chars: Vec<TextChar>) -> usize {
+    lines_of(chars)
+        .iter()
+        .filter(|line| line.starts_with('\u{2022}'))
+        .count()
+}
+
+fn dot_bullets(wraps: [bool; 4], second_x: f64) -> usize {
+    let (chars, ys) = wrapped_items(wraps, second_x);
+    let marks = inks(&chars);
+    let dots: Vec<Dot> = ys.iter().map(|y| disc(15.0, *y)).collect();
+    bullets_in(insert(chars, &marks, &dots, &[], &[]))
+}
+
+fn picture_bullets(wraps: [bool; 4], second_x: f64) -> usize {
+    let (chars, ys) = wrapped_items(wraps, second_x);
+    let marks = inks(&chars);
+    let pics: Vec<Pic> = ys.iter().map(|y| picture(1, 15.0, *y, 4.0)).collect();
+    bullets_in(insert(chars, &marks, &[], &pics, &[]))
+}
+
+#[test]
+fn dots_whose_wrapped_lines_come_back_to_the_marker_stay_bullets() {
+    assert_eq!(dot_bullets([true; 4], 15.0), 4);
+}
+
+#[test]
+fn dots_whose_wrapped_lines_hang_under_the_text_stay_bullets() {
+    assert_eq!(dot_bullets([true; 4], 30.0), 4);
+}
+
+#[test]
+fn images_whose_wrapped_lines_come_back_to_the_marker_stay_bullets() {
+    assert_eq!(picture_bullets([true; 4], 15.0), 4);
+}
+
+#[test]
+fn dots_where_only_some_items_wrap_flush_stay_bullets() {
+    assert_eq!(dot_bullets([true, false, true, false], 15.0), 4);
+}
+
+#[test]
+fn images_where_only_some_items_wrap_flush_stay_bullets() {
+    assert_eq!(picture_bullets([true, false, true, false], 15.0), 4);
+}
+
+#[test]
+fn a_dot_below_a_short_flush_line_stays_a_bullet() {
+    let chars = page(&[
+        (30.0, 100.0, "One"),
+        (30.0, 88.0, "Two"),
+        (30.0, 76.0, "Three is the longest line of the whole list"),
+        (15.0, 64.0, "and runs on to the end of it"),
+        (30.0, 52.0, "Four"),
+    ]);
+    let marks = inks(&chars);
+    let dots = [
+        disc(15.0, 100.0),
+        disc(15.0, 88.0),
+        disc(15.0, 76.0),
+        disc(15.0, 52.0),
+    ];
+    assert_eq!(bullets_in(insert(chars, &marks, &dots, &[], &[])), 4);
+}
+
 #[test]
 fn a_column_of_one_image_growing_each_row_is_no_list() {
     let chars = page(&[

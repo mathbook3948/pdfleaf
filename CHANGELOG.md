@@ -11,7 +11,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A paragraph that starts two of its lines with the same inline picture, such as an emoji, is no longer split into bullets: a painted shape or an image is no bullet when its line is full and the next line of its column carries no marker and starts at the shape's own position, where the wrapped lines of an item hang under its text.
+- A paragraph that starts two of its lines with the same inline picture, such as an emoji, is no longer split into bullets: a painted shape or an image is no bullet when the line right above it in its column carries no marker, starts at the shape's own position, and is full. Lists whose wrapped lines come back to the marker keep their bullets.
 - A page with many inline images that carry no length no longer counts the rest of its content stream again for each image, so a long list of inline image bullets stays within the work allowed for a page.
 - Two columns that sit above, below, or between full-width blocks such as a figure and its caption are read column by column, where the paragraph gaps of the two columns used to line up and make the reading alternate between them. A gutter narrower than four fifths of the font size counts when prose wraps against it on both sides, and a form or a listing of code and its comments that sits in rows is still read row by row.
 - Lines of verse set on loose leading stay lines: a line above counts as reaching the right margin only when at least three other lines of the page and style end near the same place, and the leading of a page is learned only from such lines.
