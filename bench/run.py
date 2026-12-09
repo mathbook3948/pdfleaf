@@ -109,7 +109,11 @@ def python_version(package):
 
 def versions(tool_list):
     pdfleaf = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-    commit = capture(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT)
+    library_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    commit = subprocess.run(
+        ["git", "log", "-1", "--format=%h", "--", "crates/pdfleaf/src", "crates/pdfleaf/Cargo.toml"],
+        cwd=ROOT, env=library_env, capture_output=True, text=True, check=True,
+    ).stdout.strip()
     pdfjs = json.loads((BENCH / "node_modules/pdfjs-dist/package.json").read_text())["version"]
     found = {
         "pdfleaf": f"{pdfleaf} ({commit})",
@@ -255,6 +259,11 @@ def speed_markdown(speed, tool_names):
             lines.append(f"| {key[0]} | {key[1]} | {row['pages']} | " + " | ".join(cells) + " |")
         ratios = speed_ratios(rows, tool_names, field)
         lines.append("| geometric mean vs pdfleaf | | | " + " | ".join(fmt_ratio(ratios[name]) for name in tool_names) + " |")
+        total = len(seen)
+        for name in tool_names:
+            failed = [key[1] for key in seen if "error" in next(r for r in rows if r["tool"] == name and (r["group"], r["file"]) == key)]
+            if failed:
+                lines += ["", f"The geometric mean of {name} covers the {total - len(failed)} files it converted, since it failed on {', '.join(failed)}."]
         lines.append("")
     lines += ["## Peak memory of a process that starts the runtime and loads the tool without converting (MiB)", ""]
     lines.append("| " + " | ".join(tool_names) + " |")

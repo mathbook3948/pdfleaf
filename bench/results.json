@@ -13,7 +13,7 @@
   "load_average": "1.52 0.49 0.18"
  },
  "versions": {
-  "pdfleaf": "0.0.1 (39aebce)",
+  "pdfleaf": "0.0.1 (584b572)",
   "pdf.js": "6.5.438",
   "pdfminer.six": "20260107",
   "pdfplumber": "0.11.11",

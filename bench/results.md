@@ -16,7 +16,7 @@
 
 | Tool | Version | License | How it is run |
 | --- | --- | --- | --- |
-| pdfleaf | 0.0.1 (39aebce) | MIT OR Apache-2.0 | Document::markdown over all pages |
+| pdfleaf | 0.0.1 (584b572) | MIT OR Apache-2.0 | Document::markdown over all pages |
 | pdf.js | 6.5.438 | Apache-2.0 | pdfjs-dist legacy build, getTextContent items joined, one process, no worker thread |
 | pdfminer.six | 20260107 | MIT | high_level.extract_text |
 | pdfplumber | 0.11.11 | MIT | extract_text per page |
@@ -48,6 +48,8 @@
 | generated large | large.pdf | 526 | 878 ms | 3173 ms | 56.0 s | 88.1 s | failed | 78.4 s | 21.5 s |
 | geometric mean vs pdfleaf | | | 1.0 x | 4.2 x | 26.1 x | 45.9 x | 48.3 x | 180.2 x | 9.8 x |
 
+The geometric mean of markitdown covers the 17 files it converted, since it failed on large.pdf.
+
 ## Cold process wall time per file
 
 | Group | File | Pages | pdfleaf | pdf.js | pdfminer.six | pdfplumber | markitdown | pymupdf4llm | opendataloader-pdf |
@@ -72,6 +74,8 @@
 | generated large | large.pdf | 526 | 897 ms | 3362 ms | 59.2 s | 94.0 s | failed | 75.7 s | 23.2 s |
 | geometric mean vs pdfleaf | | | 1.0 x | 14.0 x | 28.1 x | 44.7 x | 60.3 x | 160.9 x | 41.5 x |
 
+The geometric mean of markitdown covers the 17 files it converted, since it failed on large.pdf.
+
 ## Peak memory of a process that converts the file once (MiB)
 
 | Group | File | Pages | pdfleaf | pdf.js | pdfminer.six | pdfplumber | markitdown | pymupdf4llm | opendataloader-pdf |
@@ -95,6 +99,8 @@
 | CJK | perf_text_cjk_nonembedded.pdf | 1 | 7 | 126 | 52 | 55 | 113 | 254 | 92 |
 | generated large | large.pdf | 526 | 40 | 166 | 94 | 4494 | failed | 394 | 2983 |
 | geometric mean vs pdfleaf | | | 1.0 x | 13.8 x | 4.3 x | 14.2 x | 11.8 x | 39.7 x | 25.3 x |
+
+The geometric mean of markitdown covers the 17 files it converted, since it failed on large.pdf.
 
 ## Peak memory of a process that starts the runtime and loads the tool without converting (MiB)
 
