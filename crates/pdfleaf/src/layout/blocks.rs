@@ -270,6 +270,20 @@ impl Type {
         self.columns.push(column.settled(self.tolerance));
     }
 
+    fn agreed_step(&self) -> Option<i64> {
+        let total: u32 = self.steps.iter().map(|(_, count)| count).sum();
+        let (step, count) = self
+            .steps
+            .iter()
+            .max_by_key(|(step, count)| (*count, std::cmp::Reverse(*step)))?;
+        if *count * 2 >= total && *count >= MIN_LEADING_SAMPLES {
+            return Some(*step);
+        }
+        let low = self.steps.iter().map(|(step, _)| *step).min()?;
+        let high = self.steps.iter().map(|(step, _)| *step).max()?;
+        (high - low <= 1 && total >= MIN_LEADING_SAMPLES).then_some(high)
+    }
+
     fn margin(&self, line: &Line) -> Option<Margin> {
         work::add(1);
         let center = (line.rect.x0 + line.rect.x1) / 2.0;
@@ -397,16 +411,8 @@ impl Leading {
             }
         }
         for kind in &mut leading.kinds {
-            let total: u32 = kind.steps.iter().map(|(_, count)| count).sum();
-            let best = kind
-                .steps
-                .iter()
-                .max_by_key(|(step, count)| (*count, std::cmp::Reverse(*step)));
-            if let Some((step, count)) = best
-                && *count >= MIN_LEADING_SAMPLES
-                && count * 2 >= total
-            {
-                let pitch = *step as f64 * LEADING_STEP + LEADING_SLACK;
+            if let Some(step) = kind.agreed_step() {
+                let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
                 kind.limit = pitch.clamp(MAX_LINE_PITCH, MAX_LOOSE_PITCH);
             }
             work::add(kind.steps.len());

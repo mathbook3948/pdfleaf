@@ -442,6 +442,26 @@ fn lines_of_unspaced_script_set_loosely_join_when_each_fills_its_line() {
 }
 
 #[test]
+fn pitches_that_straddle_two_steps_still_teach_the_loose_leading() {
+    let lines: Vec<Line> = [700.0, 684.4, 668.5, 652.6]
+        .iter()
+        .map(|baseline| line(CJK_LINE, 0.0, 300.0, *baseline, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn pitches_spread_over_three_steps_teach_nothing() {
+    let lines: Vec<Line> = [700.0, 685.0, 669.5, 653.5, 637.0]
+        .iter()
+        .map(|baseline| line(CJK_LINE, 0.0, 300.0, *baseline, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert!(blocks.len() > 1, "{:?}", texts(&blocks));
+}
+
+#[test]
 fn a_line_that_starts_an_item_does_not_take_a_line_that_starts_left_of_its_marker() {
     let heading = "(\u{4e09}) \u{6709}\u{5173}\u{90e8}\u{95e8}\u{5c31}\u{5904}\u{7406}\u{4e0d}\u{826f}\u{8d37}\u{6b3e}";
     let mut lines = vec![line(heading, 2.0, 288.0, 715.8, 10.0)];
