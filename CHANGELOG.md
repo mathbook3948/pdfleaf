@@ -31,6 +31,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Text, lines, and shapes that a page draws wholly outside its crop box, such as a second page drawn off the right edge of the first, are left out of the Markdown, while a string that touches the page stays whole and a page whose crop box has no area or shows none of its text is left as it is.
 - A line that a file shows in several fonts, one font after the other, such as a body font with a fallback font for the characters it lacks, reads as one line in order instead of falling apart into fragments.
 - Markdown escapes text that CommonMark would read as structure or lose, so headings keep a closing `#` such as `C#`, list items and lone markers such as `-`, `+`, `1.`, `---`, and `~~~` stay text, and emphasis next to Unicode punctuation, such as CJK brackets, curly quotes, and no-break spaces, gets `*` markers where they parse and moves edge punctuation outside them instead of falling back to tags.
 - Text drawn twice at nearly the same spot, as fake bold by overprinting, a drop shadow, or a string shown twice does, comes out once instead of doubled, while different strings that overlap by chance keep every glyph.

@@ -16,6 +16,8 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `font` turns a font dictionary into the text and the width of each character code.
 - `text` runs a page's content streams and places each glyph and each horizontal or vertical ruling on the page as it is displayed, with the direction a glyph's baseline runs, and for a glyph of a vertical font the direction its column runs and a flag that it is vertical, with the advance down the column and the position vector applied, leaving out what the document's default configuration hides as optional content, and gives each glyph the address of the link annotation whose box holds the glyph's center.
 - `layout` drops the glyphs that redraw an earlier one, marks the upright glyphs that stack down a column as vertical, groups glyphs into lines, lines into blocks, finds the tables the rulings draw and the tables that aligned text implies, and puts blocks and tables in reading order, in the frame where their direction reads left to right.
+- `text` drops the glyphs, rulings, and shapes that lie wholly outside the displayed crop box, which is the crop box intersected with the media box, measured after the page rotation and from the box's own corner, in one pass over what it found.
+- A string that one show operator draws is kept whole when any of its glyphs touches the page, and a page whose crop box has no area, or that leaves none of its glyphs inside, is kept whole.
 - `text` also returns the small closed shapes a page paints, with their boxes and colors, and the color each glyph is painted in, and `layout` turns the shapes that lead a line into bullet glyphs before it groups glyphs into lines.
 - A link annotation's box is mapped into the displayed page with the same transform as the glyphs, and a glyph in several boxes takes the smallest.
 - Link boxes are bucketed by horizontal band of the page, so a glyph only meets the boxes that reach its band.
@@ -45,4 +47,5 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 
 ## Open
 
-None
+- The clipping path set with `W` and `W*` hides nothing yet, so text a clip hides inside the page still shows.
+- Images are not read, so none is clipped.
