@@ -300,3 +300,10 @@ fn the_work_of_cutting_columns_above_a_figure_grows_in_step_with_the_blocks() {
     let large = measure(1_600);
     assert!(large <= 5 * small + 2_000, "{small} then {large}");
 }
+
+#[test]
+fn a_block_reaching_infinity_opens_the_first_band_without_panicking() {
+    let mut blocks = staggered_columns(3);
+    blocks.push(block("Huge", 0.0, 420.0, f64::INFINITY));
+    assert_eq!(labels(blocks).len(), 7);
+}

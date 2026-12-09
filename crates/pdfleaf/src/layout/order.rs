@@ -88,15 +88,18 @@ fn slices(mut blocks: Vec<Block>, rows: bool) -> Result<Vec<Slice>, Vec<Block>> 
     work::add(blocks.len());
     blocks.sort_by(|a, b| b.rect().y1.total_cmp(&a.rect().y1));
     let mut bands: Vec<Vec<Block>> = Vec::new();
-    let mut floor = f64::INFINITY;
+    let mut floor = f64::NEG_INFINITY;
     for block in blocks {
         let rect = block.rect();
-        if rect.y1 >= floor {
-            floor = floor.min(rect.y0);
-            bands.last_mut().expect("a band is open").push(block);
-        } else {
-            floor = rect.y0;
-            bands.push(vec![block]);
+        match bands.last_mut() {
+            Some(band) if rect.y1 >= floor => {
+                floor = floor.min(rect.y0);
+                band.push(block);
+            }
+            _ => {
+                floor = rect.y0;
+                bands.push(vec![block]);
+            }
         }
     }
     let mut out = Vec::new();

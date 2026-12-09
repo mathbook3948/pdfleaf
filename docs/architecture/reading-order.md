@@ -63,6 +63,9 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A vertical gap is a column gap when it is wider than four fifths of the font size, or when it is wider than three tenths of it and at least three lines of prose, at least half of those that wrap in the column on its left, wrap at its left edge with the first word of the next line unable to fit, and at least half of the lines of the column on its right start at its right edge.
 - A region with no vertical gap through all of it is cut into its bands in one sweep, and consecutive bands that no block crosses a common column gap of are read column by column as one slice, so two columns above, below, or between full-width blocks come out as columns and a figure that spans both ends the slice.
 - Such a slice is read by columns only when prose wraps at the gap, and a slice whose blocks start on shared baselines, or whose bands hold a cell on each side that start and end together, is read row by row, as a form or a listing of code and its comments is.
+- Prose evidence for a narrow gap asks for several lines and half of the lines, the same majority evidence as the leading rule, so a few lines that happen to end at an edge do not make a column.
+- The column start allowance is smaller than a paragraph indent, so the indented first lines of paragraphs do not count as lines starting at the column edge.
+- The narrow gutter floor is wider than a word space, so the gap between two words of a line is never taken for a gutter.
 - Bands that make no such slice are cut from the top as before, so the text below a spanning block still splits into columns when it has a gap of its own.
 - A table is one unit of the cut, with the box of its grid, so the text around it is cut as it would be around any other block.
 - Blocks that share baselines across most of a horizontal group read row by row, so the entries of a list set in columns keep the pairs they sit in.
