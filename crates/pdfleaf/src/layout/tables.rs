@@ -24,6 +24,8 @@ const MIN_LATTICE_TEXT_CELLS: usize = 6;
 const LATTICE_TALL_SHARE: usize = 3;
 const MAX_GRID_CELLS: usize = 10_000;
 const MIN_STACKED_ROWS: usize = 3;
+const MIN_LEADER_ROWS: usize = 2;
+const LEADER_RUN: usize = 4;
 const SAME_LINE: f64 = 0.4;
 const MIN_WRAP_WORDS: usize = 3;
 const WRAP_PITCH: f64 = 0.8;
@@ -586,8 +588,9 @@ impl GlyphIndex {
         work::add(chars.len());
         let size = chars.len().next_power_of_two().max(1);
         let mut nodes = vec![ABSENT; 2 * size];
+        let anchors = word_centers(chars);
         for (index, char) in chars.iter().enumerate() {
-            let (x, y) = center(char);
+            let (x, y) = anchors[index];
             if x.is_finite() && y.is_finite() {
                 nodes[size + index] = Node {
                     left: x,
@@ -689,8 +692,34 @@ fn merged(a: &Node, b: &Node) -> Node {
     }
 }
 
-fn center(char: &TextChar) -> (f64, f64) {
-    ((char.x0 + char.x1) / 2.0, (char.y0 + char.y1) / 2.0)
+fn word_centers(chars: &[TextChar]) -> Vec<(f64, f64)> {
+    let mut centers = Vec::with_capacity(chars.len());
+    let mut start = 0;
+    for at in 1..=chars.len() {
+        if at == chars.len() || !lines::glued(&chars[at - 1], &chars[at]) {
+            let word = &chars[start..at];
+            let bounds = word.iter().fold(
+                (
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ),
+                |(x0, y0, x1, y1), char| {
+                    (
+                        x0.min(char.x0),
+                        y0.min(char.y0),
+                        x1.max(char.x1),
+                        y1.max(char.y1),
+                    )
+                },
+            );
+            let center = ((bounds.0 + bounds.2) / 2.0, (bounds.1 + bounds.3) / 2.0);
+            centers.extend(word.iter().map(|_| center));
+            start = at;
+        }
+    }
+    centers
 }
 
 impl Region {
@@ -810,7 +839,8 @@ fn claim(
         })
         .collect();
     cells.sort_by_key(|cell| (cell.row, cell.col));
-    let (rows, cells) = unstack(grid.rows(), cells);
+    let (rows, cells) = unstack(grid.rows(), cells, &grid.xs);
+    let (rows, cells) = merge_empty_rows(rows, cells);
     let (cols, cells) = drop_empty_columns(grid.cols(), cells);
     Some(Table {
         rect: Rect {
@@ -823,6 +853,38 @@ fn claim(
         cols,
         cells,
     })
+}
+
+fn merge_empty_rows(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {
+    let mut held = vec![false; rows];
+    for cell in cells
+        .iter()
+        .filter(|cell| cell.lines.iter().any(|line| !line.text.trim().is_empty()))
+    {
+        held[cell.row..cell.row + cell.row_span].fill(true);
+    }
+    work::add(rows + cells.len());
+    let mut new_row = Vec::with_capacity(rows);
+    let mut count = 0;
+    for row in 0..rows {
+        if row == 0 || held[row] || held[row - 1] {
+            count += 1;
+        }
+        new_row.push(count - 1);
+    }
+    let kept = cells
+        .into_iter()
+        .filter(|cell| held[cell.row] || cell.row == 0 || held[cell.row - 1])
+        .map(|cell| {
+            let last = new_row[cell.row + cell.row_span - 1];
+            Cell {
+                row: new_row[cell.row],
+                row_span: last - new_row[cell.row] + 1,
+                ..cell
+            }
+        })
+        .collect();
+    (count, kept)
 }
 
 fn drop_empty_columns(cols: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {
@@ -849,7 +911,18 @@ fn drop_empty_columns(cols: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {
     (before[cols], kept)
 }
 
-fn stacked_lines(cells: &[&Cell]) -> Option<Vec<Vec<(usize, Line)>>> {
+fn has_leader(text: &str) -> bool {
+    let mut run = 0;
+    for char in text.chars().filter(|char| !char.is_whitespace()) {
+        run = if char == '.' { run + 1 } else { 0 };
+        if run >= LEADER_RUN {
+            return true;
+        }
+    }
+    false
+}
+
+fn stacked_lines(cells: &[&Cell], xs: &[f64]) -> Option<Vec<Vec<(usize, Line)>>> {
     let wraps = cells.iter().any(|cell| {
         cell.lines.windows(2).any(|pair| {
             pair[0].text.split_whitespace().count() >= MIN_WRAP_WORDS
@@ -890,7 +963,17 @@ fn stacked_lines(cells: &[&Cell]) -> Option<Vec<Vec<(usize, Line)>>> {
     let mut rows: Vec<Vec<(usize, Line)>> = Vec::new();
     let mut last_top = f64::NAN;
     for (group, top) in groups.into_iter().zip(tops) {
-        let wraps = distinct(&group) < columns && last_top - top < WRAP_PITCH * typical;
+        let closer = last_top - top < WRAP_PITCH * typical;
+        let wraps = distinct(&group) < columns
+            && (closer
+                || rows.last().is_some_and(|row| {
+                    group.iter().all(|(col, line)| {
+                        row.iter()
+                            .rev()
+                            .find(|(above, _)| above == col)
+                            .is_some_and(|(_, above)| above.is_full_before(line, xs[col + 1]))
+                    })
+                }));
         match rows.last_mut() {
             Some(row) if wraps => row.extend(group),
             _ => rows.push(group),
@@ -899,10 +982,17 @@ fn stacked_lines(cells: &[&Cell]) -> Option<Vec<Vec<(usize, Line)>>> {
     }
     let whole = rows.iter().filter(|row| distinct(row) == columns).count();
     let partial = rows.iter().all(|row| distinct(row) >= MIN_COLUMNS);
-    (columns >= MIN_COLUMNS && whole >= MIN_STACKED_ROWS && partial).then_some(rows)
+    let leaders = rows
+        .iter()
+        .all(|row| row.iter().any(|(_, line)| has_leader(&line.text)));
+    let needed = match leaders {
+        true => MIN_LEADER_ROWS,
+        false => MIN_STACKED_ROWS,
+    };
+    (columns >= MIN_COLUMNS && whole >= needed && partial).then_some(rows)
 }
 
-fn unstack(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {
+fn unstack(rows: usize, cells: Vec<Cell>, xs: &[f64]) -> (usize, Vec<Cell>) {
     let mut out: Vec<Cell> = Vec::with_capacity(cells.len());
     let tall: Vec<&Cell> = cells.iter().filter(|cell| cell.row_span > 1).collect();
     let mut shift = 0;
@@ -922,7 +1012,7 @@ fn unstack(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {
                 .any(|cell| cell.row <= row && row < cell.row + cell.row_span);
         let split = match spanned {
             true => None,
-            false => stacked_lines(&band),
+            false => stacked_lines(&band, xs),
         };
         match split {
             Some(groups) => {

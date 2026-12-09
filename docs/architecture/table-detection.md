@@ -18,10 +18,12 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A cell with more lines than a table cell usually holds is accepted when the grid has at least three rows, at least six cells with text, and no more than a third of its text cells that long, and no cell is ever accepted past five times that length.
 - A grid whose missing rulings would merge cells into a shape that is not a rectangle is not a table.
 - A grid becomes a table only when at least two of its rows are split into two or more cells, so a frame that puts one band over columns, as a slide does, stays text.
-- A glyph belongs to the cell that holds its center, and glyphs outside every cell stay in the page's text.
+- A word belongs to the cell that holds the center of its box, and the glyphs the page sets one after another with less than a word gap between them are one word, so a ruling or an edge that passes between them never cuts it, and words outside every cell stay in the page's text.
 - A grid reaches past its outer rulings where the horizontal rulings run beyond the outer verticals, or the verticals beyond the last horizontal, and only over a strip that holds text, so a ruling that overshoots a table over empty space adds nothing.
 - A grid is not a table when most of its cells that hold text hold glyphs taller than the cell, since staff lines and gauges are not cells.
-- A band of a grid whose lines share baselines in every column, in at least three rows with no line of wrapped prose in it, is read as one row for each baseline, and a line set between two such rows closer than they sit to each other joins the row above it.
+- A band of a grid whose lines share baselines in every column, in at least three rows with no line of wrapped prose in it, or in two rows when every row has a line that ends in dot leaders, is read as one row for each baseline.
+- A line set alone in its column between two such rows joins the row above it when it sits closer than the rows sit to each other, or when the line above it in that column is so full that its first word would not have fitted after it within the column.
+- Rows of a table that hold no text and follow each other are one row, so a blank form keeps its look without its length.
 - A column that holds no text in any row is dropped, and a cell that spanned it keeps only the columns that remain.
 - A grid of more than ten thousand cells is not read as a table.
 - Table detection on a page stops once it has tested more glyphs against grids than pdfleaf allows, keeping the tables found so far.
@@ -83,5 +85,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 
 ## Open
 
+- A frame whose rows each need two cells of text would drop forms with a column left blank to fill in, so a frame still needs only half of its cells held, and a column of free text beside labels that sit on every other row, answers alternating in two languages, still reads as a table.
+- A ruled grid whose cells make a sentence run across an edge, as a line of a form does across its check boxes, still reads as a table, with its words whole.
 - A two column index of short entries with page numbers, and a few lines of footnotes next to a margin of line numbers, still read as tables because their runs hold too few flowing lines or none.
 - Prose in a script written without spaces never flows, so columns of it still read as tables.

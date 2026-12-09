@@ -302,6 +302,63 @@ fn a_glyph_belongs_to_the_cell_holding_its_center() {
 }
 
 #[test]
+fn a_word_a_cell_rule_passes_through_stays_whole_in_the_cell_holding_its_center() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0], &[100.0, 150.0, 200.0]);
+    let mut chars = word("One", 10.0, 160.0);
+    chars.extend(word("Middle", 84.0, 160.0));
+    chars.extend(word("Three", 10.0, 110.0));
+    chars.extend(word("Four", 110.0, 110.0));
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(rest.is_empty());
+    assert_eq!(
+        texts(&tables[0]),
+        vec![vec!["One", "Middle"], vec!["Three", "Four"]]
+    );
+}
+
+#[test]
+fn a_word_whose_glyph_centers_straddle_a_row_rule_goes_to_one_row_whole() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0], &[100.0, 150.0, 200.0]);
+    let mut chars = word("One", 10.0, 160.0);
+    chars.extend(word("Two", 110.0, 160.0));
+    chars.extend(word("Three", 10.0, 110.0));
+    let mut tall = word("Four", 110.0, 141.0);
+    tall[0].y1 += 10.0;
+    chars.extend(tall);
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(rest.is_empty());
+    assert_eq!(
+        texts(&tables[0]),
+        vec![vec!["One", "Two Four"], vec!["Three", ""]]
+    );
+}
+
+#[test]
+fn a_word_the_outer_edge_of_a_reached_cell_passes_through_stays_whole_outside_the_table() {
+    let mut rulings = vec![
+        hline(200.0, 0.0, 300.0),
+        hline(150.0, 0.0, 300.0),
+        hline(100.0, 0.0, 300.0),
+    ];
+    rulings.extend([
+        vline(0.0, 100.0, 200.0),
+        vline(100.0, 100.0, 200.0),
+        vline(200.0, 100.0, 200.0),
+    ]);
+    let mut chars = Vec::new();
+    chars.extend(word("Row", 10.0, 160.0));
+    chars.extend(word("Cat", 110.0, 160.0));
+    chars.extend(word("Dog", 210.0, 160.0));
+    chars.extend(word("Two", 10.0, 110.0));
+    chars.extend(word("Cow", 110.0, 110.0));
+    let spilled = word("Pig", 292.0, 110.0);
+    chars.extend(spilled.clone());
+    let (tables, rest) = detect(&rulings, chars);
+    assert_eq!(texts(&tables[0])[1], vec!["Two", "Cow", ""]);
+    assert_eq!(rest, spilled);
+}
+
+#[test]
 fn two_separate_grids_are_two_tables() {
     let mut rulings = grid_lines(&[0.0, 100.0, 200.0], &[100.0, 150.0, 200.0]);
     rulings.extend(grid_lines(&[0.0, 100.0, 200.0], &[0.0, 40.0, 80.0]));
@@ -595,6 +652,59 @@ fn a_tall_band_of_lines_that_share_baselines_in_every_column_is_read_as_rows() {
         texts(&tables[0])[1..],
         [vec!["x0", "x1"], vec!["y0", "y1"], vec!["z0", "z1"]]
     );
+}
+
+fn band_of_two_entries(entry: &str, second: &str) -> (Vec<Ruling>, Vec<TextChar>) {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0], &[0.0, 100.0, 200.0]);
+    let mut chars = columns_of_lines(&["Head"], &[10.0, 110.0], 170.0);
+    chars.extend(columns_of_lines(&[entry, second], &[10.0, 110.0], 70.0));
+    (rulings, chars)
+}
+
+#[test]
+fn a_band_of_two_lines_ending_in_dot_leaders_is_read_as_two_rows() {
+    let (rulings, chars) = band_of_two_entries("x....", "y....");
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].rows, 3);
+}
+
+#[test]
+fn a_band_of_two_lines_without_leaders_stays_one_row() {
+    let (rulings, chars) = band_of_two_entries("x", "y");
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].rows, 2);
+}
+
+#[test]
+fn a_line_set_under_a_full_line_at_the_pitch_of_rows_still_wraps_into_its_cell() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0], &[0.0, 140.0, 200.0]);
+    let mut chars = columns_of_lines(&["Head"], &[10.0, 110.0], 170.0);
+    chars.extend(word("aaaaaaaaaa", 10.0, 120.0));
+    chars.extend(word("p1", 110.0, 120.0));
+    chars.extend(word("dd", 10.0, 100.0));
+    chars.extend(columns_of_lines(&["b", "c"], &[10.0, 110.0], 80.0));
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(
+        texts(&tables[0])[1..],
+        [
+            vec!["aaaaaaaaaa dd", "p1"],
+            vec!["b0", "b1"],
+            vec!["c0", "c1"]
+        ]
+    );
+}
+
+#[test]
+fn rows_without_any_text_in_a_run_are_one_row() {
+    let rulings = grid_lines(
+        &[0.0, 100.0, 200.0],
+        &[0.0, 50.0, 100.0, 150.0, 200.0, 250.0],
+    );
+    let mut chars = columns_of_lines(&["Head"], &[10.0, 110.0], 220.0);
+    chars.extend(columns_of_lines(&["a"], &[10.0, 110.0], 170.0));
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!((tables[0].rows, tables[0].cols), (3, 2));
+    assert_eq!(texts(&tables[0])[2], vec!["", ""]);
 }
 
 #[test]
