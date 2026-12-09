@@ -272,16 +272,18 @@ impl Type {
 
     fn agreed_step(&self) -> Option<i64> {
         let total: u32 = self.steps.iter().map(|(_, count)| count).sum();
+        let at = |step: i64| {
+            self.steps
+                .iter()
+                .find(|(seen, _)| *seen == step)
+                .map_or(0, |(_, count)| *count)
+        };
         let (step, count) = self
             .steps
             .iter()
+            .map(|(step, count)| (*step, count + at(step - 1)))
             .max_by_key(|(step, count)| (*count, std::cmp::Reverse(*step)))?;
-        if *count * 2 >= total && *count >= MIN_LEADING_SAMPLES {
-            return Some(*step);
-        }
-        let low = self.steps.iter().map(|(step, _)| *step).min()?;
-        let high = self.steps.iter().map(|(step, _)| *step).max()?;
-        (high - low <= 1 && total >= MIN_LEADING_SAMPLES).then_some(high)
+        (count >= MIN_LEADING_SAMPLES && count * 2 >= total).then_some(step)
     }
 
     fn margin(&self, line: &Line) -> Option<Margin> {

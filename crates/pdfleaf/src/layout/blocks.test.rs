@@ -452,6 +452,16 @@ fn pitches_that_straddle_two_steps_still_teach_the_loose_leading() {
 }
 
 #[test]
+fn one_stray_pitch_in_a_third_step_does_not_break_the_teaching() {
+    let lines: Vec<Line> = [700.0, 684.4, 668.5, 652.6, 636.0]
+        .iter()
+        .map(|baseline| line(CJK_LINE, 0.0, 300.0, *baseline, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
 fn pitches_spread_over_three_steps_teach_nothing() {
     let lines: Vec<Line> = [700.0, 685.0, 669.5, 653.5, 637.0]
         .iter()
