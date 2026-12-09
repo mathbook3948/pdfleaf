@@ -963,6 +963,26 @@ fn a_bullet_list_between_ordered_lists_resets_the_delimiter() {
 }
 
 #[test]
+fn adjacent_lists_of_different_shapes_close_with_alternating_bullets() {
+    let mut nesting = Nesting::default();
+    let mut labels = Vec::new();
+    labels.push(bullet_at(&mut nesting, 10.0).label);
+    labels.push(bullet_at(&mut nesting, 10.0).label);
+    for text in ["a. x", "b. x", "A. x", "B. x", "a. x"] {
+        labels.push(numbered_at(&mut nesting, text, 10.0).label);
+    }
+    labels.push(bullet_at(&mut nesting, 10.0).label);
+    assert_eq!(labels, ["- ", "- ", "* ", "* ", "- ", "- ", "* ", "- "]);
+}
+
+#[test]
+fn a_lettered_list_after_a_numbered_one_starts_with_the_usual_bullet() {
+    let mut nesting = Nesting::default();
+    numbered_at(&mut nesting, "1. x", 10.0);
+    assert_eq!(numbered_at(&mut nesting, "a. x", 10.0).label, "- ");
+}
+
+#[test]
 fn a_sibling_list_at_a_deeper_level_alternates_too() {
     let mut nesting = Nesting::default();
     let mut put = |text: &str, x: f64| numbered_at(&mut nesting, text, x).label;

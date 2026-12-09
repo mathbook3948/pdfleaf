@@ -180,13 +180,23 @@ pub(crate) fn render_marked(
 ) -> (Rendered, Vec<Range<usize>>) {
     let mut markers = list_markers(blocks, levels).into_iter();
     let mut items = Vec::new();
+    let mut chains = Vec::new();
+    let mut chain = 0;
+    let mut above: Option<&TextBlock> = None;
     for (block, level) in blocks.iter().zip(levels) {
-        items.extend(block_markup(
-            block,
-            *level,
-            &markers.next().unwrap_or_default(),
-        ));
+        let text = block.as_text().filter(|_| level.is_none());
+        if !text
+            .zip(above)
+            .is_some_and(|(text, above)| text.stacks_under(above))
+        {
+            chain += 1;
+        }
+        above = text;
+        let markup = block_markup(block, *level, &markers.next().unwrap_or_default());
+        chains.resize(chains.len() + markup.len(), chain);
+        items.extend(markup);
     }
+    let items = settle_emphasis(items, &chains);
     let mut out = Rendered::default();
     let mut spans = Vec::with_capacity(items.len());
     let mut nesting = Nesting::default();
@@ -494,33 +504,64 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker
             size: first.size,
             text: without_uniform_emphasis(&text.slice_from(marker.dropped()).without_blank()),
         })),
-        None => items.push(Markup::Paragraph(without_uniform_emphasis(
-            &text.without_blank(),
-        ))),
+        None => items.push(Markup::Paragraph(text.without_blank())),
     }
 }
 
-fn without_uniform_emphasis(inline: &Inline) -> Inline {
+fn uniform_emphasis(inline: &Inline) -> (bool, bool) {
     let words: Vec<&Run> = inline
         .runs
         .iter()
         .filter(|run| !inline.text[run.range.clone()].trim().is_empty())
         .collect();
-    let all_bold = !words.is_empty() && words.iter().all(|run| run.style.bold);
-    let all_italic = !words.is_empty() && words.iter().all(|run| run.style.italic);
+    (
+        !words.is_empty() && words.iter().all(|run| run.style.bold),
+        !words.is_empty() && words.iter().all(|run| run.style.italic),
+    )
+}
+
+fn without_uniform_emphasis(inline: &Inline) -> Inline {
+    let (bold, italic) = uniform_emphasis(inline);
+    without_emphasis(inline, bold, italic)
+}
+
+fn without_emphasis(inline: &Inline, bold: bool, italic: bool) -> Inline {
     let runs: Vec<Run> = inline
         .runs
         .iter()
         .map(|run| {
             let mut run = run.clone();
-            run.style.bold &= !all_bold;
-            run.style.italic &= !all_italic;
+            run.style.bold &= !bold;
+            run.style.italic &= !italic;
             run
         })
         .collect();
     let mut plain = Inline::default();
     plain.append(&inline.text, &runs);
     plain
+}
+
+fn settle_emphasis(items: Vec<Markup>, chains: &[usize]) -> Vec<Markup> {
+    let mut shared: HashMap<usize, (bool, bool)> = HashMap::new();
+    for (item, chain) in items.iter().zip(chains) {
+        if let Markup::Paragraph(text) = item {
+            let (bold, italic) = uniform_emphasis(text);
+            let entry = shared.entry(*chain).or_insert((true, true));
+            entry.0 &= bold;
+            entry.1 &= italic;
+        }
+    }
+    items
+        .into_iter()
+        .zip(chains)
+        .map(|(item, chain)| match item {
+            Markup::Paragraph(text) => {
+                let (bold, italic) = shared[chain];
+                Markup::Paragraph(without_emphasis(&text, bold, italic))
+            }
+            other => other,
+        })
+        .collect()
 }
 
 fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {

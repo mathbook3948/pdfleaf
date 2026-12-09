@@ -442,6 +442,47 @@ fn lines_of_unspaced_script_set_loosely_join_when_each_fills_its_line() {
 }
 
 #[test]
+fn pitches_that_straddle_two_steps_still_teach_the_loose_leading() {
+    let lines: Vec<Line> = [700.0, 684.4, 668.5, 652.6]
+        .iter()
+        .map(|baseline| line(CJK_LINE, 0.0, 300.0, *baseline, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn one_stray_pitch_in_a_third_step_does_not_break_the_teaching() {
+    let lines: Vec<Line> = [700.0, 684.4, 668.5, 652.6, 636.0]
+        .iter()
+        .map(|baseline| line(CJK_LINE, 0.0, 300.0, *baseline, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn one_step_that_holds_the_majority_is_the_limit_beside_a_neighbouring_step() {
+    let lines: Vec<Line> = [700.0, 684.4, 668.8, 653.2, 637.6, 621.7, 592.0]
+        .iter()
+        .map(|baseline| line(CJK_LINE, 0.0, 300.0, *baseline, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 2, "{:?}", texts(&blocks));
+    assert_eq!(blocks[0].lines.len(), 6);
+}
+
+#[test]
+fn pitches_spread_over_three_steps_teach_nothing() {
+    let lines: Vec<Line> = [700.0, 685.0, 669.5, 653.5, 637.0]
+        .iter()
+        .map(|baseline| line(CJK_LINE, 0.0, 300.0, *baseline, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert!(blocks.len() > 1, "{:?}", texts(&blocks));
+}
+
+#[test]
 fn a_line_that_starts_an_item_does_not_take_a_line_that_starts_left_of_its_marker() {
     let heading = "(\u{4e09}) \u{6709}\u{5173}\u{90e8}\u{95e8}\u{5c31}\u{5904}\u{7406}\u{4e0d}\u{826f}\u{8d37}\u{6b3e}";
     let mut lines = vec![line(heading, 2.0, 288.0, 715.8, 10.0)];
@@ -471,6 +512,66 @@ fn a_column_of_short_numbers_on_a_loosely_set_page_stays_apart() {
     assert_eq!(blocks.len(), 14, "{:?}", texts(&blocks));
 }
 
+fn spaced(text: &str, x0: f64, x1: f64, baseline: f64) -> Line {
+    let mut line = line(text, x0, x1, baseline, 9.0);
+    let width = (x1 - x0) / text.chars().count() as f64;
+    let mut at = 0.0;
+    for word in text.split(' ') {
+        let length = word.chars().count() as f64;
+        line.words
+            .push((x0 + at * width, x0 + (at + length) * width));
+        at += length + 1.0;
+    }
+    line
+}
+
+fn set_loosely(ends: &[f64]) -> Vec<Line> {
+    ends.iter()
+        .enumerate()
+        .map(|(at, end)| spaced(BODY[at % 5], 0.0, *end, 700.0 - 14.0 * at as f64))
+        .collect()
+}
+
+#[test]
+fn verse_with_ragged_line_ends_set_loosely_stays_in_lines() {
+    let blocks = build(set_loosely(&[
+        160.0, 170.0, 180.0, 210.0, 150.0, 260.0, 300.0, 180.0,
+    ]));
+    assert_eq!(blocks.len(), 8, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn verse_of_unspaced_script_with_ragged_line_ends_stays_in_lines() {
+    let ends = [
+        150.0, 170.0, 120.0, 140.0, 210.0, 200.0, 250.0, 240.0, 180.0,
+    ];
+    let lines: Vec<Line> = ends
+        .iter()
+        .enumerate()
+        .map(|(at, end)| line(CJK_LINE, 0.0, *end, 700.0 - 15.8 * at as f64, 10.0))
+        .collect();
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), ends.len(), "{:?}", texts(&blocks));
+}
+
+#[test]
+fn justified_prose_set_loosely_joins() {
+    let blocks = build(set_loosely(&[300.0; 5]));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn ragged_right_prose_set_loosely_joins() {
+    let blocks = build(set_loosely(&[300.0, 295.0, 290.0, 300.0, 292.0, 297.0]));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_page_whose_lines_do_not_agree_on_a_margin_learns_no_loose_pitch() {
+    let blocks = build(set_loosely(&[300.0, 200.0, 250.0, 150.0, 280.0]));
+    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
+}
+
 #[test]
 fn finding_the_leading_costs_a_bounded_amount_of_work_per_line() {
     let many = |count: usize| {
@@ -481,4 +582,108 @@ fn finding_the_leading_costs_a_bounded_amount_of_work_per_line() {
     let (_, small) = crate::work::measure(|| build(many(500)));
     let (_, large) = crate::work::measure(|| build(many(1000)));
     assert!(large * 100 <= small * 205, "{small} {large}");
+}
+
+const LONG_WORDS: [&str; 2] = [
+    "internationalization characteristics responsibilities communications",
+    "unconstitutional representations extraordinarily professionalism",
+];
+
+fn column_of_paragraphs(x0: f64, x1: f64, ends: &[f64]) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut baseline = 760.0;
+    for (at, end) in ends.iter().enumerate() {
+        for end in [x1, x1, *end] {
+            lines.push(spaced(LONG_WORDS[at % 2], x0, end, baseline));
+            baseline -= 14.0;
+        }
+        baseline -= 14.0;
+    }
+    lines
+}
+
+#[test]
+fn two_columns_of_dense_paragraph_ends_keep_their_paragraphs() {
+    let right: Vec<f64> = (1..=18).map(|at| 570.0 - 12.0 * at as f64).collect();
+    let mut lines = column_of_paragraphs(40.0, 300.0, &[200.0; 6]);
+    lines.extend(column_of_paragraphs(302.0, 570.0, &right));
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 6 + 18, "{:?}", texts(&blocks));
+}
+
+fn settled_type(lines: &[Line]) -> Type {
+    let mut kind = Type::new(&lines[0]);
+    lines.iter().for_each(|line| kind.note(line));
+    kind.settle();
+    kind
+}
+
+#[test]
+fn a_line_borrows_no_margin_from_a_column_beside_it() {
+    let left: Vec<Line> = [150.0, 200.0, 250.0, 280.0]
+        .iter()
+        .enumerate()
+        .map(|(at, end)| line(CJK_LINE, 40.0, *end, 700.0 - 15.8 * at as f64, 10.0))
+        .collect();
+    let right: Vec<Line> = (0..4)
+        .map(|at| line(CJK_LINE, 310.0, 560.0, 700.0 - 15.8 * at as f64, 10.0))
+        .collect();
+    let kind = settled_type(&[left.clone(), right.clone()].concat());
+    assert_eq!(kind.columns.len(), 2);
+    assert!(kind.margin(&left[3]).is_none());
+    assert_eq!(
+        kind.margin(&right[0]).map(|margin| margin.edge),
+        Some(560.0)
+    );
+    assert!(settled_type(&left).margin(&left[3]).is_none());
+}
+
+#[test]
+fn lines_that_overlap_across_the_page_make_one_column() {
+    let lines = [
+        line(CJK_LINE, 40.0, 300.0, 700.0, 10.0),
+        line(CJK_LINE, 290.0, 560.0, 684.0, 10.0),
+    ];
+    assert_eq!(settled_type(&lines).columns.len(), 1);
+}
+
+#[test]
+fn blocks_stacked_in_one_style_chain_and_a_change_of_style_does_not() {
+    let above = TextBlock::new(line("one two three", 0.0, 100.0, 700.0, 10.0));
+    let below = TextBlock::new(line("four five six", 0.0, 100.0, 686.0, 10.0));
+    let far = TextBlock::new(line("four five six", 0.0, 100.0, 600.0, 10.0));
+    let beside = TextBlock::new(line("four five six", 200.0, 300.0, 686.0, 10.0));
+    let mut bold = line("four five six", 0.0, 100.0, 686.0, 10.0);
+    bold.font = Arc::new(FontStyle {
+        bold: true,
+        ..FontStyle::default()
+    });
+    assert!(below.stacks_under(&above));
+    assert!(!above.stacks_under(&below));
+    assert!(!far.stacks_under(&above));
+    assert!(!beside.stacks_under(&above));
+    assert!(!TextBlock::new(bold).stacks_under(&above));
+}
+
+#[test]
+fn a_line_ending_in_a_set_apart_cell_does_not_join_the_next_at_loose_pitch() {
+    let mut lines = page_at_pitch(14.0);
+    lines[2].text = "pack my box with five dozen . . . . \u{25b6}".into();
+    let blocks = build(lines);
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|block| block.lines.len())
+            .collect::<Vec<_>>(),
+        vec![3, 2],
+        "{:?}",
+        texts(&blocks)
+    );
+}
+
+#[test]
+fn a_line_ending_in_a_set_apart_cell_still_joins_the_next_at_usual_pitch() {
+    let mut lines = page_at_pitch(11.0);
+    lines[2].text = "pack my box with five dozen . . . . \u{25b6}".into();
+    assert_eq!(build(lines).len(), 1);
 }

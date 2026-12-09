@@ -752,3 +752,32 @@ fn a_line_that_does_not_end_in_a_short_number_is_not_a_page_number() {
         assert!(!line.ends_in_page_number(), "{text}");
     }
 }
+
+#[test]
+fn a_line_of_unspaced_script_may_fall_short_by_the_characters_the_line_breaking_rules_pull_down() {
+    let above = spaced("abc def", &[(0.0, 30.0), (35.0, 280.0)]);
+    let plain = spaced("\u{4f5c}\u{4e1a}", &[(0.0, 100.0)]);
+    let marked = spaced("\u{4f5c}\u{3002}\u{4e00}", &[(0.0, 100.0)]);
+    let bracketed = spaced("\u{ff08}\u{ff14}\u{ff09}\u{4e00}", &[(0.0, 100.0)]);
+    assert!(!above.is_full_before_any_character(&plain, 302.0));
+    assert!(above.is_full_before_any_character(&marked, 302.0));
+    assert!(!above.is_full_before_any_character(&marked, 310.0));
+    assert!(above.is_full_before_any_character(&bracketed, 310.0));
+}
+
+#[test]
+fn a_short_token_after_leader_dots_or_a_wide_gap_is_a_set_apart_cell() {
+    let leaders = spaced("Total . . . . \u{25b6}", &[(0.0, 30.0)]);
+    assert!(leaders.ends_in_set_apart_cell());
+    assert!(!leaders.ends_in_page_number());
+    let gap = spaced(
+        "see below \u{25b6}",
+        &[(0.0, 30.0), (35.0, 60.0), (300.0, 308.0)],
+    );
+    assert!(gap.ends_in_set_apart_cell());
+    let close = spaced(
+        "see below \u{25b6}",
+        &[(0.0, 30.0), (35.0, 60.0), (63.0, 71.0)],
+    );
+    assert!(!close.ends_in_set_apart_cell());
+}
