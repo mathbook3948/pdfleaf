@@ -1328,3 +1328,29 @@ fn a_baseline_within_ten_degrees_of_a_quarter_turn_keeps_its_quarter_turn() {
     assert_eq!(chars[0].direction, Direction::Rightward);
     assert_eq!(chars[0].cell, None);
 }
+
+#[test]
+fn every_glyph_of_one_matrix_gets_the_same_quarter_turn_decision_far_from_the_origin() {
+    let chars = run(
+        "BT /F1 12 Tf 10 Tc 0.984807753012208 0.1736481776669304 -0.1736481776669304 0.984807753012208 100 206.2 Tm (Lorem ipsum dolor sit amet) Tj ET",
+    );
+    assert_eq!(chars.len(), 26);
+    assert!(
+        chars
+            .iter()
+            .all(|char| char.direction == chars[0].direction)
+    );
+}
+
+#[test]
+fn the_cell_height_of_a_sheared_matrix_is_measured_across_the_baseline() {
+    let height_of = |matrix: &str| {
+        let chars = run(&format!("BT /F1 1 Tf {matrix} 100 50 Tm (A) Tj ET"));
+        let [_, low, _, high] = chars[0].cell.unwrap();
+        high - low
+    };
+    let turned = height_of("0.866025404 0.5 -0.5 0.866025404");
+    let sheared = height_of("22.4 -11.2 11.2 11.2");
+    let expected = (22.4 * 11.2 + 11.2 * 11.2) / 22.4_f64.hypot(-11.2);
+    assert!(close(sheared / turned, expected), "{}", sheared / turned);
+}

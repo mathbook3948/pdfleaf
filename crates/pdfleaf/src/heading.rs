@@ -47,6 +47,7 @@ impl Mass {
         let mut mass = Mass::default();
         for line in blocks
             .iter()
+            .filter(|block| !matches!(block, Block::Text(text) if text.tilted))
             .flat_map(Block::lines)
             .filter(|line| !line.annotation)
         {
@@ -440,13 +441,17 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
     })
 }
 
+fn upright_text(block: &Block) -> Option<&TextBlock> {
+    block.as_text().filter(|text| !text.tilted)
+}
+
 fn in_row(blocks: &[Block]) -> Vec<bool> {
     work::add(blocks.len());
     let mut places: Vec<(f64, f64, f64, usize)> = blocks
         .iter()
         .enumerate()
         .filter_map(|(index, block)| {
-            let line = block.as_text()?.lines.first()?;
+            let line = upright_text(block)?.lines.first()?;
             Some((line.baseline, line.rect.x0, line.rect.x1, index))
         })
         .collect();
@@ -531,7 +536,7 @@ fn is_stacked(blocks: &[Block], index: usize, size: f64) -> bool {
     };
     let bold = block.lines.iter().all(|line| line.font.bold);
     let near = |other: Option<&Block>| {
-        other.and_then(Block::as_text).is_some_and(|other| {
+        other.and_then(upright_text).is_some_and(|other| {
             let gap = (other.rect.y0.max(block.rect.y0)) - (other.rect.y1.min(block.rect.y1));
             block_size(other) == size
                 && other.lines.iter().all(|line| line.font.bold) == bold

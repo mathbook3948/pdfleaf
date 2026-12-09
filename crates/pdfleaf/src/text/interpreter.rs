@@ -185,8 +185,10 @@ impl Placed {
         let xs = points.map(|point| point.0);
         let ys = points.map(|point| point.1);
         let (origin_x, origin_y) = matrix.apply(origin.0, origin.1);
-        let (run_x, run_y) = matrix.apply(origin.0 + run.0, origin.1 + run.1);
-        let (rise, reach) = (run_y - origin_y, run_x - origin_x);
+        let (reach, rise) = (
+            run.0 * matrix.a + run.1 * matrix.c,
+            run.0 * matrix.b + run.1 * matrix.d,
+        );
         let angle = match (rise == 0.0 && rise.is_sign_positive(), reach) {
             (true, reach) if reach > 0.0 => 0.0,
             (true, reach) if reach < 0.0 => 180.0,
@@ -203,7 +205,8 @@ impl Placed {
             _ => None,
         };
         let cell = tilted.map(|_| {
-            let (across, up) = (matrix.a.hypot(matrix.b), matrix.c.hypot(matrix.d));
+            let across = matrix.a.hypot(matrix.b);
+            let up = (matrix.a * matrix.d - matrix.b * matrix.c).abs() / across;
             [
                 (left - origin.0) * across,
                 (low - origin.1) * up,

@@ -609,3 +609,41 @@ fn annotation_text_does_not_set_the_body_size() {
         .collect();
     assert_eq!(Mass::of(&blocks).body(), 10.0);
 }
+
+#[test]
+fn a_large_tilted_watermark_does_not_set_the_body_size() {
+    let watermark = |baseline: f64| {
+        let Block::Text(block) = at(BODY, 48.0, false, baseline) else {
+            unreachable!();
+        };
+        Block::Text(TextBlock {
+            tilted: true,
+            ..block
+        })
+    };
+    let marks: Vec<Block> = (0..8).map(|n| watermark(700.0 - 80.0 * n as f64)).collect();
+    let mut blocks = page_of(vec![at("Overview", 14.0, true, 40.0)]);
+    let plain = levels_of(vec![blocks.clone()]);
+    blocks.extend(marks);
+    assert_eq!(Mass::of(&blocks).body(), 10.0);
+    assert_eq!(levels_of(vec![blocks])[0][..7], plain[0][..]);
+}
+
+#[test]
+fn tilted_blocks_on_the_baseline_of_a_bold_line_do_not_make_it_a_row_cell() {
+    let cell = |text: &str, x: f64, tilted: bool| {
+        let Block::Text(block) = block_of(vec![line(text, 10.0, true, x, 90.0)]) else {
+            unreachable!();
+        };
+        Block::Text(TextBlock { tilted, ..block })
+    };
+    let page = |tilted: bool| {
+        page_of(vec![
+            cell("Overview", 50.0, false),
+            cell("Units", 200.0, tilted),
+            cell("Share", 350.0, tilted),
+        ])
+    };
+    assert_eq!(levels_of(vec![page(false)])[0][6], None);
+    assert_eq!(levels_of(vec![page(true)])[0][6], Some(1));
+}
