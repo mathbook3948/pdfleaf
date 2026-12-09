@@ -96,6 +96,17 @@ fn bold_block(text: &str, size: f64) -> Block {
     block_of(vec![styled(text, size, true)])
 }
 
+fn escape_line_start(text: &str, dashes: usize) -> String {
+    super::escape_line_start(
+        Rendered {
+            text: text.to_string(),
+            slots: Vec::new(),
+        },
+        dashes,
+    )
+    .text
+}
+
 pub(super) fn heading_of(text: &str) -> String {
     render_page(&[text_block(text, 20.0)], &[Some(1)], &[], 1).0
 }
@@ -1500,6 +1511,103 @@ fn lettered_items_that_each_fill_a_line_stay_prose() {
         full("B. Jones replied"),
     ])]);
     assert_eq!(rendered, "A. Smith wrote B. Jones replied\n");
+}
+
+fn written(
+    rendered: &Rendered,
+    cuts: &[Range<usize>],
+    first_note: usize,
+    first_link: usize,
+    levels: &[usize],
+) -> String {
+    let mut out = String::new();
+    rendered.write(
+        cuts,
+        &mut out,
+        first_note,
+        &mut Links::new(first_link),
+        levels,
+    );
+    out
+}
+
+#[test]
+fn a_page_leaves_its_link_and_note_labels_to_be_filled_in() {
+    let block = block_of(vec![rich(&[plain("see "), linked("a", "https://a.test/")])]);
+    let (rendered, spans) = render_marked(&[block], &[None], &[]);
+    assert_eq!(rendered.text, "see [a][]\n");
+    assert_eq!(
+        rendered.slots,
+        vec![(8, Slot::Link(Arc::from("https://a.test/")))]
+    );
+    assert_eq!(spans, vec![0..9]);
+    assert_eq!(
+        written(&rendered, &[], 1, 5, &[]),
+        "see [a][5]\n\n[5]: https://a.test/\n"
+    );
+}
+
+#[test]
+fn a_heading_of_a_shape_waits_for_its_level() {
+    let blocks = vec![text_block("Heading text", 20.0), body()];
+    let analysis = crate::heading::analyze(&blocks, 10.0);
+    let shape = analysis.shapes[0].unwrap();
+    let levels = [Some(Level::Shape(shape)), None];
+    let (rendered, spans) = render_marked(&blocks, &levels, &[]);
+    assert_eq!(rendered.slots, vec![(0, Slot::Level(shape))]);
+    assert_eq!(spans[0], 0..13);
+    assert_eq!(
+        written(&rendered, &[], 1, 1, &[3]),
+        format!("### Heading text\n\n{BODY}\n")
+    );
+    let span = 0..13;
+    assert_eq!(rendered.levels(&[], |_| Some(2)), Some(vec![2]));
+    assert_eq!(rendered.levels(&[], |_| None), None);
+    assert_eq!(
+        rendered.levels(std::slice::from_ref(&span), |_| None),
+        Some(Vec::new())
+    );
+}
+
+#[test]
+fn footnote_labels_start_where_the_pages_before_left_off() {
+    let rendered = Rendered {
+        text: "word[^] more\n\n[^]: the note\n".to_string(),
+        slots: vec![(6, Slot::Note(0)), (16, Slot::Note(0))],
+    };
+    assert_eq!(
+        written(&rendered, &[], 4, 1, &[]),
+        "word[^4] more\n\n[^4]: the note\n"
+    );
+}
+
+#[test]
+fn cutting_a_page_leaves_out_the_stretches_and_the_slots_in_them() {
+    let url: Arc<str> = Arc::from("https://a.test/");
+    let rendered = Rendered {
+        text: "one\n\ntwo [x][]\n\nthree [y][]\n".to_string(),
+        slots: vec![
+            (13, Slot::Link(Arc::clone(&url))),
+            (26, Slot::Link(Arc::from("https://b.test/"))),
+        ],
+    };
+    let middle = 3..14;
+    let cuts = std::slice::from_ref(&middle);
+    let cut = rendered.cut(cuts);
+    assert_eq!(cut.text, "one\n\nthree [y][]\n");
+    assert_eq!(
+        cut.slots,
+        vec![(15, Slot::Link(Arc::from("https://b.test/")))]
+    );
+    assert_eq!(
+        written(&rendered, cuts, 1, 1, &[]),
+        "one\n\nthree [y][1]\n\n[1]: https://b.test/\n"
+    );
+    assert_eq!(
+        written(&rendered, cuts, 1, 1, &[]),
+        written(&cut, &[], 1, 1, &[])
+    );
+    assert_eq!(rendered.cut(&[]), rendered);
 }
 
 #[test]

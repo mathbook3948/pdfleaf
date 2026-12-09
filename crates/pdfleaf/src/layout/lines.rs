@@ -52,9 +52,11 @@ impl Line {
     }
 
     /// Lets go of the position of each word, which only lays the line out and is of no use to a
-    /// line that has been laid out.
-    pub(crate) fn forget_words(&mut self) {
+    /// line that has been laid out, and of the room the line was built in.
+    pub(crate) fn slim(&mut self) {
         self.words = Vec::new();
+        self.text.shrink_to_fit();
+        self.runs.shrink_to_fit();
     }
 
     /// The line without the bullet the layout put in front of it, or the line itself when it
@@ -512,14 +514,14 @@ fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
 /// Joins glyphs into lines in the order the content stream shows them, starting a new line
 /// whenever a glyph leaves the baseline, steps back, or jumps far ahead.
 #[cfg(test)]
-pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
-    let siblings = Siblings::of(&chars);
+pub(crate) fn build(chars: &[TextChar]) -> Vec<Line> {
+    let siblings = Siblings::of(chars);
     build_with(chars, &siblings)
 }
 
 /// Joins glyphs into lines as `build` does, with the markers that stand alone on the page
 /// taken from `siblings` instead of from `chars`.
-pub(crate) fn build_with(chars: Vec<TextChar>, siblings: &Siblings) -> Vec<Line> {
+pub(crate) fn build_with(chars: &[TextChar], siblings: &Siblings) -> Vec<Line> {
     work::add(chars.len());
     let mut lines = Vec::new();
     let mut start = 0;

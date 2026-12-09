@@ -52,7 +52,7 @@ fn page(rows: &[(f64, f64, &str)]) -> Vec<TextChar> {
 }
 
 fn lines_of(chars: Vec<TextChar>) -> Vec<String> {
-    lines::build(chars)
+    lines::build(&chars)
         .into_iter()
         .map(|line| line.text)
         .collect()

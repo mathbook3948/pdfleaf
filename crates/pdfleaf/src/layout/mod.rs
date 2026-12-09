@@ -31,6 +31,14 @@ pub(crate) use lines::join_inline;
 pub(crate) use tables::Cell;
 pub(crate) use tables::Table;
 
+/// What laying out a page builds in, kept from one page to the next so each page does not
+/// allocate its working tables again.
+#[derive(Default)]
+pub(crate) struct Scratch {
+    pub(crate) glyphs: Vec<TextChar>,
+    pub(crate) memo: overprint::Memo,
+}
+
 /// Leaves out glyphs drawn again over an earlier one, groups the glyphs of a page into lines
 /// and blocks, finds its tables, and puts the blocks and tables in reading order.
 ///
@@ -40,12 +48,16 @@ pub(crate) use tables::Table;
 /// mode, and upright glyphs stacked down a column, form groups of their own, so each column
 /// reads as a line top to bottom and the columns read right to left. Only upright glyphs that
 /// read left to right are put in tables.
-pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
+pub(crate) fn lay_out(
+    chars: &mut Vec<TextChar>,
+    rulings: &[Ruling],
+    memo: &mut overprint::Memo,
+) -> Vec<Block> {
     work::add(chars.len() + rulings.len());
-    let mut chars = overprint::dedupe(chars);
-    columns::mark(&mut chars);
-    let mut sizes: Vec<((Direction, bool), usize)> = Vec::new();
-    for char in &mut chars {
+    overprint::dedupe(chars, memo);
+    columns::mark(chars);
+    let mut keys: Vec<((Direction, bool), usize)> = Vec::new();
+    for char in chars.iter_mut() {
         let direction = char.direction;
         let key = (direction, char.vertical);
         (char.x0, char.y0) = direction.upright(char.x0, char.y0);
@@ -57,54 +69,59 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
             std::mem::swap(&mut char.y0, &mut char.y1);
         }
         (char.origin_x, char.origin_y) = direction.upright(char.origin_x, char.origin_y);
-        match sizes.iter_mut().find(|(seen, _)| *seen == key) {
-            Some((_, size)) => *size += 1,
-            None => sizes.push((key, 1)),
+        match keys.iter_mut().find(|(seen, _)| *seen == key) {
+            Some((_, count)) => *count += 1,
+            None => keys.push((key, 1)),
         }
     }
-    let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = match sizes[..] {
-        [(key, _)] => vec![(key, chars)],
-        _ => {
-            let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = sizes
-                .into_iter()
-                .map(|(key, size)| (key, Vec::with_capacity(size)))
-                .collect();
-            for char in chars {
-                let key = (char.direction, char.vertical);
-                if let Some((_, group)) = groups.iter_mut().find(|(seen, _)| *seen == key) {
-                    group.push(char);
-                }
-            }
-            groups
+    keys.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    if let [((direction, vertical), _)] = keys[..] {
+        return lay_out_group(direction, vertical, chars, rulings);
+    }
+    let mut groups: Vec<Vec<TextChar>> = keys
+        .iter()
+        .map(|(_, count)| Vec::with_capacity(*count))
+        .collect();
+    for char in chars.drain(..) {
+        let key = (char.direction, char.vertical);
+        if let Some(at) = keys.iter().position(|(seen, _)| *seen == key) {
+            groups[at].push(char);
         }
-    };
-    groups.sort_by_key(|(_, group)| std::cmp::Reverse(group.len()));
-    groups
-        .into_iter()
-        .flat_map(|((direction, vertical), group)| {
-            let horizontal = direction == Direction::Rightward && !vertical;
-            let group = match vertical {
-                true => columns::in_columns(group),
-                false => group,
-            };
-            let siblings = lines::Siblings::of(&group);
-            let (tables, group) = match horizontal {
-                true => tables::detect(rulings, group, &siblings),
-                false => (Vec::new(), group),
-            };
-            let (aligned, lines) = match horizontal {
-                true => aligned::detect(lines::build_with(group, &siblings)),
-                false => (Vec::new(), lines::build_with(group, &siblings)),
-            };
-            let tables = tables.into_iter().chain(aligned);
-            let text = blocks::build(lines);
-            let items = text
-                .into_iter()
-                .map(Block::Text)
-                .chain(tables.map(Block::Table));
-            order::reading_order(items.collect(), horizontal)
+    }
+    keys.into_iter()
+        .zip(groups)
+        .flat_map(|(((direction, vertical), _), mut group)| {
+            lay_out_group(direction, vertical, &mut group, rulings)
         })
         .collect()
+}
+
+fn lay_out_group(
+    direction: Direction,
+    vertical: bool,
+    group: &mut Vec<TextChar>,
+    rulings: &[Ruling],
+) -> Vec<Block> {
+    let horizontal = direction == Direction::Rightward && !vertical;
+    if vertical {
+        *group = columns::in_columns(std::mem::take(group));
+    }
+    let siblings = lines::Siblings::of(group);
+    let tables = match horizontal {
+        true => tables::detect(rulings, group, &siblings),
+        false => Vec::new(),
+    };
+    let (aligned, lines) = match horizontal {
+        true => aligned::detect(lines::build_with(group, &siblings)),
+        false => (Vec::new(), lines::build_with(group, &siblings)),
+    };
+    let tables = tables.into_iter().chain(aligned);
+    let text = blocks::build(lines);
+    let items = text
+        .into_iter()
+        .map(Block::Text)
+        .chain(tables.map(Block::Table));
+    order::reading_order(items.collect(), horizontal)
 }
 
 /// The middle of the finite values, or 0 when there are none.

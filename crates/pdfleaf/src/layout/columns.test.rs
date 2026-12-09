@@ -42,8 +42,8 @@ fn stack(texts: &str, x: f64, top: f64) -> Vec<TextChar> {
         .collect()
 }
 
-fn lines(chars: Vec<TextChar>) -> Vec<String> {
-    lay_out(chars, &[])
+fn lines(mut chars: Vec<TextChar>) -> Vec<String> {
+    lay_out(&mut chars, &[], &mut Default::default())
         .iter()
         .flat_map(|block| match block {
             Block::Text(text) => text.lines.iter().map(|line| line.text.clone()).collect(),
@@ -288,8 +288,8 @@ fn glyphs_with_missing_coordinates_are_never_columns() {
     assert!(marked(&chars).iter().all(|vertical| !vertical));
 }
 
-fn paragraphs(chars: Vec<TextChar>) -> Vec<String> {
-    lay_out(chars, &[])
+fn paragraphs(mut chars: Vec<TextChar>) -> Vec<String> {
+    lay_out(&mut chars, &[], &mut Default::default())
         .iter()
         .filter_map(Block::as_text)
         .map(|block| crate::layout::join_inline(&block.lines).text)

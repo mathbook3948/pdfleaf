@@ -1,5 +1,9 @@
 use super::*;
+use crate::footnote;
+use crate::heading::Survey;
 use crate::layout::Block;
+use crate::markdown;
+use std::ops::Range;
 
 fn page_text(page: &Page) -> String {
     page.blocks
@@ -532,7 +536,7 @@ fn repeated_kid_file(extra_keys: usize, kids: usize) -> Vec<u8> {
 }
 
 fn walk_work(extra_keys: usize, kids: usize) -> (usize, u64) {
-    let store = Store::open(Arc::from(repeated_kid_file(extra_keys, kids))).unwrap();
+    let store = Store::open(repeated_kid_file(extra_keys, kids).into_boxed_slice()).unwrap();
     let root = Object::Reference(ObjRef {
         number: 2,
         generation: 0,
@@ -668,127 +672,524 @@ fn a_document_can_be_shared_between_threads() {
     is_send_and_sync::<Document>();
 }
 
-const TABLE_PAGES: usize = 12;
-
-fn table_page(number: usize) -> String {
-    let mut content =
-        format!("BT /F1 18 Tf 72 740 Td (Section {number}) Tj ET\nBT /F1 12 Tf 72 700 Td\n");
-    for _ in 0..8 {
-        content.push_str(
-            "(Plain running text that is long enough to be the body of the page.) Tj 0 -16 Td\n",
-        );
-    }
-    content.push_str("ET\n");
-    for row in 0..4 {
-        content.push_str(&format!("72 {} 300 0.5 re f\n", 400 - 30 * row));
-    }
-    for column in 0..4 {
-        content.push_str(&format!("{} 310 0.5 90 re f\n", 72 + 100 * column));
-    }
-    for row in 0..3 {
-        for column in 0..3 {
-            content.push_str(&format!(
-                "BT /F1 10 Tf 1 0 0 1 {} {} Tm (cell {row} {column}) Tj ET\n",
-                80 + 100 * column,
-                370 - 30 * row
-            ));
-        }
-    }
-    for step in 0..200 {
-        content.push_str(&format!(
-            "{} 100 m {} 140 l S\n",
-            20 + 2 * step,
-            20 + 2 * step
-        ));
-    }
-    format!(
-        "<< /Length {} >>\nstream\n{content}\nendstream",
-        content.len()
-    )
-}
-
-fn table_pages_document() -> Document {
-    let streams: Vec<String> = (0..TABLE_PAGES).map(table_page).collect();
+fn running_pages(count: usize) -> Document {
     let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         format!(
-            "<< /Type /Pages /Kids [{}] /Count {TABLE_PAGES} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>",
-            (0..TABLE_PAGES)
-                .map(|page| format!("{} 0 R", 4 + page))
+            "<< /Type /Pages /Kids [{}] /Count {count} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>",
+            (0..count)
+                .map(|page| format!("{} 0 R", 4 + page * 2))
                 .collect::<Vec<_>>()
                 .join(" ")
         ),
         HELVETICA.to_string(),
     ];
-    for page in 0..TABLE_PAGES {
+    for page in 0..count {
+        let mut content = String::from(
+            "BT /F1 9 Tf 72 770 Td (Running Title) Tj ET\nBT /F1 9 Tf 300 30 Td (Page) Tj ET\n",
+        );
+        content.push_str(&format!("BT /F1 9 Tf 300 20 Td ({}) Tj ET\n", page + 1));
+        for line in 0..20 {
+            content.push_str(&format!(
+                "BT /F1 12 Tf 72 {} Td (Sentence {line} of page {page} sits in the body of the text.) Tj ET\n",
+                700 - line * 20
+            ));
+        }
         objects.push(format!(
             "<< /Type /Page /Parent 2 0 R /Contents {} 0 R >>",
-            4 + TABLE_PAGES + page
+            5 + page * 2
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
         ));
     }
-    objects.extend(streams);
-    let refs: Vec<&str> = objects.iter().map(String::as_str).collect();
-    Document::from_bytes(file(&refs, 1)).unwrap()
+    let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+    Document::from_bytes(file(&objects, 1)).unwrap()
 }
 
-fn work_to(run: impl FnOnce(&Document)) -> u64 {
-    crate::work::measure(|| run(&table_pages_document())).1
-}
+const TEXT_FACTOR: usize = 2;
+const SLIM_FACTOR: usize = 6;
+const SUMMARY_BYTES_PER_PAGE: usize = 2 << 10;
 
-#[test]
-fn the_survey_costs_one_read_of_every_page_and_not_two() {
-    let read = work_to(|document| {
-        (0..TABLE_PAGES).for_each(|index| {
-            document.page(index).unwrap();
-        })
-    });
-    let surveyed = work_to(|document| {
-        document.survey_document(SURVEY_HELD_WEIGHT);
-    });
-    assert!(surveyed <= read + read / 10, "{surveyed} against {read}");
+fn held_by(count: usize, range: Range<usize>) -> (usize, usize) {
+    let document = running_pages(count);
+    let (text, held) = work::measure_held(|| document.markdown(range).unwrap());
+    (text.len(), held)
 }
 
 #[test]
-fn a_survey_that_keeps_no_page_reads_every_page_again_and_ranks_the_same() {
-    let read = work_to(|document| {
-        (0..TABLE_PAGES).for_each(|index| {
-            document.page(index).unwrap();
-        })
-    });
-    let rereading = work_to(|document| {
-        document.survey_document(0);
-    });
-    assert!(rereading >= read + read / 2, "{rereading} against {read}");
-    for document in [table_pages_document(), three_titled_pages()] {
-        assert_eq!(
-            format!("{:?}", document.survey_document(0)),
-            format!("{:?}", document.survey_document(SURVEY_HELD_WEIGHT))
+fn what_a_whole_read_holds_stays_within_a_multiple_of_its_text() {
+    for count in [30, 240, 960] {
+        let (text, held) = held_by(count, 0..count);
+        assert!(
+            held <= TEXT_FACTOR * text + count * SUMMARY_BYTES_PER_PAGE,
+            "{held} bytes held for {text} bytes of text of {count} pages"
         );
     }
 }
 
 #[test]
-fn a_survey_that_keeps_some_pages_ranks_the_same() {
-    let document = table_pages_document();
-    let held = document.page(0).unwrap().slimmed().weight();
-    assert_eq!(
-        format!("{:?}", document.survey_document(held * 5 + held / 2)),
-        format!("{:?}", document.survey_document(SURVEY_HELD_WEIGHT))
+fn what_a_read_of_sparse_pages_holds_stays_within_a_multiple_of_its_text() {
+    for count in [60, 240, 960] {
+        let document = sparse_pages(count);
+        let (text, held) = work::measure_held(|| document.markdown(..).unwrap());
+        assert!(
+            held <= SLIM_FACTOR * text.len() + count * SUMMARY_BYTES_PER_PAGE,
+            "{held} bytes held for {} bytes of text of {count} pages",
+            text.len()
+        );
+    }
+}
+
+#[test]
+fn what_a_read_of_pages_with_many_open_blocks_holds_stays_within_a_multiple_of_its_text() {
+    for count in [60, 240, 960] {
+        let document = crowded_pages(count);
+        let (text, held) = work::measure_held(|| document.markdown(..).unwrap());
+        assert!(
+            held <= SLIM_FACTOR * text.len() + count * SUMMARY_BYTES_PER_PAGE,
+            "{held} bytes held for {} bytes of text of {count} pages",
+            text.len()
+        );
+    }
+}
+
+#[test]
+fn a_first_partial_read_holds_about_a_summary_of_every_page() {
+    let (text, held) = held_by(240, 0..1);
+    assert!(
+        held <= TEXT_FACTOR * text + 240 * SUMMARY_BYTES_PER_PAGE,
+        "{held} bytes held for {text} bytes of text"
     );
 }
 
 #[test]
-fn a_read_after_the_first_costs_its_own_range_only() {
-    let document = table_pages_document();
-    document.markdown(0..1).unwrap();
-    let (_, later) = crate::work::measure(|| document.markdown(5..6).unwrap());
-    let read = work_to(|document| {
-        (0..TABLE_PAGES).for_each(|index| {
-            document.page(index).unwrap();
+fn a_whole_read_lays_each_page_out_once() {
+    for count in [1, 2, 7, 40] {
+        let document = running_pages(count);
+        let (_, laid) = work::measure_layouts(|| document.markdown(..).unwrap());
+        assert_eq!(laid, count as u64, "{count} pages");
+    }
+}
+
+#[test]
+fn a_first_partial_read_lays_each_page_out_once_and_later_reads_only_theirs() {
+    let document = running_pages(40);
+    let (_, laid) = work::measure_layouts(|| document.markdown(0..1).unwrap());
+    assert_eq!(laid, 40);
+    let (_, laid) = work::measure_layouts(|| document.markdown(5..9).unwrap());
+    assert_eq!(laid, 4);
+    let (_, laid) = work::measure_layouts(|| document.markdown(..).unwrap());
+    assert_eq!(laid, 40);
+}
+
+#[test]
+fn a_read_of_a_range_in_the_middle_lays_each_page_out_once() {
+    let document = running_pages(40);
+    let (_, laid) = work::measure_layouts(|| document.markdown(12..15).unwrap());
+    assert_eq!(laid, 40);
+}
+
+#[test]
+fn a_whole_read_lays_each_page_out_once_whatever_the_pages_leave_open() {
+    for count in [40, 120] {
+        for document in [sparse_pages(count), crowded_pages(count)] {
+            let (_, laid) = work::measure_layouts(|| document.markdown(..).unwrap());
+            assert_eq!(laid, count as u64, "{count} pages");
+            let (_, laid) = work::measure_layouts(|| document.markdown(3..9).unwrap());
+            assert_eq!(laid, 6, "{count} pages");
+        }
+    }
+}
+
+#[test]
+fn a_first_partial_read_lays_each_page_out_once_whatever_the_pages_leave_open() {
+    for count in [40, 120] {
+        for document in [sparse_pages(count), crowded_pages(count)] {
+            let (_, laid) = work::measure_layouts(|| document.markdown(10..14).unwrap());
+            assert_eq!(laid, count as u64, "{count} pages");
+        }
+    }
+}
+
+#[test]
+fn pages_with_many_open_blocks_and_with_little_text_are_held_as_blocks_until_read() {
+    let count = 40;
+    for document in [sparse_pages(count), crowded_pages(count)] {
+        let plan = Plan::scan(0..count, 0..count, None, |index| document.page(index));
+        assert!(plan.pages_held() > 0);
+    }
+}
+
+#[test]
+fn a_partial_read_keeps_the_blocks_of_only_so_many_pages_outside_its_range() {
+    let held = |count: usize| {
+        let document = crowded_pages(count);
+        Plan::scan(0..count, 0..1, None, |index| document.page(index)).pages_held()
+    };
+    assert!(held(200) > 50);
+    assert!(held(3200) < 1600);
+}
+
+struct Put {
+    raw: bool,
+    size: f64,
+    bold: bool,
+    x: f64,
+    y: f64,
+    text: String,
+}
+
+fn put(size: f64, bold: bool, x: f64, y: f64, text: impl Into<String>) -> Put {
+    Put {
+        raw: false,
+        size,
+        bold,
+        x,
+        y,
+        text: text.into(),
+    }
+}
+
+struct Sheet {
+    puts: Vec<Put>,
+    links: Vec<([f64; 4], String)>,
+}
+
+fn raw(content: &str) -> Put {
+    Put {
+        raw: true,
+        size: 0.0,
+        bold: false,
+        x: 0.0,
+        y: 0.0,
+        text: content.to_string(),
+    }
+}
+
+fn sheet(puts: Vec<Put>) -> Sheet {
+    Sheet {
+        puts,
+        links: Vec::new(),
+    }
+}
+
+fn document_of(sheets: &[Sheet]) -> Document {
+    let kids: Vec<String> = (0..sheets.len())
+        .map(|page| format!("{} 0 R", 5 + page * 2))
+        .collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>",
+            kids.join(" "),
+            sheets.len()
+        ),
+        HELVETICA.to_string(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".to_string(),
+    ];
+    for (page, sheet) in sheets.iter().enumerate() {
+        let content: String = sheet
+            .puts
+            .iter()
+            .map(|put| {
+                if put.raw {
+                    return format!("{}\n", put.text);
+                }
+                format!(
+                    "BT /F{} {} Tf {} {} Td ({}) Tj ET\n",
+                    if put.bold { 2 } else { 1 },
+                    put.size,
+                    put.x,
+                    put.y,
+                    put.text
+                )
+            })
+            .collect();
+        let annotations: String = sheet
+            .links
+            .iter()
+            .map(|(rect, url)| {
+                format!(
+                    "<< /Type /Annot /Subtype /Link /Rect [{} {} {} {}] /A << /S /URI /URI ({url}) >> >> ",
+                    rect[0], rect[1], rect[2], rect[3]
+                )
+            })
+            .collect();
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /Contents {} 0 R /Annots [{annotations}] >>",
+            6 + page * 2
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
+    }
+    let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+    Document::from_bytes(file(&objects, 1)).unwrap()
+}
+
+fn lines(page: usize, count: usize, top: f64) -> Vec<Put> {
+    (0..count)
+        .map(|line| {
+            put(
+                11.0,
+                false,
+                72.0,
+                top - line as f64 * 16.0,
+                format!("Line {line} of page {page} says something plain about the weather today."),
+            )
         })
+        .collect()
+}
+
+fn sparse_pages(count: usize) -> Document {
+    let sheets: Vec<Sheet> = (0..count)
+        .map(|page| {
+            let mut puts = vec![
+                put(9.0, false, 72.0, 770.0, "Running Title"),
+                put(9.0, false, 300.0, 30.0, (page + 1).to_string()),
+            ];
+            if page % 3 == 0 {
+                puts.push(put(18.0, true, 72.0, 700.0, format!("Part {page}")));
+                puts.push(put(11.0, false, 72.0, 660.0, "A few words only."));
+            } else {
+                puts.extend(lines(page, 14, 700.0));
+            }
+            sheet(puts)
+        })
+        .collect();
+    document_of(&sheets)
+}
+
+fn crowded_pages(count: usize) -> Document {
+    let sheets: Vec<Sheet> = (0..count)
+        .map(|page| {
+            let mut puts = Vec::new();
+            for tag in 0..6 {
+                let text = format!("Tag {tag} v{}", (page / (tag + 2)) % 3);
+                let x = 20.0 + 95.0 * tag as f64;
+                puts.push(put(8.0, false, x, 770.0, text.clone()));
+                puts.push(put(8.0, false, x, 20.0, text));
+            }
+            puts.extend(lines(page, 14, 700.0));
+            sheet(puts)
+        })
+        .collect();
+    document_of(&sheets)
+}
+
+fn reference(document: &Document, range: Range<usize>) -> String {
+    let pages: Vec<(usize, Page)> = (0..document.page_count())
+        .filter_map(|index| Some((index, document.page(index).ok()?)))
+        .collect();
+    let indices: Vec<usize> = pages.iter().map(|(index, _)| *index).collect();
+    let candidates: Vec<_> = pages
+        .iter()
+        .map(|(_, page)| page.furniture_candidates())
+        .collect();
+    let kept = |page: &Page, dropped: &HashSet<usize>| -> Vec<Block> {
+        page.blocks
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !dropped.contains(at))
+            .map(|(_, block)| block.clone())
+            .collect()
+    };
+    let mut survey = Survey::new(document.page_count());
+    let mut surveyed = Vec::new();
+    for ((index, page), dropped) in pages
+        .iter()
+        .zip(furniture::dropped_blocks(&candidates, &indices))
+    {
+        let blocks = kept(page, &dropped);
+        let mut blocks = footnote::resolve(&blocks, page.displayed(), 1)
+            .blocks
+            .into_owned();
+        survey.add(*index, &mut blocks);
+        surveyed.push(blocks);
+    }
+    let model = survey.finish(|index| {
+        let place = indices.binary_search(&index).ok()?;
+        surveyed.get(place).cloned()
     });
+    let inside: Vec<usize> = (0..pages.len())
+        .filter(|place| range.contains(&indices[*place]))
+        .collect();
+    let range_candidates: Vec<_> = inside
+        .iter()
+        .map(|place| candidates[*place].clone())
+        .collect();
+    let range_indices: Vec<usize> = inside.iter().map(|place| indices[*place]).collect();
+    let mut dropped = furniture::dropped_blocks(&range_candidates, &range_indices).into_iter();
+    let mut sections = Vec::new();
+    let (mut next_note, mut next_link) = (1, 1);
+    for index in range {
+        let mut body = String::new();
+        if let Some((_, page)) = pages.iter().find(|(at, _)| *at == index) {
+            let blocks = kept(page, &dropped.next().unwrap());
+            let resolved = footnote::resolve(&blocks, page.displayed(), next_note);
+            next_note = resolved
+                .definitions
+                .last()
+                .map_or(next_note, |(label, _)| label + 1);
+            let analysis = crate::heading::analyze(&resolved.blocks, model.body_of(index));
+            let levels = model.levels(&analysis);
+            let (text, next) =
+                markdown::render_page(&analysis.blocks, &levels, &resolved.definitions, next_link);
+            next_link = next;
+            body = text;
+        }
+        let mut section = format!("<!-- page {} -->\n", index + 1);
+        if !body.is_empty() {
+            section.push('\n');
+            section.push_str(&body);
+        }
+        sections.push(section);
+    }
+    sections.join("\n")
+}
+
+fn same_as_reference(sheets: &[Sheet]) {
+    let count = sheets.len();
+    let all = 0..count;
+    let reads: Vec<Vec<Range<usize>>> = vec![
+        vec![all.clone()],
+        vec![0..1, all.clone()],
+        (0..count.min(8))
+            .map(|page| page..page + 1)
+            .chain(Some(all.clone()))
+            .collect(),
+        (0..count.min(8))
+            .rev()
+            .map(|page| page..page + 1)
+            .chain(Some(all.clone()))
+            .collect(),
+        vec![count / 3..count / 3 + 7, 0..count, 2..3],
+        vec![count - 1..count, count / 2..count],
+    ];
+    for reads in reads {
+        let document = document_of(sheets);
+        for range in reads {
+            assert_eq!(
+                document.markdown(range.clone()).unwrap(),
+                reference(&document, range.clone()),
+                "pages {range:?}"
+            );
+        }
+    }
+}
+
+fn numbered(page: usize, offset: usize) -> Put {
+    put(9.0, false, 300.0, 30.0, (page + offset).to_string())
+}
+
+#[test]
+fn a_running_header_and_page_numbers_read_as_they_do_with_every_page_held() {
+    let sheets: Vec<Sheet> = (0..24)
+        .map(|page| {
+            let mut puts = vec![
+                put(9.0, false, 72.0, 770.0, "Annual Report"),
+                numbered(page, 1),
+            ];
+            if page % 5 == 0 {
+                puts.push(put(
+                    16.0,
+                    true,
+                    72.0,
+                    730.0,
+                    format!("Chapter {}", page / 5 + 1),
+                ));
+            }
+            puts.extend(lines(page, 24, 700.0));
+            sheet(puts)
+        })
+        .collect();
+    same_as_reference(&sheets);
+}
+
+#[test]
+fn headers_that_some_pages_lack_and_footers_that_change_read_as_they_do_with_every_page_held() {
+    let sheets: Vec<Sheet> = (0..30)
+        .map(|page| {
+            let mut puts = vec![
+                put(9.0, false, 500.0, 20.0, format!("Part {}", page / 10)),
+                numbered(page, 4),
+            ];
+            if page % 7 != 0 {
+                puts.push(put(9.0, false, 72.0, 770.0, "Alpha Beta"));
+            }
+            puts.extend(lines(page, 20, 700.0));
+            sheet(puts)
+        })
+        .collect();
+    same_as_reference(&sheets);
+}
+
+#[test]
+fn links_in_furniture_number_the_links_after_them_as_they_do_with_every_page_held() {
+    let sheets: Vec<Sheet> = (0..16)
+        .map(|page| {
+            let mut puts = vec![
+                put(9.0, false, 72.0, 770.0, "example.test"),
+                numbered(page, 1),
+            ];
+            puts.extend(lines(page, 18, 700.0));
+            let mut sheet = sheet(puts);
+            sheet.links.push((
+                [72.0, 766.0, 140.0, 780.0],
+                "https://example.test/home".into(),
+            ));
+            sheet.links.push((
+                [72.0, 696.0, 560.0, 714.0],
+                format!("https://example.test/page{}", page % 4),
+            ));
+            sheet
+        })
+        .collect();
+    same_as_reference(&sheets);
+    let text = document_of(&sheets).markdown(..).unwrap();
+    assert!(text.contains("https://example.test/page3"), "{text}");
+}
+
+#[test]
+fn pages_with_little_text_read_as_they_do_with_every_page_held() {
+    let sheets: Vec<Sheet> = (0..14)
+        .map(|page| {
+            let mut puts = vec![
+                put(9.0, false, 72.0, 770.0, "Running Title"),
+                numbered(page, 1),
+            ];
+            if page % 4 == 0 {
+                puts.push(put(20.0, true, 72.0, 600.0, format!("Section {page}")));
+                puts.push(put(11.0, false, 72.0, 560.0, "Only a few words."));
+            } else {
+                puts.extend(lines(page, 20, 700.0));
+            }
+            sheet(puts)
+        })
+        .collect();
+    same_as_reference(&sheets);
+}
+
+#[test]
+fn footnotes_number_across_pages_as_they_do_with_every_page_held() {
+    let sheets: Vec<Sheet> = (0..12)
+        .map(|page| {
+            let mut puts = vec![put(9.0, false, 72.0, 770.0, "Running Title"), numbered(page, 1)];
+            puts.extend(lines(page, 20, 700.0));
+            puts.push(raw(
+                "BT /F1 11 Tf 72 360 Td (The claim is made here today) Tj /F1 7 Tf 4 Ts (1) Tj 0 Ts /F1 11 Tf ( and what follows it.) Tj ET",
+            ));
+            puts.push(put(8.0, false, 72.0, 120.0, format!("1 The source of the claim on page {page}.")));
+            sheet(puts)
+        })
+        .collect();
+    same_as_reference(&sheets);
+    let text = document_of(&sheets).markdown(..).unwrap();
     assert!(
-        later <= 2 * read / TABLE_PAGES as u64,
-        "{later} against {read}"
+        text.contains("[^3]: The source of the claim on page 2."),
+        "{text}"
     );
 }

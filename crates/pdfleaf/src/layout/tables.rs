@@ -339,14 +339,15 @@ fn rectangular_regions(
 
 /// Finds the tables the rulings of a page draw and takes their glyphs out of `chars`.
 ///
-/// Returns the tables and the glyphs that belong to none of them, in their original order.
+/// Returns the tables, and leaves in `chars` the glyphs that belong to none of them, in their
+/// original order.
 /// Detection stops once it has tested too many glyphs against grids, keeping the tables found
 /// so far.
 pub(crate) fn detect(
     rulings: &[Ruling],
-    chars: Vec<TextChar>,
+    chars: &mut Vec<TextChar>,
     siblings: &Siblings,
-) -> (Vec<Table>, Vec<TextChar>) {
+) -> Vec<Table> {
     let horizontals = joined(rulings, Orientation::Horizontal);
     let verticals = joined(rulings, Orientation::Vertical);
     let mut grids: Vec<Grid> = components(&horizontals, &verticals)
@@ -354,11 +355,11 @@ pub(crate) fn detect(
         .filter_map(|(hs, vs)| grid_of(hs, vs))
         .collect();
     if grids.is_empty() {
-        return (Vec::new(), chars);
+        return Vec::new();
     }
     grids.sort_by(|a, b| a.area().total_cmp(&b.area()));
-    let mut index = GlyphIndex::new(&chars);
-    let mut slots: Vec<Option<TextChar>> = chars.into_iter().map(Some).collect();
+    let mut index = GlyphIndex::new(chars);
+    let mut slots: Vec<Option<TextChar>> = chars.drain(..).map(Some).collect();
     let mut tables = Vec::new();
     let mut tests = 0;
     for grid in &grids {
@@ -369,7 +370,8 @@ pub(crate) fn detect(
             tables.push(table);
         }
     }
-    (tables, slots.into_iter().flatten().collect())
+    chars.extend(slots.into_iter().flatten());
+    tables
 }
 
 #[derive(Clone, Copy)]
@@ -600,12 +602,12 @@ fn claim(
     let built: Vec<Vec<Line>> = members
         .iter()
         .map(|indices| {
-            let chars = indices
+            let chars: Vec<TextChar> = indices
                 .iter()
                 .filter_map(|index| slots[*index].clone())
                 .filter(|char| !char.is_bullet())
                 .collect();
-            lines::build_with(chars, siblings)
+            lines::build_with(&chars, siblings)
         })
         .collect();
     for member in members.iter().flatten() {

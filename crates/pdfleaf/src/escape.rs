@@ -54,11 +54,22 @@ type Marks = Vec<bool>;
 /// A piece is text with `false`, or markup the caller writes itself with `true`, such as a link bracket or
 /// an emphasis marker. Text is judged in its place among the markup around it, and the line's ends count
 /// as white space.
+#[cfg(test)]
 pub(crate) fn escape<'a>(pieces: impl IntoIterator<Item = (&'a str, bool)>) -> String {
-    let cells: Vec<Cell> = pieces
-        .into_iter()
-        .flat_map(|(text, syntax)| text.chars().map(move |char| Cell { char, syntax }))
-        .collect();
+    escape_with_ends(pieces).0
+}
+
+/// Writes pieces as `escape` does, and says where each piece ends in the text written, which is
+/// where a backslash put before the next piece would come after.
+pub(crate) fn escape_with_ends<'a>(
+    pieces: impl IntoIterator<Item = (&'a str, bool)>,
+) -> (String, Vec<usize>) {
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut ends_in_cells: Vec<usize> = Vec::new();
+    for (text, syntax) in pieces {
+        cells.extend(text.chars().map(|char| Cell { char, syntax }));
+        ends_in_cells.push(cells.len());
+    }
     work::add(cells.len());
     let mut marks: Marks = vec![false; cells.len()];
     backslashes(&cells, &mut marks);
@@ -71,13 +82,17 @@ pub(crate) fn escape<'a>(pieces: impl IntoIterator<Item = (&'a str, bool)>) -> S
     footnote_labels(&cells, &mut marks);
     tildes(&cells, &mut marks);
     let mut out = String::with_capacity(cells.len() + cells.len() / 8);
+    let mut before: Vec<usize> = Vec::with_capacity(cells.len() + 1);
     for (cell, marked) in cells.iter().zip(marks) {
+        before.push(out.len());
         if marked {
             out.push('\\');
         }
         out.push(cell.char);
     }
-    out
+    before.push(out.len());
+    let ends = ends_in_cells.into_iter().map(|end| before[end]).collect();
+    (out, ends)
 }
 
 fn char_at(cells: &[Cell], index: usize) -> Option<char> {

@@ -76,7 +76,7 @@ fn reference(number: u32) -> ObjRef {
 }
 
 fn open(bytes: Vec<u8>) -> Result<Store> {
-    Store::open(Arc::from(bytes))
+    Store::open(bytes.into_boxed_slice())
 }
 
 fn simple(extra: &[(u32, &str)]) -> Store {

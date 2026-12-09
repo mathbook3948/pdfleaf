@@ -3,10 +3,11 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::escape::Edge;
-use crate::escape::escape;
+use crate::escape::escape_with_ends;
 use crate::escape::left_flanking;
 use crate::escape::right_flanking;
 use crate::heading::Mass;
+use crate::heading::Shape;
 use crate::layout::Block;
 use crate::layout::Inline;
 use crate::layout::Line;
@@ -23,7 +24,7 @@ use crate::work;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Markup {
-    Heading(usize, Inline),
+    Heading(Level, Inline),
     Paragraph(Inline),
     Item(Item),
     Table(Vec<Vec<Inline>>),
@@ -38,21 +39,145 @@ struct Item {
     text: Inline,
 }
 
-/// Renders blocks, already in reading order, as Markdown, a heading at the level `levels` gives
-/// the block of its place.
+/// The level of a heading, or what it will be: a block of this shape takes the level the
+/// ranking of the document gives its shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Level {
+    Known(usize),
+    Shape(Shape),
+}
+
+/// What a rendered page leaves to be filled in when it is written, at a place in its text.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Slot {
+    Level(Shape),
+    Note(usize),
+    Link(Arc<str>),
+}
+
+/// The Markdown of a page with its heading levels, footnote labels, and link labels left open, so
+/// that it reads the same whatever pages came before it.
+///
+/// The text of the link definitions is left out, and `write` adds them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Rendered {
+    pub(crate) text: String,
+    pub(crate) slots: Vec<(usize, Slot)>,
+}
+
+impl Rendered {
+    fn push(&mut self, char: char) {
+        self.text.push(char);
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.text.push_str(text);
+    }
+
+    fn slot(&mut self, slot: Slot) {
+        self.slots.push((self.text.len(), slot));
+    }
+
+    fn append(&mut self, other: Rendered) {
+        let shift = self.text.len();
+        self.text.push_str(&other.text);
+        self.slots
+            .extend(other.slots.into_iter().map(|(at, slot)| (at + shift, slot)));
+    }
+
+    /// About how many bytes the text holds.
+    pub(crate) fn weight(&self) -> usize {
+        std::mem::size_of::<Rendered>()
+            + self.text.capacity()
+            + self.slots.capacity() * std::mem::size_of::<(usize, Slot)>()
+    }
+
+    fn walk<'a>(&'a self, cuts: &[Range<usize>], mut visit: impl FnMut(Piece<'a>)) {
+        let end = self.text.len()..self.text.len();
+        let mut slots = self.slots.iter().peekable();
+        let mut from = 0;
+        for range in cuts.iter().chain(std::iter::once(&end)) {
+            while let Some((at, slot)) = slots.next_if(|(at, _)| *at < range.start) {
+                visit(Piece::Text(&self.text[from..*at]));
+                from = *at;
+                visit(Piece::Slot(slot));
+            }
+            visit(Piece::Text(&self.text[from..range.start]));
+            while slots.next_if(|(at, _)| *at < range.end).is_some() {}
+            from = range.end;
+        }
+    }
+
+    /// The text without the stretches in `cuts`, which are in order and do not overlap, and the
+    /// slots in them.
+    pub(crate) fn cut(&self, cuts: &[Range<usize>]) -> Rendered {
+        let mut cut = Rendered::default();
+        self.walk(cuts, |piece| match piece {
+            Piece::Text(text) => cut.push_str(text),
+            Piece::Slot(slot) => cut.slot(slot.clone()),
+        });
+        cut
+    }
+
+    /// The levels, in order, that the level slots of the text outside `cuts` take, or none when
+    /// `level_of` has none for one of them.
+    pub(crate) fn levels(
+        &self,
+        cuts: &[Range<usize>],
+        level_of: impl Fn(Shape) -> Option<usize>,
+    ) -> Option<Vec<usize>> {
+        let mut levels = Some(Vec::new());
+        self.walk(cuts, |piece| {
+            if let Piece::Slot(Slot::Level(shape)) = piece {
+                levels = levels.take().and_then(|mut levels| {
+                    levels.push(level_of(*shape)?);
+                    Some(levels)
+                });
+            }
+        });
+        levels
+    }
+
+    /// Writes the text without the stretches in `cuts` to `out`, the footnotes labeled from
+    /// `first_note`, the links from the numbers `links` gives, and the heading levels `levels`
+    /// gives, followed by the definitions of the links.
+    pub(crate) fn write(
+        &self,
+        cuts: &[Range<usize>],
+        out: &mut String,
+        first_note: usize,
+        links: &mut Links,
+        levels: &[usize],
+    ) {
+        let mut levels = levels.iter();
+        self.walk(cuts, |piece| match piece {
+            Piece::Text(text) => out.push_str(text),
+            Piece::Slot(Slot::Level(_)) => {
+                out.push_str(&"#".repeat(levels.next().copied().unwrap_or(1)));
+            }
+            Piece::Slot(Slot::Note(label)) => out.push_str(&(first_note + label).to_string()),
+            Piece::Slot(Slot::Link(url)) => out.push_str(&links.label(url).to_string()),
+        });
+        links.write_definitions(out);
+    }
+}
+
+enum Piece<'a> {
+    Text(&'a str),
+    Slot(&'a Slot),
+}
+
+/// The Markdown of blocks, already in reading order, with the byte range of each item of it, a
+/// heading at the level `levels` gives the block of its place.
 ///
 /// The footnote bodies of the page are already out of `blocks`, and come back as `[^n]: text`
 /// definitions after the content, where the references that cite them read `[^n]`. Links render
-/// in reference style, numbered from `first_link` in the order each address is first used, with
-/// their definitions after the footnotes. Returns the Markdown and the number the next page's
-/// links start from.
-pub(crate) fn render_page(
+/// in reference style, and their definitions come after the footnotes.
+pub(crate) fn render_marked(
     blocks: &[Block],
-    levels: &[Option<usize>],
+    levels: &[Option<Level>],
     definitions: &[(usize, Inline)],
-    first_link: usize,
-) -> (String, usize) {
-    let mut links = Links::new(first_link);
+) -> (Rendered, Vec<Range<usize>>) {
     let mut markers = list_markers(blocks, levels).into_iter();
     let mut items = Vec::new();
     for (block, level) in blocks.iter().zip(levels) {
@@ -62,7 +187,8 @@ pub(crate) fn render_page(
             &markers.next().unwrap_or_default(),
         ));
     }
-    let mut out = String::new();
+    let mut out = Rendered::default();
+    let mut spans = Vec::with_capacity(items.len());
     let mut nesting = Nesting::default();
     let mut above: Option<f64> = None;
     for (index, item) in items.iter().enumerate() {
@@ -84,41 +210,57 @@ pub(crate) fn render_page(
             let tight = placed.as_ref().is_some_and(|placed| placed.tight);
             out.push_str(if tight { "\n" } else { "\n\n" });
         }
+        let start = out.text.len();
         match item {
             Markup::Heading(level, text) => {
-                out.push_str(&"#".repeat(*level));
+                match level {
+                    Level::Known(level) => out.push_str(&"#".repeat(*level)),
+                    Level::Shape(shape) => out.slot(Slot::Level(*shape)),
+                }
                 out.push(' ');
-                out.push_str(&escape_closing_hashes(&render_inline(
-                    text, false, &mut links,
-                )));
+                out.append(escape_closing_hashes(render_inline(text, false)));
             }
             Markup::Paragraph(text) => {
-                let rendered = render_inline(text, true, &mut links);
-                out.push_str(&escape_line_start(&rendered, 3));
+                out.append(escape_line_start(render_inline(text, true), 3));
             }
             Markup::Item(item) => {
                 if let Some(placed) = placed {
                     out.push_str(&" ".repeat(placed.indent));
                     out.push_str(&placed.label);
                 }
-                let rendered = render_inline(&item.text, true, &mut links);
                 let dashes = if item.kind == Kind::Bullet { 2 } else { 3 };
-                out.push_str(&escape_line_start(&rendered, dashes));
+                out.append(escape_line_start(render_inline(&item.text, true), dashes));
             }
-            Markup::Table(rows) => out.push_str(&render_table(rows, &mut links)),
+            Markup::Table(rows) => out.append(render_table(rows)),
         }
+        spans.push(start..out.text.len());
     }
-    if !out.is_empty() {
+    if !out.text.is_empty() {
         out.push('\n');
         for (label, text) in definitions {
             let text = without_uniform_emphasis(text);
-            out.push_str(&format!(
-                "\n[^{label}]: {}\n",
-                render_inline(&text, true, &mut links)
-            ));
+            out.push_str("\n[^");
+            out.slot(Slot::Note(*label));
+            out.push_str("]: ");
+            out.append(render_inline(&text, true));
+            out.push('\n');
         }
-        links.write_definitions(&mut out);
     }
+    (out, spans)
+}
+
+#[cfg(test)]
+pub(crate) fn render_page(
+    blocks: &[Block],
+    levels: &[Option<usize>],
+    definitions: &[(usize, Inline)],
+    first_link: usize,
+) -> (String, usize) {
+    let levels: Vec<Option<Level>> = levels.iter().map(|level| level.map(Level::Known)).collect();
+    let (rendered, _) = render_marked(blocks, &levels, definitions);
+    let mut links = Links::new(first_link);
+    let mut out = String::new();
+    rendered.write(&[], &mut out, 0, &mut links, &[]);
     (out, links.next_label())
 }
 
@@ -143,23 +285,32 @@ pub(crate) fn render_from(
     page: crate::layout::Rect,
     labels: Labels,
 ) -> (String, Labels) {
-    let resolved = crate::footnote::resolve(blocks, page, labels.note);
+    let resolved = crate::footnote::resolve(blocks, page, 0);
     let mut blocks = resolved.blocks.into_owned();
     let mut survey = crate::heading::Survey::new(1);
     survey.add(0, &mut blocks);
     let model = survey.finish(|_| Some(blocks.clone()));
-    model.join(0, &mut blocks);
-    let (rendered, link) = render_page(
-        &blocks,
-        &model.levels(0, &blocks),
-        &resolved.definitions,
-        labels.link,
-    );
+    let analysis = crate::heading::analyze(&blocks, model.body_of(0));
+    let levels: Vec<Option<Level>> = model
+        .levels(&analysis)
+        .into_iter()
+        .map(|level| level.map(Level::Known))
+        .collect();
+    let (rendered, _) = render_marked(&analysis.blocks, &levels, &resolved.definitions);
+    let mut links = Links::new(labels.link);
+    let mut out = String::new();
+    rendered.write(&[], &mut out, labels.note, &mut links, &[]);
     let note = resolved
         .definitions
         .last()
-        .map_or(labels.note, |(label, _)| label + 1);
-    (rendered, Labels { link, note })
+        .map_or(labels.note, |(label, _)| labels.note + label + 1);
+    (
+        out,
+        Labels {
+            link: links.next_label(),
+            note,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -172,36 +323,66 @@ pub(crate) fn body_size(blocks: &[Block]) -> f64 {
     Mass::of(blocks).body()
 }
 
-fn render_table(rows: &[Vec<Inline>], links: &mut Links) -> String {
+fn render_table(rows: &[Vec<Inline>]) -> Rendered {
     let columns = rows.first().map_or(0, Vec::len);
-    let row = |cells: &mut dyn Iterator<Item = String>| {
-        let cells: Vec<String> = cells
-            .map(|cell| {
-                if cell.is_empty() {
-                    " ".to_string()
-                } else {
-                    format!(" {cell} ")
-                }
-            })
-            .collect();
-        format!("|{}|", cells.join("|"))
+    let mut out = Rendered::default();
+    let row = |out: &mut Rendered, cells: Vec<Rendered>| {
+        out.push('|');
+        for (index, cell) in cells.into_iter().enumerate() {
+            if index > 0 {
+                out.push('|');
+            }
+            if cell.text.is_empty() {
+                out.push(' ');
+            } else {
+                out.push(' ');
+                out.append(cell);
+                out.push(' ');
+            }
+        }
+        out.push('|');
     };
-    let mut lines: Vec<String> = Vec::with_capacity(rows.len() + 1);
     for (index, cells) in rows.iter().enumerate() {
-        let rendered: Vec<String> = cells.iter().map(|cell| escape_cell(cell, links)).collect();
-        lines.push(row(&mut rendered.into_iter()));
+        if index > 0 {
+            out.push('\n');
+        }
+        row(&mut out, cells.iter().map(escape_cell).collect());
         if index == 0 {
-            lines.push(row(&mut (0..columns).map(|_| "---".to_string())));
+            out.push('\n');
+            row(
+                &mut out,
+                (0..columns)
+                    .map(|_| Rendered {
+                        text: "---".to_string(),
+                        slots: Vec::new(),
+                    })
+                    .collect(),
+            );
         }
     }
-    lines.join("\n")
+    out
 }
 
-fn escape_cell(cell: &Inline, links: &mut Links) -> String {
-    render_inline(cell, false, links).replace('|', "\\|")
+fn escape_cell(cell: &Inline) -> Rendered {
+    let rendered = render_inline(cell, false);
+    let mut escaped = Rendered::default();
+    let mut slots = rendered.slots.iter().peekable();
+    for (at, char) in rendered.text.char_indices() {
+        while let Some((_, slot)) = slots.next_if(|(slot_at, _)| *slot_at <= at) {
+            escaped.slot(slot.clone());
+        }
+        if char == '|' {
+            escaped.push('\\');
+        }
+        escaped.push(char);
+    }
+    for (_, slot) in slots {
+        escaped.slot(slot.clone());
+    }
+    escaped
 }
 
-fn block_markup(block: &Block, level: Option<usize>, markers: &[Option<Marker>]) -> Vec<Markup> {
+fn block_markup(block: &Block, level: Option<Level>, markers: &[Option<Marker>]) -> Vec<Markup> {
     match block {
         Block::Text(block) => text_markup(block, level, markers),
         Block::Table(table) => table_markup(table),
@@ -212,7 +393,7 @@ fn table_markup(table: &Table) -> Vec<Markup> {
     vec![Markup::Table(table.rows())]
 }
 
-fn list_markers(blocks: &[Block], levels: &[Option<usize>]) -> Vec<Vec<Option<Marker>>> {
+fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Marker>>> {
     let mut markers: Vec<Vec<Option<Marker>>> = blocks
         .iter()
         .map(|block| vec![None; block.as_text().map_or(0, |text| text.lines.len())])
@@ -256,7 +437,7 @@ fn list_markers(blocks: &[Block], levels: &[Option<usize>]) -> Vec<Vec<Option<Ma
     markers
 }
 
-fn text_markup(block: &TextBlock, level: Option<usize>, markers: &[Option<Marker>]) -> Vec<Markup> {
+fn text_markup(block: &TextBlock, level: Option<Level>, markers: &[Option<Marker>]) -> Vec<Markup> {
     if let Some(level) = level {
         return vec![Markup::Heading(level, join_inline(&block.lines))];
     }
@@ -371,7 +552,7 @@ enum Token {
         italic: bool,
     },
     Open,
-    Close(usize),
+    Close(Arc<str>),
     Script {
         text: String,
         raised: bool,
@@ -379,14 +560,17 @@ enum Token {
     Note(usize),
 }
 
-struct Links {
+/// The numbers the links of pages are labeled with, in the order each address is first used on a
+/// page.
+pub(crate) struct Links {
     first: usize,
     urls: Vec<Arc<str>>,
     labels: HashMap<Arc<str>, usize>,
 }
 
 impl Links {
-    fn new(first: usize) -> Links {
+    /// The numbers of a page, from `first`.
+    pub(crate) fn new(first: usize) -> Links {
         Links {
             first,
             urls: Vec::new(),
@@ -404,7 +588,8 @@ impl Links {
         label
     }
 
-    fn next_label(&self) -> usize {
+    /// The number the next page starts from.
+    pub(crate) fn next_label(&self) -> usize {
         self.first + self.urls.len()
     }
 
@@ -423,7 +608,7 @@ impl Links {
     }
 }
 
-fn render_inline(inline: &Inline, emphasis: bool, links: &mut Links) -> String {
+fn render_inline(inline: &Inline, emphasis: bool) -> Rendered {
     work::add(inline.runs.len() + inline.text.len());
     let mut merged = Inline::default();
     merged.append(&inline.text, &settled(inline, emphasis));
@@ -435,13 +620,13 @@ fn render_inline(inline: &Inline, emphasis: bool, links: &mut Links) -> String {
             .iter()
             .position(|run| run.style.link != *link)
             .map_or(merged.runs.len(), |length| start + length);
-        push_group(&mut tokens, &merged.text, &merged.runs[start..end], links);
+        push_group(&mut tokens, &merged.text, &merged.runs[start..end]);
         start = end;
     }
     write_tokens(tokens)
 }
 
-fn push_group(tokens: &mut Vec<Token>, text: &str, runs: &[Run], links: &mut Links) {
+fn push_group(tokens: &mut Vec<Token>, text: &str, runs: &[Run]) {
     let (Some(first), Some(last)) = (runs.first(), runs.last()) else {
         return;
     };
@@ -468,7 +653,7 @@ fn push_group(tokens: &mut Vec<Token>, text: &str, runs: &[Run], links: &mut Lin
             push_piece(tokens, text, run, &range);
         }
     }
-    tokens.push(Token::Close(links.label(link)));
+    tokens.push(Token::Close(Arc::clone(link)));
     push_text(tokens, &whole[lead + core.len()..]);
 }
 
@@ -509,22 +694,31 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
     push_text(tokens, &piece[lead + core.len()..]);
 }
 
-fn write_tokens(tokens: Vec<Token>) -> String {
+fn write_tokens(tokens: Vec<Token>) -> Rendered {
     let tokens = move_edges(tokens);
     let html = html_marks(&tokens);
     let mut pieces: Vec<(String, bool)> = Vec::with_capacity(tokens.len() * 2);
+    let mut slots: Vec<(usize, Slot)> = Vec::new();
     for (token, html) in tokens.into_iter().zip(html) {
         match token {
             Token::Text(text) => pieces.push((text, false)),
             Token::Open => pieces.push(("[".to_string(), true)),
-            Token::Close(label) => pieces.push((format!("][{label}]"), true)),
+            Token::Close(url) => {
+                pieces.push(("][".to_string(), true));
+                slots.push((pieces.len(), Slot::Link(url)));
+                pieces.push(("]".to_string(), true));
+            }
             Token::Script { text, raised } => {
                 let tag = if raised { "sup" } else { "sub" };
                 pieces.push((format!("<{tag}>"), true));
                 pieces.push((text, false));
                 pieces.push((format!("</{tag}>"), true));
             }
-            Token::Note(label) => pieces.push((format!("[^{label}]"), true)),
+            Token::Note(label) => {
+                pieces.push(("[^".to_string(), true));
+                slots.push((pieces.len(), Slot::Note(label)));
+                pieces.push(("]".to_string(), true));
+            }
             Token::Emphasis { text, bold, italic } => {
                 let (open, close) = match (html, bold, italic) {
                     (false, true, true) => ("***", "***"),
@@ -540,7 +734,13 @@ fn write_tokens(tokens: Vec<Token>) -> String {
             }
         }
     }
-    escape(pieces.iter().map(|(text, syntax)| (text.as_str(), *syntax)))
+    let (text, ends) =
+        escape_with_ends(pieces.iter().map(|(text, syntax)| (text.as_str(), *syntax)));
+    let slots = slots
+        .into_iter()
+        .map(|(after, slot)| (after.checked_sub(1).map_or(0, |last| ends[last]), slot))
+        .collect();
+    Rendered { text, slots }
 }
 
 fn opens(before: Option<char>, inside: Option<char>) -> bool {
@@ -704,12 +904,25 @@ fn starts_entity(after_ampersand: &str) -> bool {
         .is_some_and(|end| end > 0 && name[end..].starts_with(';'))
 }
 
-fn escape_line_start(text: &str, thematic_dashes: usize) -> String {
-    let text = text.trim_start_matches([' ', '\t']);
-    match structure_at_start(text, thematic_dashes) {
-        Some(at) => format!("{}\\{}", &text[..at], &text[at..]),
-        None => text.to_string(),
+fn escape_line_start(rendered: Rendered, thematic_dashes: usize) -> Rendered {
+    let kept = rendered.text.trim_start_matches([' ', '\t']);
+    let trimmed = rendered.text.len() - kept.len();
+    let at = structure_at_start(kept, thematic_dashes);
+    let mut out = Rendered::default();
+    out.push_str(&kept[..at.unwrap_or(0)]);
+    if at.is_some() {
+        out.push('\\');
     }
+    out.push_str(&kept[at.unwrap_or(0)..]);
+    out.slots = rendered
+        .slots
+        .into_iter()
+        .map(|(slot_at, slot)| {
+            let moved = slot_at - trimmed;
+            (moved + usize::from(at.is_some_and(|at| moved >= at)), slot)
+        })
+        .collect();
+    out
 }
 
 fn structure_at_start(text: &str, thematic_dashes: usize) -> Option<usize> {
@@ -739,16 +952,24 @@ fn structure_at_start(text: &str, thematic_dashes: usize) -> Option<usize> {
     }
 }
 
-fn escape_closing_hashes(text: &str) -> String {
-    let body = text.trim_end_matches([' ', '\t']);
+fn escape_closing_hashes(rendered: Rendered) -> Rendered {
+    let body = rendered.text.trim_end_matches([' ', '\t']);
     let hashes = body.len() - body.trim_end_matches('#').len();
     let start = body.len() - hashes;
     let closes = hashes > 0 && (start == 0 || body[..start].ends_with([' ', '\t']));
-    if closes {
-        format!("{}\\{}", &text[..start], &text[start..])
-    } else {
-        text.to_string()
+    if !closes {
+        return rendered;
     }
+    let mut out = Rendered::default();
+    out.push_str(&rendered.text[..start]);
+    out.push('\\');
+    out.push_str(&rendered.text[start..]);
+    out.slots = rendered
+        .slots
+        .into_iter()
+        .map(|(at, slot)| (at + usize::from(at >= start), slot))
+        .collect();
+    out
 }
 
 #[cfg(test)]

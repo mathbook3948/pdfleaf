@@ -14,6 +14,7 @@ const MAX_BUCKET: f64 = 200.0;
 const MAX_SCANNED: usize = 48;
 const MAX_VERIFIED: usize = 16;
 
+const MEMO_CELLS: usize = 1 << 14;
 const EMPTY_TEXT: u64 = 0x11_0000;
 const MANY_TEXTS: u64 = EMPTY_TEXT + 1;
 const NONE: usize = usize::MAX;
@@ -28,14 +29,44 @@ struct Grid {
     scope: usize,
 }
 
+/// The tables the glyph grid of a page is built in, kept between pages so each page does not
+/// allocate them again. They are cut back to a bounded size after a page, so one page with a
+/// great many glyphs does not keep its memory for the rest of the document.
+pub(crate) struct Memo {
+    heads: HashMap<Key, usize, Seeded>,
+    before: Vec<usize>,
+}
+
+impl Default for Memo {
+    fn default() -> Self {
+        Memo {
+            heads: HashMap::with_hasher(Seeded::new()),
+            before: Vec::new(),
+        }
+    }
+}
+
 impl Grid {
-    fn new(len: usize, seed: Seeded) -> Self {
+    fn from_memo(len: usize, memo: &mut Memo) -> Self {
+        let mut heads = std::mem::replace(&mut memo.heads, HashMap::with_hasher(Seeded::new()));
+        let mut before = std::mem::take(&mut memo.before);
+        heads.clear();
+        heads.reserve(len);
+        before.clear();
+        before.resize(len, NONE);
         Grid {
-            heads: HashMap::with_capacity_and_hasher(len, seed),
-            before: vec![NONE; len],
+            heads,
+            before,
             sizes: [false; BUCKETS],
             scope: 0,
         }
+    }
+
+    fn give_back(self, memo: &mut Memo) {
+        memo.heads = self.heads;
+        memo.heads.shrink_to(MEMO_CELLS);
+        memo.before = self.before;
+        memo.before.shrink_to(MEMO_CELLS);
     }
 
     fn enter(&mut self, scope: usize) {
@@ -293,10 +324,10 @@ impl Reach {
     }
 }
 
-fn leave_out_overstruck(chars: &[TextChar], ids: &[u64], seed: Seeded, kept: &mut [bool]) {
+fn leave_out_overstruck(chars: &[TextChar], ids: &[u64], memo: &mut Memo, kept: &mut [bool]) {
     work::add(chars.len());
     let glyphs: Vec<&TextChar> = chars.iter().collect();
-    let mut grid = Grid::new(chars.len(), seed);
+    let mut grid = Grid::from_memo(chars.len(), memo);
     let mut start = 0;
     while start < chars.len() {
         let run = chars[start].run;
@@ -310,6 +341,7 @@ fn leave_out_overstruck(chars: &[TextChar], ids: &[u64], seed: Seeded, kept: &mu
         }
         start = end;
     }
+    grid.give_back(memo);
 }
 
 fn leave_out_within_run(
@@ -374,12 +406,12 @@ fn leave_out_within_run(
 /// of the larger size from the box of the origins before it cannot redraw any of them, as with
 /// each glyph of a line shown from left to right, so such a run enters the grid only from its
 /// first glyph that lies nearer.
-pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
+pub(super) fn dedupe(chars: &mut Vec<TextChar>, memo: &mut Memo) {
     work::add(chars.len());
     let mut alive = vec![true; chars.len()];
     let seed = Seeded::new();
-    let ids = intern(&chars, seed);
-    leave_out_overstruck(&chars, &ids, seed, &mut alive);
+    let ids = intern(chars, seed);
+    leave_out_overstruck(chars, &ids, memo, &mut alive);
     let inked: Vec<usize> = (0..chars.len())
         .filter(|&at| alive[at] && is_ink(&chars[at]))
         .collect();
@@ -390,7 +422,7 @@ pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
     let mut confirmed = vec![false; ink.len()];
     let mut whole: HashSet<usize> = HashSet::new();
     let mut any_confirmed = false;
-    let mut grid = Grid::new(ink.len(), seed);
+    let mut grid = Grid::from_memo(ink.len(), memo);
     let mut start = 0;
     while start < ink.len() {
         let end = ends[start];
@@ -419,11 +451,9 @@ pub(super) fn dedupe(chars: Vec<TextChar>) -> Vec<TextChar> {
     for (&at, &keep) in inked.iter().zip(&kept) {
         alive[at] = keep;
     }
+    grid.give_back(memo);
     let mut flags = alive.into_iter();
-    chars
-        .into_iter()
-        .filter(|char| flags.next().unwrap_or(true) && !whole.contains(&char.run))
-        .collect()
+    chars.retain(|char| flags.next().unwrap_or(true) && !whole.contains(&char.run));
 }
 
 #[cfg(test)]

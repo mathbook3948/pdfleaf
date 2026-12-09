@@ -19,6 +19,10 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
     }
 }
 
+fn lay_out(mut chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
+    super::lay_out(&mut chars, rulings, &mut Default::default())
+}
+
 fn texts(blocks: &[Block]) -> Vec<String> {
     blocks
         .iter()

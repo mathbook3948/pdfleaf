@@ -48,6 +48,7 @@ mod layout;
 mod list;
 mod markdown;
 mod page;
+mod plan;
 mod punctuation;
 mod sentence;
 mod store;

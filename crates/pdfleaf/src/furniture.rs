@@ -114,6 +114,24 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
     found
 }
 
+/// For each page, the blocks that are left out as page numbers or running headers and footers of
+/// the pages read together.
+pub(crate) fn dropped_blocks(
+    candidates: &[Vec<Candidate>],
+    indices: &[usize],
+) -> Vec<HashSet<usize>> {
+    let numbered = page_numbers(candidates, indices);
+    let running = running(candidates, &numbered);
+    numbered
+        .into_iter()
+        .zip(running)
+        .map(|(numbered, mut running)| {
+            running.extend(numbered);
+            running
+        })
+        .collect()
+}
+
 /// For each page, the blocks that are page numbers of the pages read together.
 ///
 /// `indices` holds each page's index in the whole document. A candidate is a page number when
@@ -199,6 +217,136 @@ pub(crate) fn running(
         }
     }
     dropped
+}
+
+/// What can already be said of whether a block that could be furniture will be left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fate {
+    Dropped,
+    Kept,
+    Open,
+}
+
+#[derive(Default)]
+struct Seen {
+    pages: usize,
+    same_height: Vec<(u64, usize)>,
+}
+
+/// Follows the pages of a range one at a time and says, for each block that could be furniture,
+/// whether the pages so far and the pages left already decide it.
+///
+/// A block is `Dropped` or `Kept` only when no later page can change it, so a page read later never
+/// contradicts what was said. Everything else is `Open`.
+pub(crate) struct Tracker {
+    length: usize,
+    passed: usize,
+    readable: usize,
+    numbers: HashMap<(Edge, NumberStyle, i64), usize>,
+    running: [HashMap<String, Seen>; 2],
+}
+
+impl Tracker {
+    /// A tracker for a range of `length` pages.
+    pub(crate) fn new(length: usize) -> Tracker {
+        Tracker {
+            length,
+            passed: 0,
+            readable: 0,
+            numbers: HashMap::new(),
+            running: [HashMap::new(), HashMap::new()],
+        }
+    }
+
+    /// Passes a page that could not be read.
+    pub(crate) fn skip(&mut self) {
+        self.passed += 1;
+    }
+
+    /// Passes the readable page at index `index` of the document with its `candidates`, and says
+    /// what is decided of each.
+    pub(crate) fn pass(&mut self, index: usize, candidates: &[Candidate]) -> Vec<Fate> {
+        self.readable += 1;
+        let after = self.length.saturating_sub(self.passed + 1);
+        let most = MIN_PAGES.max(self.length.div_ceil(2));
+        let least = MIN_PAGES.max(self.readable.div_ceil(2));
+        let fates = candidates
+            .iter()
+            .map(|candidate| self.fate(index, candidate, after, most, least))
+            .collect();
+        let mut numbers = HashSet::new();
+        let mut keys = HashSet::new();
+        let mut heights = HashSet::new();
+        for candidate in candidates {
+            if let Some(number) = candidate.page_number {
+                let group = (candidate.edge, number.style, number.value - index as i64);
+                if numbers.insert(group) {
+                    *self.numbers.entry(group).or_default() += 1;
+                }
+            }
+            if candidate.heading {
+                continue;
+            }
+            let key = (candidate.edge, candidate.key.as_str());
+            if keys.insert(key) {
+                self.running[candidate.edge as usize]
+                    .entry(candidate.key.clone())
+                    .or_default()
+                    .pages += 1;
+            }
+            let height = candidate.y.to_bits();
+            if candidate.page_number.is_none() && heights.insert((key, height)) {
+                let same_height = &mut self.running[candidate.edge as usize]
+                    .entry(candidate.key.clone())
+                    .or_default()
+                    .same_height;
+                match same_height.iter_mut().find(|(at, _)| *at == height) {
+                    Some((_, pages)) => *pages += 1,
+                    None => same_height.push((height, 1)),
+                }
+            }
+        }
+        self.passed += 1;
+        fates
+    }
+
+    fn fate(
+        &self,
+        index: usize,
+        candidate: &Candidate,
+        after: usize,
+        most: usize,
+        least: usize,
+    ) -> Fate {
+        if let Some(number) = candidate.page_number {
+            let group = (candidate.edge, number.style, number.value - index as i64);
+            let pages = self.numbers.get(&group).copied().unwrap_or(0) + 1;
+            return if pages >= MIN_LONG_SEQUENCE {
+                Fate::Dropped
+            } else {
+                Fate::Open
+            };
+        }
+        if candidate.heading {
+            return Fate::Kept;
+        }
+        let seen = self.running[candidate.edge as usize].get(&candidate.key);
+        let same = seen
+            .and_then(|seen| {
+                let height = candidate.y.to_bits();
+                seen.same_height.iter().find(|(at, _)| *at == height)
+            })
+            .map_or(0, |(_, pages)| *pages);
+        if same >= 1 && same + 1 >= most {
+            return Fate::Dropped;
+        }
+        let possible = seen.map_or(0, |seen| seen.pages) + 1 + after;
+        if possible < least {
+            Fate::Kept
+        } else {
+            Fate::Open
+        }
+    }
 }
 
 fn digits_as_placeholder(text: &str) -> String {

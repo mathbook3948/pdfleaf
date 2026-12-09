@@ -579,7 +579,14 @@ fn link_around(before: &str, text: &str, after: &str) -> String {
         },
     );
     inline.push(after, &Style::default());
-    render_inline(&inline, true, &mut Links::new(1))
+    let rendered = render_inline(&inline, true);
+    let mut text = rendered.text;
+    for (at, slot) in rendered.slots.iter().rev() {
+        if matches!(slot, Slot::Link(_)) {
+            text.insert(*at, '1');
+        }
+    }
+    text
 }
 
 #[test]
@@ -667,7 +674,7 @@ fn emphasis_around(before: &str, text: &str, after: &str, bold: bool, italic: bo
         },
     );
     inline.push(after, &Style::default());
-    escape_line_start(&render_inline(&inline, true, &mut Links::new(1)), 3)
+    escape_line_start(render_inline(&inline, true), 3).text
 }
 
 #[test]

@@ -95,6 +95,7 @@ fn page_with(
         resources,
         geometry,
         &OptionalContent::default(),
+        Vec::new(),
     )
     .unwrap()
 }
@@ -346,6 +347,7 @@ fn content_streams_are_joined_with_whitespace() {
         &resources(&[]),
         &page(10.0, 10.0),
         &OptionalContent::default(),
+        Vec::new(),
     )
     .unwrap()
     .chars;
@@ -359,6 +361,7 @@ fn content_streams_are_joined_with_whitespace() {
         &resources(&[]),
         &page(10.0, 10.0),
         &OptionalContent::default(),
+        Vec::new(),
     )
     .unwrap()
     .chars;
@@ -575,6 +578,7 @@ fn shared_pages(entry: Object, pages: usize) -> (Shared, Vec<String>) {
                 &resources,
                 &page(100.0, 100.0),
                 &OptionalContent::default(),
+                Vec::new(),
             );
             text_of(&found.unwrap().chars)
         })
@@ -637,6 +641,7 @@ fn direct_fonts_sharing_streams_read_each_stream_once() {
             &resources,
             &page(100.0, 100.0),
             &OptionalContent::default(),
+            Vec::new(),
         );
         assert_eq!(text_of(&found.unwrap().chars), "XB");
     }
@@ -772,6 +777,7 @@ fn a_form_fan_out_that_doubles_at_each_level_stops_at_the_nesting_depth() {
             &resources,
             &page(200.0, 100.0),
             &OptionalContent::default(),
+            Vec::new(),
         )
     });
 
@@ -792,6 +798,7 @@ fn chunks_over_the_content_allowance_run_no_operation() {
             &resources(&[]),
             &page(200.0, 100.0),
             &OptionalContent::default(),
+            Vec::new(),
         )
     });
 
@@ -835,6 +842,7 @@ fn run_optional(
         &resources,
         &page(200.0, 100.0),
         optional,
+        Vec::new(),
     )
     .unwrap()
     .chars;
@@ -866,6 +874,7 @@ fn text_in_a_group_the_off_array_names_is_skipped_and_the_rest_keeps_its_place()
         },
         &page(200.0, 100.0),
         &config(false, &[], &[7]),
+        Vec::new(),
     )
     .unwrap()
     .chars;
@@ -1007,6 +1016,7 @@ fn hidden_marked_content_draws_no_rulings() {
         &resources,
         &page(200.0, 100.0),
         &optional,
+        Vec::new(),
     )
     .unwrap();
     assert_eq!(page_content.rulings.len(), 1);

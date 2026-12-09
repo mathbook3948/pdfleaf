@@ -52,6 +52,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- `Document::markdown` lays out each page once and holds the text of the pages it returns and a small summary of every page, instead of every laid-out page until the whole range is read, so a whole read of a long document takes about a third of the memory and the first read of a range costs one layout per page.
 - Markdown escapes underscores, so `_text_` in a page stays text and not italics.
 - The public API is now `Document` with `open`, `from_bytes`, `page_count`, and `markdown`, plus `Error`, `ErrorKind`, and `Result`. `Page`, `TextLine`, and `Document::page` are no longer public.
 - `Document::markdown` returns `ErrorKind::PageOutOfRange` when a bound of its range names a page past the end, instead of cutting the range to the pages that exist.
