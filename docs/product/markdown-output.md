@@ -26,6 +26,19 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A font is bold when its descriptor or its name says so, and the name check includes the demi weight and `Medi`, the bold face of the URW Nimbus fonts, such as `NimbusRomNo9L-Medi`, which carry no weight in their descriptor and stand for Times Bold.
 - A medium weight under any other name is not bold.
 - The first call of `Document::markdown` lays out the pages one at a time to rank the headings of the whole document, keeping only the body size of each page and the heading styles it holds, and every later call reads only its own range, so a page has the same heading levels whatever range it is read in.
+- Each page is rendered to Markdown as soon as it is laid out, with its heading levels, footnote labels, and link labels left open, so a whole read lays out each page once and the first read of a range lays out each page of the document once.
+- A page keeps its text for each way that the blocks the pages seen so far did not settle can be left out, as the whole text of one way and the stretches to cut from it for the others.
+- A page that cannot be settled this way keeps its blocks, stripped of what only laying them out needed, until its text is written or its statistics are taken, and it is read from them and never laid out again.
+- A page that cannot be settled is one with more blocks open than the variants cover, which is three, or one with too little text to tell its own body size.
+- A read holds the text of the pages it will return and a small summary of every page, and a page kept as blocks adds a few times its text on top of them.
+- A page kept as blocks that lies outside the range is let go as soon as the heading survey has taken its statistics.
+- The worst case is a document whose running headers and footers stay undecided to the end with more than three open blocks on every page, or whose pages are all sparse, and a whole read of it holds the slim blocks of every page at once.
+- Those slim blocks come to about three times the text the read returns, and about six times for sparse pages, which is still less than holding every laid-out page.
+- A first read of a partial range holds the slim blocks of every page outside the range that is in that case, until the survey has taken their statistics.
+- A page is laid out a second time only when the first read of a range that is not the whole document decides some block of the page differently from the whole document, and the difference changes the body size of the page or leaves a heading style that the whole document never ranked.
+- The page text is written into the returned string one page at a time, and not joined from a list of pages afterwards.
+- A document keeps the buffers that laying out a page fills most, the glyph list of the page and the tables that find glyphs drawn twice, from one page to the next, and cuts them back to a fixed size after a page that grew them past it, so reading a page does not allocate and free them again and a page with many glyphs does not keep its memory.
+- The caches of the file's objects and decoded streams are capped in bytes and give way to the least recently used, so reading more pages does not grow them.
 - That first pass decides page numbers and running headers over the whole document and leaves them out before any heading is decided, and a page that cannot be read adds nothing to it, as it adds only its marker to a range.
 - Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.
 - A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
@@ -38,6 +51,18 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.
 - A long number, such as a year, is never a marker.
 - A letter, a roman numeral, or a single digit with a bracket is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, so a sentence that starts with an initial stays a paragraph and a descending run never backs itself.
+- A bullet or a number that stands alone on its line joins the text after it on the same baseline across a hanging indent, except the hyphen, the asterisk, and the en dash, which a cell or a line also holds.
+- A small round shape, or a small filled square, that a page paints just left of the first glyph of a line is a bullet.
+- A painted shape is a bullet only when it is painted in the color of the glyph it leads and has nothing close to its left on the line, so chart legends and inline separators stay text.
+- A painted shape is a bullet only when another shape of its kind sits in its column on the page.
+- A painted shape in front of text larger than the body is no bullet.
+- A painted shape in front of a glyph that is a list marker already, such as a hyphen or an asterisk, adds no bullet.
+- A painted shape that holds a smaller one, or sits inside a larger one, is a check box or a radio button and no bullet, and the line after it stays plain text with no checked state kept.
+- A filled shape, not outlined, that holds a smaller filled shape painted in white, the color of the paper, is a hollow bullet and counts as one bullet of the outer shape.
+- An outlined frame, or an inner shape of any other color than white, keeps a nested pair a check box or a radio button.
+- A page records only a limited number of small shapes, so bullets beyond that limit are not recognized.
+- A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
+- A list item that sits higher on the page than the item before it starts a new column, and it returns to the first level.
 - A line indented past a list item's marker joins that item.
 - A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
@@ -58,9 +83,17 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A letter or roman numeral that reads two ways, such as `i`, `v`, or `x`, continues the list under whichever reading gives the next value, and when neither does it starts a new list.
 - Letters and roman numerals never share a list, so `a. b. i. ii.` is two lists.
 - The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
+- The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
+- The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
-- Text that Markdown would read as structure is escaped, underscores and entity lookalikes included, so a page renders as what it says.
+- A character of running text is escaped only where CommonMark could read it as syntax at that position, in a paragraph, heading, list item, table cell, link text, and emphasis alike, so a page renders as what it says and is not littered with backslashes.
 - Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text.
+- A run of `*` or `_` is escaped when the spec's flanking rules let it open or close emphasis there, so intraword underscores in identifiers and a lone `*` between spaces stay plain, and a run that touches an emphasis marker of ours is always escaped.
+- A bracket pair is escaped when it could make a link or reference, meaning it is followed by `(`, holds a number that one of our own `[n]` link definitions could match, opens with `^` as a footnote reference does, or starts the line as a definition or a task box, while a lone `]`, a pair followed by another bracket, and a pair that cannot link stay plain and a bracket inside the text of one of our links is always escaped.
+- A run of `~` is escaped when another run before or after it could pair with it as strikethrough under the flanking rules, or when it touches an emphasis marker, so a lone `~5` or an approximate range stays plain.
+- A `<` is escaped when markup could start there, a tag, comment, or autolink with a `>` later in the line or any such start at the line start, so `a < b` and `x<=y` stay plain.
+- A backtick run is escaped when a later run of the same length, counting each escaped backtick as a run of one, could close it, and a run of three or more at the line start is always escaped.
+- A backslash is escaped only before ASCII punctuation, and an ampersand only where an entity could start.
 - A heading that ends in `#` characters keeps them.
 - Bold text renders between double asterisks, italic between single ones, and both between triple ones.
 - Emphasis markers never touch white space, so spaces at the edge of an emphasized stretch move outside them.

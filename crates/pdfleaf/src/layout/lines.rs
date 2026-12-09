@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::hash::Seeded;
 use crate::layout::Inline;
 use crate::layout::Rect;
 use crate::layout::Run;
 use crate::layout::Script;
-use crate::layout::Style;
 use crate::layout::median;
+use crate::list::Kind;
 use crate::text::FontStyle;
 use crate::text::TextChar;
 use crate::work;
@@ -14,6 +15,9 @@ use crate::work;
 const SAME_BASELINE: f64 = 0.4;
 const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
+pub(crate) const MARKER_GAP: f64 = 4.0;
+const MAX_MARKER_CHARS: usize = 8;
+const COLUMN_TOLERANCE: f64 = 0.5;
 const BACKSTEP: f64 = 0.5;
 const SPACE: f64 = 0.25;
 const SCRIPT_SIZE: f64 = 0.8;
@@ -34,10 +38,53 @@ pub(crate) struct Line {
     pub(crate) size: f64,
     pub(crate) font: Arc<FontStyle>,
     pub(crate) first_word: f64,
+    pub(crate) bullet: usize,
     pub(crate) words: Vec<(f64, f64)>,
 }
 
 impl Line {
+    /// About how many bytes the line holds.
+    pub(crate) fn weight(&self) -> usize {
+        std::mem::size_of::<Line>()
+            + self.text.capacity()
+            + self.runs.capacity() * std::mem::size_of::<Run>()
+            + self.words.capacity() * std::mem::size_of::<(f64, f64)>()
+    }
+
+    /// Lets go of the position of each word, which only lays the line out and is of no use to a
+    /// line that has been laid out, and of the room the line was built in.
+    pub(crate) fn slim(&mut self) {
+        self.words = Vec::new();
+        self.text.shrink_to_fit();
+        self.runs.shrink_to_fit();
+    }
+
+    /// The line without the bullet the layout put in front of it, or the line itself when it
+    /// has none.
+    pub(crate) fn without_bullet(mut self) -> Line {
+        let lead = std::mem::take(&mut self.bullet);
+        if lead == 0 {
+            return self;
+        }
+        let mut rest = Inline::default();
+        for run in &self.runs {
+            let start = run.range.start.max(lead);
+            if start < run.range.end {
+                rest.push(&self.text[start..run.range.end], &run.style);
+            }
+        }
+        let apart = self.text[..lead].trim_end().len() < lead;
+        match apart && !self.words.is_empty() {
+            true => {
+                self.words.remove(0);
+            }
+            false => self.words.clear(),
+        }
+        self.text = rest.text;
+        self.runs = rest.runs;
+        self
+    }
+
     /// How far right this line would reach with a space and the first word of `next` set after it.
     pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
         self.rect.x1 + SPACE * self.size + next.first_word
@@ -89,6 +136,7 @@ impl Line {
                     0 => self.first_word,
                     _ => spans[first].2 - spans[first].1,
                 },
+                bullet: if first == 0 { self.bullet } else { 0 },
                 words: self.words[first..end].to_vec(),
             });
             first = end;
@@ -121,8 +169,8 @@ impl Line {
 }
 
 #[derive(Debug)]
-struct Builder {
-    chars: Vec<TextChar>,
+struct Builder<'a> {
+    chars: &'a [TextChar],
 }
 
 fn continues(last: &TextChar, next: &TextChar) -> bool {
@@ -133,25 +181,149 @@ fn continues(last: &TextChar, next: &TextChar) -> bool {
     same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
 }
 
+fn follows_marker(last: &TextChar, next: &TextChar) -> bool {
+    let size = last.size.max(next.size).max(1.0);
+    let gap = next.x0 - last.x1;
+    (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size
+        && gap >= -BACKSTEP * size
+        && gap <= MARKER_GAP * size
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Sort {
+    Bullet(char),
+    Ordered,
+}
+
+fn sort_of(text: &str) -> Option<Sort> {
+    let text = text.trim();
+    if !crate::list::is_marker_alone(text) {
+        return None;
+    }
+    match crate::list::Marker::parse(&format!("{text} "))?.kind() {
+        Kind::Bullet => text.chars().next().map(Sort::Bullet),
+        Kind::Ordered(_) => Some(Sort::Ordered),
+    }
+}
+
+#[derive(Debug, Default)]
+struct Head {
+    text: String,
+    glyphs: usize,
+    x0: f64,
+    size: f64,
+}
+
+impl Head {
+    fn clear(&mut self) {
+        self.text.clear();
+        self.glyphs = 0;
+    }
+
+    fn push(&mut self, char: &TextChar) {
+        if self.glyphs == 0 {
+            self.x0 = char.x0;
+            self.size = char.size;
+        }
+        self.x0 = self.x0.min(char.x0);
+        if self.glyphs <= MAX_MARKER_CHARS {
+            self.text.push_str(&char.text);
+        }
+        self.glyphs += 1;
+    }
+
+    fn sort(&self) -> Option<Sort> {
+        if self.glyphs > MAX_MARKER_CHARS {
+            return None;
+        }
+        sort_of(&self.text)
+    }
+}
+
+/// The markers that stand alone on a line of a page, such as a bullet or `(2)`, with where each
+/// starts. A marker is joined to the text set after it, however far that text is, only when
+/// another marker of its kind starts in the same column, as the markers of a list do. A lone
+/// one is left as the line it is.
+#[derive(Debug, Default)]
+pub(crate) struct Siblings {
+    marks: Vec<(Sort, f64, f64)>,
+}
+
+impl Siblings {
+    /// The markers that stand alone on a line of `chars`, taken in the order of the content
+    /// stream.
+    pub(crate) fn of(chars: &[TextChar]) -> Siblings {
+        work::add(chars.len());
+        let mut marks = Vec::new();
+        let mut head = Head::default();
+        let mut last: Option<&TextChar> = None;
+        for char in chars {
+            if last.is_some_and(|last| !continues(last, char)) {
+                marks.extend(head.sort().map(|sort| (sort, head.x0, head.size)));
+                head.clear();
+            }
+            head.push(char);
+            last = Some(char);
+        }
+        marks.extend(head.sort().map(|sort| (sort, head.x0, head.size)));
+        marks.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        Siblings { marks }
+    }
+
+    fn joins(&self, head: &Head) -> bool {
+        let Some(sort) = head.sort() else {
+            return false;
+        };
+        let reach = COLUMN_TOLERANCE * head.size.max(1.0);
+        let start = self
+            .marks
+            .partition_point(|mark| mark.0 < sort || (mark.0 == sort && mark.1 < head.x0 - reach));
+        self.marks[start..]
+            .iter()
+            .take_while(|mark| mark.0 == sort && mark.1 <= head.x0 + reach)
+            .nth(1)
+            .is_some()
+    }
+}
+
 fn has_text(char: &TextChar) -> bool {
     char.text.chars().any(|char| !char.is_whitespace())
 }
 
 /// Counts the lines `build` would make of the glyphs pushed to it, without building them.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct LineCount<'a> {
+    siblings: &'a Siblings,
     last: Option<&'a TextChar>,
     finished: usize,
     has_text: bool,
+    head: Head,
 }
 
 impl<'a> LineCount<'a> {
-    /// Follows `build` for the next glyph of the content stream.
+    /// A count that joins the markers `siblings` names, as `build_with` does.
+    pub(crate) fn new(siblings: &'a Siblings) -> LineCount<'a> {
+        LineCount {
+            siblings,
+            last: None,
+            finished: 0,
+            has_text: false,
+            head: Head::default(),
+        }
+    }
+
+    /// Follows `build_with` for the next glyph of the content stream.
     pub(crate) fn push(&mut self, next: &'a TextChar) {
-        if self.last.is_some_and(|last| !continues(last, next)) {
+        let breaks = self.last.is_some_and(|last| {
+            !continues(last, next)
+                && !(follows_marker(last, next) && self.siblings.joins(&self.head))
+        });
+        if breaks {
             self.finished += usize::from(self.has_text);
             self.has_text = false;
+            self.head.clear();
         }
+        self.head.push(next);
         self.last = Some(next);
         self.has_text |= has_text(next);
     }
@@ -162,27 +334,16 @@ impl<'a> LineCount<'a> {
     }
 }
 
-impl Builder {
-    fn accepts(&self, next: &TextChar) -> bool {
-        self.chars.last().is_none_or(|last| continues(last, next))
-    }
-
+impl Builder<'_> {
     fn body(&self) -> Body {
-        let dominant = dominant_size(&self.chars);
-        let body: Vec<&TextChar> = self
-            .chars
-            .iter()
-            .filter(|char| char.size > SCRIPT_SIZE * dominant)
-            .collect();
-        let body: Vec<&TextChar> = if body.is_empty() {
-            self.chars.iter().collect()
-        } else {
-            body
-        };
+        let dominant = dominant_size(self.chars);
+        let floor = SCRIPT_SIZE * dominant;
+        let any_large = self.chars.iter().any(|char| char.size > floor);
+        let in_body = |char: &&TextChar| !any_large || char.size > floor;
         Body {
-            baseline: median(body.iter().map(|char| char.origin_y)),
-            size: median(body.iter().map(|char| char.size)),
-            floor: SCRIPT_SIZE * dominant,
+            baseline: median(self.chars.iter().filter(in_body).map(|char| char.origin_y)),
+            size: median(self.chars.iter().filter(in_body).map(|char| char.size)),
+            floor,
         }
     }
 
@@ -191,12 +352,15 @@ impl Builder {
         let first = self.chars.first()?;
         let body = self.body();
         let mut rect = rect_of(first);
-        let mut text = Inline::default();
+        let mut text = Inline {
+            text: String::with_capacity(self.chars.iter().map(|char| char.text.len()).sum()),
+            runs: Vec::new(),
+        };
         let mut previous: Option<&TextChar> = None;
         let mut word_end: Option<f64> = None;
         let mut words: Vec<(f64, f64)> = Vec::new();
         let mut open: Option<(f64, f64)> = None;
-        for char in &self.chars {
+        for char in self.chars {
             if let Some(previous) = previous {
                 let gap = char.x0 - previous.x1;
                 let threshold = WORD_GAP * previous.size.max(char.size);
@@ -224,7 +388,13 @@ impl Builder {
                     open = Some(open.map_or((char.x0, char.x1), |(x0, _)| (x0, char.x1)));
                 }
             }
-            text.push(&char.text, &style_of(char, &body));
+            text.push_as(
+                &char.text,
+                char.font.bold,
+                char.font.italic,
+                script_of(char, &body),
+                char.link.as_ref(),
+            );
             rect = rect.union(rect_of(char));
             previous = Some(char);
         }
@@ -233,7 +403,11 @@ impl Builder {
         if trimmed.text.is_empty() {
             return None;
         }
-        let font = dominant_font(&self.chars);
+        let font = dominant_font(self.chars);
+        let bullet = match first.is_bullet() {
+            true => trimmed.text.len() - trimmed.text[first.text.len()..].trim_start().len(),
+            false => 0,
+        };
         Some(Line {
             text: trimmed.text,
             runs: trimmed.runs,
@@ -242,6 +416,7 @@ impl Builder {
             size: body.size,
             font,
             first_word: word_end.unwrap_or(rect.x1) - rect.x0,
+            bullet,
             words,
         })
     }
@@ -289,15 +464,6 @@ fn script_of(char: &TextChar, body: &Body) -> Script {
     }
 }
 
-fn style_of(char: &TextChar, body: &Body) -> Style {
-    Style {
-        bold: char.font.bold,
-        italic: char.font.italic,
-        script: script_of(char, body),
-        link: char.link.clone(),
-    }
-}
-
 fn is_unspaced(char: char) -> bool {
     matches!(
         char,
@@ -316,17 +482,27 @@ fn rect_of(char: &TextChar) -> Rect {
 
 fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
     let mut counts: Vec<(&Arc<FontStyle>, usize)> = Vec::new();
-    let mut slots: HashMap<&FontStyle, usize> = HashMap::new();
+    let mut slots: HashMap<&FontStyle, usize, Seeded> = HashMap::with_hasher(Seeded::new());
+    let mut latest = 0;
     for char in chars {
         work::add(1);
         let weight = char.text.chars().count();
-        match slots.get(&*char.font) {
-            Some(slot) => counts[*slot].1 += weight,
+        if counts
+            .get(latest)
+            .is_some_and(|(font, _)| Arc::ptr_eq(font, &char.font))
+        {
+            counts[latest].1 += weight;
+            continue;
+        }
+        latest = match slots.get(&*char.font) {
+            Some(slot) => *slot,
             None => {
                 slots.insert(&char.font, counts.len());
-                counts.push((&char.font, weight));
+                counts.push((&char.font, 0));
+                counts.len() - 1
             }
-        }
+        };
+        counts[latest].1 += weight;
     }
     counts
         .into_iter()
@@ -337,18 +513,37 @@ fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
 
 /// Joins glyphs into lines in the order the content stream shows them, starting a new line
 /// whenever a glyph leaves the baseline, steps back, or jumps far ahead.
-pub(crate) fn build(chars: Vec<TextChar>) -> Vec<Line> {
+#[cfg(test)]
+pub(crate) fn build(chars: &[TextChar]) -> Vec<Line> {
+    let siblings = Siblings::of(chars);
+    build_with(chars, &siblings)
+}
+
+/// Joins glyphs into lines as `build` does, with the markers that stand alone on the page
+/// taken from `siblings` instead of from `chars`.
+pub(crate) fn build_with(chars: &[TextChar], siblings: &Siblings) -> Vec<Line> {
     work::add(chars.len());
     let mut lines = Vec::new();
-    let mut current = Builder { chars: Vec::new() };
-    for char in chars {
-        if !current.accepts(&char) {
-            let finished = std::mem::replace(&mut current, Builder { chars: Vec::new() });
-            lines.extend(finished.finish());
+    let mut start = 0;
+    let mut head = Head::default();
+    for at in 1..=chars.len() {
+        if at < chars.len() {
+            head.push(&chars[at - 1]);
         }
-        current.chars.push(char);
+        let breaks = at == chars.len()
+            || (!continues(&chars[at - 1], &chars[at])
+                && !(follows_marker(&chars[at - 1], &chars[at]) && siblings.joins(&head)));
+        if breaks {
+            lines.extend(
+                Builder {
+                    chars: &chars[start..at],
+                }
+                .finish(),
+            );
+            start = at;
+            head.clear();
+        }
     }
-    lines.extend(current.finish());
     lines
 }
 

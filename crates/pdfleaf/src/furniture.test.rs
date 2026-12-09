@@ -32,6 +32,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         size: 10.0,
         font: Arc::new(FontStyle::default()),
         first_word: 0.0,
+        bullet: 0,
         words: Vec::new(),
     };
     Block::Text(TextBlock {
@@ -474,4 +475,158 @@ fn a_page_number_that_is_no_sequence_still_counts_toward_a_running_group() {
     assert!(numbered.iter().all(HashSet::is_empty));
     let dropped = running(&pages, &numbered);
     assert_eq!(dropped_pages(&dropped), [false, true, true, true]);
+}
+
+fn candidate(block: usize, edge: Edge, text: &str, y: f64, heading: bool) -> Candidate {
+    Candidate {
+        block,
+        edge,
+        key: digits_as_placeholder(text),
+        y,
+        page_number: parse_page_number(text),
+        heading,
+    }
+}
+
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self, bound: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % bound
+    }
+}
+
+fn pages_from(seed: u64, count: usize) -> Vec<Vec<Candidate>> {
+    let mut random = Lcg(seed);
+    let headers = ["Alpha Report", "Beta Report", "Chapter 3"];
+    let heights = [750.0, 751.5, 760.0];
+    let offset = random.next(5) as i64 - 2;
+    (0..count)
+        .map(|page| {
+            let mut found = Vec::new();
+            if random.next(10) < 8 {
+                let text = headers[random.next(3) as usize];
+                let y = heights[random.next(3) as usize];
+                found.push(candidate(
+                    found.len(),
+                    Edge::Top,
+                    text,
+                    y,
+                    random.next(8) == 0,
+                ));
+            }
+            match random.next(4) {
+                0 => {}
+                1 => found.push(candidate(
+                    found.len(),
+                    Edge::Bottom,
+                    "Draft copy",
+                    30.0,
+                    false,
+                )),
+                _ => {
+                    let value = if random.next(6) == 0 {
+                        random.next(300) as i64
+                    } else {
+                        page as i64 + offset
+                    };
+                    found.push(candidate(
+                        found.len(),
+                        Edge::Bottom,
+                        &value.max(1).to_string(),
+                        20.0,
+                        false,
+                    ));
+                }
+            }
+            found
+        })
+        .collect()
+}
+
+#[test]
+fn what_a_tracker_decides_never_changes_when_the_later_pages_arrive() {
+    for seed in 0..300 {
+        let count = 3 + (seed % 40) as usize;
+        let pages = pages_from(seed, count);
+        let skipped: Vec<bool> = (0..count)
+            .map(|page| seed % 5 == 0 && page % 7 == 3)
+            .collect();
+        let mut tracker = Tracker::new(count);
+        let mut decided = Vec::new();
+        let mut read = Vec::new();
+        let mut indices = Vec::new();
+        for (page, candidates) in pages.iter().enumerate() {
+            if skipped[page] {
+                tracker.skip();
+                continue;
+            }
+            decided.push(tracker.pass(page, candidates));
+            read.push(candidates.clone());
+            indices.push(page);
+        }
+        let dropped = dropped_blocks(&read, &indices);
+        for ((fates, candidates), dropped) in decided.iter().zip(&read).zip(&dropped) {
+            for (fate, candidate) in fates.iter().zip(candidates) {
+                match fate {
+                    Fate::Dropped => assert!(dropped.contains(&candidate.block), "seed {seed}"),
+                    Fate::Kept => assert!(!dropped.contains(&candidate.block), "seed {seed}"),
+                    Fate::Open => {}
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tracker_leaves_few_blocks_open_in_a_long_range() {
+    let pages: Vec<Vec<Candidate>> = (0..100)
+        .map(|page| {
+            vec![
+                candidate(0, Edge::Top, "Annual Report", 750.0, false),
+                candidate(1, Edge::Bottom, &(page + 1).to_string(), 20.0, false),
+            ]
+        })
+        .collect();
+    let mut tracker = Tracker::new(pages.len());
+    let open: Vec<usize> = pages
+        .iter()
+        .enumerate()
+        .map(|(page, candidates)| {
+            tracker
+                .pass(page, candidates)
+                .iter()
+                .filter(|fate| **fate == Fate::Open)
+                .count()
+        })
+        .collect();
+    assert_eq!(open[0], 2);
+    assert_eq!(open[1], 2);
+    assert_eq!(open[2], 1);
+    assert_eq!(open[48], 1);
+    assert_eq!(open[49..], [0; 51]);
+}
+
+#[test]
+fn a_block_that_is_a_heading_without_being_a_number_is_kept_at_once() {
+    let mut tracker = Tracker::new(10);
+    let fates = tracker.pass(0, &[candidate(0, Edge::Top, "Introduction", 750.0, true)]);
+    assert_eq!(fates, [Fate::Kept]);
+}
+
+#[test]
+fn a_header_seen_on_the_last_pages_only_is_kept_once_too_few_pages_are_left() {
+    let mut tracker = Tracker::new(10);
+    for page in 0..7 {
+        tracker.pass(page, &[]);
+    }
+    let fates = tracker.pass(7, &[candidate(0, Edge::Top, "Late Title", 750.0, false)]);
+    assert_eq!(fates, [Fate::Kept]);
+    let mut tracker = Tracker::new(10);
+    let fates = tracker.pass(0, &[candidate(0, Edge::Top, "Early Title", 750.0, false)]);
+    assert_eq!(fates, [Fate::Open]);
 }

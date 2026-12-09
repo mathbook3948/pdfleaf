@@ -21,3 +21,15 @@ fn measures_nest() {
     assert_eq!(inner, 2);
     assert_eq!(outer, 3);
 }
+
+#[test]
+fn measure_layouts_counts_only_the_pages_laid_out_inside_it() {
+    laid_out();
+    let (value, laid) = measure_layouts(|| {
+        laid_out();
+        laid_out();
+        "done"
+    });
+    assert_eq!(value, "done");
+    assert_eq!(laid, 2);
+}

@@ -15,13 +15,14 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
     };
     Block::Text(TextBlock {
         lines: vec![Line {
-            text: text.to_string(),
+            text: text.into(),
             runs: plain_runs(text),
             rect,
             baseline: top - 8.0,
             size: 10.0,
             font: Arc::new(FontStyle::default()),
             first_word: 0.0,
+            bullet: 0,
             words: Vec::new(),
         }],
         rect,

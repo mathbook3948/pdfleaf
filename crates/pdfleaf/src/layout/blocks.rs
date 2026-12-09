@@ -42,6 +42,46 @@ impl Block {
         }
     }
 
+    /// About how many bytes the block holds.
+    pub(crate) fn weight(&self) -> usize {
+        match self {
+            Block::Text(block) => {
+                std::mem::size_of::<TextBlock>()
+                    + (block.lines.capacity() - block.lines.len()) * std::mem::size_of::<Line>()
+                    + block.lines.iter().map(Line::weight).sum::<usize>()
+            }
+            Block::Table(table) => {
+                std::mem::size_of::<Table>()
+                    + table.cells.capacity() * std::mem::size_of::<crate::layout::tables::Cell>()
+                    + table
+                        .cells
+                        .iter()
+                        .flat_map(|cell| &cell.lines)
+                        .map(Line::weight)
+                        .sum::<usize>()
+            }
+        }
+    }
+
+    /// Lets go of what laying the lines of the block out left behind, and of the room it was
+    /// built in.
+    pub(crate) fn slim(&mut self) {
+        match self {
+            Block::Text(block) => {
+                block.lines.shrink_to_fit();
+                block.lines.iter_mut().for_each(Line::slim);
+            }
+            Block::Table(table) => {
+                table.cells.shrink_to_fit();
+                table
+                    .cells
+                    .iter_mut()
+                    .flat_map(|cell| cell.lines.iter_mut())
+                    .for_each(Line::slim);
+            }
+        }
+    }
+
     /// Every line of the block, a table's cells in row-major order.
     pub(crate) fn lines(&self) -> Vec<&Line> {
         match self {

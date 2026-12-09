@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Markdown reads bullets that a page draws as shapes, as browsers do for the bullets of a list, a bullet or number set far from its text by a hanging indent, and the Wingdings arrow, check, and square bullets, and a list that goes on in the next column stays at its first level. A check box or a radio button before a line is no bullet, and a lone number in brackets stays apart from the text beside it.
 - Markdown reads fullwidth letters and digits, circled and parenthesized numbers, and CJK numerals such as `一、` and `（一）` as list markers, and the fullwidth bullets katakana middle dot, `◆`, `◇`, `※`, and `◎`. A marker that could start a sentence becomes an item only beside a neighbour of its own style.
 - Markdown keeps footnotes as `[^n]` references with `[^n]: text` definitions at the end of each page, and raised and lowered text as `<sup>` and `<sub>`.
 - Markdown finds headings by the evidence of the whole document: heading levels are ranked across all pages, sparse pages take the body size most full pages share, bold headings at body size rank by the depth of their section numbers, a section number set apart from its title joins it, and captions, numbers, bullet lines, bold lines set under one another, and bold table cells are no longer headings. A page has the same heading levels whatever range of pages is read, bold text followed by regular text in one line and sentences that end with Chinese or Japanese stops are no longer headings, and a heading at the top of a column beside a table is kept.
@@ -31,6 +32,9 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - Markdown escapes text that CommonMark would read as structure or lose, so headings keep a closing `#` such as `C#`, list items and lone markers such as `-`, `+`, `1.`, `---`, and `~~~` stay text, and emphasis next to Unicode punctuation, such as CJK brackets, curly quotes, and no-break spaces, gets `*` markers where they parse and moves edge punctuation outside them instead of falling back to tags.
 - Text drawn twice at nearly the same spot, as fake bold by overprinting, a drop shadow, or a string shown twice does, comes out once instead of doubled, while different strings that overlap by chance keep every glyph.
 - A page tree no longer keeps a copy of each page dictionary while the document is open, so a file whose page tree names one page many times, or a tree of many pages, opens in memory that grows with the page count and not with the size of the page dictionaries.
+- Markdown escapes a character of running text only where CommonMark could read it as syntax there: underscores inside identifiers, a lone `*` between spaces, `a < b`, `x<=y`, a stray `]`, and `[text]` that cannot make a link stay plain, and the pass over a line is linear in its length.
+- Markdown escapes runs of `~` that could pair as GFM strikethrough, and a `[^` that a footnote reference could read, wherever the text holds a closing bracket later, even when the brackets do not pair.
+- Markdown escapes a `#` at the start of a line only where an ATX heading could start there, so `#b79` and `#hashtag` stay as written.
 - A page whose content streams are longer than pdfleaf runs is refused before any of the oversized stream is decoded or copied, and no stream is decoded past what is left of the page's decoding budget, so a page that repeats one huge stream no longer decodes it several times before it is refused.
 - A page with a crowd of glyphs under many nested ruled grids no longer reads the crowd once per grid, so ruled tables are still found on such a page instead of detection stopping at its budget.
 - A dictionary with many keys, a page that names many fonts or forms, and a line set in many fonts no longer cost time that grows with the square of their number.
@@ -48,10 +52,12 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- `Document::markdown` lays out each page once and holds the text of the pages it returns and a small summary of every page, instead of every laid-out page until the whole range is read, so a whole read of a long document takes about a third of the memory and the first read of a range costs one layout per page.
 - Markdown escapes underscores, so `_text_` in a page stays text and not italics.
 - The public API is now `Document` with `open`, `from_bytes`, `page_count`, and `markdown`, plus `Error`, `ErrorKind`, and `Result`. `Page`, `TextLine`, and `Document::page` are no longer public.
 - `Document::markdown` returns `ErrorKind::PageOutOfRange` when a bound of its range names a page past the end, instead of cutting the range to the pages that exist.
 - A line ends its paragraph when the first word of the next line would have fit after it, so a short line followed by a flush line, such as a source note above a sentence, is no longer merged into one paragraph.
+- Reading a page takes about two fifths less time: glyph text is shared instead of copied, a glyph is looked up once per font code, lines are cut from the glyphs in place, and glyphs that cannot overlap skip the search for redrawn copies. The Markdown is unchanged.
 
 ## 0.0.1
 

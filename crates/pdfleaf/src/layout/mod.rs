@@ -5,6 +5,7 @@ use crate::work;
 
 mod aligned;
 mod blocks;
+mod bullets;
 mod columns;
 mod inline;
 mod lines;
@@ -14,9 +15,11 @@ mod tables;
 
 pub(crate) use blocks::Block;
 pub(crate) use blocks::TextBlock;
+pub(crate) use bullets::insert as insert_bullets;
 pub(crate) use inline::Inline;
 pub(crate) use inline::Run;
 pub(crate) use inline::Script;
+#[cfg(test)]
 pub(crate) use inline::Style;
 #[cfg(test)]
 pub(crate) use inline::plain_runs;
@@ -28,6 +31,14 @@ pub(crate) use lines::join_inline;
 pub(crate) use tables::Cell;
 pub(crate) use tables::Table;
 
+/// What laying out a page builds in, kept from one page to the next so each page does not
+/// allocate its working tables again.
+#[derive(Default)]
+pub(crate) struct Scratch {
+    pub(crate) glyphs: Vec<TextChar>,
+    pub(crate) memo: overprint::Memo,
+}
+
 /// Leaves out glyphs drawn again over an earlier one, groups the glyphs of a page into lines
 /// and blocks, finds its tables, and puts the blocks and tables in reading order.
 ///
@@ -37,12 +48,16 @@ pub(crate) use tables::Table;
 /// mode, and upright glyphs stacked down a column, form groups of their own, so each column
 /// reads as a line top to bottom and the columns read right to left. Only upright glyphs that
 /// read left to right are put in tables.
-pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
+pub(crate) fn lay_out(
+    chars: &mut Vec<TextChar>,
+    rulings: &[Ruling],
+    memo: &mut overprint::Memo,
+) -> Vec<Block> {
     work::add(chars.len() + rulings.len());
-    let mut chars = overprint::dedupe(chars);
-    columns::mark(&mut chars);
-    let mut groups: Vec<((Direction, bool), Vec<TextChar>)> = Vec::new();
-    for mut char in chars {
+    overprint::dedupe(chars, memo);
+    columns::mark(chars);
+    let mut keys: Vec<((Direction, bool), usize)> = Vec::new();
+    for char in chars.iter_mut() {
         let direction = char.direction;
         let key = (direction, char.vertical);
         (char.x0, char.y0) = direction.upright(char.x0, char.y0);
@@ -54,44 +69,93 @@ pub(crate) fn lay_out(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
             std::mem::swap(&mut char.y0, &mut char.y1);
         }
         (char.origin_x, char.origin_y) = direction.upright(char.origin_x, char.origin_y);
-        match groups.iter_mut().find(|(seen, _)| *seen == key) {
-            Some((_, group)) => group.push(char),
-            None => groups.push((key, vec![char])),
+        match keys.iter_mut().find(|(seen, _)| *seen == key) {
+            Some((_, count)) => *count += 1,
+            None => keys.push((key, 1)),
         }
     }
-    groups.sort_by_key(|(_, group)| std::cmp::Reverse(group.len()));
-    groups
-        .into_iter()
-        .flat_map(|((direction, vertical), group)| {
-            let horizontal = direction == Direction::Rightward && !vertical;
-            let group = match vertical {
-                true => columns::in_columns(group),
-                false => group,
-            };
-            let (tables, group) = match horizontal {
-                true => tables::detect(rulings, group),
-                false => (Vec::new(), group),
-            };
-            let (aligned, lines) = match horizontal {
-                true => aligned::detect(lines::build(group)),
-                false => (Vec::new(), lines::build(group)),
-            };
-            let tables = tables.into_iter().chain(aligned);
-            let text = blocks::build(lines);
-            let items = text
-                .into_iter()
-                .map(Block::Text)
-                .chain(tables.map(Block::Table));
-            order::reading_order(items.collect(), horizontal)
+    keys.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    if let [((direction, vertical), _)] = keys[..] {
+        return lay_out_group(direction, vertical, chars, rulings);
+    }
+    let mut groups: Vec<Vec<TextChar>> = keys
+        .iter()
+        .map(|(_, count)| Vec::with_capacity(*count))
+        .collect();
+    for char in chars.drain(..) {
+        let key = (char.direction, char.vertical);
+        if let Some(at) = keys.iter().position(|(seen, _)| *seen == key) {
+            groups[at].push(char);
+        }
+    }
+    keys.into_iter()
+        .zip(groups)
+        .flat_map(|(((direction, vertical), _), mut group)| {
+            lay_out_group(direction, vertical, &mut group, rulings)
         })
         .collect()
 }
 
+fn lay_out_group(
+    direction: Direction,
+    vertical: bool,
+    group: &mut Vec<TextChar>,
+    rulings: &[Ruling],
+) -> Vec<Block> {
+    let horizontal = direction == Direction::Rightward && !vertical;
+    if vertical {
+        *group = columns::in_columns(std::mem::take(group));
+    }
+    let siblings = lines::Siblings::of(group);
+    let tables = match horizontal {
+        true => tables::detect(rulings, group, &siblings),
+        false => Vec::new(),
+    };
+    let (aligned, lines) = match horizontal {
+        true => aligned::detect(lines::build_with(group, &siblings)),
+        false => (Vec::new(), lines::build_with(group, &siblings)),
+    };
+    let tables = tables.into_iter().chain(aligned);
+    let text = blocks::build(lines);
+    let items = text
+        .into_iter()
+        .map(Block::Text)
+        .chain(tables.map(Block::Table));
+    order::reading_order(items.collect(), horizontal)
+}
+
 /// The middle of the finite values, or 0 when there are none.
 pub(crate) fn median(values: impl Iterator<Item = f64>) -> f64 {
-    let mut values: Vec<f64> = values.filter(|value| value.is_finite()).collect();
-    values.sort_by(f64::total_cmp);
-    values.get(values.len() / 2).copied().unwrap_or(0.0)
+    const INLINE: usize = 32;
+    let mut inline = [0.0_f64; INLINE];
+    let mut count = 0;
+    let mut same = true;
+    let mut spilled: Vec<f64> = Vec::new();
+    for value in values.filter(|value| value.is_finite()) {
+        same &= count == 0 || value.to_bits() == inline[0].to_bits();
+        if count < INLINE {
+            inline[count] = value;
+        } else {
+            if spilled.is_empty() {
+                spilled.extend_from_slice(&inline);
+            }
+            spilled.push(value);
+        }
+        count += 1;
+    }
+    if same {
+        return inline[0];
+    }
+    let values = if count <= INLINE {
+        &mut inline[..count]
+    } else {
+        &mut spilled[..]
+    };
+    let middle = values.len() / 2;
+    if middle >= values.len() {
+        return 0.0;
+    }
+    *values.select_nth_unstable_by(middle, f64::total_cmp).1
 }
 
 /// An axis-aligned box on the upright page, y growing up.

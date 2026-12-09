@@ -23,6 +23,7 @@ fn line(text: &str, size: f64, bold: bool, x0: f64, baseline: f64) -> Line {
         },
         baseline,
         first_word: 0.0,
+        bullet: 0,
         words: Vec::new(),
         size,
         font: Arc::new(FontStyle {
@@ -64,13 +65,17 @@ fn model_of(pages: &mut [Vec<Block>]) -> HeadingModel {
     survey.finish(|index| kept.get(index).cloned())
 }
 
+fn levels_in(model: &HeadingModel, index: usize, blocks: &[Block]) -> Vec<Option<usize>> {
+    model.levels(&analyze(blocks, model.body_of(index)))
+}
+
 fn levels_of(pages: Vec<Vec<Block>>) -> Vec<Vec<Option<usize>>> {
     let mut pages = pages;
     let model = model_of(&mut pages);
     pages
         .iter()
         .enumerate()
-        .map(|(index, blocks)| model.levels(index, blocks))
+        .map(|(index, blocks)| levels_in(&model, index, blocks))
         .collect()
 }
 
@@ -181,7 +186,7 @@ fn a_section_number_set_apart_joins_its_title() {
     assert_eq!(blocks.len(), 7);
     let joined = blocks[6].as_text().unwrap();
     assert_eq!(text_of(joined), "2.1 Sampling Design");
-    assert_eq!(model.levels(0, blocks).last(), Some(&Some(1)));
+    assert_eq!(levels_in(&model, 0, blocks).last(), Some(&Some(1)));
 }
 
 #[test]
@@ -325,7 +330,7 @@ fn work_grows_in_step_with_the_blocks_of_a_page() {
         work::measure(|| {
             let mut pages = vec![blocks.clone()];
             let model = model_of(&mut pages);
-            model.levels(0, &pages[0]);
+            levels_in(&model, 0, &pages[0]);
         })
         .1
     };
@@ -449,7 +454,10 @@ fn joining_section_numbers_twice_changes_nothing() {
     let mut pages = vec![page_of(vec![number, title])];
     let model = model_of(&mut pages);
     let once = pages[0].clone();
-    model.join(0, &mut pages[0]);
+    assert!(matches!(
+        joined(&pages[0], model.body_of(0)),
+        Cow::Borrowed(_)
+    ));
     assert_eq!(pages[0], once);
     assert_eq!(pages[0].len(), 7);
 }
@@ -472,4 +480,48 @@ fn a_larger_line_beside_a_bold_line_of_its_size_is_still_a_heading() {
     ]);
     let levels = levels_of(vec![page]);
     assert_eq!(levels[0][6], Some(1));
+}
+
+#[test]
+fn only_a_page_with_enough_text_has_a_body_size_of_its_own() {
+    let few = [body_at(700.0)];
+    let (sparse, analysis) = Stats::of(&few);
+    assert_eq!(sparse.own(), None);
+    assert!(analysis.is_none());
+    let many = page_of(Vec::new());
+    let (full, analysis) = Stats::of(&many);
+    assert_eq!(full.own(), Some(10.0));
+    assert!(analysis.is_some());
+}
+
+#[test]
+fn reading_a_page_joins_its_section_numbers_without_changing_the_blocks_read() {
+    let number = block_of(vec![line("2.1", 10.0, true, 50.0, 90.0)]);
+    let title = block_of(vec![line("Sampling Design", 10.0, true, 70.0, 90.0)]);
+    let blocks = page_of(vec![number, title]);
+    let analysis = analyze(&blocks, 10.0);
+    assert_eq!(blocks.len(), 8);
+    assert_eq!(analysis.blocks.len(), 7);
+    assert!(matches!(analysis.blocks, Cow::Owned(_)));
+    assert_eq!(analysis.styles().len(), 1);
+    assert!(analysis.shapes[6].is_some());
+}
+
+#[test]
+fn a_page_without_section_numbers_is_read_in_place() {
+    let blocks = page_of(vec![at("Findings", 14.0, false, 90.0)]);
+    let analysis = analyze(&blocks, 10.0);
+    assert!(matches!(analysis.blocks, Cow::Borrowed(_)));
+    assert_eq!(analysis.styles().len(), 1);
+}
+
+#[test]
+fn a_sparse_page_adds_its_shapes_at_the_end_with_the_body_size_of_the_document() {
+    let mut pages = vec![
+        page_of(Vec::new()),
+        vec![body_at(700.0), at("Short Title", 14.0, false, 600.0)],
+    ];
+    let model = model_of(&mut pages);
+    assert_eq!(model.body_of(1), 10.0);
+    assert_eq!(levels_in(&model, 1, &pages[1]), [None, Some(1)]);
 }

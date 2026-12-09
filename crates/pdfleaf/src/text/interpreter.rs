@@ -14,7 +14,9 @@ use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
 use crate::text::PageContent;
 use crate::text::TextChar;
+use crate::text::ink::Ink;
 use crate::text::optional::OptionalContent;
+use crate::text::path::Dots;
 use crate::text::path::Path;
 use crate::text::path::Rulings;
 use crate::work;
@@ -166,7 +168,12 @@ impl Placed {
         let ys = points.map(|point| point.1);
         let (origin_x, origin_y) = matrix.apply(origin.0, origin.1);
         let (run_x, run_y) = matrix.apply(origin.0 + run.0, origin.1 + run.1);
-        let angle = (run_y - origin_y).atan2(run_x - origin_x).to_degrees();
+        let (rise, reach) = (run_y - origin_y, run_x - origin_x);
+        let angle = match (rise == 0.0 && rise.is_sign_positive(), reach) {
+            (true, reach) if reach > 0.0 => 0.0,
+            (true, reach) if reach < 0.0 => 180.0,
+            _ => rise.atan2(reach).to_degrees(),
+        };
         let finite = xs.iter().chain(ys.iter()).all(|value| value.is_finite())
             && origin_x.is_finite()
             && origin_y.is_finite();
@@ -193,6 +200,8 @@ struct GraphicsState {
     horizontal_scale: f64,
     leading: f64,
     rise: f64,
+    fill: Ink,
+    stroke: Ink,
 }
 
 #[derive(Default)]
@@ -216,9 +225,11 @@ struct Interpreter<'a> {
     hidden: usize,
     hidden_by_reference: HashMap<ObjRef, bool>,
     chars: Vec<TextChar>,
+    inks: Vec<Ink>,
     run: usize,
     path: Path,
     rulings: Rulings,
+    dots: Dots,
     state: GraphicsState,
     text_matrix: Matrix,
     line_matrix: Matrix,
@@ -227,10 +238,7 @@ struct Interpreter<'a> {
     form_calls: usize,
     content_read: usize,
     stopped: Option<Error>,
-}
-
-fn numbers(operands: &[Object]) -> Vec<f64> {
-    operands.iter().filter_map(Object::as_number).collect()
+    values: Vec<f64>,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -261,16 +269,19 @@ impl<'a> Interpreter<'a> {
         resolver: &'a dyn Resolve,
         optional: &'a OptionalContent,
         geometry: &PageGeometry,
+        chars: Vec<TextChar>,
     ) -> Self {
         Interpreter {
             resolver,
             optional,
             hidden: 0,
             hidden_by_reference: HashMap::new(),
-            chars: Vec::new(),
+            chars,
+            inks: Vec::new(),
             run: 0,
             path: Path::default(),
             rulings: Rulings::default(),
+            dots: Dots::default(),
             state: GraphicsState {
                 ctm: page_matrix(geometry),
                 font: None,
@@ -280,6 +291,8 @@ impl<'a> Interpreter<'a> {
                 horizontal_scale: 1.0,
                 leading: 0.0,
                 rise: 0.0,
+                fill: Ink::BLACK,
+                stroke: Ink::BLACK,
             },
             text_matrix: Matrix::IDENTITY,
             line_matrix: Matrix::IDENTITY,
@@ -288,6 +301,7 @@ impl<'a> Interpreter<'a> {
             form_calls: 0,
             content_read: 0,
             stopped: None,
+            values: Vec::new(),
         }
     }
 
@@ -321,6 +335,7 @@ impl<'a> Interpreter<'a> {
                     break;
                 };
                 self.operate(&operation, resources, depth, &mut stack, &mut scope);
+                parser.recycle(operation);
             }
             pending = parser.pending();
         }
@@ -381,7 +396,7 @@ impl<'a> Interpreter<'a> {
 
     fn operate(
         &mut self,
-        operation: &Operation,
+        operation: &Operation<'_>,
         resources: &Dictionary,
         depth: usize,
         stack: &mut Vec<GraphicsState>,
@@ -389,8 +404,10 @@ impl<'a> Interpreter<'a> {
     ) {
         let operands = &operation.operands;
         work::add(1 + operands.len());
-        let values = numbers(operands);
-        match operation.operator.as_slice() {
+        let mut values = std::mem::take(&mut self.values);
+        values.clear();
+        values.extend(operands.iter().filter_map(Object::as_number));
+        match operation.operator {
             b"q" => {
                 if stack.len() < MAX_STACK {
                     stack.push(self.state.clone());
@@ -484,25 +501,41 @@ impl<'a> Interpreter<'a> {
                     self.invoke(name.as_bytes(), resources, depth, scope);
                 }
             }
+            b"g" | b"rg" | b"k" | b"sc" | b"scn" | b"cs" => {
+                if let Some(ink) = Ink::from_operator(operation.operator, operands, &values) {
+                    self.state.fill = ink;
+                }
+            }
+            b"G" | b"RG" | b"K" | b"SC" | b"SCN" | b"CS" => {
+                if let Some(ink) = Ink::from_operator(operation.operator, operands, &values) {
+                    self.state.stroke = ink;
+                }
+            }
             operator => self.path_operator(operator, &values),
         }
+        self.values = values;
     }
 
     fn path_operator(&mut self, operator: &[u8], values: &[f64]) {
-        if self.rulings.is_overflowed() {
-            return;
-        }
         if self.hidden > 0 && is_painting(operator) {
             self.path.discard();
             return;
         }
         let ctm = self.state.ctm;
+        let inks = (self.state.fill, self.state.stroke);
         match (operator, values) {
             (b"m", [x, y]) => self.path.move_to(ctm.apply(*x, *y)),
             (b"l", [x, y]) => self.path.line_to(ctm.apply(*x, *y)),
-            (b"c", [_, _, _, _, x, y]) | (b"v" | b"y", [_, _, x, y]) => {
-                self.path.curve_to(ctm.apply(*x, *y));
-            }
+            (b"c", [x1, y1, x2, y2, x, y]) => self.path.curve_to(
+                &[ctm.apply(*x1, *y1), ctm.apply(*x2, *y2)],
+                ctm.apply(*x, *y),
+            ),
+            (b"v", [x2, y2, x, y]) => self
+                .path
+                .curve_to(&[ctm.apply(*x2, *y2)], ctm.apply(*x, *y)),
+            (b"y", [x1, y1, x, y]) => self
+                .path
+                .curve_to(&[ctm.apply(*x1, *y1)], ctm.apply(*x, *y)),
             (b"h", _) => self.path.close(),
             (b"re", [x, y, width, height]) => self.path.rectangle([
                 ctm.apply(*x, *y),
@@ -510,16 +543,26 @@ impl<'a> Interpreter<'a> {
                 ctm.apply(x + width, y + height),
                 ctm.apply(*x, y + height),
             ]),
-            (b"S", _) => self.path.paint(true, false, &mut self.rulings),
+            (b"S", _) => self
+                .path
+                .paint(true, false, &mut self.rulings, &mut self.dots, inks),
             (b"s", _) => {
                 self.path.close();
-                self.path.paint(true, false, &mut self.rulings);
+                self.path
+                    .paint(true, false, &mut self.rulings, &mut self.dots, inks);
             }
-            (b"f" | b"F" | b"f*", _) => self.path.paint(false, true, &mut self.rulings),
-            (b"B" | b"B*", _) => self.path.paint(true, true, &mut self.rulings),
+            (b"f" | b"F" | b"f*", _) => {
+                self.path
+                    .paint(false, true, &mut self.rulings, &mut self.dots, inks)
+            }
+            (b"B" | b"B*", _) => {
+                self.path
+                    .paint(true, true, &mut self.rulings, &mut self.dots, inks)
+            }
             (b"b" | b"b*", _) => {
                 self.path.close();
-                self.path.paint(true, true, &mut self.rulings);
+                self.path
+                    .paint(true, true, &mut self.rulings, &mut self.dots, inks);
             }
             (b"n", _) => self.path.discard(),
             _ => {}
@@ -533,15 +576,20 @@ impl<'a> Interpreter<'a> {
         let Some(size) = size.as_number() else {
             return;
         };
-        let key = name.as_bytes().to_vec();
-        if !scope.loaded.contains_key(&key) {
-            let fonts = scope
-                .fonts
-                .get_or_insert_with(|| dictionary_of(self.resolver, resources, "Font"));
-            let font = fonts.as_ref().and_then(|fonts| self.load_font(&key, fonts));
-            scope.loaded.insert(key.clone(), font);
-        }
-        self.state.font = scope.loaded.get(&key).cloned().flatten();
+        let font = match scope.loaded.get(name.as_bytes()) {
+            Some(font) => font.clone(),
+            None => {
+                let fonts = scope
+                    .fonts
+                    .get_or_insert_with(|| dictionary_of(self.resolver, resources, "Font"));
+                let font = fonts
+                    .as_ref()
+                    .and_then(|fonts| self.load_font(name.as_bytes(), fonts));
+                scope.loaded.insert(name.as_bytes().to_vec(), font.clone());
+                font
+            }
+        };
+        self.state.font = font;
         self.state.size = size;
     }
 
@@ -599,7 +647,7 @@ impl<'a> Interpreter<'a> {
             return;
         };
         let style = font.style();
-        for glyph in font.glyphs(bytes) {
+        for glyph in font.shown(bytes) {
             work::add(1);
             if self.chars.len() >= MAX_GLYPHS {
                 self.stop(Error::limit(
@@ -646,7 +694,7 @@ impl<'a> Interpreter<'a> {
                 && let Some(direction) = placed.direction
             {
                 self.chars.push(TextChar {
-                    text: glyph.text,
+                    text: Arc::clone(&glyph.text),
                     x0: placed.x0,
                     y0: placed.y0,
                     x1: placed.x1,
@@ -660,6 +708,7 @@ impl<'a> Interpreter<'a> {
                     link: None,
                     run: self.run,
                 });
+                self.inks.push(state.fill);
             }
             let step = match glyph.vertical {
                 Some(vertical) => (0.0, vertical.advance * size + spacing),
@@ -761,21 +810,27 @@ impl<'a> Interpreter<'a> {
 /// that needs more work than pdfleaf allows is refused with `LimitExceeded` instead of
 /// being returned with part of its text missing. A page that draws more line segments than
 /// pdfleaf collects is returned with no rulings and all its text.
+///
+/// The glyphs are pushed onto `chars`, which holds none and may have room left from a page
+/// read before.
 pub(crate) fn extract_page(
     resolver: &dyn Resolve,
     contents: &[Arc<[u8]>],
     resources: &Dictionary,
     geometry: &PageGeometry,
     optional: &OptionalContent,
+    chars: Vec<TextChar>,
 ) -> Result<PageContent> {
     let chunks: Vec<&[u8]> = contents.iter().map(|content| &content[..]).collect();
-    let mut interpreter = Interpreter::new(resolver, optional, geometry);
+    let mut interpreter = Interpreter::new(resolver, optional, geometry, chars);
     interpreter.run_chunks(&chunks, resources, 0);
     match interpreter.stopped {
         Some(error) => Err(error),
         None => Ok(PageContent {
             chars: interpreter.chars,
+            inks: interpreter.inks,
             rulings: interpreter.rulings.into_found(),
+            dots: interpreter.dots.into_found(),
         }),
     }
 }

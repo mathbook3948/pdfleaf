@@ -25,6 +25,7 @@ fn styled(text: &str, size: f64, bold: bool) -> Line {
         },
         baseline: 0.0,
         first_word: 0.0,
+        bullet: 0,
         words: Vec::new(),
         size,
         font: Arc::new(FontStyle {
@@ -93,6 +94,17 @@ pub(super) fn text_block(text: &str, size: f64) -> Block {
 
 fn bold_block(text: &str, size: f64) -> Block {
     block_of(vec![styled(text, size, true)])
+}
+
+fn escape_line_start(text: &str, dashes: usize) -> String {
+    super::escape_line_start(
+        Rendered {
+            text: text.to_string(),
+            slots: Vec::new(),
+        },
+        dashes,
+    )
+    .text
 }
 
 pub(super) fn heading_of(text: &str) -> String {
@@ -331,7 +343,7 @@ fn inline_markdown_characters_are_escaped() {
     )]);
     assert_eq!(
         rendered,
-        "a \\*star\\* \\`tick\\` \\<tag> \\[link\\](x) b\\\\c\n"
+        "a \\*star\\* \\`tick` \\<tag> \\[link\\](x) b\\c\n"
     );
 }
 
@@ -357,7 +369,6 @@ fn a_dash_or_number_at_the_start_of_a_line_is_escaped_so_it_stays_text() {
 #[test]
 fn plain_text_is_not_escaped() {
     assert_eq!(escape_line_start("plain - text 1.", 3), "plain - text 1.");
-    assert_eq!(escape_inline("plain text"), "plain text");
 }
 
 #[test]
@@ -449,7 +460,7 @@ fn a_pipe_and_other_markup_in_a_cell_is_escaped() {
     let rendered = page(vec![table_of(&[&["a|b", "*c*"], &["[d]", "e"]])]);
     assert_eq!(
         rendered,
-        "| a\\|b | \\*c\\* |\n| --- | --- |\n| \\[d\\] | e |\n"
+        "| a\\|b | \\*c\\* |\n| --- | --- |\n| [d] | e |\n"
     );
 }
 
@@ -625,10 +636,7 @@ fn text_is_escaped_inside_markers_and_link_text() {
         linked("[c]", "https://a.test/"),
         plain(" d_e"),
     ]]);
-    assert_eq!(
-        rendered,
-        "**a\\*b** [\\[c\\]][1] d\\_e\n\n[1]: https://a.test/\n"
-    );
+    assert_eq!(rendered, "**a\\*b** [[c]][1] d_e\n\n[1]: https://a.test/\n");
 }
 
 #[test]
@@ -704,7 +712,7 @@ fn a_table_cell_carries_links_but_no_emphasis() {
 #[test]
 fn text_without_styles_or_links_renders_as_it_always_did() {
     let rendered = rich_page(&[&[plain("a * b [c] <d> `e` _f_")]]);
-    assert_eq!(rendered, "a \\* b \\[c\\] \\<d> \\`e\\` \\_f\\_\n");
+    assert_eq!(rendered, "a * b [c] \\<d> \\`e` \\_f\\_\n");
 }
 
 #[test]
@@ -770,7 +778,7 @@ fn emphasis_next_to_a_character_of_unknown_class_uses_html() {
 #[test]
 fn an_underscore_is_escaped_so_it_stays_text() {
     let rendered = rich_page(&[&[plain("_under_ and a_b "), bold("c_d")]]);
-    assert_eq!(rendered, "\\_under\\_ and a\\_b **c\\_d**\n");
+    assert_eq!(rendered, "\\_under\\_ and a_b **c_d**\n");
 }
 
 #[test]
@@ -886,12 +894,24 @@ fn every_block_start_is_escaped_so_it_stays_text() {
         ("1.\tx", "1\\.\tx"),
         ("=", "\\="),
         ("#", "\\#"),
-        ("#tag", "\\#tag"),
+        ("# tag", "\\# tag"),
+        ("###### tag", "\\###### tag"),
+        ("#\ttag", "\\#\ttag"),
         (">", "\\>"),
     ] {
         assert_eq!(escape_line_start(text, 3), expected);
     }
-    for text in ["-5", "--", "~~", "1.5", "1234567890. x", "a"] {
+    for text in [
+        "-5",
+        "--",
+        "~~",
+        "1.5",
+        "1234567890. x",
+        "a",
+        "#tag",
+        "#b79",
+        "####### x",
+    ] {
         assert_eq!(escape_line_start(text, 3), text);
     }
 }
@@ -1491,4 +1511,165 @@ fn lettered_items_that_each_fill_a_line_stay_prose() {
         full("B. Jones replied"),
     ])]);
     assert_eq!(rendered, "A. Smith wrote B. Jones replied\n");
+}
+
+fn written(
+    rendered: &Rendered,
+    cuts: &[Range<usize>],
+    first_note: usize,
+    first_link: usize,
+    levels: &[usize],
+) -> String {
+    let mut out = String::new();
+    rendered.write(
+        cuts,
+        &mut out,
+        first_note,
+        &mut Links::new(first_link),
+        levels,
+    );
+    out
+}
+
+#[test]
+fn a_page_leaves_its_link_and_note_labels_to_be_filled_in() {
+    let block = block_of(vec![rich(&[plain("see "), linked("a", "https://a.test/")])]);
+    let (rendered, spans) = render_marked(&[block], &[None], &[]);
+    assert_eq!(rendered.text, "see [a][]\n");
+    assert_eq!(
+        rendered.slots,
+        vec![(8, Slot::Link(Arc::from("https://a.test/")))]
+    );
+    assert_eq!(spans, vec![0..9]);
+    assert_eq!(
+        written(&rendered, &[], 1, 5, &[]),
+        "see [a][5]\n\n[5]: https://a.test/\n"
+    );
+}
+
+#[test]
+fn a_heading_of_a_shape_waits_for_its_level() {
+    let blocks = vec![text_block("Heading text", 20.0), body()];
+    let analysis = crate::heading::analyze(&blocks, 10.0);
+    let shape = analysis.shapes[0].unwrap();
+    let levels = [Some(Level::Shape(shape)), None];
+    let (rendered, spans) = render_marked(&blocks, &levels, &[]);
+    assert_eq!(rendered.slots, vec![(0, Slot::Level(shape))]);
+    assert_eq!(spans[0], 0..13);
+    assert_eq!(
+        written(&rendered, &[], 1, 1, &[3]),
+        format!("### Heading text\n\n{BODY}\n")
+    );
+    let span = 0..13;
+    assert_eq!(rendered.levels(&[], |_| Some(2)), Some(vec![2]));
+    assert_eq!(rendered.levels(&[], |_| None), None);
+    assert_eq!(
+        rendered.levels(std::slice::from_ref(&span), |_| None),
+        Some(Vec::new())
+    );
+}
+
+#[test]
+fn footnote_labels_start_where_the_pages_before_left_off() {
+    let rendered = Rendered {
+        text: "word[^] more\n\n[^]: the note\n".to_string(),
+        slots: vec![(6, Slot::Note(0)), (16, Slot::Note(0))],
+    };
+    assert_eq!(
+        written(&rendered, &[], 4, 1, &[]),
+        "word[^4] more\n\n[^4]: the note\n"
+    );
+}
+
+#[test]
+fn cutting_a_page_leaves_out_the_stretches_and_the_slots_in_them() {
+    let url: Arc<str> = Arc::from("https://a.test/");
+    let rendered = Rendered {
+        text: "one\n\ntwo [x][]\n\nthree [y][]\n".to_string(),
+        slots: vec![
+            (13, Slot::Link(Arc::clone(&url))),
+            (26, Slot::Link(Arc::from("https://b.test/"))),
+        ],
+    };
+    let middle = 3..14;
+    let cuts = std::slice::from_ref(&middle);
+    let cut = rendered.cut(cuts);
+    assert_eq!(cut.text, "one\n\nthree [y][]\n");
+    assert_eq!(
+        cut.slots,
+        vec![(15, Slot::Link(Arc::from("https://b.test/")))]
+    );
+    assert_eq!(
+        written(&rendered, cuts, 1, 1, &[]),
+        "one\n\nthree [y][1]\n\n[1]: https://b.test/\n"
+    );
+    assert_eq!(
+        written(&rendered, cuts, 1, 1, &[]),
+        written(&cut, &[], 1, 1, &[])
+    );
+    assert_eq!(rendered.cut(&[]), rendered);
+}
+
+#[test]
+fn many_brackets_and_underscores_cost_in_step_with_their_number() {
+    let line = |count: usize| "a_b [c] _d_ ]x[ `e` ".repeat(count);
+    let work_for = |count: usize| {
+        let text = line(count);
+        crate::work::measure(|| render(&[body(), text_block(&text, 10.0)])).1
+    };
+    let (small, large) = (work_for(300), work_for(2_400));
+    assert!(large <= 10 * small, "{small} then {large}");
+}
+
+fn column_of(items: &[(&str, f64, f64)]) -> Block {
+    block_of(
+        items
+            .iter()
+            .map(|(text, x, baseline)| {
+                let mut line = at(text, *x);
+                line.baseline = *baseline;
+                line
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn a_list_that_goes_on_in_the_next_column_starts_over_at_the_first_level() {
+    let rendered = page(vec![
+        column_of(&[("- one", 10.0, 90.0), ("- two", 10.0, 70.0)]),
+        column_of(&[("- three", 210.0, 90.0), ("- four", 210.0, 70.0)]),
+    ]);
+    assert_eq!(rendered, "- one\n- two\n\n- three\n- four\n");
+}
+
+#[test]
+fn a_numbered_list_keeps_its_numbers_into_the_next_column() {
+    let rendered = page(vec![
+        column_of(&[("1. one", 10.0, 90.0), ("2. two", 10.0, 70.0)]),
+        column_of(&[("3. three", 210.0, 90.0), ("4. four", 210.0, 70.0)]),
+    ]);
+    assert_eq!(rendered, "1. one\n2. two\n\n3. three\n4. four\n");
+}
+
+#[test]
+fn nesting_inside_a_column_still_follows_the_markers_of_that_column() {
+    let rendered = page(vec![
+        column_of(&[("- one", 10.0, 90.0), ("- two", 10.0, 70.0)]),
+        column_of(&[
+            ("- three", 210.0, 90.0),
+            ("- inner", 230.0, 70.0),
+            ("- four", 210.0, 50.0),
+        ]),
+    ]);
+    assert_eq!(rendered, "- one\n- two\n\n- three\n  - inner\n- four\n");
+}
+
+#[test]
+fn items_each_lower_than_the_one_before_nest_by_their_markers_alone() {
+    let rendered = page(vec![
+        column_of(&[("- one", 10.0, 90.0)]),
+        column_of(&[("- inner", 30.0, 70.0)]),
+    ]);
+    assert_eq!(rendered, "- one\n  - inner\n");
 }
