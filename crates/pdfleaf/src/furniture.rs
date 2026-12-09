@@ -5,6 +5,7 @@ use crate::heading::HEADING_RATIO;
 use crate::layout::Block;
 use crate::layout::Rect;
 use crate::markdown;
+use crate::text::interpreter::PageGeometry;
 
 const EDGE_FRACTION: f64 = 0.1;
 const HEIGHT_TOLERANCE: f64 = 3.0;
@@ -49,12 +50,7 @@ pub(crate) struct Candidate {
 
 /// The displayed box of a page: its crop box turned by the page rotation, lowered to the origin.
 pub(crate) fn displayed_box(crop_box: [f64; 4], rotate: i64) -> Rect {
-    let width = (crop_box[2] - crop_box[0]).abs();
-    let height = (crop_box[3] - crop_box[1]).abs();
-    let (width, height) = match rotate.rem_euclid(360) {
-        90 | 270 => (height, width),
-        _ => (width, height),
-    };
+    let (width, height) = PageGeometry { crop_box, rotate }.displayed_size();
     Rect {
         x0: 0.0,
         y0: 0.0,

@@ -583,7 +583,13 @@ fn a_page_at_the_segment_cap_keeps_its_rulings() {
     for index in 0..4_000 {
         content.push_str(&format!("{index} 5 20 1 re f\n"));
     }
-    assert_eq!(rulings_of(&content).len(), 4_000);
+    let wide = page_with(
+        HashMap::new(),
+        &content,
+        &resources(&[]),
+        &page(4_000.0, 100.0),
+    );
+    assert_eq!(wide.rulings.len(), 4_000);
 }
 
 #[test]
@@ -1197,4 +1203,97 @@ fn dashes_past_the_dot_cap_do_not_crowd_out_the_square_shapes_after_them() {
     let dots = dots_of(&content);
     assert_eq!(dots.len(), 1);
     assert!(dots[0].is_squarish());
+}
+
+fn clipped(geometry: &PageGeometry, content: &str) -> PageContent {
+    page_with(HashMap::new(), content, &resources(&[]), geometry)
+}
+
+#[test]
+fn text_wholly_outside_the_crop_box_is_dropped() {
+    let content = clipped(
+        &page(200.0, 100.0),
+        "BT /F1 10 Tf 20 30 Td (A) Tj 300 0 Td (B) Tj ET BT /F1 10 Tf 20 -50 Td (C) Tj ET",
+    );
+    assert_eq!(text_of(&content.chars), "A");
+    assert_eq!(content.inks.len(), 1);
+}
+
+#[test]
+fn a_string_partly_on_the_page_is_kept_whole() {
+    let content = clipped(
+        &page(200.0, 100.0),
+        "BT /F1 10 Tf 197 30 Td (AB) Tj ET BT /F1 10 Tf -4 60 Td (CD) Tj ET",
+    );
+    assert_eq!(text_of(&content.chars), "ABCD");
+}
+
+#[test]
+fn rulings_and_dots_outside_the_page_are_dropped() {
+    let content = clipped(
+        &page(200.0, 100.0),
+        "BT /F1 10 Tf 20 30 Td (A) Tj ET 10 10 m 190 10 l S 250 10 m 400 10 l S \
+         10 50 m 10 90 l S 10 120 m 10 180 l S 190 50 m 260 50 l S \
+         300 20 8 8 re f 20 20 8 8 re f",
+    );
+    let mut found: Vec<(Orientation, f64)> = content
+        .rulings
+        .iter()
+        .map(|ruling| (ruling.orientation, ruling.at))
+        .collect();
+    found.sort_by(|left, right| left.1.total_cmp(&right.1));
+    assert_eq!(
+        found,
+        vec![
+            (Orientation::Horizontal, 10.0),
+            (Orientation::Vertical, 10.0),
+            (Orientation::Horizontal, 50.0),
+        ]
+    );
+    assert_eq!(content.dots.len(), 1);
+    assert!(close(content.dots[0].x0, 20.0));
+}
+
+#[test]
+fn a_rotated_page_clips_in_displayed_space() {
+    let geometry = PageGeometry {
+        crop_box: [0.0, 0.0, 200.0, 100.0],
+        rotate: 90,
+    };
+    let content = clipped(
+        &geometry,
+        "BT /F1 10 Tf 20 30 Td (A) Tj ET BT /F1 10 Tf 150 30 Td (B) Tj ET \
+         BT /F1 10 Tf 250 30 Td (C) Tj ET",
+    );
+    assert_eq!(text_of(&content.chars), "AB");
+}
+
+#[test]
+fn a_crop_box_with_an_offset_origin_clips_around_it() {
+    let geometry = PageGeometry {
+        crop_box: [100.0, 200.0, 300.0, 300.0],
+        rotate: 0,
+    };
+    let content = clipped(
+        &geometry,
+        "BT /F1 10 Tf 120 230 Td (A) Tj ET BT /F1 10 Tf 20 30 Td (B) Tj ET \
+         BT /F1 10 Tf 320 230 Td (C) Tj ET BT /F1 10 Tf 150 310 Td (D) Tj ET",
+    );
+    assert_eq!(text_of(&content.chars), "A");
+}
+
+#[test]
+fn a_page_that_shows_no_glyph_keeps_them_all() {
+    let content = clipped(&page(200.0, 100.0), "BT /F1 10 Tf 500 500 Td (AB) Tj ET");
+    assert_eq!(text_of(&content.chars), "AB");
+}
+
+#[test]
+fn a_page_box_with_no_area_keeps_everything() {
+    let geometry = PageGeometry {
+        crop_box: [10.0, 10.0, 10.0, 90.0],
+        rotate: 0,
+    };
+    let content = clipped(&geometry, "BT /F1 10 Tf 500 500 Td (AB) Tj ET");
+    assert_eq!(text_of(&content.chars), "AB");
 }

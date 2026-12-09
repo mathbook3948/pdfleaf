@@ -787,7 +787,7 @@ fn list_page(items: usize, line: impl Fn(usize) -> (usize, String)) -> Vec<u8> {
     content.push_str("ET\n");
     let media_height = 12 * items + 60;
     with_objects(|objects| {
-        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1000 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
         objects[3] = stream_object("", &content);
     })
 }
