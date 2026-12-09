@@ -16,7 +16,10 @@ A filled form keeps what its fields hold in widget annotations, and a page's con
 - A limit that drawing annotations exceeds, such as the form-call cap, the content-byte allowance of annotations, or the decoding budget, ends the drawing of annotations and never refuses the page, which keeps its content.
 - A page draws at most 4096 annotations and looks at no more than 16384 entries of `/Annots`.
 - `/FT`, `/Ff`, `/V`, `/DA`, and `/Q` of a widget are read through `/Parent`, and each field node is read once per page and its values are shared by every widget below it.
-- A walk up `/Parent` reads at most 32 nodes, so a loop in `/Parent` ends it.
+- A key a node holds, even with a value that cannot be used, such as a name for `/V`, is that node's answer and is never inherited, and a null value counts as no key.
+- The values of a field node come from the root of its `/Parent` chain down, so they are the same whichever widget reaches the node first.
+- A node with 32 or more ancestors is treated as a root and reads only its own keys.
+- A loop in `/Parent` is cut at its node with the smallest object number, which is then the root, so every node of the loop and every node that leads into it reads the same values from any entry.
 - Glyphs drawn from annotations never make a heading and do not count toward the body size.
 - A text or choice field whose appearance draws no glyph, or that has none, places its `/V` in the widget's `/Rect` as text, in the font and size its `/DA`, or the AcroForm's `/DA`, names from the AcroForm's `/DR`.
 - A `/DA` size of 0 is 12 points for a field of several lines and the box height less its padding, from 4 to 12 points, for one line.

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::GraphicsState;
@@ -93,11 +94,11 @@ struct Face {
 
 #[derive(Clone, Default)]
 struct Inherited {
-    field: Option<Field>,
-    flags: Option<i64>,
+    field: Option<Option<Field>>,
+    flags: Option<Option<i64>>,
     value: Option<Option<Arc<[u8]>>>,
     face: Option<Option<Arc<Face>>>,
-    quadding: Option<i64>,
+    quadding: Option<Option<i64>>,
 }
 
 impl Inherited {
@@ -112,9 +113,36 @@ impl Inherited {
     }
 }
 
+#[derive(Clone)]
+struct Resolved {
+    attributes: Inherited,
+    level: usize,
+}
+
+impl Resolved {
+    fn compose(own: Inherited, above: Option<&Resolved>) -> Resolved {
+        let level = above.map_or(0, |above| (above.level + 1).min(MAX_PARENTS));
+        match above {
+            Some(above) if level < MAX_PARENTS => Resolved {
+                attributes: own.under(&above.attributes),
+                level,
+            },
+            _ => Resolved {
+                attributes: own,
+                level,
+            },
+        }
+    }
+}
+
+struct Link {
+    key: Option<ObjRef>,
+    own: Inherited,
+}
+
 #[derive(Default)]
 struct Cache {
-    nodes: HashMap<ObjRef, Inherited>,
+    nodes: HashMap<ObjRef, Resolved>,
     resources: Option<Option<Dictionary>>,
 }
 
@@ -299,9 +327,21 @@ impl Interpreter<'_> {
         let mut parent = None;
         for (name, entry) in node.iter() {
             work::add(1);
-            match name.as_bytes() {
+            let key = name.as_bytes();
+            if key == b"Parent" {
+                parent = Some(entry);
+                continue;
+            }
+            if !matches!(key, b"FT" | b"Ff" | b"Q" | b"V" | b"DA") {
+                continue;
+            }
+            let value = resolved(self.resolver, entry);
+            if matches!(value, Object::Null) {
+                continue;
+            }
+            match key {
                 b"FT" => {
-                    own.field = resolved(self.resolver, entry).as_name().map(|name| {
+                    own.field = Some(value.as_name().map(|name| {
                         if name.is("Tx") {
                             Field::Text
                         } else if name.is("Ch") {
@@ -311,57 +351,69 @@ impl Interpreter<'_> {
                         } else {
                             Field::Other
                         }
-                    });
+                    }));
                 }
-                b"Ff" => own.flags = resolved(self.resolver, entry).as_integer(),
-                b"Q" => own.quadding = resolved(self.resolver, entry).as_integer(),
-                b"V" => own.value = value_bytes(self.resolver, &resolved(self.resolver, entry)),
-                b"DA" => {
-                    own.face = resolved(self.resolver, entry)
-                        .as_string()
-                        .map(|text| font_choice(text).map(Arc::new));
+                b"Ff" => own.flags = Some(value.as_integer()),
+                b"Q" => own.quadding = Some(value.as_integer()),
+                b"V" => own.value = Some(value_bytes(self.resolver, &value)),
+                _ => {
+                    own.face = Some(value.as_string().and_then(font_choice).map(Arc::new));
                 }
-                b"Parent" => parent = Some(entry),
-                _ => {}
             }
         }
         (own, parent)
     }
 
-    fn attributes_of(
-        &self,
-        node: &Dictionary,
-        depth: usize,
-        nodes: &mut HashMap<ObjRef, Inherited>,
-    ) -> Inherited {
+    fn attributes_of(&self, node: &Dictionary, nodes: &mut HashMap<ObjRef, Resolved>) -> Inherited {
         let (own, parent) = self.own_attributes(node);
-        let Some(parent) = parent.filter(|_| depth + 1 < MAX_PARENTS) else {
-            return own;
-        };
-        let above = match parent {
-            Object::Reference(reference) => self.node_attributes(*reference, depth + 1, nodes),
-            Object::Dictionary(direct) => self.attributes_of(direct, depth + 1, nodes),
-            _ => return own,
-        };
-        own.under(&above)
+        let above = parent.and_then(|parent| self.ancestors(parent.clone(), nodes));
+        Resolved::compose(own, above.as_ref()).attributes
     }
 
-    fn node_attributes(
-        &self,
-        reference: ObjRef,
-        depth: usize,
-        nodes: &mut HashMap<ObjRef, Inherited>,
-    ) -> Inherited {
-        if let Some(known) = nodes.get(&reference) {
-            return known.clone();
+    fn ancestors(&self, start: Object, nodes: &mut HashMap<ObjRef, Resolved>) -> Option<Resolved> {
+        let mut links: Vec<Link> = Vec::new();
+        let mut seen: HashSet<ObjRef> = HashSet::new();
+        let mut base = None;
+        let mut next = Some(start);
+        while let Some(entry) = next.take() {
+            let (key, node) = match entry {
+                Object::Reference(reference) => {
+                    if let Some(known) = nodes.get(&reference) {
+                        base = Some(known.clone());
+                        break;
+                    }
+                    if !seen.insert(reference) {
+                        let from = links.iter().position(|link| link.key == Some(reference));
+                        let root = links
+                            .iter()
+                            .enumerate()
+                            .skip(from.unwrap_or(0))
+                            .filter_map(|(index, link)| link.key.map(|key| (key, index)))
+                            .min();
+                        links.truncate(root.map_or(0, |(_, index)| index + 1));
+                        break;
+                    }
+                    match self.resolver.resolve(&Object::Reference(reference)) {
+                        Ok(Object::Dictionary(node)) => (Some(reference), node),
+                        _ => break,
+                    }
+                }
+                Object::Dictionary(node) => (None, node),
+                _ => break,
+            };
+            let (own, parent) = self.own_attributes(&node);
+            next = parent.cloned();
+            links.push(Link { key, own });
         }
-        nodes.insert(reference, Inherited::default());
-        let found = match self.resolver.resolve(&Object::Reference(reference)) {
-            Ok(Object::Dictionary(node)) => self.attributes_of(&node, depth, nodes),
-            _ => Inherited::default(),
-        };
-        nodes.insert(reference, found.clone());
-        found
+        let mut above = base;
+        for link in links.into_iter().rev() {
+            let found = Resolved::compose(link.own, above.as_ref());
+            if let Some(key) = link.key {
+                nodes.insert(key, found.clone());
+            }
+            above = Some(found);
+        }
+        above
     }
 
     fn appearance(&self, annotation: &Dictionary) -> Option<(Object, Stream)> {
@@ -389,12 +441,12 @@ impl Interpreter<'_> {
         form: &AcroForm,
         cache: &mut Cache,
     ) {
-        let mut attributes = self.attributes_of(annotation, 0, &mut cache.nodes);
+        let mut attributes = self.attributes_of(annotation, &mut cache.nodes);
         if matches!(kind, Kind::Markup) {
-            attributes.field = Some(Field::Other);
+            attributes.field = Some(Some(Field::Other));
         }
-        let field = attributes.field.unwrap_or(Field::Other);
-        let flags = attributes.flags.unwrap_or(0);
+        let field = attributes.field.flatten().unwrap_or(Field::Other);
+        let flags = attributes.flags.flatten().unwrap_or(0);
         let secret = flags & PASSWORD != 0 && field != Field::Button;
         if secret || field == Field::Button && flags & PUSH_BUTTON != 0 {
             return;
@@ -476,8 +528,8 @@ impl Interpreter<'_> {
         let Some(font) = self.load_font(&face.name, fonts) else {
             return;
         };
-        let quadding = attributes.quadding.unwrap_or(form.quadding);
-        let flags = attributes.flags.unwrap_or(0);
+        let quadding = attributes.quadding.flatten().unwrap_or(form.quadding);
+        let flags = attributes.flags.flatten().unwrap_or(0);
         let turns = dictionary_of(self.resolver, annotation, "MK")
             .and_then(|style| {
                 style
@@ -486,7 +538,7 @@ impl Interpreter<'_> {
             })
             .map_or(0, |degrees| degrees / 90);
         let (local, width, height) = local_matrix(rect, turns);
-        let multiline = attributes.field == Some(Field::Text) && flags & MULTILINE != 0;
+        let multiline = attributes.field.flatten() == Some(Field::Text) && flags & MULTILINE != 0;
         let size = if face.size > 0.0 && face.size.is_finite() {
             face.size
         } else if multiline {
@@ -517,7 +569,7 @@ impl Interpreter<'_> {
     }
 }
 
-fn value_bytes(resolver: &dyn Resolve, value: &Object) -> Option<Option<Arc<[u8]>>> {
+fn value_bytes(resolver: &dyn Resolve, value: &Object) -> Option<Arc<[u8]>> {
     let text = match value {
         Object::String(bytes) => decode_text(bytes),
         Object::Array(items) => {
@@ -532,7 +584,7 @@ fn value_bytes(resolver: &dyn Resolve, value: &Object) -> Option<Option<Arc<[u8]
         _ => return None,
     };
     let bytes = font_bytes_keeping_breaks(&text);
-    Some((!bytes.iter().all(|byte| byte.is_ascii_whitespace())).then(|| Arc::from(bytes)))
+    (!bytes.iter().all(|byte| byte.is_ascii_whitespace())).then(|| Arc::from(bytes))
 }
 
 fn font_bytes_keeping_breaks(text: &str) -> Vec<u8> {
