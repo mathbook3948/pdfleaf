@@ -18,6 +18,7 @@ fn glyph(text: &str, x: f64, y: f64, size: f64) -> TextChar {
         font: Arc::new(crate::text::FontStyle::default()),
         link: None,
         run: 0,
+        apart: false,
     }
 }
 

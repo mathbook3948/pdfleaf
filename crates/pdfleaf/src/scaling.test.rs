@@ -290,8 +290,35 @@ fn one_long_line_costs_in_step_with_its_glyphs() {
 }
 
 #[test]
+fn glyphs_drawn_right_to_left_cost_in_step_with_their_number() {
+    assert_scales(
+        "glyphs right to left",
+        2_000,
+        hostile::glyphs_drawn_right_to_left,
+    );
+}
+
+#[test]
+fn glyphs_on_many_neighbouring_baselines_cost_in_step_with_their_number() {
+    assert_scales(
+        "glyphs on many baselines",
+        4_000,
+        hostile::glyphs_on_many_baselines,
+    );
+}
+
+#[test]
 fn many_fonts_on_one_line_cost_in_step_with_their_number() {
     assert_scales("fonts on a line", 100, hostile::many_fonts_on_one_line);
+}
+
+#[test]
+fn two_big_pieces_that_almost_join_beside_many_small_ones_cost_in_step_with_their_number() {
+    assert_scales(
+        "two big pieces",
+        1_000,
+        hostile::two_big_pieces_then_many_small,
+    );
 }
 
 #[test]

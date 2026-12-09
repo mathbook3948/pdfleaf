@@ -300,6 +300,7 @@ pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<Te
                 font: Arc::clone(&font),
                 link: None,
                 run: char.run,
+                apart: false,
             });
         }
         out.push(char);
