@@ -1062,3 +1062,52 @@ pub fn cyclic_expressions(count: usize) -> Vec<u8> {
         ],
     )
 }
+
+const WIDGET_APPEARANCE: &str = "BT /F1 10 Tf 2 4 Td (Filled) Tj ET";
+
+pub fn widgets_sharing_appearance(count: usize) -> Vec<u8> {
+    let widgets: String = (0..count)
+        .map(|index| {
+            format!(
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [72 {} 172 {}] /AP << /N 6 0 R >> >> ",
+                10 + index % 700,
+                28 + index % 700
+            )
+        })
+        .collect();
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{widgets}] >>").into_bytes();
+        objects.push(stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 18] /Resources << /Font << /F1 5 0 R >> >>",
+            WIDGET_APPEARANCE,
+        ));
+    })
+}
+
+pub fn widget_with_appearance_of(length: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [6 0 R] >>".to_vec();
+        objects.push(
+            b"<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [72 10 172 28] /AP << /N 7 0 R >> >>"
+                .to_vec(),
+        );
+        objects.push(blank_stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 18]",
+            length,
+        ));
+    })
+}
+
+pub fn widget_nested_under_parents(depth: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [6 0 R] >>".to_vec();
+        objects.push(
+            b"<< /Type /Annot /Subtype /Widget /Rect [72 10 172 28] /Parent 7 0 R >>".to_vec(),
+        );
+        for level in 0..depth {
+            let parent = 8 + level;
+            objects.push(format!("<< /Parent {parent} 0 R >>").into_bytes());
+        }
+        objects.push(b"<< /FT /Tx >>".to_vec());
+    })
+}

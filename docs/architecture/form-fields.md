@@ -1,0 +1,28 @@
+# Form fields and annotation text
+
+Decides which text that lives in annotations and interactive form fields joins the text of a page.
+
+## Background
+
+A filled form keeps what its fields hold in widget annotations, and a page's content streams do not draw it. A reader sees that text, so it belongs in the Markdown.
+
+## Decisions
+
+- `text` draws, after the content streams of a page, the normal appearance `/AP /N` of each annotation in `/Annots` whose subtype is Widget, FreeText, or Stamp, so its glyphs join the page's layout like any other text, and no other subtype is drawn.
+- An appearance dictionary of states is read through the annotation's `/AS`, and one with no `/AS` or no such state draws nothing.
+- An appearance is placed as the algorithm of PDF 2.0 clause 12.5.5 says: its `/BBox`, transformed by its `/Matrix`, is mapped onto the annotation's `/Rect`, and a missing or empty `/BBox` or an empty `/Rect` draws nothing.
+- An annotation with the Hidden or NoView flag, or in optional content that is hidden, is not drawn, and the Invisible, Print, and NoZoom flags are not consulted.
+- The appearance runs as a form XObject, so the cycle check, the depth limit, the form-call cap, the content-byte cap, and the decoding budget of the page apply to it, and a page whose appearances pass them is refused with `LimitExceeded`.
+- A page draws at most 4096 annotations and looks at no more than 16384 entries of `/Annots`, and the form-call cap ends the drawing of annotations without refusing the page.
+- `/FT`, `/Ff`, `/V`, `/DA`, and `/Q` of a widget are read through `/Parent`, at most 32 levels up, so a loop in `/Parent` ends the walk.
+- A text or choice field whose appearance draws no glyph, or that has none, places its `/V` in the widget's `/Rect` as text, in the font and size its `/DA`, or the AcroForm's `/DA`, names from the AcroForm's `/DR`.
+- A `/DA` size of 0 is 12 points for a field of several lines and the box height less its padding, from 4 to 12 points, for one line.
+- A value is encoded to the font's codes from its Latin-1 range, so characters beyond it are left out, and a value with no font to draw it in is left out.
+- A value follows `/Q` for its alignment and the widget's `/MK /R` for its quarter turn, and a field of several lines wraps its words to the width of the box and breaks at the line breaks of the value.
+- A password field draws nothing, a push button draws nothing, and a check box or a radio button draws only what its appearance draws and never gets text from `/V`.
+- Annotation `/Contents` and pop-up text are not text of the page and are not read.
+
+## Open
+
+- `/NeedAppearances` is not consulted, so a file that asks viewers to rebuild appearances shows the appearances it carries.
+- A value in a font with a composite or custom encoding is not placed when it has no appearance.

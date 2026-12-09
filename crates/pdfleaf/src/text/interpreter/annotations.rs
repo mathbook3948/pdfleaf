@@ -1,0 +1,530 @@
+use super::GraphicsState;
+use super::Interpreter;
+use super::MAX_FORM_CALLS;
+use super::Matrix;
+use super::dictionary_of;
+use super::resolved;
+use crate::font::load::Font;
+use crate::syntax::content::ContentParser;
+use crate::syntax::object::Dictionary;
+use crate::syntax::object::Name;
+use crate::syntax::object::Object;
+use crate::syntax::resolve::Resolve;
+use crate::work;
+
+const MAX_ANNOTATIONS: usize = 16_384;
+const MAX_DRAWN: usize = 4096;
+const MAX_PARENTS: usize = 32;
+const MAX_VALUE_BYTES: usize = 1 << 16;
+const MAX_VALUE_LINES: usize = 512;
+const HIDDEN: i64 = 1 << 1;
+const NO_VIEW: i64 = 1 << 5;
+const MULTILINE: i64 = 1 << 12;
+const PASSWORD: i64 = 1 << 13;
+const PUSH_BUTTON: i64 = 1 << 16;
+const PADDING: f64 = 2.0;
+const LINE_STEP: f64 = 1.15;
+const DEFAULT_SIZE: f64 = 12.0;
+const SMALLEST_SIZE: f64 = 4.0;
+
+/// What the interactive form of the document sets for every field that does not say it itself:
+/// the default appearance string, the quadding, and the fonts of the default resources.
+#[derive(Debug, Default)]
+pub(crate) struct AcroForm {
+    default_appearance: Option<Vec<u8>>,
+    quadding: i64,
+    fonts: Option<Object>,
+}
+
+impl AcroForm {
+    /// Reads `/DA`, `/Q`, and the `/Font` of `/DR` from the `/AcroForm` of the document catalog.
+    pub(crate) fn read(resolver: &dyn Resolve, catalog: &Dictionary) -> AcroForm {
+        let Some(form) = dictionary_of(resolver, catalog, "AcroForm") else {
+            return AcroForm::default();
+        };
+        let default_appearance = form
+            .get("DA")
+            .and_then(|entry| resolved(resolver, entry).as_string().map(<[u8]>::to_vec));
+        let quadding = form
+            .get("Q")
+            .and_then(|entry| resolved(resolver, entry).as_integer())
+            .unwrap_or(0);
+        let fonts = dictionary_of(resolver, &form, "DR")
+            .and_then(|resources| resources.get("Font").cloned());
+        AcroForm {
+            default_appearance,
+            quadding,
+            fonts,
+        }
+    }
+}
+
+/// The annotations of one page and the form they belong to.
+pub(crate) struct PageForms<'a> {
+    pub(crate) annotations: Option<&'a Object>,
+    pub(crate) form: &'a AcroForm,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Text,
+    Choice,
+    Button,
+    Other,
+}
+
+fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
+    let entry = dict.get(key)?;
+    let value = resolved(resolver, entry);
+    let items = value.as_array()?;
+    if items.len() != 4 {
+        return None;
+    }
+    let mut numbers = [0.0; 4];
+    for (slot, item) in numbers.iter_mut().zip(items) {
+        *slot = resolved(resolver, item).as_number()?;
+    }
+    let [x0, y0, x1, y1] = numbers;
+    let normal = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
+    normal
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some(normal)
+}
+
+fn decode_text(bytes: &[u8]) -> String {
+    let bytes = &bytes[..bytes.len().min(MAX_VALUE_BYTES)];
+    let units = |rest: &[u8], big: bool| -> String {
+        let (pairs, _) = rest.as_chunks::<2>();
+        let units = pairs.iter().map(|[first, second]| {
+            if big {
+                u16::from_be_bytes([*first, *second])
+            } else {
+                u16::from_le_bytes([*first, *second])
+            }
+        });
+        char::decode_utf16(units)
+            .map(|unit| unit.unwrap_or('\u{fffd}'))
+            .collect()
+    };
+    match bytes {
+        [0xfe, 0xff, rest @ ..] => units(rest, true),
+        [0xff, 0xfe, rest @ ..] => units(rest, false),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => bytes.iter().map(|byte| char::from(*byte)).collect(),
+    }
+}
+
+fn font_bytes(text: &str) -> Vec<u8> {
+    text.chars()
+        .filter_map(|char| u8::try_from(u32::from(char)).ok())
+        .filter(|byte| *byte >= 0x20)
+        .collect()
+}
+
+fn escaped(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len() + 2);
+    for byte in bytes {
+        if matches!(byte, b'(' | b')' | b'\\') {
+            out.push(b'\\');
+        }
+        out.push(*byte);
+    }
+    out
+}
+
+fn text_width(font: &Font, size: f64, bytes: &[u8]) -> f64 {
+    work::add(bytes.len());
+    font.shown(bytes).map(|glyph| glyph.width).sum::<f64>() * size
+}
+
+fn wrap(font: &Font, size: f64, bytes: &[u8], limit: f64) -> Vec<Vec<u8>> {
+    let space = text_width(font, size, b" ");
+    let mut lines: Vec<Vec<u8>> = Vec::new();
+    let mut current: Vec<u8> = Vec::new();
+    let mut used = 0.0;
+    for word in bytes
+        .split(|byte| *byte == b' ')
+        .filter(|word| !word.is_empty())
+    {
+        let width = text_width(font, size, word);
+        if !current.is_empty() && used + space + width > limit {
+            lines.push(std::mem::take(&mut current));
+            used = 0.0;
+        }
+        if !current.is_empty() {
+            current.push(b' ');
+            used += space;
+        }
+        current.extend_from_slice(word);
+        used += width;
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+fn local_matrix(rect: [f64; 4], quarter_turns: i64) -> (Matrix, f64, f64) {
+    let [x0, y0, x1, y1] = rect;
+    let (width, height) = (x1 - x0, y1 - y0);
+    let turn = |a, b, c, d, e, f| Matrix { a, b, c, d, e, f };
+    match quarter_turns.rem_euclid(4) {
+        1 => (turn(0.0, 1.0, -1.0, 0.0, x1, y0), height, width),
+        2 => (turn(-1.0, 0.0, 0.0, -1.0, x1, y1), width, height),
+        3 => (turn(0.0, -1.0, 1.0, 0.0, x0, y1), height, width),
+        _ => (turn(1.0, 0.0, 0.0, 1.0, x0, y0), width, height),
+    }
+}
+
+impl Interpreter<'_> {
+    pub(super) fn draw_annotations(&mut self, forms: &PageForms<'_>) {
+        let Some(Ok(Object::Array(entries))) =
+            forms.annotations.map(|entry| self.resolver.resolve(entry))
+        else {
+            return;
+        };
+        work::add(entries.len().min(MAX_ANNOTATIONS));
+        let mut drawn = 0;
+        for entry in entries.iter().take(MAX_ANNOTATIONS) {
+            if self.stopped.is_some() || drawn >= MAX_DRAWN || self.form_calls >= MAX_FORM_CALLS {
+                return;
+            }
+            let Ok(resolved) = self.resolver.resolve(entry) else {
+                continue;
+            };
+            let Some(annotation) = resolved.as_dictionary() else {
+                continue;
+            };
+            let Some(kind) = self.kind_of(annotation) else {
+                continue;
+            };
+            if self.is_unseen(annotation) {
+                continue;
+            }
+            let Some(rect) = rectangle(self.resolver, annotation, "Rect") else {
+                continue;
+            };
+            if rect[2] <= rect[0] || rect[3] <= rect[1] {
+                continue;
+            }
+            drawn += 1;
+            work::add(1);
+            self.draw_annotation(annotation, kind, rect, forms.form);
+        }
+    }
+
+    fn kind_of(&self, annotation: &Dictionary) -> Option<bool> {
+        let subtype = resolved(self.resolver, annotation.get("Subtype")?);
+        let name = subtype.as_name()?;
+        if name.is("Widget") {
+            Some(true)
+        } else if name.is("FreeText") || name.is("Stamp") {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    fn is_unseen(&mut self, annotation: &Dictionary) -> bool {
+        let flags = annotation
+            .get("F")
+            .and_then(|entry| resolved(self.resolver, entry).as_integer())
+            .unwrap_or(0);
+        if flags & (HIDDEN | NO_VIEW) != 0 {
+            return true;
+        }
+        annotation
+            .get("OC")
+            .is_some_and(|group| self.is_hidden(group))
+    }
+
+    fn inherited(&self, annotation: &Dictionary, key: &str) -> Option<Object> {
+        let mut current = annotation.clone();
+        for _ in 0..MAX_PARENTS {
+            work::add(1);
+            if let Some(entry) = current.get(key) {
+                return Some(resolved(self.resolver, entry));
+            }
+            let parent = resolved(self.resolver, current.get("Parent")?);
+            current = parent.as_dictionary()?.clone();
+        }
+        None
+    }
+
+    fn field_of(&self, annotation: &Dictionary) -> Field {
+        let kind = self.inherited(annotation, "FT");
+        match kind.as_ref().and_then(Object::as_name) {
+            Some(name) if name.is("Tx") => Field::Text,
+            Some(name) if name.is("Ch") => Field::Choice,
+            Some(name) if name.is("Btn") => Field::Button,
+            _ => Field::Other,
+        }
+    }
+
+    fn appearance(&self, annotation: &Dictionary) -> Option<Object> {
+        let appearances = resolved(self.resolver, annotation.get("AP")?);
+        let normal = appearances.as_dictionary()?.get("N")?.clone();
+        match resolved(self.resolver, &normal) {
+            Object::Stream(_) => Some(normal),
+            Object::Dictionary(states) => {
+                let state = resolved(self.resolver, annotation.get("AS")?);
+                let key = String::from_utf8_lossy(state.as_name()?.as_bytes()).into_owned();
+                let entry = states.get(&key)?.clone();
+                matches!(resolved(self.resolver, &entry), Object::Stream(_)).then_some(entry)
+            }
+            _ => None,
+        }
+    }
+
+    fn draw_annotation(
+        &mut self,
+        annotation: &Dictionary,
+        widget: bool,
+        rect: [f64; 4],
+        form: &AcroForm,
+    ) {
+        let field = if widget {
+            self.field_of(annotation)
+        } else {
+            Field::Other
+        };
+        let flags = self
+            .inherited(annotation, "Ff")
+            .and_then(|flags| flags.as_integer())
+            .unwrap_or(0);
+        let secret = flags & PASSWORD != 0 && field != Field::Button;
+        if secret || field == Field::Button && flags & PUSH_BUTTON != 0 {
+            return;
+        }
+        let drew = self
+            .appearance(annotation)
+            .is_some_and(|entry| self.draw_appearance(&entry, rect));
+        if !drew && self.stopped.is_none() && matches!(field, Field::Text | Field::Choice) {
+            self.place_value(annotation, (field, flags), rect, form);
+        }
+    }
+
+    fn draw_appearance(&mut self, entry: &Object, rect: [f64; 4]) -> bool {
+        let Object::Stream(stream) = resolved(self.resolver, entry) else {
+            return false;
+        };
+        let Some([bx0, by0, bx1, by1]) = rectangle(self.resolver, &stream.dict, "BBox") else {
+            return false;
+        };
+        let matrix = self.form_matrix(&stream.dict);
+        let corners =
+            [(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)].map(|(x, y)| matrix.apply(x, y));
+        let xs = corners.map(|corner| corner.0);
+        let ys = corners.map(|corner| corner.1);
+        let low = |values: [f64; 4]| values.iter().copied().fold(f64::INFINITY, f64::min);
+        let high = |values: [f64; 4]| values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let (width, height) = (high(xs) - low(xs), high(ys) - low(ys));
+        if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
+            return false;
+        }
+        let (scale_x, scale_y) = ((rect[2] - rect[0]) / width, (rect[3] - rect[1]) / height);
+        let place = Matrix {
+            a: scale_x,
+            b: 0.0,
+            c: 0.0,
+            d: scale_y,
+            e: rect[0] - low(xs) * scale_x,
+            f: rect[1] - low(ys) * scale_y,
+        };
+        let saved = std::mem::replace(
+            &mut self.state,
+            GraphicsState::initial(place.then(self.base)),
+        );
+        let before = self.chars.len();
+        self.draw_form(entry, &Dictionary::new(), 0);
+        self.state = saved;
+        self.chars.len() > before
+    }
+
+    fn place_value(
+        &mut self,
+        annotation: &Dictionary,
+        (field, flags): (Field, i64),
+        rect: [f64; 4],
+        form: &AcroForm,
+    ) {
+        let Some(value) = self.value_of(annotation) else {
+            return;
+        };
+        let default_appearance = self
+            .inherited(annotation, "DA")
+            .and_then(|entry| entry.as_string().map(<[u8]>::to_vec))
+            .or_else(|| form.default_appearance.clone());
+        let Some((name, size)) = default_appearance.as_deref().and_then(font_choice) else {
+            return;
+        };
+        let Some(fonts) = form
+            .fonts
+            .as_ref()
+            .and_then(|fonts| resolved(self.resolver, fonts).as_dictionary().cloned())
+        else {
+            return;
+        };
+        let Some(font) = self.load_font(&name, &fonts) else {
+            return;
+        };
+        let quadding = self
+            .inherited(annotation, "Q")
+            .and_then(|entry| entry.as_integer())
+            .unwrap_or(form.quadding);
+        let turns = dictionary_of(self.resolver, annotation, "MK")
+            .and_then(|style| {
+                style
+                    .get("R")
+                    .and_then(|turn| resolved(self.resolver, turn).as_integer())
+            })
+            .map_or(0, |degrees| degrees / 90);
+        let (local, width, height) = local_matrix(rect, turns);
+        let multiline = field == Field::Text && flags & MULTILINE != 0;
+        let size = if size > 0.0 && size.is_finite() {
+            size
+        } else if multiline {
+            DEFAULT_SIZE
+        } else {
+            (height - 2.0 * PADDING).clamp(SMALLEST_SIZE, DEFAULT_SIZE)
+        };
+        let lines = value_lines(&font, size, &value, multiline, width - 2.0 * PADDING);
+        let Some(content) = line_content(
+            &font,
+            &name,
+            size,
+            &lines,
+            (width, height),
+            quadding,
+            multiline,
+        ) else {
+            return;
+        };
+        let mut resources = Dictionary::new();
+        resources.insert(Name(b"Font".to_vec()), Object::Dictionary(fonts));
+        let saved = std::mem::replace(
+            &mut self.state,
+            GraphicsState::initial(local.then(self.base)),
+        );
+        let saved_text = (self.text_matrix, self.line_matrix);
+        self.run(&content, &resources, 1);
+        self.state = saved;
+        (self.text_matrix, self.line_matrix) = saved_text;
+    }
+
+    fn value_of(&self, annotation: &Dictionary) -> Option<Vec<u8>> {
+        let value = self.inherited(annotation, "V")?;
+        let text = match &value {
+            Object::String(bytes) => decode_text(bytes),
+            Object::Array(items) => {
+                work::add(items.len());
+                let parts: Vec<String> = items
+                    .iter()
+                    .take(MAX_VALUE_LINES)
+                    .filter_map(|item| resolved(self.resolver, item).as_string().map(decode_text))
+                    .collect();
+                parts.join(", ")
+            }
+            _ => return None,
+        };
+        let bytes = font_bytes_keeping_breaks(&text);
+        (!bytes.iter().all(|byte| byte.is_ascii_whitespace())).then_some(bytes)
+    }
+}
+
+fn font_bytes_keeping_breaks(text: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut piece = String::new();
+    for char in text.chars() {
+        if char == '\r' || char == '\n' {
+            out.extend(font_bytes(&piece));
+            out.push(b'\n');
+            piece.clear();
+        } else {
+            piece.push(char);
+        }
+    }
+    out.extend(font_bytes(&piece));
+    out
+}
+
+fn font_choice(default_appearance: &[u8]) -> Option<(Vec<u8>, f64)> {
+    let mut parser = ContentParser::resuming(default_appearance, Vec::new());
+    let mut found = None;
+    while let Some(operation) = parser.next() {
+        work::add(1 + operation.operands.len());
+        if operation.operator == b"Tf"
+            && let [Object::Name(name), size] = operation.operands.as_slice()
+            && let Some(size) = size.as_number()
+            && name
+                .as_bytes()
+                .iter()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        {
+            found = Some((name.as_bytes().to_vec(), size));
+        }
+        parser.recycle(operation);
+    }
+    found
+}
+
+fn value_lines(font: &Font, size: f64, value: &[u8], multiline: bool, limit: f64) -> Vec<Vec<u8>> {
+    if !multiline {
+        let flat: Vec<u8> = value
+            .iter()
+            .map(|byte| if *byte == b'\n' { b' ' } else { *byte })
+            .collect();
+        return vec![flat];
+    }
+    let mut lines = Vec::new();
+    for paragraph in value.split(|byte| *byte == b'\n') {
+        lines.extend(wrap(font, size, paragraph, limit));
+        if lines.len() >= MAX_VALUE_LINES {
+            lines.truncate(MAX_VALUE_LINES);
+            break;
+        }
+    }
+    lines
+}
+
+fn line_content(
+    font: &Font,
+    name: &[u8],
+    size: f64,
+    lines: &[Vec<u8>],
+    (width, height): (f64, f64),
+    quadding: i64,
+    multiline: bool,
+) -> Option<Vec<u8>> {
+    let mut content = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if line.is_empty() {
+            continue;
+        }
+        let used = text_width(font, size, line);
+        let x = match quadding {
+            1 => (width - used) / 2.0,
+            2 => width - PADDING - used,
+            _ => PADDING,
+        };
+        let y = if multiline {
+            height - PADDING - size * 0.9 - index as f64 * size * LINE_STEP
+        } else {
+            (height - size) / 2.0 + size * 0.22
+        };
+        if !(x.is_finite() && y.is_finite()) {
+            return None;
+        }
+        content.extend_from_slice(b"BT /");
+        content.extend_from_slice(name);
+        content.extend_from_slice(format!(" {size} Tf 1 0 0 1 {x} {y} Tm (").as_bytes());
+        content.extend_from_slice(&escaped(line));
+        content.extend_from_slice(b") Tj ET\n");
+    }
+    (!content.is_empty()).then_some(content)
+}
+
+#[cfg(test)]
+#[path = "annotations.test.rs"]
+mod tests;

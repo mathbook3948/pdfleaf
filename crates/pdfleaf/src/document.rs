@@ -26,6 +26,8 @@ use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::interpreter::MAX_CONTENT_BYTES;
 use crate::text::interpreter::PageGeometry;
+use crate::text::interpreter::annotations::AcroForm;
+use crate::text::interpreter::annotations::PageForms;
 use crate::text::interpreter::extract_page;
 use crate::text::links;
 use crate::text::optional::OptionalContent;
@@ -112,6 +114,7 @@ pub struct Document {
     store: Store,
     pages: Vec<PageEntry>,
     optional: OptionalContent,
+    form: AcroForm,
     headings: OnceLock<HeadingModel>,
     scratch: Mutex<Option<Scratch>>,
 }
@@ -146,10 +149,15 @@ impl Document {
             .as_dictionary()
             .map(|catalog| OptionalContent::read(&store, catalog))
             .unwrap_or_default();
+        let form = catalog
+            .as_dictionary()
+            .map(|catalog| AcroForm::read(&store, catalog))
+            .unwrap_or_default();
         Ok(Document {
             store,
             pages,
             optional,
+            form,
             headings: OnceLock::new(),
             scratch: Mutex::new(None),
         })
@@ -287,6 +295,10 @@ impl Document {
             resources,
             &geometry,
             &self.optional,
+            Some(&PageForms {
+                annotations: page.get("Annots"),
+                form: &self.form,
+            }),
             held,
         )?;
         let mut chars = layout::insert_bullets(content.chars, &content.inks, &content.dots);

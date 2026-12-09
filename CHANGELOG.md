@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- Text that lives in form fields and annotations is read: the normal appearance of each visible widget, free text, and stamp annotation is drawn through its rectangle, so filled-in forms keep their values, and a text or choice field whose appearance draws nothing has its value placed in the field's rectangle. Hidden and no-view annotations, annotations in hidden layers, password fields, and push button captions are left out.
+
 ### Fixed
 
 - Two columns that sit above, below, or between full-width blocks such as a figure and its caption are read column by column, where the paragraph gaps of the two columns used to line up and make the reading alternate between them. A gutter narrower than four fifths of the font size counts when prose wraps against it on both sides, and a form or a listing of code and its comments that sits in rows is still read row by row.

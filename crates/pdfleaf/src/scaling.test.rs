@@ -544,3 +544,13 @@ fn a_page_read_after_the_first_costs_only_its_own_work() {
         "{first} then {second}"
     );
 }
+
+#[test]
+fn widgets_sharing_one_appearance_cost_in_step_with_their_number() {
+    assert_scales("widgets", 500, hostile::widgets_sharing_appearance);
+}
+
+#[test]
+fn a_widget_under_parents_costs_in_step_with_the_chain() {
+    assert_scales("parents", 5_000, hostile::widget_nested_under_parents);
+}
