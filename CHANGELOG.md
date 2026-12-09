@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
-- Markdown reads bullets that a page draws as small images, image objects and inline images such as a check mark or an icon, as list items when the same image repeats in one column in front of several lines, and a lone icon, an icon in a table cell, or an image larger than the text stays out of the list.
+- Markdown reads bullets that a page draws as small images, image objects and inline images such as a check mark or an icon, as list items when the same image repeats at the same size in one column in front of several lines, and a lone icon, images that only look alike, an icon in a table cell, or an image higher than its line stays out of the list.
 - Text that lives in form fields and annotations is read: the normal appearance of each visible widget, free text, and stamp annotation is drawn through its rectangle, so filled-in forms keep their values, and a text or choice field whose appearance draws nothing has its value placed in the field's rectangle. Hidden and no-view annotations, annotations in hidden layers, password fields, and push button captions are left out.
 
 ### Fixed

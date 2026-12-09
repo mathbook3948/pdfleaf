@@ -9,6 +9,7 @@ use crate::text::Dot;
 use crate::text::FontStyle;
 use crate::text::Orientation;
 use crate::text::Pic;
+use crate::text::PicId;
 use crate::text::Ruling;
 use crate::text::TextChar;
 use crate::text::ink::Ink;
@@ -25,9 +26,9 @@ const COLUMN_TOLERANCE: f64 = 0.5;
 const NEST_CELL: f64 = 40.0;
 const NEST_RATIO: f64 = 1.2;
 const MAX_PER_CELL: usize = 8;
-const MIN_PIC_SIDE: f64 = 0.3;
-const MAX_PIC_SIDE: f64 = 1.5;
-const SAME_LOOK: f64 = 0.15;
+const PLACED_SIZE_STEP: f64 = 0.001;
+const LONE_LINE_LEADING: f64 = 1.2;
+const MAX_ROW_PROBE: usize = 16;
 const MIN_PICS: usize = 2;
 const MAX_WALL_PROBE: usize = 16;
 const DISC: &str = "\u{2022}";
@@ -121,6 +122,7 @@ struct Mark {
     shape: Shape,
     bounds: [f64; 4],
     ink: Option<Ink>,
+    id: Option<PicId>,
 }
 
 impl Mark {
@@ -129,6 +131,7 @@ impl Mark {
             shape: Shape::of(dot)?,
             bounds: [dot.x0, dot.y0, dot.x1, dot.y1],
             ink: Some(dot.ink),
+            id: None,
         })
     }
 
@@ -137,6 +140,7 @@ impl Mark {
             shape: Shape::Picture,
             bounds: [pic.x0, pic.y0, pic.x1, pic.y1],
             ink: pic.ink.is_known().then_some(pic.ink),
+            id: Some(pic.id.clone()),
         }
     }
 
@@ -158,6 +162,7 @@ struct Candidate {
     anchor: usize,
     bounds: [f64; 4],
     size: f64,
+    id: Option<PicId>,
     look: usize,
 }
 
@@ -192,6 +197,35 @@ impl Walls {
     }
 }
 
+fn leading(chars: &[TextChar], rows: &[Row], at: usize, anchor: &TextChar) -> Option<f64> {
+    let slack = COLUMN_TOLERANCE * anchor.size;
+    let in_column = |row: &Row| {
+        let after = row
+            .members
+            .partition_point(|&member| chars[member].x0 <= anchor.x0 + slack);
+        after
+            .checked_sub(1)
+            .is_some_and(|last| chars[row.members[last]].x1 >= anchor.x0 - slack)
+    };
+    let here = rows[at].baseline;
+    let above = rows[at + 1..]
+        .iter()
+        .take(MAX_ROW_PROBE)
+        .find(|row| in_column(row))
+        .map(|row| row.baseline - here);
+    let below = rows[..at]
+        .iter()
+        .rev()
+        .take(MAX_ROW_PROBE)
+        .find(|row| in_column(row))
+        .map(|row| here - row.baseline);
+    work::add(MAX_ROW_PROBE.min(rows.len()));
+    match (above, below) {
+        (Some(above), Some(below)) => Some(above.min(below)),
+        (one, other) => one.or(other),
+    }
+}
+
 fn candidate(
     chars: &[TextChar],
     inks: &[Ink],
@@ -223,13 +257,14 @@ fn candidate(
     }
     let rise = center - chars[anchor].origin_y;
     let gap = chars[anchor].x0 - x1;
-    let sides = if mark.shape == Shape::Picture {
-        MIN_PIC_SIDE * size..=MAX_PIC_SIDE * size
+    let sized = if mark.shape == Shape::Picture {
+        let room = leading(chars, rows, below, &chars[anchor]).unwrap_or(LONE_LINE_LEADING * size);
+        side >= MIN_SIDE * size && y1 - y0 <= room
     } else {
-        MIN_SIDE * size..=MAX_SIDE * size
+        (MIN_SIDE * size..=MAX_SIDE * size).contains(&side)
     };
     let fits = size < HEADING_RATIO * body
-        && sides.contains(&side)
+        && sized
         && (MIN_RISE * size..=MAX_RISE * size).contains(&rise)
         && (MIN_GAP * size..=MARKER_GAP * size).contains(&gap);
     let starts_line = first_right
@@ -241,6 +276,7 @@ fn candidate(
         anchor,
         bounds: mark.bounds,
         size,
+        id: mark.id.clone(),
         look: 0,
     })
 }
@@ -303,35 +339,22 @@ fn nested(dots: &[Dot]) -> Vec<bool> {
     marks
 }
 
-fn extent(bounds: &[f64; 4]) -> (f64, f64) {
-    (bounds[2] - bounds[0], bounds[3] - bounds[1])
-}
-
-fn same_look(a: &[f64; 4], b: &[f64; 4]) -> bool {
-    let ((aw, ah), (bw, bh)) = (extent(a), extent(b));
-    (aw - bw).abs() <= SAME_LOOK * aw.max(bw) && (ah - bh).abs() <= SAME_LOOK * ah.max(bh)
-}
-
 fn assign_looks(candidates: &mut [Candidate]) {
-    let mut order: Vec<usize> = (0..candidates.len())
-        .filter(|&at| candidates[at].shape == Shape::Picture)
-        .collect();
-    order.sort_by(|&a, &b| {
-        extent(&candidates[a].bounds)
-            .0
-            .total_cmp(&extent(&candidates[b].bounds).0)
-    });
-    work::add(order.len());
-    let mut look = 0;
-    let mut previous: Option<[f64; 4]> = None;
-    for at in order {
-        let current = candidates[at].bounds;
-        if previous.is_some_and(|before| !same_look(&before, &current)) {
-            look += 1;
-        }
-        candidates[at].look = look;
-        previous = Some(current);
+    let step = |value: f64| (value / PLACED_SIZE_STEP).round() as i64;
+    let mut looks: HashMap<(PicId, i64, i64), usize> = HashMap::new();
+    for candidate in candidates.iter_mut() {
+        let Some(id) = candidate.id.clone() else {
+            continue;
+        };
+        let key = (
+            id,
+            step(candidate.bounds[2] - candidate.bounds[0]),
+            step(candidate.bounds[3] - candidate.bounds[1]),
+        );
+        let next = looks.len();
+        candidate.look = *looks.entry(key).or_insert(next);
     }
+    work::add(candidates.len());
 }
 
 fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
@@ -377,8 +400,8 @@ fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
 /// smaller one or sits inside a larger one is a check box or a radio button, not a bullet, unless
 /// it is only filled and the smaller one is only filled in white, the color of the paper, which
 /// makes a hollow bullet that counts as the one bullet of the larger shape.
-/// A small image the page places counts the same way, with its own size range, and it needs
-/// another image of its size and shape in its column, no ruled cell wall between it and the
+/// A small image the page places counts the same way, no higher than the leading of its line, and
+/// it needs another placement of the same image at the same size in its column, no ruled cell wall between it and the
 /// text, and, for a stencil mask, the color of the glyph. The pixels are never read.
 /// `inks` holds the color of each glyph of `chars`.
 pub(crate) fn insert(

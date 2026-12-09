@@ -185,7 +185,17 @@ fn inline_image_without_an_end_ends_the_iterator() {
 #[test]
 fn inline_image_operands_before_bi_are_dropped() {
     let found = operations(b"1 2 BI ID \nEI\n");
-    assert_eq!(found[0].operands.len(), 1);
+    assert_eq!(found[0].operands.len(), 2);
+    assert!(found[0].operands[0].as_dictionary().is_some());
+}
+
+#[test]
+fn an_inline_image_is_named_by_its_dictionary_and_its_data() {
+    let hash = |source: &[u8]| operations(source)[0].operands[1].as_integer().unwrap();
+    let one = hash(b"BI /W 2 /H 2 ID abcd\nEI");
+    assert_eq!(one, hash(b"BI /W 2 /H 2 ID abcd\nEI Q"));
+    assert_ne!(one, hash(b"BI /W 2 /H 2 ID abce\nEI"));
+    assert_ne!(one, hash(b"BI /W 2 /H 3 ID abcd\nEI"));
 }
 
 #[test]

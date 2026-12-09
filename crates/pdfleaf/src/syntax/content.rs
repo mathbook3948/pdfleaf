@@ -1,3 +1,5 @@
+use std::hash::Hasher;
+
 use crate::syntax::lexer::Lexeme;
 use crate::syntax::lexer::Lexer;
 use crate::syntax::lexer::Token;
@@ -13,6 +15,9 @@ const MAX_INLINE_IMAGE_ENTRIES: usize = 64;
 const LOOKAHEAD_AFTER_EI: usize = 32;
 
 /// One operator of a content stream with the operands that came before it.
+///
+/// An inline image comes as `BI` with its dictionary, then a hash of the bytes of its dictionary
+/// and its data, which names the image without decoding it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Operation<'a> {
     pub(crate) operator: &'a [u8],
@@ -58,18 +63,28 @@ impl<'a> ContentParser<'a> {
     }
 
     fn inline_image(&mut self) -> Option<Operation<'a>> {
+        let from = self.lexer.position();
         let dict = self.inline_image_dictionary()?;
         let bytes = self.lexer.bytes();
         let mut start = self.lexer.position();
+        let header = bytes.get(from..start).unwrap_or_default();
         if bytes.get(start).copied().is_some_and(is_whitespace) {
             start += 1;
         }
         let length = declared_image_length(&dict);
         let end_marker = find_inline_image_end(bytes, start, length)?;
         self.lexer.set_position(end_marker + 2);
+        let data = bytes.get(start..end_marker).unwrap_or_default();
+        work::add(header.len() + data.len());
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        hasher.write(header);
+        hasher.write(data);
         Some(Operation {
             operator: b"BI",
-            operands: vec![Object::Dictionary(dict)],
+            operands: vec![
+                Object::Dictionary(dict),
+                Object::Integer(hasher.finish() as i64),
+            ],
         })
     }
 

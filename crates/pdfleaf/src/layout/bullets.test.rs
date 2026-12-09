@@ -466,10 +466,22 @@ fn a_stroked_and_filled_frame_holding_a_white_shape_is_still_a_box() {
 
 fn pic(x: f64, baseline: f64) -> Pic {
     Pic {
+        id: PicId::Inline(1),
         x0: x,
         y0: baseline + 0.5,
         x1: x + 8.0,
         y1: baseline + 8.5,
+        ink: Ink::UNKNOWN,
+    }
+}
+
+fn picture(id: u64, x: f64, baseline: f64, side: f64) -> Pic {
+    Pic {
+        id: PicId::Inline(id),
+        x0: x,
+        y0: baseline + 0.5,
+        x1: x + side,
+        y1: baseline + 0.5 + side,
         ink: Ink::UNKNOWN,
     }
 }
@@ -491,6 +503,102 @@ fn images_of_one_size_in_one_column_become_bullets_in_front_of_their_lines() {
     assert_eq!(
         lines_of(out),
         vec!["\u{2022} One", "\u{2022} Two", "\u{2022} Three"]
+    );
+}
+
+#[test]
+fn different_images_of_one_size_do_not_vouch_for_each_other() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let pics = [
+        picture(1, 18.0, 100.0, 8.0),
+        picture(2, 18.0, 80.0, 8.0),
+        picture(3, 18.0, 60.0, 8.0),
+    ];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn two_emoji_starting_lines_of_one_paragraph_are_no_bullets() {
+    let chars = page(&[
+        (30.0, 100.0, "We had a great quarter"),
+        (18.0, 88.0, "and the team grew"),
+        (30.0, 76.0, "Revenue doubled while"),
+        (18.0, 64.0, "costs stayed flat"),
+    ]);
+    let marks = inks(&chars);
+    let pics = [picture(1, 18.0, 100.0, 8.0), picture(2, 18.0, 76.0, 8.0)];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn a_column_of_one_image_growing_each_row_is_no_list() {
+    let chars = page(&[
+        (40.0, 100.0, "One"),
+        (40.0, 82.0, "Two"),
+        (40.0, 64.0, "Three"),
+        (40.0, 46.0, "Four"),
+    ]);
+    let marks = inks(&chars);
+    let mut side = 6.0;
+    let mut pics = Vec::new();
+    for baseline in [100.0, 82.0, 64.0, 46.0] {
+        pics.push(picture(1, 30.0 - side, baseline, side));
+        side *= 1.12;
+    }
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn slide_icons_that_are_all_different_images_are_no_list() {
+    let chars = page(&[
+        (30.0, 100.0, "Fast setup"),
+        (30.0, 40.0, "Works offline"),
+        (30.0, -20.0, "Shares with your team"),
+        (30.0, -80.0, "Keeps every version"),
+    ]);
+    let marks = inks(&chars);
+    let pics: Vec<Pic> = [100.0, 40.0, -20.0, -80.0]
+        .iter()
+        .enumerate()
+        .map(|(at, baseline)| picture(at as u64, 16.0, *baseline, 8.0))
+        .collect();
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn sizes_equal_up_to_float_rounding_make_one_look() {
+    let chars = picture_page();
+    let marks = inks(&chars);
+    let pics = [
+        picture(1, 18.0, 100.0, 8.0),
+        picture(1, 18.0, 80.0, 8.0 + 1e-9),
+        picture(1, 18.0, 60.0, 8.0 - 1e-9),
+    ];
+    let out = insert(chars, &marks, &[], &pics, &[]);
+    assert_eq!(lines_of(out)[2], "\u{2022} Three");
+}
+
+#[test]
+fn an_image_higher_than_the_distance_to_the_next_baseline_is_no_bullet() {
+    let chars = page(&[
+        (30.0, 100.0, "One"),
+        (30.0, 90.0, "Two"),
+        (30.0, 80.0, "Three"),
+    ]);
+    let marks = inks(&chars);
+    let tall: Vec<Pic> = [100.0, 90.0, 80.0]
+        .iter()
+        .map(|baseline| picture(1, 16.0, *baseline, 12.0))
+        .collect();
+    assert_eq!(insert(chars.clone(), &marks, &[], &tall, &[]), chars);
+    let fits: Vec<Pic> = [100.0, 90.0, 80.0]
+        .iter()
+        .map(|baseline| picture(1, 18.0, *baseline, 8.0))
+        .collect();
+    assert_eq!(
+        lines_of(insert(chars, &marks, &[], &fits, &[]))[0],
+        "\u{2022} One"
     );
 }
 

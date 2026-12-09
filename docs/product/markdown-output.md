@@ -64,10 +64,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A filled shape, not outlined, that holds a smaller filled shape painted in white, the color of the paper, is a hollow bullet and counts as one bullet of the outer shape.
 - An outlined frame, or an inner shape of any other color than white, keeps a nested pair a check box or a radio button.
 - A page records only a limited number of small shapes, so bullets beyond that limit are not recognized.
-- A small image that a page places, whether an image object or an inline image, is a bullet when it lies just left of the first glyph of a line with nothing close to its left, on the height of the letters, and no larger than the text of that line judged by the line's own size.
-- An image is a bullet only when another image of its size and shape sits in its column on the page, which covers every placement of one image object at one scale, and a lone icon before a heading or a line is no bullet.
+- A small image that a page places, whether an image object or an inline image, is a bullet when it lies just left of the first glyph of a line with nothing close to its left, on the height of the letters, and no higher than the leading of its line, the distance to the neighbouring baselines in the same column, or, with no neighbouring line, a single line spacing of the line's own size, and no smaller than a vector bullet of that line.
+- An image is a bullet only when the same image, an image object by its number or an inline image by a hash of its dictionary and data, is placed at the same size, equal up to float rounding, in its column on the page, so images that only look alike are no bullets, and a lone icon before a heading or a line is no bullet.
 - An image is no bullet when a vertical ruling lies between it and the text, so an icon in the cell of a table stays in its cell, and a stencil mask is a bullet only when it is painted in the color of the glyph it leads.
-- Image pixels are never read, and a page records only a limited number of small images, so bullets beyond that limit are not recognized.
+- Image pixels are never read, and a page records only a limited number of images of no more than 40 points, a bound on what is stored and not on what is a bullet, so bullets beyond that limit are not recognized.
 - A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
 - A list item that sits higher on the page than the item before it starts a new column, and it returns to the first level.
 - A line indented past a list item's marker joins that item.

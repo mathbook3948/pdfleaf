@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::syntax::object::ObjRef;
 use crate::text::ink::Ink;
 
 pub(crate) mod ink;
@@ -161,12 +162,23 @@ impl Dot {
     }
 }
 
+/// Which image a page places, told without reading its pixels: an image object by its number, an
+/// image object that is no indirect object by the name it has in the resources of one content
+/// stream, and an inline image by a hash of its dictionary and data.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum PicId {
+    Object(ObjRef),
+    Named { scope: u32, name: Vec<u8> },
+    Inline(u64),
+}
+
 /// A small image the page places, such as a picture bullet, with the box it covers on the
 /// upright page, y growing up. The pixels are never read.
 ///
 /// `ink` is the color a stencil mask is painted in, and unknown for any other image.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Pic {
+    pub(crate) id: PicId,
     pub(crate) x0: f64,
     pub(crate) y0: f64,
     pub(crate) x1: f64,

@@ -1342,6 +1342,49 @@ fn an_image_xobject_is_kept_as_the_box_it_covers() {
 }
 
 #[test]
+fn placements_of_one_image_object_share_an_id_and_two_objects_do_not() {
+    let pics = pics_with(
+        &[("A", image(&[])), ("B", image(&[]))],
+        "q 8 0 0 8 20 30 cm /A Do Q q 8 0 0 8 20 50 cm /A Do Q q 8 0 0 8 20 70 cm /B Do Q",
+    );
+    assert_eq!(pics.len(), 3);
+    assert_eq!(pics[0].id, pics[1].id);
+    assert_ne!(pics[0].id, pics[2].id);
+}
+
+#[test]
+fn placements_of_one_inline_image_share_an_id_and_two_images_do_not() {
+    let inline = |data: &str, y: u32| {
+        format!("q 6 0 0 6 20 {y} cm BI /W 2 /H 2 /CS /G /BPC 8 ID {data} EI Q ")
+    };
+    let content = inline("abcd", 10) + &inline("abcd", 30) + &inline("abce", 50);
+    let pics = pics_with(&[], &content);
+    assert_eq!(pics.len(), 3);
+    assert_eq!(pics[0].id, pics[1].id);
+    assert_ne!(pics[0].id, pics[2].id);
+}
+
+#[test]
+fn a_hidden_image_drawn_again_and_again_is_not_run_as_a_form() {
+    let mut content = String::new();
+    for _ in 0..MAX_FORM_CALLS + 10 {
+        content.push_str("q 8 0 0 8 20 30 cm /Im1 Do Q ");
+    }
+    let hidden = image(&[("OC", reference(7))]);
+    let found = extract_page(
+        &Objects([ocg(7), (1, hidden)].into_iter().collect()),
+        &[Arc::from(content.as_bytes().to_vec())],
+        &resources(&[("Im1", reference(1))]),
+        &page(200.0, 100.0),
+        &config(false, &[], &[7]),
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    assert!(found.pics.is_empty());
+}
+
+#[test]
 fn an_inline_image_is_kept_as_the_box_it_covers() {
     let pics = pics_with(
         &[],
