@@ -1090,9 +1090,9 @@ fn a_list_after_a_paragraph_starts_again_at_the_first_level() {
 #[test]
 fn every_marker_kind_renders_as_a_dash_or_a_counted_number() {
     let rendered = page(vec![items_at(&[("(a) first", 10.0), ("(b) second", 10.0)])]);
-    assert_eq!(rendered, "1. first\n2. second\n");
+    assert_eq!(rendered, "- (a) first\n- (b) second\n");
     let rendered = page(vec![items_at(&[("i) first", 10.0), ("ii) second", 10.0)])]);
-    assert_eq!(rendered, "1. first\n2. second\n");
+    assert_eq!(rendered, "- i) first\n- ii) second\n");
     let rendered = page(vec![items_at(&[("4) first", 10.0), ("5) second", 10.0)])]);
     assert_eq!(rendered, "4. first\n5. second\n");
     let rendered = page(vec![items_at(&[
@@ -1122,7 +1122,7 @@ fn an_initial_in_the_middle_of_a_paragraph_does_not_split_it() {
 #[test]
 fn consecutive_letters_are_a_list() {
     let rendered = page(vec![lines_block(&["A. Alpha", "B. Beta"])]);
-    assert_eq!(rendered, "1. Alpha\n2. Beta\n");
+    assert_eq!(rendered, "- A. Alpha\n- B. Beta\n");
 }
 
 #[test]
@@ -1382,7 +1382,7 @@ fn lettered_items_that_wrap_flush_with_their_marker_stay_one_list() {
     ])]);
     assert_eq!(
         rendered,
-        format!("1. {FULL} ut labore\n2. {FULL} ut labore\n3. {FULL} ut labore\n")
+        format!("- a) {FULL} ut labore\n- b) {FULL} ut labore\n- c) {FULL} ut labore\n")
     );
 }
 
@@ -1466,13 +1466,38 @@ fn short_numbered_items_of_equal_width_stay_a_list() {
 }
 
 #[test]
-fn a_list_that_starts_at_a_letter_or_roman_numeral_counts_from_it() {
+fn a_list_of_letters_or_roman_numerals_keeps_its_markers_in_the_text() {
     let rendered = page(vec![lines_block(&["iii. third", "iv. fourth", "v. fifth"])]);
-    assert_eq!(rendered, "3. third\n4. fourth\n5. fifth\n");
+    assert_eq!(rendered, "- iii. third\n- iv. fourth\n- v. fifth\n");
     let rendered = page(vec![lines_block(&["c) third", "d) fourth"])]);
-    assert_eq!(rendered, "1. third\n2. fourth\n");
+    assert_eq!(rendered, "- c) third\n- d) fourth\n");
     let rendered = page(vec![lines_block(&["B. second", "C. third"])]);
-    assert_eq!(rendered, "2. second\n3. third\n");
+    assert_eq!(rendered, "- B. second\n- C. third\n");
+}
+
+#[test]
+fn a_lettered_item_nests_under_a_numbered_one_and_keeps_its_marker() {
+    let rendered = page(vec![items_at(&[
+        ("1. first", 10.0),
+        ("a. inner", 30.0),
+        ("b. inner too", 30.0),
+        ("2. second", 10.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        "1. first\n   - a. inner\n   - b. inner too\n2. second\n"
+    );
+}
+
+#[test]
+fn circled_and_cjk_numerals_keep_their_markers_in_the_text() {
+    let rendered = page(vec![lines_block(&["\u{2460} one", "\u{2461} two"])]);
+    assert_eq!(rendered, "- \u{2460} one\n- \u{2461} two\n");
+    let rendered = page(vec![lines_block(&[
+        "\u{4E00}\u{3001}one",
+        "\u{4E8C}\u{3001}two",
+    ])]);
+    assert_eq!(rendered, "- \u{4E00}\u{3001}one\n- \u{4E8C}\u{3001}two\n");
 }
 
 fn full(text: &str) -> Line {
@@ -1672,4 +1697,22 @@ fn items_each_lower_than_the_one_before_nest_by_their_markers_alone() {
         column_of(&[("- inner", 30.0, 70.0)]),
     ]);
     assert_eq!(rendered, "- one\n  - inner\n");
+}
+
+#[test]
+fn a_fill_in_blank_that_ends_an_item_or_a_paragraph_is_left_out() {
+    let rendered = page(vec![
+        lines_block(&["1. Record the question being investigated. ________________"]),
+        text_block("Name of the student ________", 10.0),
+    ]);
+    assert_eq!(
+        rendered,
+        "1. Record the question being investigated.\n\nName of the student\n"
+    );
+}
+
+#[test]
+fn an_item_that_is_only_a_blank_keeps_it() {
+    let rendered = page(vec![lines_block(&["\u{2022} ________"])]);
+    assert_eq!(rendered, "- \\_\\_\\_\\_\\_\\_\\_\\_\n");
 }

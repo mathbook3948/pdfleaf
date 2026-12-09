@@ -23,6 +23,11 @@ const SPACE: f64 = 0.25;
 const SCRIPT_SIZE: f64 = 0.8;
 const SCRIPT_RISE: f64 = 0.06;
 const MAX_SCRIPT_SHIFT: f64 = 0.6;
+const MAX_PAGE_NUMBER_CHARS: usize = 4;
+const LEADER_DOTS: usize = 4;
+const SET_APART: f64 = 2.0;
+const UNSPACED_SHARE: f64 = 0.9;
+const WORD_SPACE: f64 = 0.5;
 
 /// A run of glyphs on one baseline, read left to right.
 ///
@@ -161,10 +166,69 @@ impl Line {
         }
     }
 
+    /// Whether the line closes with a page number, as an entry of a table of contents does: a
+    /// short number set apart from the text before it, by leader dots or by a gap at least twice
+    /// the widest of the other gaps between words of the line, and of a word space, which a
+    /// justified line stretches.
+    pub(crate) fn ends_in_page_number(&self) -> bool {
+        let text = self.text.trim_end();
+        let Some(number) = text.rsplit(char::is_whitespace).next() else {
+            return false;
+        };
+        let numeral = !number.is_empty()
+            && number.chars().count() <= MAX_PAGE_NUMBER_CHARS
+            && (number.chars().all(|char| char.is_ascii_digit())
+                || crate::list::roman_value(number).is_some());
+        if !numeral {
+            return false;
+        }
+        let before = text[..text.len() - number.len()].trim_end();
+        let mut dots = 0;
+        for char in before.chars().rev().filter(|char| !char.is_whitespace()) {
+            match char {
+                '.' => dots += 1,
+                '\u{2026}' => dots += LEADER_DOTS,
+                _ => break,
+            }
+        }
+        if dots >= LEADER_DOTS {
+            return true;
+        }
+        if self.words.len() != text.split_whitespace().count() {
+            return false;
+        }
+        let gaps: Vec<f64> = self
+            .words
+            .windows(2)
+            .map(|pair| pair[1].0 - pair[0].1)
+            .collect();
+        let Some((last, others)) = gaps.split_last() else {
+            return false;
+        };
+        let widest = others
+            .iter()
+            .copied()
+            .fold(WORD_SPACE * self.size, f64::max);
+        *last >= SET_APART * widest
+    }
+
     /// Whether the first word of `next` would not have fit after this line within `edge`, so
     /// that `next` starts a line only because the text wrapped.
     pub(crate) fn is_full_before(&self, next: &Line, edge: f64) -> bool {
         self.reach_with_first_word_of(next) > edge
+    }
+
+    /// Whether the first word of `next` would not have fit after this line within `edge`, where a
+    /// line that is one word from end to end, as a line of unspaced script is, breaks after any
+    /// character and so has a first word one character wide.
+    pub(crate) fn is_full_before_any_character(&self, next: &Line, edge: f64) -> bool {
+        let unspaced = next.first_word >= UNSPACED_SHARE * next.rect.width();
+        let word = if unspaced {
+            next.first_word.min(next.size)
+        } else {
+            next.first_word
+        };
+        self.rect.x1 + SPACE * self.size + word > edge
     }
 }
 

@@ -292,3 +292,193 @@ fn a_single_line_becomes_a_single_block() {
 fn an_empty_input_gives_no_blocks() {
     assert!(build(Vec::new()).is_empty());
 }
+
+fn wrapped(lines: &[(&str, f64)], size: f64) -> Vec<Line> {
+    lines
+        .iter()
+        .map(|(text, baseline)| line(text, 0.0, 300.0, *baseline, size))
+        .collect()
+}
+
+const BODY: [&str; 5] = [
+    "the quick brown fox jumps over the lazy dog",
+    "pack my box with five dozen liquor jugs now",
+    "how vexingly quick daft zebras do jump over",
+    "sphinx of black quartz judge my vow of old",
+    "the five boxing wizards jump quickly again",
+];
+
+fn page_at_pitch(pitch: f64) -> Vec<Line> {
+    let rows: Vec<(&str, f64)> = BODY
+        .iter()
+        .enumerate()
+        .map(|(at, text)| (*text, 700.0 - pitch * at as f64))
+        .collect();
+    wrapped(&rows, 9.0)
+}
+
+#[test]
+fn lines_set_loosely_on_the_page_join_into_one_paragraph() {
+    let blocks = build(page_at_pitch(14.0));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn lines_set_tightly_still_join() {
+    assert_eq!(build(page_at_pitch(11.0)).len(), 1);
+}
+
+#[test]
+fn lines_set_further_apart_than_any_leading_stay_apart() {
+    assert_eq!(build(page_at_pitch(26.0)).len(), BODY.len());
+}
+
+#[test]
+fn a_gap_wider_than_the_leading_of_the_page_breaks_the_paragraph() {
+    let mut rows: Vec<(&str, f64)> = Vec::new();
+    for (at, text) in BODY.iter().enumerate() {
+        rows.push((*text, 700.0 - 14.0 * at as f64));
+    }
+    for (at, text) in BODY.iter().enumerate() {
+        rows.push((*text, 560.0 - 14.0 * at as f64));
+    }
+    let blocks = build(wrapped(&rows, 9.0));
+    assert_eq!(blocks.len(), 2, "{:?}", texts(&blocks));
+    assert_eq!(blocks[0].lines.len(), 5);
+}
+
+#[test]
+fn a_page_with_no_wrapped_lines_keeps_the_default_pitch() {
+    let rows = [("short", 700.0), ("also short", 685.0), ("shorter", 670.0)];
+    let blocks = build(wrapped(&rows, 9.0));
+    assert_eq!(blocks.len(), 3);
+}
+
+#[test]
+fn the_leading_of_one_style_does_not_loosen_another() {
+    let mut lines = page_at_pitch(14.0);
+    for (at, text) in BODY.iter().take(2).enumerate() {
+        let mut caption = line(text, 400.0, 700.0, 400.0 - 14.0 * at as f64, 9.0);
+        caption.font = Arc::new(FontStyle {
+            italic: true,
+            ..FontStyle::default()
+        });
+        lines.push(caption);
+    }
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 3, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_that_starts_an_item_after_a_loose_gap_starts_a_block() {
+    let mut rows: Vec<(&str, f64)> = BODY
+        .iter()
+        .enumerate()
+        .map(|(at, text)| (*text, 700.0 - 14.0 * at as f64))
+        .collect();
+    rows.push(("2. the next item of a list of items", 700.0 - 14.0 * 5.0));
+    let blocks = build(wrapped(&rows, 9.0));
+    assert_eq!(blocks.len(), 2, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_contents_entry_closing_with_leaders_and_a_page_starts_the_next_entry_anew() {
+    let entries = [
+        "Author's Note to the Edition . . . . . . . . . . . . . ix",
+        "Foreword to the Edition . . . . . . . . . . . . . . . xi",
+        "Foreword and Acknowledgements . . . . . . . . . . . . xv",
+        "A Fountain in the Square . . . . . . . . . . . . . . . . 1",
+        "The Lost Homeland . . . . . . . . . . . . . . . . . . . 5",
+        "Steinkirche . . . . . . . . . . . . . . . . . . . . . 13",
+    ];
+    let rows: Vec<(&str, f64)> = entries
+        .iter()
+        .enumerate()
+        .map(|(at, text)| (*text, 700.0 - 15.8 * at as f64))
+        .collect();
+    let blocks = build(wrapped(&rows, 10.0));
+    assert_eq!(blocks.len(), entries.len(), "{:?}", texts(&blocks));
+}
+
+#[test]
+fn an_entry_that_wraps_before_its_leaders_stays_one_block() {
+    let rows = [
+        ("A Banquet of Life and the Long Road", 700.0),
+        ("Home Again . . . . . . . . . . . . . . 223", 688.0),
+        ("Marriage . . . . . . . . . . . . . . . . 231", 676.0),
+    ];
+    let blocks = build(wrapped(&rows, 10.0));
+    assert_eq!(blocks.len(), 2, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_of_one_long_word_that_overruns_the_edge_still_continues_a_full_line() {
+    let rows = [
+        ("Open Licence: the text of the licence is found at", 700.0),
+        (
+            "https://www.example.org/en/reference/licence/open-government-licence",
+            688.0,
+        ),
+    ];
+    let mut lines = wrapped(&rows[..1], 9.0);
+    let mut url = line(rows[1].0, 0.0, 380.0, rows[1].1, 9.0);
+    url.first_word = url.rect.width();
+    lines.push(url);
+    assert_eq!(build(lines).len(), 1);
+}
+
+const CJK_LINE: &str = "\u{6d59}\u{6c5f}\u{7701}\u{4eba}\u{6c11}\u{653f}\u{5e9c}\u{5173}\u{4e8e}\u{52a0}\u{5feb}\u{4f9b}\u{7ed9}\u{4fa7}\u{7ed3}\u{6784}\u{6027}";
+
+fn cjk_page(pitch: f64, from: f64) -> Vec<Line> {
+    (0..4)
+        .map(|at| line(CJK_LINE, 0.0, 300.0, from - pitch * at as f64, 10.0))
+        .collect()
+}
+
+#[test]
+fn lines_of_unspaced_script_set_loosely_join_when_each_fills_its_line() {
+    let blocks = build(cjk_page(15.8, 700.0));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_that_starts_an_item_does_not_take_a_line_that_starts_left_of_its_marker() {
+    let heading = "(\u{4e09}) \u{6709}\u{5173}\u{90e8}\u{95e8}\u{5c31}\u{5904}\u{7406}\u{4e0d}\u{826f}\u{8d37}\u{6b3e}";
+    let mut lines = vec![line(heading, 2.0, 288.0, 715.8, 10.0)];
+    lines.extend(cjk_page(15.8, 700.0));
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 2, "{:?}", texts(&blocks));
+    assert_eq!(blocks[0].lines.len(), 1);
+}
+
+#[test]
+fn a_wrapped_item_loosely_set_keeps_its_lines() {
+    let heading = "(\u{4e09}) \u{6709}\u{5173}\u{90e8}\u{95e8}\u{5c31}\u{5904}\u{7406}\u{4e0d}\u{826f}\u{8d37}\u{6b3e}";
+    let mut lines = vec![line(heading, 0.0, 298.0, 715.8, 10.0)];
+    lines.extend(cjk_page(15.8, 700.0));
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_column_of_short_numbers_on_a_loosely_set_page_stays_apart() {
+    let mut lines = page_at_pitch(14.0);
+    for at in 0..13 {
+        let number = (at + 1).to_string();
+        lines.push(line(&number, 400.0, 405.0, 700.0 - 14.0 * at as f64, 9.0));
+    }
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 14, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn finding_the_leading_costs_a_bounded_amount_of_work_per_line() {
+    let many = |count: usize| {
+        (0..count)
+            .map(|at| line(BODY[at % 5], 0.0, 300.0, 100000.0 - 14.0 * at as f64, 9.0))
+            .collect::<Vec<_>>()
+    };
+    let (_, small) = crate::work::measure(|| build(many(500)));
+    let (_, large) = crate::work::measure(|| build(many(1000)));
+    assert!(large * 100 <= small * 205, "{small} {large}");
+}

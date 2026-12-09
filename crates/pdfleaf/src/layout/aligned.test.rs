@@ -1194,3 +1194,106 @@ fn a_table_of_long_one_sentence_descriptions_keeps_its_header() {
     assert_eq!(tables[0].rows().len(), 4);
     assert_eq!(tables[0].rows()[0], vec!["Feature", "Limit", "Description"]);
 }
+
+fn contents(entries: &[(&str, &str)]) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for (at, (title, page)) in entries.iter().enumerate() {
+        lines.extend(row(
+            &[title, page],
+            &[72.0, 400.0],
+            700.0 - 20.0 * at as f64,
+        ));
+    }
+    lines
+}
+
+fn texts_of(lines: &[Line]) -> Vec<&str> {
+    let mut lines: Vec<&Line> = lines.iter().collect();
+    lines.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+    lines.iter().map(|line| line.text.as_str()).collect()
+}
+
+#[test]
+fn titles_with_the_page_that_each_starts_on_read_as_lines_not_a_table() {
+    let (tables, rest) = detect(contents(&[
+        ("1. Front Matter", "1"),
+        ("2. Introduction to Researching Wicked Problems", "3"),
+        ("3. Our Mental Shortcuts", "13"),
+        ("4. Identifying a Topic", "25"),
+    ]));
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(
+        texts_of(&rest),
+        vec![
+            "1. Front Matter 1",
+            "2. Introduction to Researching Wicked Problems 3",
+            "3. Our Mental Shortcuts 13",
+            "4. Identifying a Topic 25",
+        ]
+    );
+    assert!(rest.iter().all(Line::ends_in_page_number), "{rest:?}");
+}
+
+#[test]
+fn roman_and_arabic_page_numbers_each_run_forward_in_a_table_of_contents() {
+    let (tables, rest) = detect(contents(&[
+        ("About the Publisher", "vii"),
+        ("About This Project", "ix"),
+        ("Acknowledgments", "xi"),
+        ("Experiment One", "3"),
+        ("Experiment Two", "13"),
+    ]));
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 5);
+}
+
+#[test]
+fn a_wrapped_title_keeps_its_page_number_on_its_own_line() {
+    let mut lines = contents(&[("Preface", "2"), ("History of Things", "9")]);
+    lines.extend(row(
+        &["Legal Framework and the", "14"],
+        &[72.0, 400.0],
+        660.0,
+    ));
+    lines.push(line("Election Administration", 72.0, 640.0));
+    lines.extend(row(&["Recommendations", "30"], &[72.0, 400.0], 620.0));
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty(), "{tables:?}");
+    let texts = texts_of(&rest);
+    assert!(texts.contains(&"Legal Framework and the 14"), "{texts:?}");
+    assert!(texts.contains(&"Election Administration"), "{texts:?}");
+}
+
+#[test]
+fn a_column_of_numbers_that_goes_up_by_one_is_a_table() {
+    let (tables, rest) = detect(contents(&[
+        ("Alpha", "1"),
+        ("Bravo", "2"),
+        ("Charlie", "3"),
+        ("Delta", "4"),
+    ]));
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_column_of_numbers_that_runs_back_is_a_table() {
+    let (tables, rest) = detect(contents(&[
+        ("Alpha", "10"),
+        ("Bravo", "30"),
+        ("Charlie", "20"),
+        ("Delta", "50"),
+    ]));
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn page_numbers_are_short_arabic_or_roman_numbers() {
+    assert_eq!(page_number("12"), Some((false, 12)));
+    assert_eq!(page_number(" xiv "), Some((true, 14)));
+    assert_eq!(page_number("12345"), None);
+    assert_eq!(page_number("1,200"), None);
+    assert_eq!(page_number("n/a"), None);
+    assert_eq!(page_number(""), None);
+}

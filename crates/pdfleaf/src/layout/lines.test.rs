@@ -1,5 +1,6 @@
 use super::*;
 use crate::layout::Style;
+use crate::layout::plain_runs;
 use crate::text::Direction;
 
 fn font(bold: bool) -> Arc<FontStyle> {
@@ -667,4 +668,87 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
     assert_eq!(pieces[1].first_word, 20.0);
     assert_eq!(pieces[2].words, vec![(85.0, 100.0)]);
     assert_eq!(line.split_at_words(&spans, &[]), vec![line.clone()]);
+}
+
+fn spaced(text: &str, words: &[(f64, f64)]) -> Line {
+    Line {
+        text: text.into(),
+        runs: plain_runs(text),
+        rect: Rect {
+            x0: words[0].0,
+            y0: 0.0,
+            x1: words[words.len() - 1].1,
+            y1: 10.0,
+        },
+        baseline: 2.0,
+        size: 10.0,
+        font: Arc::new(FontStyle::default()),
+        first_word: words[0].1 - words[0].0,
+        bullet: 0,
+        words: words.to_vec(),
+    }
+}
+
+#[test]
+fn a_number_set_apart_from_the_text_before_it_is_a_page_number() {
+    let apart = spaced(
+        "Chapter One 21",
+        &[(0.0, 30.0), (35.0, 50.0), (300.0, 310.0)],
+    );
+    assert!(apart.ends_in_page_number());
+    let close = spaced("Chapter One 21", &[(0.0, 30.0), (35.0, 50.0), (53.0, 63.0)]);
+    assert!(!close.ends_in_page_number());
+}
+
+#[test]
+fn a_line_of_unspaced_script_is_full_when_one_more_character_would_not_fit() {
+    let above = spaced("abc def", &[(0.0, 30.0), (35.0, 280.0)]);
+    let unspaced = spaced("\u{4e00}\u{4e8c}\u{4e09}", &[(0.0, 100.0)]);
+    let spaced_next = spaced("word next", &[(0.0, 100.0), (105.0, 150.0)]);
+    assert!(!above.is_full_before_any_character(&unspaced, 295.0));
+    assert!(above.is_full_before_any_character(&unspaced, 285.0));
+    assert!(above.is_full_before(&unspaced, 285.0));
+    assert!(above.is_full_before_any_character(&spaced_next, 300.0));
+}
+
+#[test]
+fn a_justified_line_ending_in_a_year_is_not_a_page_number() {
+    let line = spaced(
+        "sales rose sharply in 2019",
+        &[
+            (0.0, 30.0),
+            (42.0, 64.0),
+            (77.0, 109.0),
+            (121.0, 134.0),
+            (146.0, 166.0),
+        ],
+    );
+    assert!(!line.ends_in_page_number());
+}
+
+#[test]
+fn a_number_after_one_wide_gap_on_a_line_of_two_words_is_a_page_number() {
+    assert!(spaced("Index 5", &[(0.0, 30.0), (60.0, 66.0)]).ends_in_page_number());
+    assert!(!spaced("Index 5", &[(0.0, 30.0), (33.0, 39.0)]).ends_in_page_number());
+}
+
+#[test]
+fn a_number_after_leader_dots_is_a_page_number() {
+    for text in [
+        "Notes . . . . . . . . 14",
+        "Notes ........ xiv",
+        "Notes \u{2026} 9",
+    ] {
+        let line = spaced(text, &[(0.0, 30.0)]);
+        assert!(line.ends_in_page_number(), "{text}");
+    }
+    assert!(!spaced("Notes ... 14", &[(0.0, 30.0)]).ends_in_page_number());
+}
+
+#[test]
+fn a_line_that_does_not_end_in_a_short_number_is_not_a_page_number() {
+    for text in ["Chapter One", "Revenue grew 12345", "Total 1,200", "a b"] {
+        let line = spaced(text, &[(0.0, 10.0), (300.0, 310.0)]);
+        assert!(!line.ends_in_page_number(), "{text}");
+    }
 }

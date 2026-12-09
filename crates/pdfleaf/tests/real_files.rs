@@ -561,9 +561,9 @@ fn nested_and_lettered_lists_keep_their_levels() {
 2. Milk and butter\n\
 - Hardware store\n\n\
 The plan has three parts.\n\n\
-1. Choose the venue\n\
-2. Send the invitations\n\
-3. Order the food\n\n\
+- a. Choose the venue\n\
+- b. Send the invitations\n\
+- c. Order the food\n\n\
 That ends the plan.\n";
     assert_eq!(markdown, expected);
 }
@@ -573,28 +573,28 @@ fn japanese_and_chinese_list_markers_make_lists_and_prose_stays_prose() {
     let document = pdfleaf::Document::open(fixture("cjk-list-markers.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
     let expected = "日本語の手順は次のとおりです。\n\n\
-1. ねじ止め端子を使うこと。\n\
-2. ねじなし端子を使うこと。\n\
-3. 工具を用いずに接続すること。\n\n\
+- ａ ねじ止め端子を使うこと。\n\
+- ｂ ねじなし端子を使うこと。\n\
+- ｃ 工具を用いずに接続すること。\n\n\
 次に条件を示します。\n\n\
 1. 第一の条件を満たすこと。\n\
 2. 第二の条件を満たすこと。\n\
 3. 第三の条件を満たすこと。\n\n\
 続いて操作の順序です。\n\n\
-1. 電源を入れる。\n\
-2. 画面を確認する。\n\
-3. 設定を保存する。\n\n\
+- ① 電源を入れる。\n\
+- ② 画面を確認する。\n\
+- ③ 設定を保存する。\n\n\
 買い物のメモです。\n\n\
 - りんごを買う。\n\
 - みかんを買う。\n\n\
 一年は十二か月あります。\n\n\
 中文说明如下。\n\n\
-1. 总则适用于所有部门。\n\
-2. 分则适用于各个部门。\n\
-3. 附则自公布之日起施行。\n\n\
+- 一、总则适用于所有部门。\n\
+- 二、分则适用于各个部门。\n\
+- 三、附则自公布之日起施行。\n\n\
 下面是具体事项。\n\n\
-1. 新增发行股份。\n\
-2. 回购已发行股份。\n\n\
+- （一）新增发行股份。\n\
+- （二）回购已发行股份。\n\n\
 结尾只有一个①符号。\n";
     assert_eq!(markdown, expected);
 }
@@ -607,13 +607,13 @@ fn lists_of_different_marker_kinds_stay_apart_and_a_lone_circled_paragraph_stays
 二つ目の段落もまた漢数字で始まるが、これは目録ではなく普通の文である。\n\n\
 次の記号①は本文中の参照であって、一つしかない。\n\n\
 ① だけで始まる段落がひとつだけある場合も本文である。\n\n\
-1. 最初の項目\n\
-2. 二番目の項目\n\
-3. 三番目の項目\n\n\
-1) 全角の項目一\n\
-2) 全角の項目二\n\n\
-1. 総則について述べる。\n\
-2. 定義について述べる。\n";
+- ① 最初の項目\n\
+- ② 二番目の項目\n\
+- ③ 三番目の項目\n\n\
+- ａ 全角の項目一\n\
+- ｂ 全角の項目二\n\n\
+- 一、総則について述べる。\n\
+- 二、定義について述べる。\n";
     assert_eq!(markdown, expected);
 }
 
@@ -621,12 +621,12 @@ fn lists_of_different_marker_kinds_stay_apart_and_a_lone_circled_paragraph_stays
 fn a_list_that_restarts_skips_or_descends_keeps_the_numbers_of_its_source() {
     let document = pdfleaf::Document::open(fixture("list-marker-restarts.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
-    let expected = "1. 一つ目\n2. 二つ目\n\n1) また一つ目\n2) また二つ目\n\n本文の段落。\n\n\
+    let expected = "- ① 一つ目\n- ② 二つ目\n- ① また一つ目\n- ② また二つ目\n\n本文の段落。\n\n\
 ③ 逆順三\n\n② 逆順二\n\n① 逆順一\n\n本文の段落。\n\n\
 1. one\n2. two\n\n1) again one\n2) again two\n\nBody text.\n\n\
 3. three\n\n2) two\n\n1. one\n\nBody text.\n\n\
 1. one\n2. two\n\n5) five\n6) six\n\nBody text.\n\n\
-1. letter one\n2. letter two\n\n1) roman one\n2) roman two\n\nBody text.\n";
+- a. letter one\n- b. letter two\n- i. roman one\n- ii. roman two\n\nBody text.\n";
     assert_eq!(markdown, expected);
 }
 
@@ -741,16 +741,13 @@ fn raised_text_with_no_footnote_on_its_page_renders_as_sup() {
 
 const LOREM: &str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor";
 
-fn flush_wrapped_items(name: &str) {
+fn flush_wrapped_items(name: &str, markers: [&str; 3]) {
     let document = pdfleaf::Document::open(fixture(name)).unwrap();
     let markdown = page_markdown(&document, 0);
     let lines: Vec<&str> = markdown.lines().collect();
     assert_eq!(lines.len(), 5, "{markdown}");
-    for (index, line) in lines[..3].iter().enumerate() {
-        assert!(
-            line.starts_with(&format!("{}. {LOREM}", index + 1)),
-            "{markdown}"
-        );
+    for (marker, line) in markers.iter().zip(&lines[..3]) {
+        assert!(line.starts_with(&format!("{marker} {LOREM}")), "{markdown}");
         assert!(
             line.contains(" ut labore et dolore magna aliqua "),
             "{markdown}"
@@ -765,12 +762,18 @@ fn flush_wrapped_items(name: &str) {
 
 #[test]
 fn numbered_items_wrapped_flush_with_their_marker_stay_one_list() {
-    flush_wrapped_items("numbered-items-wrapped-flush-with-marker.pdf");
+    flush_wrapped_items(
+        "numbered-items-wrapped-flush-with-marker.pdf",
+        ["1.", "2.", "3."],
+    );
 }
 
 #[test]
 fn lettered_items_wrapped_flush_with_their_marker_stay_one_list() {
-    flush_wrapped_items("lettered-items-wrapped-flush-with-marker.pdf");
+    flush_wrapped_items(
+        "lettered-items-wrapped-flush-with-marker.pdf",
+        ["- a)", "- b)", "- c)"],
+    );
 }
 
 #[test]

@@ -46,6 +46,9 @@ const BREAK_SHARE: (usize, usize) = (1, 3);
 const LEVEL_SHARE: (usize, usize) = (1, 3);
 const MARKER_SHARE: (usize, usize) = (1, 2);
 const STOP_SHARE: (usize, usize) = (1, 2);
+const MAX_PAGE_CHARS: usize = 4;
+const PAGE_SHARE: (usize, usize) = (1, 2);
+const SKIP_SHARE: (usize, usize) = (1, 2);
 
 #[derive(Clone, Copy, Debug)]
 struct Band {
@@ -783,6 +786,91 @@ fn build_table(grid: &Grid, lines: &mut [Option<Line>]) -> Table {
     }
 }
 
+fn page_number(text: &str) -> Option<(bool, u32)> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > MAX_PAGE_CHARS {
+        return None;
+    }
+    if text.chars().all(|char| char.is_ascii_digit()) {
+        return text.parse().ok().map(|value| (false, value));
+    }
+    list::roman_value(text).map(|value| (true, value))
+}
+
+impl Grid {
+    fn reads_as_contents(&self, lines: &[Line]) -> bool {
+        work::add(self.cells.len() * self.cols);
+        if self.cols < MIN_COLUMNS {
+            return false;
+        }
+        let last = self.cols - 1;
+        let mut pages: Vec<(bool, u32)> = Vec::new();
+        for row in &self.cells {
+            for index in &row[last] {
+                match page_number(&lines[*index].text) {
+                    Some(page) => pages.push(page),
+                    None => return false,
+                }
+            }
+        }
+        let titled = self.cells.iter().all(|row| {
+            row[..last]
+                .iter()
+                .flatten()
+                .any(|index| lines[*index].text.chars().any(char::is_alphabetic))
+        });
+        let runs_back = pages
+            .windows(2)
+            .any(|pair| pair[0].0 == pair[1].0 && pair[1].1 < pair[0].1);
+        let steps = pages
+            .windows(2)
+            .filter(|pair| pair[0].0 == pair[1].0)
+            .count();
+        let skips = pages
+            .windows(2)
+            .filter(|pair| pair[0].0 == pair[1].0 && pair[1].1 > pair[0].1 + 1)
+            .count();
+        titled
+            && pages.len() >= MIN_ROWS
+            && pages.len() * PAGE_SHARE.1 >= self.cells.len() * PAGE_SHARE.0
+            && !runs_back
+            && skips * SKIP_SHARE.1 >= steps * SKIP_SHARE.0
+    }
+}
+
+fn read_as_lines(grid: &Grid, slots: &mut [Option<Line>]) -> Vec<Line> {
+    let mut out = Vec::new();
+    for row in &grid.cells {
+        let mut taken: Vec<Line> = row
+            .iter()
+            .flatten()
+            .filter_map(|index| slots[*index].take())
+            .collect();
+        work::add(taken.len());
+        taken.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+        let mut rest = taken.into_iter().peekable();
+        while let Some(first) = rest.next() {
+            let size = first.size.max(1.0);
+            let mut set = vec![first];
+            while let Some(next) =
+                rest.next_if(|next| (set[0].baseline - next.baseline).abs() <= SAME_BASELINE * size)
+            {
+                set.push(next);
+            }
+            set.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
+            let mut set = set.into_iter();
+            let Some(mut line) = set.next() else {
+                continue;
+            };
+            for next in set {
+                line = line.joined_with(&next);
+            }
+            out.push(line);
+        }
+    }
+    out
+}
+
 fn finish(mut run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usize) -> Option<Grid> {
     if run.entries.is_empty() {
         return None;
@@ -1443,17 +1531,26 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
     }
     grids.extend(finish(run, &mut page, &groups, &mut floor));
     page.restore_unused(&grids);
+    let contents: Vec<bool> = grids
+        .iter()
+        .map(|grid| grid.reads_as_contents(&page.lines))
+        .collect();
     let mut slots: Vec<Option<Line>> = page
         .lines
         .into_iter()
         .zip(page.dead)
         .map(|(line, dead)| (!dead).then_some(line))
         .collect();
-    let tables = grids
-        .iter()
-        .map(|grid| build_table(grid, &mut slots))
-        .collect();
-    (tables, slots.into_iter().flatten().collect())
+    let mut tables = Vec::new();
+    let mut read = Vec::new();
+    for (grid, contents) in grids.iter().zip(contents) {
+        match contents {
+            true => read.extend(read_as_lines(grid, &mut slots)),
+            false => tables.push(build_table(grid, &mut slots)),
+        }
+    }
+    read.extend(slots.into_iter().flatten());
+    (tables, read)
 }
 
 #[cfg(test)]

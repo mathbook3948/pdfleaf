@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use crate::layout::Block;
+use crate::layout::Line;
 use crate::layout::Script;
 use crate::layout::TextBlock;
 use crate::list::Kind;
@@ -397,6 +398,7 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
     if chars > MAX_HEADING_CHARS
         || text.chars().filter(|char| char.is_alphabetic()).count() < MIN_LETTERS
         || is_caption(&text)
+        || block.lines.last().is_some_and(Line::ends_in_page_number)
         || Marker::parse(&text).is_some_and(|marker| marker.kind() == Kind::Bullet)
     {
         return None;
