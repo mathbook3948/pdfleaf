@@ -1297,3 +1297,24 @@ fn a_page_box_with_no_area_keeps_everything() {
     let content = clipped(&geometry, "BT /F1 10 Tf 500 500 Td (AB) Tj ET");
     assert_eq!(text_of(&content.chars), "AB");
 }
+
+#[test]
+fn a_baseline_off_every_quarter_turn_is_tilted_and_keeps_the_box_it_fills_upright() {
+    let chars = run("BT /F1 10 Tf 0.866025404 0.5 -0.5 0.866025404 50 20 Tm (AB) Tj ET");
+    assert_eq!(chars.len(), 2);
+    let Direction::Tilted(first) = chars[0].direction else {
+        panic!("{:?}", chars[0].direction);
+    };
+    assert!(close(first.radians(), 30.0_f64.to_radians()));
+    assert_eq!(chars[0].direction, chars[1].direction);
+    let [left, low, right, high] = chars[0].cell.unwrap();
+    assert!(close(left, 0.0) && right > 5.0 && low < 0.0 && high > 5.0);
+    assert!(chars[0].x1 - chars[0].x0 > right - left);
+}
+
+#[test]
+fn a_baseline_within_ten_degrees_of_a_quarter_turn_keeps_its_quarter_turn() {
+    let chars = run("BT /F1 10 Tf 0.9998477 0.0174524 -0.0174524 0.9998477 0 0 Tm (A) Tj ET");
+    assert_eq!(chars[0].direction, Direction::Rightward);
+    assert_eq!(chars[0].cell, None);
+}

@@ -39,7 +39,11 @@ fn block_of(lines: Vec<Line>) -> Block {
         .map(|line| line.rect)
         .reduce(Rect::union)
         .unwrap();
-    Block::Text(TextBlock { lines, rect })
+    Block::Text(TextBlock {
+        lines,
+        rect,
+        tilted: false,
+    })
 }
 
 fn at(text: &str, size: f64, bold: bool, baseline: f64) -> Block {
@@ -549,4 +553,18 @@ fn a_bold_entry_of_a_table_of_contents_is_not_a_heading() {
     ]);
     let levels = levels_of(vec![page]);
     assert_eq!(levels[0][6..], [None, Some(1)]);
+}
+
+#[test]
+fn a_tilted_block_is_never_a_heading() {
+    let Block::Text(title) = at("DRAFT", 40.0, true, 700.0) else {
+        unreachable!();
+    };
+    let upright = Block::Text(title.clone());
+    let tilted = Block::Text(TextBlock {
+        tilted: true,
+        ..title
+    });
+    assert_eq!(level_of_last(vec![page_of(vec![upright])]), Some(1));
+    assert_eq!(level_of_last(vec![page_of(vec![tilted])]), None);
 }

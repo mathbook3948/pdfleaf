@@ -20,7 +20,14 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A vertical glyph stays upright, hangs from its position vector on the center line of its column, and its box spans its advance along the column, so the column reads as one line top to bottom.
 - A vertical column has no tables and no aligned text, and its columns come out right to left as the lines of its frame come out top to bottom.
 - The group with the most glyphs comes first, so the body of a rotated page reads as text rather than breaking the page up.
-- A glyph whose baseline lies more than 10 degrees from every quarter turn is dropped.
+- A baseline within 10 degrees of a quarter turn reads as that quarter turn, and any other baseline is tilted and keeps its own angle.
+- Tilted glyphs that share an angle to within the rounding of the numbers that placed them are one group, laid out in the frame where that angle reads left to right, with its own lines and blocks and with no tables or aligned text, as a group of vertical glyphs is.
+- Two glyphs that run the same way are the evidence that they lie on a line, so a tilted glyph whose angle no other glyph shares is dropped, and text along a curve, where each glyph is placed by a matrix of its own, is dropped with it.
+- An angle is never rounded to a coarser grid to make glyphs share it, so lines set at slightly different angles are separate groups.
+- A tilted glyph in vertical writing mode is dropped.
+- A tilted glyph is laid out by the box it fills upright in the frame of its baseline, and not by the box that surrounds its tilted outline.
+- A tilted group is ordered by its glyph count with the other groups, so a diagonal watermark over a body of text comes after the body, and a page set wholly at one angle reads as its own text.
+- A tilted block is never a heading, never a running header or footer, and never the body of a footnote.
 - Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.
 - Two stretches of glyphs on one baseline, at about one size, whose glyphs fit between each other with no gap wider than a third of the size where one stops and the other starts, are one line, and their glyphs go in order from left to right, as when a producer shows every glyph of one font and then every glyph of a fallback font.
 - A stretch of white space only is never put in order this way, and glyphs that overlap each other by more than a tenth of the size are not.

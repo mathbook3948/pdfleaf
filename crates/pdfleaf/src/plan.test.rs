@@ -103,6 +103,7 @@ fn text(word: &str) -> crate::layout::TextBlock {
             words: Vec::new(),
         }],
         rect: Rect::default(),
+        tilted: false,
     }
 }
 

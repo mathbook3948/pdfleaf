@@ -48,7 +48,11 @@ fn block(lines: Vec<Line>) -> Block {
         .map(|line| line.rect)
         .reduce(Rect::union)
         .unwrap();
-    Block::Text(TextBlock { lines, rect })
+    Block::Text(TextBlock {
+        lines,
+        rect,
+        tilted: false,
+    })
 }
 
 fn filler() -> Block {

@@ -24,6 +24,7 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
     pub(crate) rect: Rect,
+    pub(crate) tilted: bool,
 }
 
 /// One unit of reading order: a block of text or a table.
@@ -104,6 +105,7 @@ impl TextBlock {
         TextBlock {
             rect: line.rect,
             lines: vec![line],
+            tilted: false,
         }
     }
 

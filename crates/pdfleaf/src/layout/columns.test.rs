@@ -19,6 +19,7 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         link: None,
         run: 0,
         apart: false,
+        cell: None,
     }
 }
 

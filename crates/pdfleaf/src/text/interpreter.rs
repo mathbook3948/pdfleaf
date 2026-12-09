@@ -159,6 +159,7 @@ struct Placed {
     origin_x: f64,
     origin_y: f64,
     direction: Option<Direction>,
+    cell: Option<[f64; 4]>,
     vertical: bool,
 }
 
@@ -190,6 +191,22 @@ impl Placed {
         let finite = xs.iter().chain(ys.iter()).all(|value| value.is_finite())
             && origin_x.is_finite()
             && origin_y.is_finite();
+        let quarter = finite
+            .then(|| Direction::nearest(angle, QUARTER_TURN_TOLERANCE_DEGREES))
+            .flatten();
+        let tilted = match (finite, quarter, vertical) {
+            (true, None, false) => Direction::along(matrix.a, matrix.b),
+            _ => None,
+        };
+        let cell = tilted.map(|_| {
+            let (across, up) = (matrix.a.hypot(matrix.b), matrix.c.hypot(matrix.d));
+            [
+                (left - origin.0) * across,
+                (low - origin.1) * up,
+                (right - origin.0) * across,
+                (high - origin.1) * up,
+            ]
+        });
         Placed {
             x0: xs.iter().copied().fold(f64::INFINITY, f64::min),
             y0: ys.iter().copied().fold(f64::INFINITY, f64::min),
@@ -197,7 +214,8 @@ impl Placed {
             y1: ys.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             origin_x,
             origin_y,
-            direction: Direction::nearest(angle, QUARTER_TURN_TOLERANCE_DEGREES).filter(|_| finite),
+            direction: quarter.or(tilted),
+            cell,
             vertical,
         }
     }
@@ -721,6 +739,7 @@ impl<'a> Interpreter<'a> {
                     link: None,
                     run: self.run,
                     apart: false,
+                    cell: placed.cell,
                 });
                 self.inks.push(state.fill);
             }

@@ -390,7 +390,11 @@ fn text_of(block: &TextBlock) -> String {
 
 fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Option<Shape> {
     let block = blocks.get(index)?.as_text()?;
-    if body <= 0.0 || block.lines.is_empty() || block.lines.len() > MAX_HEADING_LINES {
+    if body <= 0.0
+        || block.tilted
+        || block.lines.is_empty()
+        || block.lines.len() > MAX_HEADING_LINES
+    {
         return None;
     }
     let text = text_of(block);
@@ -612,6 +616,7 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
     Some(TextBlock {
         lines,
         rect: number.rect.union(title.rect),
+        tilted: number.tilted,
     })
 }
 

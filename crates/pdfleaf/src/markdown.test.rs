@@ -85,7 +85,11 @@ fn block_of(lines: Vec<Line>) -> Block {
         .reduce(Rect::union)
         .unwrap_or_default();
     rect.x1 = rect.x1.max(COLUMN_EDGE);
-    Block::Text(TextBlock { lines, rect })
+    Block::Text(TextBlock {
+        lines,
+        rect,
+        tilted: false,
+    })
 }
 
 pub(super) fn text_block(text: &str, size: f64) -> Block {

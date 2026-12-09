@@ -26,6 +26,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
             words: Vec::new(),
         }],
         rect,
+        tilted: false,
     })
 }
 
@@ -166,7 +167,11 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
         x1,
         y1: top,
     };
-    Block::Text(TextBlock { lines, rect })
+    Block::Text(TextBlock {
+        lines,
+        rect,
+        tilted: false,
+    })
 }
 
 fn labels(blocks: Vec<Block>) -> Vec<String> {
