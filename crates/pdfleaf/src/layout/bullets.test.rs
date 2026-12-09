@@ -531,6 +531,108 @@ fn two_emoji_starting_lines_of_one_paragraph_are_no_bullets() {
     assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
 }
 
+fn emoji_page() -> Vec<TextChar> {
+    page(&[
+        (30.0, 100.0, "We had a great quarter and the"),
+        (18.0, 88.0, "team grew by four people"),
+        (30.0, 76.0, "Revenue doubled while costs are"),
+        (18.0, 64.0, "flat and customers stayed"),
+    ])
+}
+
+#[test]
+fn one_emoji_starting_lines_one_and_three_of_a_paragraph_is_no_bullet() {
+    let chars = emoji_page();
+    let marks = inks(&chars);
+    let pics = [picture(1, 18.0, 100.0, 8.0), picture(1, 18.0, 76.0, 8.0)];
+    assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[]), chars);
+}
+
+#[test]
+fn a_wrapped_image_bullet_list_with_hanging_lines_stays_a_list() {
+    let chars = page(&[
+        (30.0, 100.0, "We had a great quarter and the"),
+        (30.0, 88.0, "team grew by four people"),
+        (30.0, 76.0, "Revenue doubled while costs are"),
+        (30.0, 64.0, "flat and customers stayed"),
+    ]);
+    let marks = inks(&chars);
+    let pics = [picture(1, 18.0, 100.0, 8.0), picture(1, 18.0, 76.0, 8.0)];
+    let out = insert(chars, &marks, &[], &pics, &[]);
+    assert_eq!(
+        lines_of(out),
+        vec![
+            "\u{2022} We had a great quarter and the",
+            "team grew by four people",
+            "\u{2022} Revenue doubled while costs are",
+            "flat and customers stayed",
+        ]
+    );
+}
+
+#[test]
+fn a_wrapped_dot_list_with_hanging_lines_stays_a_list() {
+    let chars = page(&[
+        (30.0, 100.0, "We had a great quarter and the"),
+        (30.0, 88.0, "team grew by four people"),
+        (30.0, 76.0, "Revenue doubled while costs are"),
+        (30.0, 64.0, "flat and customers stayed"),
+    ]);
+    let marks = inks(&chars);
+    let dots = [disc(15.0, 100.0), disc(15.0, 76.0)];
+    let out = insert(chars, &marks, &dots, &[], &[]);
+    assert_eq!(
+        lines_of(out),
+        vec![
+            "\u{2022} We had a great quarter and the",
+            "team grew by four people",
+            "\u{2022} Revenue doubled while costs are",
+            "flat and customers stayed",
+        ]
+    );
+}
+
+#[test]
+fn dots_in_front_of_lines_one_and_three_of_a_paragraph_are_no_bullets() {
+    let chars = emoji_page();
+    let marks = inks(&chars);
+    let dots = [disc(15.0, 100.0), disc(15.0, 76.0)];
+    assert_eq!(insert(chars.clone(), &marks, &dots, &[], &[]), chars);
+}
+
+#[test]
+fn a_short_last_item_above_a_flush_paragraph_stays_a_bullet() {
+    let chars = page(&[
+        (30.0, 100.0, "One"),
+        (30.0, 88.0, "Two"),
+        (
+            18.0,
+            76.0,
+            "A closing paragraph that runs along the whole width",
+        ),
+    ]);
+    let marks = inks(&chars);
+    let dots = [disc(15.0, 100.0), disc(15.0, 88.0)];
+    let out = insert(chars, &marks, &dots, &[], &[]);
+    assert_eq!(
+        lines_of(out),
+        vec![
+            "\u{2022} One",
+            "\u{2022} Two",
+            "A closing paragraph that runs along the whole width",
+        ]
+    );
+}
+
+#[test]
+fn a_one_line_item_followed_by_another_item_stays_a_bullet() {
+    let chars = page(&[(30.0, 100.0, "One"), (30.0, 88.0, "Two")]);
+    let marks = inks(&chars);
+    let pics = [pic(18.0, 100.0), pic(18.0, 88.0)];
+    let out = insert(chars, &marks, &[], &pics, &[]);
+    assert_eq!(lines_of(out), vec!["\u{2022} One", "\u{2022} Two"]);
+}
+
 #[test]
 fn a_column_of_one_image_growing_each_row_is_no_list() {
     let chars = page(&[

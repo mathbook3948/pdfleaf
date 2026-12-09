@@ -58,6 +58,8 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A small round shape, or a small filled square, that a page paints just left of the first glyph of a line is a bullet.
 - A painted shape is a bullet only when it is painted in the color of the glyph it leads and has nothing close to its left on the line, so chart legends and inline separators stay text.
 - A painted shape is a bullet only when another shape of its kind sits in its column on the page.
+- A painted shape or a placed image is no bullet when its line is full and the next line of its column carries no marker and starts at the shape's own position instead of under the text.
+- A bullet drawn as a glyph keeps its item whatever the wrap.
 - A painted shape in front of text larger than the body is no bullet.
 - A painted shape in front of a glyph that is a list marker already, such as a hyphen or an asterisk, adds no bullet.
 - A painted shape that holds a smaller one, or sits inside a larger one, is a check box or a radio button and no bullet, and the line after it stays plain text with no checked state kept.

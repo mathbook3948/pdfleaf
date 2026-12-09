@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::heading::HEADING_RATIO;
 use crate::layout::lines::MARKER_GAP;
+use crate::layout::lines::SPACE;
 use crate::layout::median;
 use crate::text::Direction;
 use crate::text::Dot;
@@ -29,6 +30,10 @@ const MAX_PER_CELL: usize = 8;
 const PLACED_SIZE_STEP: f64 = 0.001;
 const LONE_LINE_LEADING: f64 = 1.2;
 const MAX_ROW_PROBE: usize = 16;
+const MARKER_PROBE: usize = 6;
+const MAX_FLOW_PITCH: f64 = 1.55;
+const MAX_LINE_WALK: usize = 512;
+const LINE_GAP: f64 = 1.5;
 const MIN_PICS: usize = 2;
 const MAX_WALL_PROBE: usize = 16;
 const DISC: &str = "\u{2022}";
@@ -226,6 +231,86 @@ fn leading(chars: &[TextChar], rows: &[Row], at: usize, anchor: &TextChar) -> Op
     }
 }
 
+fn extent(chars: &[TextChar], members: &[usize], first: usize) -> (f64, f64) {
+    let size = chars[members[first]].size;
+    let start = chars[members[first]].x0;
+    let mut end = chars[members[first]].x1;
+    let mut word = None;
+    for &member in members[first + 1..].iter().take(MAX_LINE_WALK) {
+        let char = &chars[member];
+        let spaced = char.text.trim().is_empty();
+        let gap = char.x0 - end;
+        if gap > LINE_GAP * size && !spaced {
+            break;
+        }
+        if (spaced || gap > SPACE * size) && word.is_none() {
+            word = Some(end - start);
+        }
+        if !spaced {
+            end = char.x1;
+        }
+    }
+    work::add(MAX_LINE_WALK.min(members.len()));
+    (end, word.unwrap_or(end - start))
+}
+
+fn flush_under(marker_x: f64, text_x: f64, next_x: f64, slack: f64) -> bool {
+    let off = (next_x - marker_x).abs();
+    off <= slack && off < (next_x - text_x).abs()
+}
+
+fn flows_under(
+    chars: &[TextChar],
+    rows: &[Row],
+    at: usize,
+    marker_x: f64,
+    anchor: &TextChar,
+    anchor_at: usize,
+) -> bool {
+    let slack = COLUMN_TOLERANCE * anchor.size;
+    let here = rows[at].baseline;
+    let mut below = rows[..at]
+        .iter()
+        .rev()
+        .take(MAX_ROW_PROBE)
+        .filter_map(|row| {
+            let first = row
+                .members
+                .partition_point(|&member| chars[member].x1 < marker_x - slack);
+            let start = *row.members.get(first)?;
+            (chars[start].x0 <= anchor.x0 + slack).then_some((row, first))
+        });
+    work::add(MAX_ROW_PROBE.min(rows.len()));
+    let Some((row, first)) = below.next() else {
+        return false;
+    };
+    let pitch = here - row.baseline;
+    let start = &chars[row.members[first]];
+    let head: String = row.members[first..]
+        .iter()
+        .take(MARKER_PROBE)
+        .map(|&member| &*chars[member].text)
+        .collect();
+    let flush = pitch > 0.0
+        && pitch <= MAX_FLOW_PITCH * anchor.size
+        && flush_under(marker_x, anchor.x0, start.x0, slack)
+        && !crate::list::is_marker_glyph(&start.text)
+        && crate::list::Marker::parse(&head).is_none();
+    if !flush {
+        return false;
+    }
+    let members = &rows[at].members;
+    let Some(from) = members.iter().position(|&member| member == anchor_at) else {
+        return false;
+    };
+    let (end, _) = extent(chars, members, from);
+    let (next_end, next_word) = extent(chars, &row.members, first);
+    let edge = below.next().map_or(next_end, |(after, at)| {
+        extent(chars, &after.members, at).0.max(next_end)
+    });
+    end + SPACE * anchor.size + next_word > edge.max(end)
+}
+
 fn candidate(
     chars: &[TextChar],
     inks: &[Ink],
@@ -270,8 +355,9 @@ fn candidate(
     let starts_line = first_right
         .checked_sub(1)
         .is_none_or(|before| chars[members[before]].x1 < x0 - INLINE_GAP * size);
+    let flowing = flows_under(chars, rows, below, x0, &chars[anchor], anchor);
     let walled = mark.shape == Shape::Picture && walls.between(x1, chars[anchor].x0, center);
-    (fits && starts_line && !walled).then_some(Candidate {
+    (fits && starts_line && !walled && !flowing).then_some(Candidate {
         shape: mark.shape,
         anchor,
         bounds: mark.bounds,
@@ -400,6 +486,10 @@ fn in_columns(candidates: &mut [Candidate]) -> Vec<bool> {
 /// smaller one or sits inside a larger one is a check box or a radio button, not a bullet, unless
 /// it is only filled and the smaller one is only filled in white, the color of the paper, which
 /// makes a hollow bullet that counts as the one bullet of the larger shape.
+/// A shape or image is no bullet when the next line of its column, at the pace of running text,
+/// carries no marker and starts at the shape's own x instead of under the text, and the line of
+/// the shape is full, because the items of a list hang and a line that comes back to the
+/// shape's x continues a paragraph that starts with an inline picture.
 /// A small image the page places counts the same way, no higher than the leading of its line, and
 /// it needs another placement of the same image at the same size in its column, no ruled cell wall between it and the
 /// text, and, for a stencil mask, the color of the glyph. The pixels are never read.

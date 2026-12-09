@@ -1369,6 +1369,22 @@ fn numbered_items_that_wrap_flush_with_their_marker_stay_one_list() {
 }
 
 #[test]
+fn bullet_items_that_wrap_flush_with_their_marker_stay_one_list() {
+    let first = format!("\u{2022} {FULL}");
+    let second = format!("\u{2022} {FULL}");
+    let rendered = page(vec![set_block(&[
+        (&first, 36.0),
+        ("ut labore et dolore magna", 36.0),
+        (&second, 36.0),
+        ("ut labore et dolore", 36.0),
+    ])]);
+    assert_eq!(
+        rendered,
+        format!("- {FULL} ut labore et dolore magna\n- {FULL} ut labore et dolore\n")
+    );
+}
+
+#[test]
 fn lettered_items_that_wrap_flush_with_their_marker_stay_one_list() {
     let first = format!("a) {FULL}");
     let second = format!("b) {FULL}");
