@@ -629,6 +629,44 @@ pub fn glyphs_on_many_baselines(glyphs: usize) -> Vec<u8> {
     })
 }
 
+pub fn two_big_pieces_then_many_small(glyphs: usize) -> Vec<u8> {
+    const ADVANCE: f64 = 0.556;
+    const PER_ROW: usize = 4500;
+    let mut content = String::from("BT /F1 1 Tf\n");
+    let mut separators = 0;
+    let mut separator = |content: &mut String| {
+        let (x, y) = (
+            10.0 + (separators % PER_ROW) as f64 * 3.0,
+            3000.0 + (separators / PER_ROW) as f64 * 10.0,
+        );
+        separators += 1;
+        content.push_str(&format!("1 0 0 1 {x:.4} {y:.4} Tm (n) Tj\n"));
+    };
+    let first = 10.0 + ADVANCE * glyphs as f64 - 0.2;
+    for at in 0..glyphs {
+        let x = first + at as f64 * ADVANCE;
+        content.push_str(&format!("1 0 0 1 {x:.4} 403.9 Tm (n) Tj\n"));
+    }
+    separator(&mut content);
+    for at in 0..glyphs {
+        let x = 10.0 + at as f64 * ADVANCE;
+        content.push_str(&format!("1 0 0 1 {x:.4} 404.1 Tm (n) Tj\n"));
+    }
+    let end = first + glyphs as f64 * ADVANCE;
+    for at in 0..glyphs {
+        separator(&mut content);
+        let x = end + at as f64 * ADVANCE;
+        content.push_str(&format!("1 0 0 1 {x:.4} 403.9 Tm (n) Tj\n"));
+    }
+    content.push_str("ET\n");
+    let width = (end + glyphs as f64 * ADVANCE).max(10.0 + 3.0 * PER_ROW as f64) as usize + 100;
+    let height = 3100 + glyphs / PER_ROW * 10;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 const FUSED_PITCH: usize = 30;
 const FUSED_ROWS: usize = 3;
 

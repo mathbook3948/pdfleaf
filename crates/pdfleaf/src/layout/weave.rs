@@ -15,6 +15,7 @@ const MAX_GAP: f64 = 0.3;
 const MAX_OVERLAP: f64 = 0.1;
 const BAND: f64 = 4.0;
 const MAX_CANDIDATES: usize = 48;
+const FAILED_WORK_PER_GLYPH: usize = 32;
 
 type Place = (u64, i64);
 
@@ -149,9 +150,10 @@ fn small_fits(
     big: &BTreeMap<Place, usize>,
     small: &[Keyed],
     big_is_left: bool,
+    steps: &mut usize,
 ) -> bool {
-    work::add(small.len());
     for (at, &(key, item)) in small.iter().enumerate() {
+        *steps += 1;
         let below = match big_is_left {
             true => big.range(..=(key, i64::MAX)).next_back(),
             false => big.range(..(key, i64::MIN)).next_back(),
@@ -211,6 +213,7 @@ fn absorb(
     current: &mut Group,
     other: &mut Group,
     scratch: &mut Scratch,
+    failed: &mut usize,
 ) -> bool {
     let current_is_small = current.count <= other.count;
     let (big, small) = match current_is_small {
@@ -219,10 +222,13 @@ fn absorb(
     };
     small.keyed_into(chars, &mut scratch.small);
     let map = big.joined(chars, &mut scratch.order);
-    if !small_fits(chars, map, &scratch.small, current_is_small) {
+    let mut steps = 0;
+    let fit = small_fits(chars, map, &scratch.small, current_is_small, &mut steps);
+    work::add(scratch.small.len() + steps);
+    if !fit {
+        *failed += scratch.small.len() + steps;
         return false;
     }
-    work::add(scratch.small.len());
     put(map, &scratch.small, current_is_small);
     if current_is_small {
         current.items = other.release();
@@ -264,18 +270,25 @@ fn tail(ids: &mut Vec<usize>, groups: &[Group]) -> usize {
 /// their glyphs go in order from left to right. Glyphs of other pieces keep their order, and the
 /// first glyph of every piece that no longer follows the glyph it followed in the stream is marked
 /// `apart`, so taking a piece out from between two others never joins those two.
+///
+/// Each new piece is tried only against the groups near the piece itself, and once the checks
+/// that fail have cost a multiple of the glyph count the page stops joining, so the cost stays
+/// near linear however the glyphs are drawn.
 pub(crate) fn weave(chars: &mut Vec<TextChar>) {
     work::add(chars.len());
     let mut groups: Vec<Group> = Vec::new();
     let mut bands: HashMap<i64, Vec<usize>, Seeded> = HashMap::with_hasher(Seeded::new());
     let mut scratch = Scratch::default();
     let mut joined = false;
+    let mut failed = 0;
+    let budget = FAILED_WORK_PER_GLYPH.saturating_mul(chars.len());
     let mut start = 0;
     for at in 1..=chars.len() {
         if at < chars.len() && continues(&chars[at - 1], &chars[at]) {
             continue;
         }
         let mut current = Group::of(chars, start..at);
+        let piece = Group::of(chars, start..at);
         start = at;
         let band = current.band();
         for key in band - 1..=band + 1 {
@@ -284,9 +297,14 @@ pub(crate) fn weave(chars: &mut Vec<TextChar>) {
             };
             let from = tail(ids, &groups);
             for &id in &ids[from..] {
+                if failed > budget {
+                    break;
+                }
                 let other = &mut groups[id];
                 work::add(1);
-                if !current.near(other) || !absorb(chars, &mut current, other, &mut scratch) {
+                if !piece.near(other)
+                    || !absorb(chars, &mut current, other, &mut scratch, &mut failed)
+                {
                     continue;
                 }
                 let count = (other.count + current.count) as f64;

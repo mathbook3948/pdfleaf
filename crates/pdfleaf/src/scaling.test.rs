@@ -313,6 +313,15 @@ fn many_fonts_on_one_line_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn two_big_pieces_that_almost_join_beside_many_small_ones_cost_in_step_with_their_number() {
+    assert_scales(
+        "two big pieces",
+        1_000,
+        hostile::two_big_pieces_then_many_small,
+    );
+}
+
+#[test]
 fn many_link_annotations_over_one_line_cost_in_step_with_their_number() {
     assert_scales("links over a line", 500, hostile::many_links);
 }

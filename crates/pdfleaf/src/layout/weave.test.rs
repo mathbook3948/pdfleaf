@@ -201,6 +201,75 @@ fn pieces_on_many_neighbouring_baselines_cost_in_step_with_their_number() {
     assert_in_step(on_many_baselines, 4_000);
 }
 
+fn two_big_pieces_then_many_small(size: usize) -> Vec<TextChar> {
+    let advance = 11.0;
+    let first = advance * size as f64 - 2.0;
+    let mut chars: Vec<TextChar> = (0..size)
+        .map(|at| glyph("n", first + advance * at as f64, 403.9))
+        .collect();
+    let mut far = 0.0;
+    let mut apart = |chars: &mut Vec<TextChar>| {
+        chars.push(glyph("f", far, 3000.0));
+        far += 40.0;
+    };
+    apart(&mut chars);
+    chars.extend((0..size).map(|at| glyph("n", advance * at as f64, 404.1)));
+    let end = first + advance * size as f64;
+    for at in 0..size {
+        apart(&mut chars);
+        chars.push(glyph("n", end + advance * at as f64, 403.9));
+    }
+    chars
+}
+
+#[test]
+fn two_big_pieces_that_almost_join_beside_many_small_ones_cost_in_step_with_their_number() {
+    assert_in_step(two_big_pieces_then_many_small, 1_000);
+}
+
+fn pieces_bridging_two_big_ones(size: usize) -> Vec<TextChar> {
+    let advance = 11.0;
+    let join = advance * size as f64;
+    let mut chars: Vec<TextChar> = (0..size)
+        .map(|at| glyph("n", join - 2.0 + advance * at as f64, 403.9))
+        .collect();
+    chars.push(glyph("f", 0.0, 3000.0));
+    chars.extend((0..size).map(|at| glyph("n", advance * at as f64, 404.1)));
+    for at in 0..size {
+        chars.push(glyph("f", 40.0 * (at + 1) as f64, 3000.0));
+        let mut piece = glyph("n", join - 4.0, 403.9);
+        piece.x1 = piece.x0;
+        chars.push(piece);
+    }
+    chars
+}
+
+#[test]
+fn many_pieces_that_each_bridge_two_big_ones_that_never_fit_cost_in_step_with_their_number() {
+    assert_in_step(pieces_bridging_two_big_ones, 1_000);
+}
+
+#[test]
+fn a_normal_interleaved_line_joins_however_many_glyphs_the_page_has() {
+    let mut chars = row("ab", 0.0, 100.0);
+    chars.extend(row("fg", 55.0, 100.0));
+    chars.extend(row("cde", 22.0, 101.2));
+    chars.extend((0..500).map(|at| glyph("n", 1000.0 + 40.0 * at as f64, 300.0)));
+    assert_eq!(&read(chars)[..7], "abcdefg");
+}
+
+#[test]
+fn a_page_that_keeps_failing_to_join_stops_trying_and_leaves_the_rest_in_stream_order() {
+    let mut chars = pieces_bridging_two_big_ones(500);
+    let before = chars.len();
+    chars.extend(row("ab", 0.0, 700.0));
+    chars.extend(row("fg", 55.0, 700.0));
+    chars.extend(row("cde", 22.0, 701.2));
+    weave(&mut chars);
+    let tail: String = chars[before..].iter().map(|char| &*char.text).collect();
+    assert_eq!(tail, "abfgcde");
+}
+
 #[test]
 fn the_work_counter_sees_every_step_of_a_weave() {
     assert!(work_to_weave(drawn_right_to_left(1_000)) > 1_000);
