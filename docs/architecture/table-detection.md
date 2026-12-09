@@ -10,6 +10,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 
 - A table is found from its ruling lines: the stroked straight segments, the stroked rectangles, and the filled rectangles thin enough to be lines that the page and its forms draw.
 - A ruling counts only when it runs within a point of horizontal or vertical on the displayed page and is at least two points long, and curves and filled areas that are not thin are not rulings.
+- A filled outline of straight sides whose box is thin is a ruling, so a rule drawn as a bevelled shape counts, and a filled outline with a hole, as a frame drawn in one piece is, gives its long straight edges as rulings.
 - A page that draws more segments than pdfleaf collects is read as if it drew none, so a chart or a map never costs table detection time, and its text is still read.
 - Collinear rulings that touch or overlap are joined, and rulings that cross or meet within two points of each other form one grid.
 - A grid's column edges are the distinct positions of its vertical rulings and its row edges those of its horizontal rulings, and a missing ruling between two cells merges them into one spanning cell.
@@ -18,6 +19,10 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A grid whose missing rulings would merge cells into a shape that is not a rectangle is not a table.
 - A grid becomes a table only when at least two of its rows are split into two or more cells, so a frame that puts one band over columns, as a slide does, stays text.
 - A glyph belongs to the cell that holds its center, and glyphs outside every cell stay in the page's text.
+- A grid reaches past its outer rulings where the horizontal rulings run beyond the outer verticals, or the verticals beyond the last horizontal, and only over a strip that holds text, so a ruling that overshoots a table over empty space adds nothing.
+- A grid is not a table when most of its cells that hold text hold glyphs taller than the cell, since staff lines and gauges are not cells.
+- A band of a grid whose lines share baselines in every column, in at least three rows with no line of wrapped prose in it, is read as one row for each baseline, and a line set between two such rows closer than they sit to each other joins the row above it.
+- A column that holds no text in any row is dropped, and a cell that spanned it keeps only the columns that remain.
 - A grid of more than ten thousand cells is not read as a table.
 - Table detection on a page stops once it has tested more glyphs against grids than pdfleaf allows, keeping the tables found so far.
 - Only text that reads left to right on the displayed page is put in tables.
@@ -65,6 +70,16 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Header rows are looked for above runs that are tables, and above runs that are short of rows only when one header row, set over every column, makes them a table, so a run with enough rows that is not a table stays text whatever is set over it.
 - No header rows are looked for above a run whose cells carry a sentence on from one row into the next within a column, as prose cut into rows does, so a list of references set in columns keeps its first entry as a row and a table whose cells each end within their row keeps its header.
 - Looking for header rows costs a fixed number of lines for each run, whatever the page holds.
+
+- Horizontal rulings alone frame a table when two or more of them have the same extent, since a single rule under a heading, over footnotes, or at the edge of a page proves nothing.
+- The text between the rules of a frame is cut into columns at the gaps that no line crosses, and a gap counts when it is wider than most of an em of the frame's own type size.
+- A frame whose rules set three or more bands of text apart reads each band as a row, so a cell that wraps inside its band stays in it, and this is read before the aligned rows of unruled text.
+- A frame with fewer bands reads its rows from the text, a line starting a row when it sits further below the line above it than a wrapped line does, and this is read only after the aligned rows, from the lines they leave.
+- A frame of two rules only is a table when its first row is set apart by a type style that no other line has, so a block of labels and values in one style stays text.
+- A frame holds no table when text crosses one of its rules, when a band taller than a line holds no text, when its type sizes differ by more than a quarter, when the pitch between rows is wider than the lines of a row and its air allow, or when fewer than half of its cells hold text.
+- A frame is no table when two or more of its cells in a third of its rows, and at least three rows, hold a line of several words, since that is columns of prose.
+- A frame whose bands are three or more reaches one band beyond its outer rules for a row that fits its columns in the same way, and a frame that already holds another table is left alone.
+- Frames are read only when a page draws few horizontal rules, and at most a fixed number of them, so the cost stays in step with the lines.
 
 ## Open
 

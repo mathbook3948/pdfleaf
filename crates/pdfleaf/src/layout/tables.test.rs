@@ -518,3 +518,117 @@ fn a_bullet_the_layout_put_in_front_of_a_cell_is_left_out_of_the_cell() {
     assert!(rest.is_empty());
     assert_eq!(texts(&tables[0])[0], vec!["Alpha", "Beta", "Gamma"]);
 }
+
+fn columns_of_lines(lines: &[&str], xs: &[f64], top: f64) -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    for (at, text) in lines.iter().enumerate() {
+        for (col, x) in xs.iter().enumerate() {
+            chars.extend(word(&format!("{text}{col}"), *x, top - 20.0 * at as f64));
+        }
+    }
+    chars
+}
+
+#[test]
+fn a_ruling_that_runs_past_the_outer_verticals_reaches_the_text_beside_the_grid() {
+    let mut rulings = vec![
+        hline(200.0, 0.0, 300.0),
+        hline(150.0, 0.0, 300.0),
+        hline(100.0, 0.0, 300.0),
+    ];
+    rulings.extend([
+        vline(100.0, 100.0, 200.0),
+        vline(200.0, 100.0, 200.0),
+        vline(250.0, 100.0, 200.0),
+    ]);
+    let mut chars = Vec::new();
+    chars.extend(word("Row", 10.0, 160.0));
+    chars.extend(word("Cat", 110.0, 160.0));
+    chars.extend(word("Dog", 210.0, 160.0));
+    chars.extend(word("Two", 10.0, 110.0));
+    chars.extend(word("Cow", 110.0, 110.0));
+    chars.extend(word("Pig", 210.0, 110.0));
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(rest.is_empty());
+    assert_eq!(texts(&tables[0])[0], vec!["Row", "Cat", "Dog"]);
+}
+
+#[test]
+fn a_ruling_that_runs_past_the_outer_verticals_over_no_text_adds_no_column() {
+    let mut rulings = grid_lines(&[0.0, 100.0, 200.0], &[100.0, 150.0, 200.0]);
+    rulings.push(hline(200.0, 0.0, 260.0));
+    let mut chars = Vec::new();
+    chars.extend(word("Cat", 10.0, 160.0));
+    chars.extend(word("Dog", 110.0, 160.0));
+    chars.extend(word("Cow", 10.0, 110.0));
+    chars.extend(word("Pig", 110.0, 110.0));
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!((tables[0].rows, tables[0].cols), (2, 2));
+}
+
+#[test]
+fn verticals_that_run_past_the_last_ruling_reach_the_row_below_it() {
+    let rulings = vec![
+        hline(200.0, 0.0, 200.0),
+        hline(150.0, 0.0, 200.0),
+        hline(100.0, 0.0, 200.0),
+        vline(0.0, 50.0, 200.0),
+        vline(100.0, 50.0, 200.0),
+        vline(200.0, 50.0, 200.0),
+    ];
+    let mut chars = columns_of_lines(&["a"], &[10.0, 110.0], 160.0);
+    chars.extend(columns_of_lines(&["b"], &[10.0, 110.0], 110.0));
+    chars.extend(columns_of_lines(&["c"], &[10.0, 110.0], 60.0));
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(rest.is_empty());
+    assert_eq!(tables[0].rows, 3);
+}
+
+#[test]
+fn a_tall_band_of_lines_that_share_baselines_in_every_column_is_read_as_rows() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0], &[0.0, 140.0, 200.0]);
+    let mut chars = columns_of_lines(&["Head"], &[10.0, 110.0], 170.0);
+    chars.extend(columns_of_lines(&["x", "y", "z"], &[10.0, 110.0], 120.0));
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].rows, 4);
+    assert_eq!(
+        texts(&tables[0])[1..],
+        [vec!["x0", "x1"], vec!["y0", "y1"], vec!["z0", "z1"]]
+    );
+}
+
+#[test]
+fn lines_that_wrap_inside_each_cell_of_a_band_stay_in_their_cells() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0], &[0.0, 140.0, 200.0]);
+    let mut chars = columns_of_lines(&["Head"], &[10.0, 110.0], 170.0);
+    for (at, text) in ["one two three", "four five", "six"].iter().enumerate() {
+        for x in [10.0, 110.0] {
+            chars.extend(word(text, x, 120.0 - 20.0 * at as f64));
+        }
+    }
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].rows, 2);
+}
+
+#[test]
+fn a_column_without_any_text_is_not_kept() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0, 210.0], &[100.0, 150.0, 200.0]);
+    let mut chars = columns_of_lines(&["a"], &[10.0, 110.0], 160.0);
+    chars.extend(columns_of_lines(&["b"], &[10.0, 110.0], 110.0));
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].cols, 2);
+    assert_eq!(texts(&tables[0])[1], vec!["b0", "b1"]);
+}
+
+#[test]
+fn text_much_taller_than_the_cells_that_hold_it_is_not_a_table() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0], &[100.0, 104.0, 108.0, 112.0]);
+    let mut chars = Vec::new();
+    for (row, y) in [99.0, 103.0, 107.0].iter().enumerate() {
+        chars.extend(word("x", 10.0, *y));
+        chars.extend(word("y", 110.0, *y + row as f64 * 0.0));
+    }
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 6);
+}
