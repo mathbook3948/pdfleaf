@@ -15,7 +15,7 @@ include = [
     "src/**/*.bin",
     "!src/**/*.test.rs",
     "examples/**/*.rs",
-    "README.md",
+    "/README.md",
     "THIRD-PARTY-NOTICES.md",
     "LICENSE-APACHE",
     "LICENSE-MIT",
