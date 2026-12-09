@@ -701,6 +701,38 @@ fn a_number_set_apart_from_the_text_before_it_is_a_page_number() {
 }
 
 #[test]
+fn a_line_of_unspaced_script_is_full_when_one_more_character_would_not_fit() {
+    let above = spaced("abc def", &[(0.0, 30.0), (35.0, 280.0)]);
+    let unspaced = spaced("\u{4e00}\u{4e8c}\u{4e09}", &[(0.0, 100.0)]);
+    let spaced_next = spaced("word next", &[(0.0, 100.0), (105.0, 150.0)]);
+    assert!(!above.is_full_before_any_character(&unspaced, 295.0));
+    assert!(above.is_full_before_any_character(&unspaced, 285.0));
+    assert!(above.is_full_before(&unspaced, 285.0));
+    assert!(above.is_full_before_any_character(&spaced_next, 300.0));
+}
+
+#[test]
+fn a_justified_line_ending_in_a_year_is_not_a_page_number() {
+    let line = spaced(
+        "sales rose sharply in 2019",
+        &[
+            (0.0, 30.0),
+            (42.0, 64.0),
+            (77.0, 109.0),
+            (121.0, 134.0),
+            (146.0, 166.0),
+        ],
+    );
+    assert!(!line.ends_in_page_number());
+}
+
+#[test]
+fn a_number_after_one_wide_gap_on_a_line_of_two_words_is_a_page_number() {
+    assert!(spaced("Index 5", &[(0.0, 30.0), (60.0, 66.0)]).ends_in_page_number());
+    assert!(!spaced("Index 5", &[(0.0, 30.0), (33.0, 39.0)]).ends_in_page_number());
+}
+
+#[test]
 fn a_number_after_leader_dots_is_a_page_number() {
     for text in [
         "Notes . . . . . . . . 14",

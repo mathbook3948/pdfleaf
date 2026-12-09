@@ -60,7 +60,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A run of lines that reads as columns and is not a table comes out row by row where its entries line up, and column by column where they do not.
 - A list of short labels with values becomes a table, since its entries line up as cells.
 - A table of contents is not a table: rows whose last column holds a page number in each row that has one, at least three of them, never run back among arabic or among roman numbers, and rise by more than a page between at least half of the entries, with a title in each row, are read as one line per row, the title and its page number joined, so each entry reads and numbers as the list item or the line it is.
-- A line that ends in a page number set apart by leader dots or by a gap wider than a word space is not a heading.
+- A line that ends in a page number set apart by leader dots or by a gap at least twice the widest other gap between words of its line is not a heading.
 - The first row of an unruled table is its header, as in a ruled one.
 - Lines above the first row of an unruled table that fit its columns join it as header rows, judged by the columns the rows below establish and not by the line builder's gaps.
 - A header line is cut where two words are set apart by more than a half of its size, or by more than a third where they lie in different columns, which is wider than any ordinary space, and cells that fall in one column join again.

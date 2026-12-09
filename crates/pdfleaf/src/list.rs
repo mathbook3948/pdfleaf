@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use crate::layout::Line;
 use crate::work;
 
-const ROMAN_LETTERS: &str = "ivxlcdm";
 const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
 const MAX_DEPTH: usize = 8;
 const INDENT_STEP: f64 = 0.5;
@@ -74,13 +73,9 @@ impl Ordinal {
             }
     }
 
-    fn first_value(&self) -> u32 {
-        match (self.number, self.letter, self.roman) {
-            (Some(number), _, _) => number,
-            (None, Some(letter), None) if !is_roman_letter(letter) => letter,
-            (None, None, Some(roman)) => roman,
-            _ => 1,
-        }
+    fn arabic(&self) -> Option<u32> {
+        self.number
+            .filter(|_| self.face != Face::Cjk && self.script != Script::Circled)
     }
 
     fn keys(&self) -> impl Iterator<Item = (Axis, u32)> + use<> {
@@ -97,52 +92,11 @@ impl Ordinal {
         (self.delimiter, self.face)
     }
 
-    fn readings(&self) -> Readings {
-        Readings {
-            number: self.number,
-            letter: self.letter,
-            roman: self.roman,
-        }
-    }
-
     fn family(&self) -> Family {
         Family {
             delimiter: self.delimiter,
             face: self.face,
             script: self.script,
-            numeric: self.number.is_some(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Readings {
-    number: Option<u32>,
-    letter: Option<u32>,
-    roman: Option<u32>,
-}
-
-impl Readings {
-    fn meet(self, other: Readings) -> Readings {
-        let both =
-            |ours: Option<u32>, theirs: Option<u32>| ours.filter(|value| theirs == Some(*value));
-        Readings {
-            number: both(self.number, other.number),
-            letter: both(self.letter, other.letter),
-            roman: both(self.roman, other.roman),
-        }
-    }
-
-    fn is_empty(self) -> bool {
-        self == Readings::default()
-    }
-
-    fn successor(self) -> Readings {
-        let next = |value: Option<u32>| value.map(|value| value.saturating_add(1));
-        Readings {
-            number: next(self.number),
-            letter: next(self.letter),
-            roman: next(self.roman),
         }
     }
 }
@@ -152,7 +106,6 @@ struct Family {
     delimiter: Delimiter,
     face: Face,
     script: Script,
-    numeric: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -160,10 +113,6 @@ enum Axis {
     Number,
     Letter,
     Roman,
-}
-
-fn is_roman_letter(letter: u32) -> bool {
-    char::from_u32(u32::from('a') + letter - 1).is_some_and(|char| ROMAN_LETTERS.contains(char))
 }
 
 pub(crate) fn is_bare_marker(text: &str) -> bool {
@@ -194,6 +143,16 @@ pub(crate) fn is_marker_glyph(text: &str) -> bool {
 pub(crate) enum Kind {
     Bullet,
     Ordered(Ordinal),
+}
+
+impl Kind {
+    /// Whether the item is an entry of a Markdown ordered list, which only a number written in
+    /// digits can be. An item marked by a letter, a roman numeral, a CJK numeral, or a circled
+    /// number is a bullet item that keeps its marker in its text, as Markdown has no list that
+    /// would write that marker.
+    pub(crate) fn is_numbered(self) -> bool {
+        matches!(self, Kind::Ordered(ordinal) if ordinal.arabic().is_some())
+    }
 }
 
 /// The marker that opens a list item, and how many bytes of the line it takes with the space
@@ -228,6 +187,15 @@ impl Marker {
 
     pub(crate) fn len(&self) -> usize {
         self.len
+    }
+
+    /// How many bytes of the line the list item drops when it is written: the marker, unless the
+    /// marker is one that Markdown cannot write, which stays in the text.
+    pub(crate) fn dropped(&self) -> usize {
+        match self.kind {
+            Kind::Ordered(_) if !self.kind.is_numbered() => 0,
+            _ => self.len(),
+        }
     }
 
     fn is_weak(&self) -> bool {
@@ -610,7 +578,8 @@ fn wraps_under(marker_x: f64, size: f64, x: f64) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     Bullet,
-    Ordered(Family),
+    Marked(Family),
+    Numbered(Family),
 }
 
 #[derive(Debug)]
@@ -621,7 +590,7 @@ struct Level {
     shape: Option<Shape>,
     parenthesis: bool,
     next: u32,
-    expected: Readings,
+    expected: Option<u32>,
 }
 
 /// Where a list item sits: how far it is indented, its marker, and whether it follows the item
@@ -673,38 +642,35 @@ impl Nesting {
         }
         let depth = self.levels.len() - 1;
         let level = &mut self.levels[depth];
-        let shape = match kind {
-            Kind::Bullet => Shape::Bullet,
-            Kind::Ordered(ordinal) => Shape::Ordered(ordinal.family()),
-        };
-        let readings = match kind {
-            Kind::Ordered(ordinal) => Some(ordinal.readings()),
+        let number = match kind {
+            Kind::Ordered(ordinal) => ordinal.arabic(),
             Kind::Bullet => None,
         };
-        let hit = readings.map(|readings| level.expected.meet(readings));
-        let same_list = level.shape == Some(shape) && hit.is_none_or(|hit| !hit.is_empty());
+        let shape = match (kind, number) {
+            (Kind::Ordered(ordinal), Some(_)) => Shape::Numbered(ordinal.family()),
+            (Kind::Ordered(ordinal), None) => Shape::Marked(ordinal.family()),
+            (Kind::Bullet, _) => Shape::Bullet,
+        };
+        let same_list = level.shape == Some(shape)
+            && number.is_none_or(|number| level.expected == Some(number));
         if !same_list {
             level.parenthesis = matches!(
                 (level.shape, shape),
-                (Some(Shape::Ordered(_)), Shape::Ordered(_))
+                (Some(Shape::Numbered(_)), Shape::Numbered(_))
             ) && !level.parenthesis;
             level.shape = Some(shape);
-            level.next = match kind {
-                Kind::Ordered(ordinal) => ordinal.first_value(),
-                Kind::Bullet => 1,
-            };
+            level.next = number.unwrap_or(1);
         }
-        if let Some(readings) = readings {
-            level.expected = hit.filter(|_| same_list).unwrap_or(readings).successor();
+        if let Some(number) = number {
+            level.expected = Some(number.saturating_add(1));
         }
-        let label = match kind {
-            Kind::Bullet => "- ".to_string(),
-            Kind::Ordered(_) => {
-                let closer = if level.parenthesis { ')' } else { '.' };
-                let label = format!("{}{closer} ", level.next);
-                level.next += 1;
-                label
-            }
+        let label = if number.is_some() {
+            let closer = if level.parenthesis { ')' } else { '.' };
+            let label = format!("{}{closer} ", level.next);
+            level.next += 1;
+            label
+        } else {
+            "- ".to_string()
         };
         level.label_width = label.len();
         Placed {
@@ -724,7 +690,7 @@ impl Level {
             shape: None,
             parenthesis: false,
             next: 1,
-            expected: Readings::default(),
+            expected: None,
         }
     }
 }

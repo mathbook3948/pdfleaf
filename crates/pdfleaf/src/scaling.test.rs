@@ -480,7 +480,7 @@ fn the_list_files_are_read_as_lists() {
     for (file, breaks) in [
         (hostile::long_list(30), 0),
         (hostile::long_numbered_list(30), 0),
-        (hostile::long_lettered_list(30), 1),
+        (hostile::long_lettered_list(30), 0),
         (hostile::deepening_list(30), 0),
         (hostile::sawtooth_list(30), 0),
         (hostile::vector_bullet_list(30), 0),

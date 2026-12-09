@@ -228,7 +228,7 @@ pub(crate) fn render_marked(
                     out.push_str(&" ".repeat(placed.indent));
                     out.push_str(&placed.label);
                 }
-                let dashes = if item.kind == Kind::Bullet { 2 } else { 3 };
+                let dashes = if item.kind.is_numbered() { 3 } else { 2 };
                 out.append(escape_line_start(render_inline(&item.text, true), dashes));
             }
             Markup::Table(rows) => out.append(render_table(rows)),
@@ -492,7 +492,7 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker
             x: first.rect.x0,
             y: first.baseline,
             size: first.size,
-            text: without_uniform_emphasis(&text.slice_from(marker.len()).without_blank()),
+            text: without_uniform_emphasis(&text.slice_from(marker.dropped()).without_blank()),
         })),
         None => items.push(Markup::Paragraph(without_uniform_emphasis(
             &text.without_blank(),

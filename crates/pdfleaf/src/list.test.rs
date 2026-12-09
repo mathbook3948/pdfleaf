@@ -318,7 +318,7 @@ fn a_number_that_is_not_the_next_one_starts_a_new_list_at_its_value() {
     );
     assert_eq!(labels(&["3. a", "2. a", "1. a"]), ["3. ", "2) ", "1. "]);
     assert_eq!(
-        labels(&["\u{2460} a", "\u{2461} a", "\u{2460} a", "\u{2461} a"]),
+        labels(&["\u{FF11}. a", "\u{FF12}. a", "\u{FF11}. a", "\u{FF12}. a"]),
         ["1. ", "2. ", "1) ", "2) "]
     );
 }
@@ -335,72 +335,36 @@ fn a_restarted_list_is_apart_from_the_list_before_it() {
 }
 
 #[test]
-fn letters_and_roman_numerals_never_share_a_list() {
-    assert_eq!(
-        labels(&["a. x", "b. x", "i. x", "ii. x"]),
-        ["1. ", "2. ", "1) ", "2) "]
-    );
-    assert_eq!(
-        labels(&["i. x", "ii. x", "a. x", "b. x"]),
-        ["1. ", "2. ", "1) ", "2) "]
-    );
-}
-
-#[test]
-fn an_ambiguous_token_continues_the_reading_that_gives_the_next_value() {
-    assert_eq!(
-        labels(&["g. x", "h. x", "i. x", "j. x"]),
-        ["7. ", "8. ", "9. ", "10. "]
-    );
-    assert_eq!(
-        labels(&["i. x", "ii. x", "iii. x", "iv. x", "v. x"]),
-        ["1. ", "2. ", "3. ", "4. ", "5. "]
-    );
-    assert_eq!(labels(&["iv. x", "v. x", "vi. x"]), ["4. ", "5. ", "6. "]);
-    assert_eq!(
-        labels(&["u. x", "v. x", "w. x", "x. x"]),
-        ["21. ", "22. ", "23. ", "24. "]
-    );
-}
-
-#[test]
-fn an_ambiguous_token_that_gives_neither_next_value_starts_a_new_list() {
-    assert_eq!(labels(&["a. x", "b. x", "v. x"]), ["1. ", "2. ", "1) "]);
-}
-
-#[test]
-fn a_marker_that_reads_one_way_starts_the_count_at_its_value() {
-    let mut nesting = Nesting::default();
-    assert_eq!(
-        shape(&numbered_at(&mut nesting, "b. a", 10.0)),
-        (0, "2. ", false)
-    );
-    assert_eq!(
-        shape(&numbered_at(&mut nesting, "c. a", 10.0)),
-        (0, "3. ", true)
-    );
-    nesting.end();
-    assert_eq!(
-        shape(&numbered_at(&mut nesting, "(iii) a", 10.0)),
-        (0, "3. ", false)
-    );
-    nesting.end();
-    assert_eq!(
-        shape(&numbered_at(&mut nesting, "E) a", 10.0)),
-        (0, "5. ", false)
-    );
-}
-
-#[test]
-fn a_marker_that_reads_two_ways_starts_the_count_at_one() {
-    for text in ["i. a", "v) a", "X. a", "(l) a", "c. a", "D. a", "m) a"] {
+fn a_marker_that_is_not_a_number_in_digits_is_a_dash_that_keeps_its_marker() {
+    for text in [
+        "i. a",
+        "v) a",
+        "X. a",
+        "(l) a",
+        "c. a",
+        "D. a",
+        "m) a",
+        "\u{2460} a",
+        "\u{4E00}\u{3001} a",
+    ] {
         let mut nesting = Nesting::default();
         assert_eq!(
             shape(&numbered_at(&mut nesting, text, 10.0)),
-            (0, "1. ", false),
+            (0, "- ", false),
             "{text}"
         );
+        assert_eq!(marker(text).dropped(), 0, "{text}");
     }
+    assert_eq!(marker("12. a").dropped(), 4);
+    assert_eq!(marker("\u{2022} a").dropped(), "\u{2022} ".len());
+}
+
+#[test]
+fn a_list_of_digits_after_a_list_of_letters_is_not_a_second_delimiter() {
+    assert_eq!(
+        labels(&["a) x", "b) y", "1) z", "2) w"]),
+        ["- ", "- ", "1. ", "2. "]
+    );
 }
 
 #[test]
@@ -916,9 +880,14 @@ fn a_change_of_marker_kind_starts_a_new_list() {
     assert!(put("\u{4E8C}\u{3001} a"));
     assert!(!put("1. a"));
     assert!(!put("a. a"));
-    assert!(!put("b) a"));
-    assert!(!put("(c) a"));
-    assert!(!put("\u{FF11}\u{FF0E} a"));
+    assert!(put("b. a"));
+    assert!(!put("2. a"));
+    assert!(put("3. a"));
+    assert!(!put("\u{FF13}. a"));
+    assert!(put("\u{FF14}. a"));
+    assert!(!put("(1) a"));
+    assert!(put("(2) a"));
+    assert!(!put("3) a"));
     assert!(!put("1. a"));
 }
 
@@ -926,18 +895,14 @@ fn a_change_of_marker_kind_starts_a_new_list() {
 fn a_new_list_counts_from_its_own_first_marker() {
     assert_eq!(
         labels(&[
-            "\u{2461} a",
-            "\u{2462} a",
-            "\u{FF42} a",
-            "\u{FF43} a",
-            "\u{4E8C}\u{3001} a",
-            "\u{4E09}\u{3001} a",
+            "\u{FF12}. a",
+            "\u{FF13}. a",
+            "(2) a",
+            "(3) a",
+            "5) a",
+            "6) a"
         ]),
-        ["2. ", "3. ", "2) ", "3) ", "2. ", "3. "]
-    );
-    assert_eq!(
-        labels(&["a) x", "b) y", "1) z", "2) w"]),
-        ["1. ", "2. ", "1) ", "2) "]
+        ["2. ", "3. ", "2) ", "3) ", "5. ", "6. "]
     );
 }
 
@@ -982,7 +947,7 @@ fn list_count(labels: &[String]) -> usize {
 
 #[test]
 fn ordered_lists_that_follow_each_other_close_with_alternating_delimiters() {
-    let result = labels(&["1. a", "2. a", "a) a", "b) a", "(1) a", "(2) a", "I. a"]);
+    let result = labels(&["1. a", "2. a", "1) a", "2) a", "(1) a", "(2) a", "1. a"]);
     assert_eq!(result, ["1. ", "2. ", "1) ", "2) ", "1. ", "2. ", "1) "]);
     assert_eq!(list_count(&result), 4);
 }
@@ -992,7 +957,7 @@ fn a_bullet_list_between_ordered_lists_resets_the_delimiter() {
     let mut nesting = Nesting::default();
     let put = |nesting: &mut Nesting, text: &str| numbered_at(nesting, text, 10.0).label;
     assert_eq!(put(&mut nesting, "1. a"), "1. ");
-    assert_eq!(put(&mut nesting, "a) a"), "1) ");
+    assert_eq!(put(&mut nesting, "1) a"), "1) ");
     assert_eq!(bullet_at(&mut nesting, 10.0).label, "- ");
     assert_eq!(put(&mut nesting, "1. a"), "1. ");
 }
@@ -1002,9 +967,9 @@ fn a_sibling_list_at_a_deeper_level_alternates_too() {
     let mut nesting = Nesting::default();
     let mut put = |text: &str, x: f64| numbered_at(&mut nesting, text, x).label;
     assert_eq!(put("1. a", 10.0), "1. ");
-    assert_eq!(put("a. a", 30.0), "1. ");
-    assert_eq!(put("b. a", 30.0), "2. ");
-    assert_eq!(put("I. a", 30.0), "1) ");
+    assert_eq!(put("1. a", 30.0), "1. ");
+    assert_eq!(put("2. a", 30.0), "2. ");
+    assert_eq!(put("1) a", 30.0), "1) ");
     assert_eq!(put("2. a", 10.0), "2. ");
 }
 

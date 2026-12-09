@@ -43,15 +43,15 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.
 - A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
 - A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
-- A numbered item renders as `N.` and counts within its list level, starting at the first item's own number for digits, and for a letter or roman numeral that reads only one way.
-- A first marker that reads two ways, such as `i`, `c`, or `d`, starts its list at 1.
+- A numbered item whose marker is written in digits renders as `N.` and counts within its list level, starting at the first item's own number.
+- An item whose marker is a letter, a roman numeral, a CJK numeral, or a circled number renders as a `-` item that keeps its marker in its text, such as `- (c) Audio`.
 - A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
 - A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
 - A circled number, a CJK numeral, and a bare fullwidth letter or digit is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, however large its number.
 - A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.
 - A long number, such as a year, is never a marker.
 - A letter, a roman numeral, or a single digit with a bracket is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, so a sentence that starts with an initial stays a paragraph and a descending run never backs itself.
-- A letter, a roman numeral, or a single digit with a bracket that has no neighbour also counts when the marker of the same style one step higher opens a block within six blocks after it, at the same indent, with no heading or table between them, and each of the two opens a block of more than one line at the block's left edge, so a lettered item with several paragraphs keeps its sequence and a one line subsection title or an indented paragraph start does not.
+- A letter, a roman numeral, or a single digit with a bracket that has no neighbour also counts when the marker of the same style one step higher opens a block a few blocks after it, at the same indent, an upper bound that keeps unrelated markers from pairing, with no heading or table between them, and each of the two opens a block of more than one line at the block's left edge, so a lettered item with several paragraphs keeps its sequence and a one line subsection title or an indented paragraph start does not.
 - A marker that already has a neighbour does not reach across body text to the next one.
 - A bullet or a number that stands alone on its line joins the text after it on the same baseline across a hanging indent, except the hyphen, the asterisk, and the en dash, which a cell or a line also holds.
 - A small round shape, or a small filled square, that a page paints just left of the first glyph of a line is a bullet.
@@ -77,13 +77,11 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Nesting is bounded, and an item past the bound stays at the deepest level.
 - A list that spans several blocks of a page is one list, and a paragraph or a heading ends it.
 - Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
-- The kind of an ordered item is its closer or wrapping, its case, its script (ASCII, fullwidth, or circled), and whether it reads as a number or as a letter, and a change of any of them at one level starts a new list.
+- The kind of an ordered item is its closer or wrapping, its case, and its script (ASCII, fullwidth, or circled), and a change of any of them, or from a digit marker to another one, at one level starts a new list.
 - An ordered list that directly follows another ordered list at the same level closes its numbers with the other of `.` and `)`, so CommonMark reads two lists and not one loose list.
-- A list of fullwidth letters or CJK numerals counts from 1, as an ASCII letter list does, and a list that opens with a circled number or a digit counts from that number.
+- A list that opens with a digit counts from that number.
 - A circled number, a CJK numeral, a letter, or a roman numeral that repeats the value of the marker before it of its style starts a new run, so a lone item before a list that restarts at the same value stays prose.
 - Within one kind, an item continues the open list only when its number is the one after the item before it, and any other number starts a new list at its own value, so a restart, a skip, and a descending run keep the numbers of the source.
-- A letter or roman numeral that reads two ways, such as `i`, `v`, or `x`, continues the list under whichever reading gives the next value, and when neither does it starts a new list.
-- Letters and roman numerals never share a list, so `a. b. i. ii.` is two lists.
 - The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
 - The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.

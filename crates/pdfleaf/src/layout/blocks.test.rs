@@ -427,6 +427,50 @@ fn a_line_of_one_long_word_that_overruns_the_edge_still_continues_a_full_line() 
     assert_eq!(build(lines).len(), 1);
 }
 
+const CJK_LINE: &str = "\u{6d59}\u{6c5f}\u{7701}\u{4eba}\u{6c11}\u{653f}\u{5e9c}\u{5173}\u{4e8e}\u{52a0}\u{5feb}\u{4f9b}\u{7ed9}\u{4fa7}\u{7ed3}\u{6784}\u{6027}";
+
+fn cjk_page(pitch: f64, from: f64) -> Vec<Line> {
+    (0..4)
+        .map(|at| line(CJK_LINE, 0.0, 300.0, from - pitch * at as f64, 10.0))
+        .collect()
+}
+
+#[test]
+fn lines_of_unspaced_script_set_loosely_join_when_each_fills_its_line() {
+    let blocks = build(cjk_page(15.8, 700.0));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_that_starts_an_item_does_not_take_a_line_that_starts_left_of_its_marker() {
+    let heading = "(\u{4e09}) \u{6709}\u{5173}\u{90e8}\u{95e8}\u{5c31}\u{5904}\u{7406}\u{4e0d}\u{826f}\u{8d37}\u{6b3e}";
+    let mut lines = vec![line(heading, 2.0, 288.0, 715.8, 10.0)];
+    lines.extend(cjk_page(15.8, 700.0));
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 2, "{:?}", texts(&blocks));
+    assert_eq!(blocks[0].lines.len(), 1);
+}
+
+#[test]
+fn a_wrapped_item_loosely_set_keeps_its_lines() {
+    let heading = "(\u{4e09}) \u{6709}\u{5173}\u{90e8}\u{95e8}\u{5c31}\u{5904}\u{7406}\u{4e0d}\u{826f}\u{8d37}\u{6b3e}";
+    let mut lines = vec![line(heading, 0.0, 298.0, 715.8, 10.0)];
+    lines.extend(cjk_page(15.8, 700.0));
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_column_of_short_numbers_on_a_loosely_set_page_stays_apart() {
+    let mut lines = page_at_pitch(14.0);
+    for at in 0..13 {
+        let number = (at + 1).to_string();
+        lines.push(line(&number, 400.0, 405.0, 700.0 - 14.0 * at as f64, 9.0));
+    }
+    let blocks = build(lines);
+    assert_eq!(blocks.len(), 14, "{:?}", texts(&blocks));
+}
+
 #[test]
 fn finding_the_leading_costs_a_bounded_amount_of_work_per_line() {
     let many = |count: usize| {

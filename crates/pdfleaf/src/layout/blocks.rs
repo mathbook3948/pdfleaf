@@ -8,7 +8,7 @@ const MAX_LOOSE_PITCH: f64 = 1.8;
 const LEADING_STEP: f64 = 0.05;
 const LEADING_SLACK: f64 = 0.1;
 const MIN_LEADING_SAMPLES: u32 = 3;
-const MIN_LOOSE_WORDS: usize = 3;
+const MIN_WRAP_WIDTH: f64 = 5.0;
 const MAX_TYPES: usize = 16;
 const MAX_SIZE_RATIO: f64 = 1.08;
 const SHORT_LINE: f64 = 0.15;
@@ -115,7 +115,8 @@ impl TextBlock {
         let limit = leading.limit(last);
         pitch > 0.0
             && pitch <= limit * size
-            && (pitch <= MAX_LINE_PITCH * size || (wraps(last) && !starts_item(line)))
+            && (pitch <= MAX_LINE_PITCH * size
+                || (!starts_item(line) && wraps_onto(last, line, self.rect.x1.max(line.rect.x1))))
             && !last.ends_in_page_number()
             && ratio <= MAX_SIZE_RATIO
             && last.rect.horizontal_overlap(&line.rect) > 0.0
@@ -149,8 +150,12 @@ impl TextBlock {
     }
 }
 
-fn wraps(line: &Line) -> bool {
-    line.text.split_whitespace().count() >= MIN_LOOSE_WORDS
+fn wraps_onto(last: &Line, line: &Line, edge: f64) -> bool {
+    let size = last.size.max(line.size).max(1.0);
+    let left_of_marker = line.rect.x0 < last.rect.x0 - SAME_EDGE * size && starts_item(last);
+    !left_of_marker
+        && last.rect.width() >= MIN_WRAP_WIDTH * size
+        && last.is_full_before_any_character(line, edge)
 }
 
 fn starts_item(line: &Line) -> bool {
@@ -198,7 +203,6 @@ impl Leading {
                     && pitch <= MAX_LOOSE_PITCH * size
                     && style_of(above) == style_of(line)
                     && same_size(above.size, line.size)
-                    && wraps(above)
                     && above.rect.horizontal_overlap(&line.rect) > 0.0
             });
             let Some(above) = above else {
@@ -208,7 +212,7 @@ impl Leading {
                 .iter()
                 .filter(|other| other.rect.horizontal_overlap(&line.rect) > 0.0)
                 .fold(line.rect.x1, |edge, other| edge.max(other.rect.x1));
-            if !above.is_full_before(line, edge) {
+            if !wraps_onto(above, line, edge) {
                 continue;
             }
             let step = ((above.baseline - line.baseline) / size / LEADING_STEP).round() as i64;
