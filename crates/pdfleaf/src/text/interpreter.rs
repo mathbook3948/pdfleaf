@@ -12,6 +12,7 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
+use crate::text::Orientation;
 use crate::text::PageContent;
 use crate::text::TextChar;
 use crate::text::ink::Ink;
@@ -34,6 +35,18 @@ const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
 pub(crate) struct PageGeometry {
     pub(crate) crop_box: [f64; 4],
     pub(crate) rotate: i64,
+}
+
+impl PageGeometry {
+    /// The width and height of the displayed page: the crop box turned by the page rotation.
+    pub(crate) fn displayed_size(&self) -> (f64, f64) {
+        let [x0, y0, x1, y1] = self.crop_box;
+        let (width, height) = ((x1 - x0).abs(), (y1 - y0).abs());
+        match self.rotate.rem_euclid(360) {
+            90 | 270 => (height, width),
+            _ => (width, height),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -805,7 +818,59 @@ impl<'a> Interpreter<'a> {
     }
 }
 
+fn overlaps(low: f64, high: f64, limit: f64) -> bool {
+    low.max(high) >= 0.0 && low.min(high) <= limit
+}
+
+fn clip_to_page(content: &mut PageContent, geometry: &PageGeometry) {
+    let (width, height) = geometry.displayed_size();
+    if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
+        return;
+    }
+    let mut keep = Vec::with_capacity(content.chars.len());
+    let mut start = 0;
+    while start < content.chars.len() {
+        let run = content.chars[start].run;
+        let end = content.chars[start..]
+            .iter()
+            .position(|char| char.run != run)
+            .map_or(content.chars.len(), |length| start + length);
+        let shown = content.chars[start..end]
+            .iter()
+            .any(|char| overlaps(char.x0, char.x1, width) && overlaps(char.y0, char.y1, height));
+        keep.resize(end, shown);
+        start = end;
+    }
+    if !keep.contains(&true) && !keep.is_empty() {
+        return;
+    }
+    if keep.contains(&false) {
+        let mut index = 0;
+        content.chars.retain(|_| {
+            index += 1;
+            keep[index - 1]
+        });
+        let mut index = 0;
+        content.inks.retain(|_| {
+            index += 1;
+            keep[index - 1]
+        });
+    }
+    content.rulings.retain(|ruling| {
+        let (across, along) = match ruling.orientation {
+            Orientation::Horizontal => (height, width),
+            Orientation::Vertical => (width, height),
+        };
+        overlaps(ruling.at, ruling.at, across) && overlaps(ruling.from, ruling.to, along)
+    });
+    content
+        .dots
+        .retain(|dot| overlaps(dot.x0, dot.x1, width) && overlaps(dot.y0, dot.y1, height));
+}
+
 /// The glyphs and rulings shown by a page's content streams, placed on the upright page.
+///
+/// What lies wholly outside the crop box, which is the visible page, is left out.
 ///
 /// Damaged pieces, such as a missing font or a form that draws itself, are skipped. A page
 /// that needs more work than pdfleaf allows is refused with `LimitExceeded` instead of
@@ -827,12 +892,16 @@ pub(crate) fn extract_page(
     interpreter.run_chunks(&chunks, resources, 0);
     match interpreter.stopped {
         Some(error) => Err(error),
-        None => Ok(PageContent {
-            chars: interpreter.chars,
-            inks: interpreter.inks,
-            rulings: interpreter.rulings.into_found(),
-            dots: interpreter.dots.into_found(),
-        }),
+        None => {
+            let mut content = PageContent {
+                chars: interpreter.chars,
+                inks: interpreter.inks,
+                rulings: interpreter.rulings.into_found(),
+                dots: interpreter.dots.into_found(),
+            };
+            clip_to_page(&mut content, geometry);
+            Ok(content)
+        }
     }
 }
 
