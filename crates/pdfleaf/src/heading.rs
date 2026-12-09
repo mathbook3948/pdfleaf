@@ -45,7 +45,11 @@ pub(crate) struct Mass {
 impl Mass {
     pub(crate) fn of(blocks: &[Block]) -> Mass {
         let mut mass = Mass::default();
-        for line in blocks.iter().flat_map(Block::lines) {
+        for line in blocks
+            .iter()
+            .flat_map(Block::lines)
+            .filter(|line| !line.annotation)
+        {
             mass.add(line.size, line.text.chars().count());
         }
         mass
@@ -371,6 +375,7 @@ fn block_size(block: &TextBlock) -> f64 {
         block
             .lines
             .iter()
+            .filter(|line| !line.annotation)
             .map(|line| line.size)
             .filter(|size| size.is_finite())
             .fold(0.0, f64::max),
@@ -390,7 +395,11 @@ fn text_of(block: &TextBlock) -> String {
 
 fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Option<Shape> {
     let block = blocks.get(index)?.as_text()?;
-    if body <= 0.0 || block.lines.is_empty() || block.lines.len() > MAX_HEADING_LINES {
+    if body <= 0.0
+        || block.lines.is_empty()
+        || block.lines.len() > MAX_HEADING_LINES
+        || block.lines.iter().all(|line| line.annotation)
+    {
         return None;
     }
     let text = text_of(block);

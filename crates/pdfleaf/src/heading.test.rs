@@ -13,6 +13,7 @@ const BODY: &str =
 
 fn line(text: &str, size: f64, bold: bool, x0: f64, baseline: f64) -> Line {
     Line {
+        annotation: false,
         text: text.to_string(),
         runs: uniform_runs(text, bold),
         rect: Rect {
@@ -549,4 +550,43 @@ fn a_bold_entry_of_a_table_of_contents_is_not_a_heading() {
     ]);
     let levels = levels_of(vec![page]);
     assert_eq!(levels[0][6..], [None, Some(1)]);
+}
+
+fn from_annotation(mut line: Line) -> Line {
+    line.annotation = true;
+    line
+}
+
+#[test]
+fn a_larger_block_of_annotation_text_is_never_a_heading() {
+    let large = || at("Abstract", 20.0, false, 650.0);
+    let marked = Block::Text(TextBlock {
+        lines: vec![from_annotation(line("Abstract", 20.0, false, 50.0, 650.0))],
+        rect: large().rect(),
+    });
+    assert_eq!(
+        levels_of(vec![page_of(vec![large()])])[0].last(),
+        Some(&Some(1))
+    );
+    assert_eq!(
+        levels_of(vec![page_of(vec![marked])])[0].last(),
+        Some(&None)
+    );
+}
+
+#[test]
+fn annotation_text_does_not_set_the_body_size() {
+    let blocks: Vec<Block> = (0..8)
+        .map(|n| {
+            block_of(vec![from_annotation(line(
+                BODY,
+                24.0,
+                false,
+                50.0,
+                700.0 - 80.0 * n as f64,
+            ))])
+        })
+        .chain((0..2).map(|n| body_at(60.0 - 20.0 * n as f64)))
+        .collect();
+    assert_eq!(Mass::of(&blocks).body(), 10.0);
 }

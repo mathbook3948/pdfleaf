@@ -301,6 +301,7 @@ pub(crate) fn insert(chars: Vec<TextChar>, inks: &[Ink], dots: &[Dot]) -> Vec<Te
                 link: None,
                 run: char.run,
                 apart: false,
+                annotation: char.annotation,
             });
         }
         out.push(char);

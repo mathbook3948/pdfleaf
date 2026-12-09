@@ -487,6 +487,7 @@ fn bridging_costs_a_fixed_amount_of_work_for_each_marker() {
 fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
     use crate::layout::Rect;
     Line {
+        annotation: false,
         text: text.to_string(),
         runs: Vec::new(),
         rect: Rect {

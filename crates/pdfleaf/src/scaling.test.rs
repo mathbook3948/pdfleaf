@@ -6,6 +6,7 @@ use crate::work;
 const GROWTH: usize = 4;
 const ALLOWED_GROWTH: u64 = 5;
 const SLACK: u64 = 2_000;
+const PER_WIDGET_SLACK: u64 = 20;
 const CEILING_NEAR_RULING_CAP: u64 = 30_000_000;
 
 fn work_to_read(bytes: Vec<u8>) -> u64 {
@@ -542,5 +543,32 @@ fn a_page_read_after_the_first_costs_only_its_own_work() {
     assert!(
         second * (pages as u64 / 10) <= first,
         "{first} then {second}"
+    );
+}
+
+#[test]
+fn widgets_sharing_one_appearance_cost_in_step_with_their_number() {
+    assert_scales("widgets", 500, hostile::widgets_sharing_appearance);
+}
+
+#[test]
+fn a_widget_under_parents_costs_in_step_with_the_chain() {
+    assert_scales("parents", 5_000, hostile::widget_nested_under_parents);
+}
+
+#[test]
+fn widgets_sharing_a_fat_parent_cost_in_step_with_their_number() {
+    assert_scales("fat parent", 400, |count| {
+        hostile::widgets_under_parent(count, count)
+    });
+}
+
+#[test]
+fn ten_times_the_kids_of_one_parent_cost_the_same_per_widget() {
+    let small = work_to_read(hostile::widgets_under_parent(200, 0));
+    let large = work_to_read(hostile::widgets_under_parent(2_000, 0));
+    assert!(
+        large / 2_000 <= small / 200 + PER_WIDGET_SLACK,
+        "{small} for 200, {large} for 2000"
     );
 }

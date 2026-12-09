@@ -15,6 +15,7 @@ const COLUMN_EDGE: f64 = 400.0;
 
 fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
+        annotation: false,
         text: text.to_string(),
         runs: uniform_runs(text, bold),
         rect: Rect {

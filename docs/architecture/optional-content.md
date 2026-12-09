@@ -22,7 +22,8 @@ A PDF can put content in optional content groups, called layers, and a viewer sh
 - Lines and rectangles painted while a mark is hidden are not collected as rulings.
 - A form XObject whose `/OC` is hidden, or that is drawn inside hidden marked content, is not run.
 - A mark left open at the end of a form does not hide what follows the form.
-- Image XObjects show no text and annotation appearances are not rendered, so their `/OC` is not read.
+- Image XObjects show no text, so their `/OC` is not read.
+- An annotation drawn as form-field or annotation text is hidden by its own `/OC` the same way.
 
 ## Open
 
