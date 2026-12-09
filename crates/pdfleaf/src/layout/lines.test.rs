@@ -32,6 +32,7 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         link: None,
         run: 0,
         apart: false,
+        annotation: false,
     }
 }
 
@@ -645,6 +646,7 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
     inline.push("one two ", &Style::default());
     inline.push("three four", &Style::default());
     let line = Line {
+        annotation: false,
         text: inline.text.clone(),
         runs: inline.runs.clone(),
         rect: Rect {
@@ -672,6 +674,7 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
 
 fn spaced(text: &str, words: &[(f64, f64)]) -> Line {
     Line {
+        annotation: false,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {

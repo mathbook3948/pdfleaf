@@ -169,14 +169,16 @@ fn an_appearance_that_draws_itself_is_skipped_and_the_page_still_reads() {
 }
 
 #[test]
-fn a_huge_appearance_is_refused_as_over_the_page_budget() {
-    let result = Document::from_bytes(crate::hostile::widget_with_appearance_of(100 << 20))
-        .unwrap()
-        .markdown(..);
-    assert_eq!(
-        result.unwrap_err().kind(),
-        crate::error::ErrorKind::LimitExceeded
-    );
+fn a_huge_appearance_ends_the_annotations_and_keeps_the_page() {
+    let text = read(crate::hostile::widgets_sharing_appearance_of(1, 100 << 20));
+    assert_eq!(count(&text, "Hello damaged world"), 1);
+}
+
+#[test]
+fn widgets_sharing_one_large_appearance_leave_the_body_text_when_the_budget_runs_out() {
+    let text = read(crate::hostile::widgets_sharing_appearance_of(4, 33 << 20));
+    assert_eq!(count(&text, "Hello damaged world"), 1);
+    assert_eq!(count(&text, "Filled"), 1);
 }
 
 struct Objects(HashMap<u32, Object>);
@@ -354,8 +356,6 @@ fn parents_that_loop_are_followed_a_bounded_number_of_steps() {
     ]
     .into();
     let annotation = parsed(widget);
-    let acro = AcroForm::default();
-    let _ = acro;
     let geometry = PageGeometry {
         crop_box: [0.0, 0.0, 300.0, 200.0],
         rotate: 0,
@@ -363,9 +363,37 @@ fn parents_that_loop_are_followed_a_bounded_number_of_steps() {
     let optional = OptionalContent::default();
     let resolver = Objects(objects);
     let interpreter = Interpreter::new(&resolver, &optional, &geometry, Vec::new());
-    assert!(
-        interpreter
-            .inherited(annotation.as_dictionary().unwrap(), "FT")
-            .is_none()
-    );
+    let mut nodes = HashMap::new();
+    let found = interpreter.attributes_of(annotation.as_dictionary().unwrap(), 0, &mut nodes);
+    assert!(found.field.is_none());
+    assert_eq!(nodes.len(), 1);
+}
+
+#[test]
+fn a_parent_shared_by_many_widgets_is_read_once() {
+    let objects: HashMap<u32, Object> = [
+        (7, parsed("<< /FT /Tx /Ff 4096 /Q 1 /V (kept) >>")),
+        (8, parsed("<< /Parent 7 0 R /Q 2 >>")),
+    ]
+    .into();
+    let geometry = PageGeometry {
+        crop_box: [0.0, 0.0, 300.0, 200.0],
+        rotate: 0,
+    };
+    let optional = OptionalContent::default();
+    let resolver = Objects(objects);
+    let interpreter = Interpreter::new(&resolver, &optional, &geometry, Vec::new());
+    let mut nodes = HashMap::new();
+    let widget = parsed("<< /Subtype /Widget /Parent 8 0 R >>");
+    let first = interpreter.attributes_of(widget.as_dictionary().unwrap(), 0, &mut nodes);
+    let counted = crate::work::measure(|| {
+        let again = interpreter.attributes_of(widget.as_dictionary().unwrap(), 0, &mut nodes);
+        assert_eq!(again.quadding, Some(2));
+    })
+    .1;
+    assert_eq!(first.field, Some(Field::Text));
+    assert_eq!(first.flags, Some(4096));
+    assert_eq!(first.quadding, Some(2));
+    assert_eq!(nodes.len(), 2);
+    assert!(counted <= 4, "{counted}");
 }

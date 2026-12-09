@@ -25,6 +25,7 @@ fn rect(y0: f64, y1: f64) -> Rect {
 fn block_at(text: &str, y0: f64, y1: f64) -> Block {
     let rect = rect(y0, y1);
     let line = Line {
+        annotation: false,
         text: text.to_string(),
         runs: plain_runs(text),
         rect,

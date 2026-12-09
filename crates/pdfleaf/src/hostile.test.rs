@@ -1065,6 +1065,56 @@ pub fn cyclic_expressions(count: usize) -> Vec<u8> {
 
 const WIDGET_APPEARANCE: &str = "BT /F1 10 Tf 2 4 Td (Filled) Tj ET";
 
+pub fn widgets_sharing_appearance_of(count: usize, length: usize) -> Vec<u8> {
+    let widgets: String = (0..count)
+        .map(|index| {
+            format!(
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [72 {} 172 {}] /AP << /N 6 0 R >> >> ",
+                10 + index * 30,
+                28 + index * 30
+            )
+        })
+        .collect();
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{widgets}] >>").into_bytes();
+        let mut appearance = format!(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 100 18] /Resources << /Font << /F1 5 0 R >> >> /Length {} >>\nstream\n",
+            length + WIDGET_APPEARANCE.len() + 1
+        )
+        .into_bytes();
+        appearance.extend_from_slice(&vec![b' '; length]);
+        appearance.extend_from_slice(WIDGET_APPEARANCE.as_bytes());
+        appearance.extend_from_slice(b"\nendstream");
+        objects.push(appearance);
+    })
+}
+
+pub fn widgets_under_parent(widgets: usize, kids: usize) -> Vec<u8> {
+    let parent = 7 + widgets;
+    let annots: String = (0..widgets)
+        .map(|index| format!("{} 0 R ", 7 + index))
+        .collect();
+    let padding = "5 0 R ".repeat(kids);
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [{annots}] >>").into_bytes();
+        objects.push(stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 18] /Resources << /Font << /F1 5 0 R >> >>",
+            WIDGET_APPEARANCE,
+        ));
+        for index in 0..widgets {
+            objects.push(
+                format!(
+                    "<< /Type /Annot /Subtype /Widget /Parent {parent} 0 R /Rect [72 {} 172 {}] /AP << /N 6 0 R >> >>",
+                    10 + index % 700,
+                    28 + index % 700
+                )
+                .into_bytes(),
+            );
+        }
+        objects.push(format!("<< /FT /Tx /Ff 0 /Q 1 /Kids [{annots}{padding}] >>").into_bytes());
+    })
+}
+
 pub fn widgets_sharing_appearance(count: usize) -> Vec<u8> {
     let widgets: String = (0..count)
         .map(|index| {
@@ -1080,20 +1130,6 @@ pub fn widgets_sharing_appearance(count: usize) -> Vec<u8> {
         objects.push(stream_object(
             "/Type /XObject /Subtype /Form /BBox [0 0 100 18] /Resources << /Font << /F1 5 0 R >> >>",
             WIDGET_APPEARANCE,
-        ));
-    })
-}
-
-pub fn widget_with_appearance_of(length: usize) -> Vec<u8> {
-    with_objects(|objects| {
-        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [6 0 R] >>".to_vec();
-        objects.push(
-            b"<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [72 10 172 28] /AP << /N 7 0 R >> >>"
-                .to_vec(),
-        );
-        objects.push(blank_stream_object(
-            "/Type /XObject /Subtype /Form /BBox [0 0 100 18]",
-            length,
         ));
     })
 }

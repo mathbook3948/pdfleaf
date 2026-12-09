@@ -10,6 +10,7 @@ use crate::syntax::content::Operation;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
+use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
 use crate::text::Orientation;
@@ -273,6 +274,7 @@ struct Interpreter<'a> {
     content_read: usize,
     stopped: Option<Error>,
     values: Vec<f64>,
+    annotating: bool,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -326,6 +328,7 @@ impl<'a> Interpreter<'a> {
             content_read: 0,
             stopped: None,
             values: Vec::new(),
+            annotating: false,
         }
     }
 
@@ -732,6 +735,7 @@ impl<'a> Interpreter<'a> {
                     link: None,
                     run: self.run,
                     apart: false,
+                    annotation: self.annotating,
                 });
                 self.inks.push(state.fill);
             }
@@ -775,6 +779,20 @@ impl<'a> Interpreter<'a> {
         let Object::Stream(stream) = resolved(self.resolver, entry) else {
             return;
         };
+        self.draw_stream(entry, &stream, resources, depth);
+    }
+
+    fn draw_stream(
+        &mut self,
+        entry: &Object,
+        stream: &Stream,
+        resources: &Dictionary,
+        depth: usize,
+    ) {
+        let reference = entry.as_reference();
+        if reference.is_some_and(|reference| self.forms_open.contains(&reference)) {
+            return;
+        }
         let is_form = stream
             .dict
             .get("Subtype")
@@ -790,7 +808,7 @@ impl<'a> Interpreter<'a> {
         }
         let content = match entry.as_reference() {
             Some(_) => self.resolver.decode_shared(entry),
-            None => self.resolver.decode(&stream).map(Arc::from),
+            None => self.resolver.decode(stream).map(Arc::from),
         };
         let content = match content {
             Ok(content) => content,

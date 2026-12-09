@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use super::GraphicsState;
 use super::Interpreter;
 use super::MAX_FORM_CALLS;
@@ -8,7 +11,9 @@ use crate::font::load::Font;
 use crate::syntax::content::ContentParser;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Name;
+use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
+use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
 use crate::work;
 
@@ -31,7 +36,7 @@ const SMALLEST_SIZE: f64 = 4.0;
 /// the default appearance string, the quadding, and the fonts of the default resources.
 #[derive(Debug, Default)]
 pub(crate) struct AcroForm {
-    default_appearance: Option<Vec<u8>>,
+    default_appearance: Option<Arc<Face>>,
     quadding: i64,
     fonts: Option<Object>,
 }
@@ -44,7 +49,8 @@ impl AcroForm {
         };
         let default_appearance = form
             .get("DA")
-            .and_then(|entry| resolved(resolver, entry).as_string().map(<[u8]>::to_vec));
+            .and_then(|entry| resolved(resolver, entry).as_string().and_then(font_choice))
+            .map(Arc::new);
         let quadding = form
             .get("Q")
             .and_then(|entry| resolved(resolver, entry).as_integer())
@@ -65,12 +71,51 @@ pub(crate) struct PageForms<'a> {
     pub(crate) form: &'a AcroForm,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Field {
     Text,
     Choice,
     Button,
     Other,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Widget,
+    Markup,
+}
+
+#[derive(Debug)]
+struct Face {
+    name: Vec<u8>,
+    size: f64,
+}
+
+#[derive(Clone, Default)]
+struct Inherited {
+    field: Option<Field>,
+    flags: Option<i64>,
+    value: Option<Option<Arc<[u8]>>>,
+    face: Option<Option<Arc<Face>>>,
+    quadding: Option<i64>,
+}
+
+impl Inherited {
+    fn under(self, parent: &Inherited) -> Inherited {
+        Inherited {
+            field: self.field.or(parent.field),
+            flags: self.flags.or(parent.flags),
+            value: self.value.or_else(|| parent.value.clone()),
+            face: self.face.or_else(|| parent.face.clone()),
+            quadding: self.quadding.or(parent.quadding),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Cache {
+    nodes: HashMap<ObjRef, Inherited>,
+    resources: Option<Option<Dictionary>>,
 }
 
 fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
@@ -179,16 +224,22 @@ fn local_matrix(rect: [f64; 4], quarter_turns: i64) -> (Matrix, f64, f64) {
 
 impl Interpreter<'_> {
     pub(super) fn draw_annotations(&mut self, forms: &PageForms<'_>) {
+        if self.stopped.is_some() {
+            return;
+        }
         let Some(Ok(Object::Array(entries))) =
             forms.annotations.map(|entry| self.resolver.resolve(entry))
         else {
             return;
         };
         work::add(entries.len().min(MAX_ANNOTATIONS));
+        self.content_read = 0;
+        self.annotating = true;
+        let mut cache = Cache::default();
         let mut drawn = 0;
         for entry in entries.iter().take(MAX_ANNOTATIONS) {
-            if self.stopped.is_some() || drawn >= MAX_DRAWN || self.form_calls >= MAX_FORM_CALLS {
-                return;
+            if drawn >= MAX_DRAWN || self.form_calls >= MAX_FORM_CALLS {
+                break;
             }
             let Ok(resolved) = self.resolver.resolve(entry) else {
                 continue;
@@ -210,17 +261,21 @@ impl Interpreter<'_> {
             }
             drawn += 1;
             work::add(1);
-            self.draw_annotation(annotation, kind, rect, forms.form);
+            self.draw_annotation(annotation, (kind, rect), forms.form, &mut cache);
+            if self.stopped.take().is_some() {
+                break;
+            }
         }
+        self.annotating = false;
     }
 
-    fn kind_of(&self, annotation: &Dictionary) -> Option<bool> {
+    fn kind_of(&self, annotation: &Dictionary) -> Option<Kind> {
         let subtype = resolved(self.resolver, annotation.get("Subtype")?);
         let name = subtype.as_name()?;
         if name.is("Widget") {
-            Some(true)
+            Some(Kind::Widget)
         } else if name.is("FreeText") || name.is("Stamp") {
-            Some(false)
+            Some(Kind::Markup)
         } else {
             None
         }
@@ -239,40 +294,90 @@ impl Interpreter<'_> {
             .is_some_and(|group| self.is_hidden(group))
     }
 
-    fn inherited(&self, annotation: &Dictionary, key: &str) -> Option<Object> {
-        let mut current = annotation.clone();
-        for _ in 0..MAX_PARENTS {
+    fn own_attributes<'d>(&self, node: &'d Dictionary) -> (Inherited, Option<&'d Object>) {
+        let mut own = Inherited::default();
+        let mut parent = None;
+        for (name, entry) in node.iter() {
             work::add(1);
-            if let Some(entry) = current.get(key) {
-                return Some(resolved(self.resolver, entry));
+            match name.as_bytes() {
+                b"FT" => {
+                    own.field = resolved(self.resolver, entry).as_name().map(|name| {
+                        if name.is("Tx") {
+                            Field::Text
+                        } else if name.is("Ch") {
+                            Field::Choice
+                        } else if name.is("Btn") {
+                            Field::Button
+                        } else {
+                            Field::Other
+                        }
+                    });
+                }
+                b"Ff" => own.flags = resolved(self.resolver, entry).as_integer(),
+                b"Q" => own.quadding = resolved(self.resolver, entry).as_integer(),
+                b"V" => own.value = value_bytes(self.resolver, &resolved(self.resolver, entry)),
+                b"DA" => {
+                    own.face = resolved(self.resolver, entry)
+                        .as_string()
+                        .map(|text| font_choice(text).map(Arc::new));
+                }
+                b"Parent" => parent = Some(entry),
+                _ => {}
             }
-            let parent = resolved(self.resolver, current.get("Parent")?);
-            current = parent.as_dictionary()?.clone();
         }
-        None
+        (own, parent)
     }
 
-    fn field_of(&self, annotation: &Dictionary) -> Field {
-        let kind = self.inherited(annotation, "FT");
-        match kind.as_ref().and_then(Object::as_name) {
-            Some(name) if name.is("Tx") => Field::Text,
-            Some(name) if name.is("Ch") => Field::Choice,
-            Some(name) if name.is("Btn") => Field::Button,
-            _ => Field::Other,
-        }
+    fn attributes_of(
+        &self,
+        node: &Dictionary,
+        depth: usize,
+        nodes: &mut HashMap<ObjRef, Inherited>,
+    ) -> Inherited {
+        let (own, parent) = self.own_attributes(node);
+        let Some(parent) = parent.filter(|_| depth + 1 < MAX_PARENTS) else {
+            return own;
+        };
+        let above = match parent {
+            Object::Reference(reference) => self.node_attributes(*reference, depth + 1, nodes),
+            Object::Dictionary(direct) => self.attributes_of(direct, depth + 1, nodes),
+            _ => return own,
+        };
+        own.under(&above)
     }
 
-    fn appearance(&self, annotation: &Dictionary) -> Option<Object> {
+    fn node_attributes(
+        &self,
+        reference: ObjRef,
+        depth: usize,
+        nodes: &mut HashMap<ObjRef, Inherited>,
+    ) -> Inherited {
+        if let Some(known) = nodes.get(&reference) {
+            return known.clone();
+        }
+        nodes.insert(reference, Inherited::default());
+        let found = match self.resolver.resolve(&Object::Reference(reference)) {
+            Ok(Object::Dictionary(node)) => self.attributes_of(&node, depth, nodes),
+            _ => Inherited::default(),
+        };
+        nodes.insert(reference, found.clone());
+        found
+    }
+
+    fn appearance(&self, annotation: &Dictionary) -> Option<(Object, Stream)> {
         let appearances = resolved(self.resolver, annotation.get("AP")?);
-        let normal = appearances.as_dictionary()?.get("N")?.clone();
-        match resolved(self.resolver, &normal) {
-            Object::Stream(_) => Some(normal),
+        let normal = appearances.as_dictionary()?.get("N")?;
+        let (entry, found) = match resolved(self.resolver, normal) {
             Object::Dictionary(states) => {
                 let state = resolved(self.resolver, annotation.get("AS")?);
                 let key = String::from_utf8_lossy(state.as_name()?.as_bytes()).into_owned();
-                let entry = states.get(&key)?.clone();
-                matches!(resolved(self.resolver, &entry), Object::Stream(_)).then_some(entry)
+                let entry = states.get(&key)?;
+                (entry.clone(), resolved(self.resolver, entry))
             }
+            other => (normal.clone(), other),
+        };
+        match found {
+            Object::Stream(stream) => Some((entry, stream)),
             _ => None,
         }
     }
@@ -280,35 +385,29 @@ impl Interpreter<'_> {
     fn draw_annotation(
         &mut self,
         annotation: &Dictionary,
-        widget: bool,
-        rect: [f64; 4],
+        (kind, rect): (Kind, [f64; 4]),
         form: &AcroForm,
+        cache: &mut Cache,
     ) {
-        let field = if widget {
-            self.field_of(annotation)
-        } else {
-            Field::Other
-        };
-        let flags = self
-            .inherited(annotation, "Ff")
-            .and_then(|flags| flags.as_integer())
-            .unwrap_or(0);
+        let mut attributes = self.attributes_of(annotation, 0, &mut cache.nodes);
+        if matches!(kind, Kind::Markup) {
+            attributes.field = Some(Field::Other);
+        }
+        let field = attributes.field.unwrap_or(Field::Other);
+        let flags = attributes.flags.unwrap_or(0);
         let secret = flags & PASSWORD != 0 && field != Field::Button;
         if secret || field == Field::Button && flags & PUSH_BUTTON != 0 {
             return;
         }
         let drew = self
             .appearance(annotation)
-            .is_some_and(|entry| self.draw_appearance(&entry, rect));
+            .is_some_and(|(entry, stream)| self.draw_appearance(&entry, &stream, rect));
         if !drew && self.stopped.is_none() && matches!(field, Field::Text | Field::Choice) {
-            self.place_value(annotation, (field, flags), rect, form);
+            self.place_value(annotation, &attributes, rect, (form, cache));
         }
     }
 
-    fn draw_appearance(&mut self, entry: &Object, rect: [f64; 4]) -> bool {
-        let Object::Stream(stream) = resolved(self.resolver, entry) else {
-            return false;
-        };
+    fn draw_appearance(&mut self, entry: &Object, stream: &Stream, rect: [f64; 4]) -> bool {
         let Some([bx0, by0, bx1, by1]) = rectangle(self.resolver, &stream.dict, "BBox") else {
             return false;
         };
@@ -337,7 +436,7 @@ impl Interpreter<'_> {
             GraphicsState::initial(place.then(self.base)),
         );
         let before = self.chars.len();
-        self.draw_form(entry, &Dictionary::new(), 0);
+        self.draw_stream(entry, stream, &Dictionary::new(), 0);
         self.state = saved;
         self.chars.len() > before
     }
@@ -345,34 +444,40 @@ impl Interpreter<'_> {
     fn place_value(
         &mut self,
         annotation: &Dictionary,
-        (field, flags): (Field, i64),
+        attributes: &Inherited,
         rect: [f64; 4],
-        form: &AcroForm,
+        (form, cache): (&AcroForm, &mut Cache),
     ) {
-        let Some(value) = self.value_of(annotation) else {
+        let Some(Some(value)) = &attributes.value else {
             return;
         };
-        let default_appearance = self
-            .inherited(annotation, "DA")
-            .and_then(|entry| entry.as_string().map(<[u8]>::to_vec))
-            .or_else(|| form.default_appearance.clone());
-        let Some((name, size)) = default_appearance.as_deref().and_then(font_choice) else {
+        let face = match &attributes.face {
+            Some(face) => face.clone(),
+            None => form.default_appearance.clone(),
+        };
+        let Some(face) = face else {
             return;
         };
-        let Some(fonts) = form
-            .fonts
-            .as_ref()
-            .and_then(|fonts| resolved(self.resolver, fonts).as_dictionary().cloned())
-        else {
+        let resources = cache.resources.get_or_insert_with(|| {
+            let fonts = form.fonts.as_ref()?;
+            let Object::Dictionary(fonts) = resolved(self.resolver, fonts) else {
+                return None;
+            };
+            let mut resources = Dictionary::new();
+            resources.insert(Name(b"Font".to_vec()), Object::Dictionary(fonts));
+            Some(resources)
+        });
+        let Some(resources) = resources.as_ref() else {
             return;
         };
-        let Some(font) = self.load_font(&name, &fonts) else {
+        let Some(fonts) = resources.get("Font").and_then(Object::as_dictionary) else {
             return;
         };
-        let quadding = self
-            .inherited(annotation, "Q")
-            .and_then(|entry| entry.as_integer())
-            .unwrap_or(form.quadding);
+        let Some(font) = self.load_font(&face.name, fonts) else {
+            return;
+        };
+        let quadding = attributes.quadding.unwrap_or(form.quadding);
+        let flags = attributes.flags.unwrap_or(0);
         let turns = dictionary_of(self.resolver, annotation, "MK")
             .and_then(|style| {
                 style
@@ -381,18 +486,18 @@ impl Interpreter<'_> {
             })
             .map_or(0, |degrees| degrees / 90);
         let (local, width, height) = local_matrix(rect, turns);
-        let multiline = field == Field::Text && flags & MULTILINE != 0;
-        let size = if size > 0.0 && size.is_finite() {
-            size
+        let multiline = attributes.field == Some(Field::Text) && flags & MULTILINE != 0;
+        let size = if face.size > 0.0 && face.size.is_finite() {
+            face.size
         } else if multiline {
             DEFAULT_SIZE
         } else {
             (height - 2.0 * PADDING).clamp(SMALLEST_SIZE, DEFAULT_SIZE)
         };
-        let lines = value_lines(&font, size, &value, multiline, width - 2.0 * PADDING);
+        let lines = value_lines(&font, size, value, multiline, width - 2.0 * PADDING);
         let Some(content) = line_content(
             &font,
-            &name,
+            &face.name,
             size,
             &lines,
             (width, height),
@@ -401,36 +506,33 @@ impl Interpreter<'_> {
         ) else {
             return;
         };
-        let mut resources = Dictionary::new();
-        resources.insert(Name(b"Font".to_vec()), Object::Dictionary(fonts));
         let saved = std::mem::replace(
             &mut self.state,
             GraphicsState::initial(local.then(self.base)),
         );
         let saved_text = (self.text_matrix, self.line_matrix);
-        self.run(&content, &resources, 1);
+        self.run(&content, resources, 1);
         self.state = saved;
         (self.text_matrix, self.line_matrix) = saved_text;
     }
+}
 
-    fn value_of(&self, annotation: &Dictionary) -> Option<Vec<u8>> {
-        let value = self.inherited(annotation, "V")?;
-        let text = match &value {
-            Object::String(bytes) => decode_text(bytes),
-            Object::Array(items) => {
-                work::add(items.len());
-                let parts: Vec<String> = items
-                    .iter()
-                    .take(MAX_VALUE_LINES)
-                    .filter_map(|item| resolved(self.resolver, item).as_string().map(decode_text))
-                    .collect();
-                parts.join(", ")
-            }
-            _ => return None,
-        };
-        let bytes = font_bytes_keeping_breaks(&text);
-        (!bytes.iter().all(|byte| byte.is_ascii_whitespace())).then_some(bytes)
-    }
+fn value_bytes(resolver: &dyn Resolve, value: &Object) -> Option<Option<Arc<[u8]>>> {
+    let text = match value {
+        Object::String(bytes) => decode_text(bytes),
+        Object::Array(items) => {
+            work::add(items.len().min(MAX_VALUE_LINES));
+            let parts: Vec<String> = items
+                .iter()
+                .take(MAX_VALUE_LINES)
+                .filter_map(|item| resolved(resolver, item).as_string().map(decode_text))
+                .collect();
+            parts.join(", ")
+        }
+        _ => return None,
+    };
+    let bytes = font_bytes_keeping_breaks(&text);
+    Some((!bytes.iter().all(|byte| byte.is_ascii_whitespace())).then(|| Arc::from(bytes)))
 }
 
 fn font_bytes_keeping_breaks(text: &str) -> Vec<u8> {
@@ -449,7 +551,7 @@ fn font_bytes_keeping_breaks(text: &str) -> Vec<u8> {
     out
 }
 
-fn font_choice(default_appearance: &[u8]) -> Option<(Vec<u8>, f64)> {
+fn font_choice(default_appearance: &[u8]) -> Option<Face> {
     let mut parser = ContentParser::resuming(default_appearance, Vec::new());
     let mut found = None;
     while let Some(operation) = parser.next() {
@@ -462,7 +564,10 @@ fn font_choice(default_appearance: &[u8]) -> Option<(Vec<u8>, f64)> {
                 .iter()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
         {
-            found = Some((name.as_bytes().to_vec(), size));
+            found = Some(Face {
+                name: name.as_bytes().to_vec(),
+                size,
+            });
         }
         parser.recycle(operation);
     }

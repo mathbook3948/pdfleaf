@@ -17,6 +17,7 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
         link: None,
         run: 0,
         apart: false,
+        annotation: false,
     }
 }
 

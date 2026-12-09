@@ -33,7 +33,8 @@ const WORD_SPACE: f64 = 0.5;
 ///
 /// `runs` cover `text` from end to end and say which stretches are bold, italic, raised,
 /// lowered, or a link. `baseline` and `size` are those of the body glyphs, so raised and lowered
-/// glyphs of a smaller size do not move them.
+/// glyphs of a smaller size do not move them. `annotation` is set on a line of glyphs drawn from
+/// annotation appearances, which a heading is never made of.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Line {
     pub(crate) text: String,
@@ -45,6 +46,7 @@ pub(crate) struct Line {
     pub(crate) first_word: f64,
     pub(crate) bullet: usize,
     pub(crate) words: Vec<(f64, f64)>,
+    pub(crate) annotation: bool,
 }
 
 impl Line {
@@ -143,6 +145,7 @@ impl Line {
                 },
                 bullet: if first == 0 { self.bullet } else { 0 },
                 words: self.words[first..end].to_vec(),
+                annotation: self.annotation,
             });
             first = end;
         }
@@ -162,6 +165,7 @@ impl Line {
             runs: text.runs,
             rect: self.rect.union(next.rect),
             words: self.words.iter().chain(&next.words).copied().collect(),
+            annotation: self.annotation && next.annotation,
             ..self.clone()
         }
     }
@@ -256,7 +260,11 @@ pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
     let shift = (next.origin_y - last.origin_y).abs();
     let same_baseline = shift <= SAME_BASELINE * size || is_script_shift(last, next, shift);
     let gap = next.x0 - last.x1;
-    !next.apart && same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
+    !next.apart
+        && last.annotation == next.annotation
+        && same_baseline
+        && gap >= -BACKSTEP * size
+        && gap <= LINE_BREAK_GAP * size
 }
 
 pub(super) fn glued(last: &TextChar, next: &TextChar) -> bool {
@@ -507,6 +515,7 @@ impl Builder<'_> {
             first_word: word_end.unwrap_or(rect.x1) - rect.x0,
             bullet,
             words,
+            annotation: first.annotation,
         })
     }
 }
