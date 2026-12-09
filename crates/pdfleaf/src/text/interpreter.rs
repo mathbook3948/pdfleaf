@@ -37,6 +37,18 @@ pub(crate) struct PageGeometry {
     pub(crate) rotate: i64,
 }
 
+impl PageGeometry {
+    /// The width and height of the displayed page: the crop box turned by the page rotation.
+    pub(crate) fn displayed_size(&self) -> (f64, f64) {
+        let [x0, y0, x1, y1] = self.crop_box;
+        let (width, height) = ((x1 - x0).abs(), (y1 - y0).abs());
+        match self.rotate.rem_euclid(360) {
+            90 | 270 => (height, width),
+            _ => (width, height),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Matrix {
     a: f64,
@@ -806,21 +818,12 @@ impl<'a> Interpreter<'a> {
     }
 }
 
-fn displayed_size(geometry: &PageGeometry) -> (f64, f64) {
-    let [x0, y0, x1, y1] = geometry.crop_box;
-    let (width, height) = ((x1 - x0).abs(), (y1 - y0).abs());
-    match geometry.rotate.rem_euclid(360) {
-        90 | 270 => (height, width),
-        _ => (width, height),
-    }
-}
-
 fn overlaps(low: f64, high: f64, limit: f64) -> bool {
     low.max(high) >= 0.0 && low.min(high) <= limit
 }
 
 fn clip_to_page(content: &mut PageContent, geometry: &PageGeometry) {
-    let (width, height) = displayed_size(geometry);
+    let (width, height) = geometry.displayed_size();
     if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
         return;
     }
