@@ -106,7 +106,9 @@ fn merged(chars: &[TextChar], left: &[usize], right: &[usize]) -> Option<Vec<usi
 /// other. The pieces step back and forth along one baseline, so read in stream order they come
 /// out as separate lines. Two pieces on one baseline whose glyphs fit between each other, with
 /// no gap wider than a word space where one piece stops and the other starts, are one line, and
-/// their glyphs go in order from left to right. Glyphs of other pieces keep their order.
+/// their glyphs go in order from left to right. Glyphs of other pieces keep their order, and the
+/// first glyph of every piece that no longer follows the glyph it followed in the stream is marked
+/// `apart`, so taking a piece out from between two others never joins those two.
 pub(crate) fn weave(chars: &mut Vec<TextChar>) {
     work::add(chars.len());
     let mut groups: Vec<Group> = Vec::new();
@@ -156,11 +158,17 @@ pub(crate) fn weave(chars: &mut Vec<TextChar>) {
     let mut live: Vec<&Group> = groups.iter().filter(|group| group.alive).collect();
     live.sort_by_key(|group| group.first);
     let mut slots: Vec<Option<TextChar>> = std::mem::take(chars).into_iter().map(Some).collect();
-    chars.extend(
-        live.iter()
-            .flat_map(|group| group.items.iter())
-            .filter_map(|&at| slots[at].take()),
-    );
+    let mut before: Option<usize> = None;
+    for group in live {
+        for (place, &at) in group.items.iter().enumerate() {
+            let Some(mut char) = slots[at].take() else {
+                continue;
+            };
+            char.apart |= place == 0 && before.is_some_and(|before| before + 1 != at);
+            before = Some(at);
+            chars.push(char);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.
 - Two stretches of glyphs on one baseline, at about one size, whose glyphs fit between each other with no gap wider than a third of the size where one stops and the other starts, are one line, and their glyphs go in order from left to right, as when a producer shows every glyph of one font and then every glyph of a fallback font.
 - A stretch of white space only is never put in order this way, and glyphs that overlap each other by more than a tenth of the size are not.
+- A stretch that is moved away from the stretches around it never joins them: the stretches it leaves side by side stay apart, so a small glyph that sat between two lines is not read as a subscript of the line it now follows.
 - A gap wider than a sixth of the font size between two glyphs becomes one space.
 - Glyphs that redraw earlier ones are dropped before any glyph is grouped, so every later step reads the text once.
 - A glyph redraws another when it shows the same text in the same font, direction, and writing mode, at about the same size, and sits where the other does.

@@ -178,7 +178,7 @@ pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
     let shift = (next.origin_y - last.origin_y).abs();
     let same_baseline = shift <= SAME_BASELINE * size || is_script_shift(last, next, shift);
     let gap = next.x0 - last.x1;
-    same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
+    !next.apart && same_baseline && gap >= -BACKSTEP * size && gap <= LINE_BREAK_GAP * size
 }
 
 fn follows_marker(last: &TextChar, next: &TextChar) -> bool {

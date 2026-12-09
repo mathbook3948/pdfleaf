@@ -30,6 +30,7 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         font: font(false),
         link: None,
         run: 0,
+        apart: false,
     }
 }
 
