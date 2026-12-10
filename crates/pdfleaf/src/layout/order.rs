@@ -2,7 +2,7 @@ use crate::layout::Block;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::list::Lane;
-use crate::list::Marker;
+use crate::list::counted_lanes;
 use crate::work;
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -422,10 +422,7 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
             continue;
         };
         work::add(1);
-        let Some(marker) = Marker::parse(&line.text) else {
-            continue;
-        };
-        for (lane, value) in marker.lanes() {
+        for (lane, value) in counted_lanes(&line.text) {
             lanes.entry(lane).or_default().push(Numbered {
                 value,
                 baseline: line.baseline,

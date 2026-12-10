@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::ops::Range;
 
 use crate::layout::Line;
@@ -21,6 +22,8 @@ const TIGHT_PITCH: f64 = 0.15;
 const CHANNEL: f64 = 1.0;
 const MIN_ROWS: usize = 3;
 const MIN_CHOICES: usize = 3;
+const MIN_BARE_ROWS: usize = 2;
+const MIN_BARE_COLUMNS: usize = 2;
 const MAX_HEADER_WRAPS: usize = 3;
 const MIN_GROW_ROWS: usize = 2;
 const MAX_GROWN_ROWS: usize = 16;
@@ -431,6 +434,21 @@ fn wraps_after(others: f64, cell: &[usize], next: &Line, lines: &[Line], tight: 
     above.reach_with_first_word_of(next) > others
 }
 
+fn is_bare_enumeration(rows: &[&Vec<Vec<usize>>], counted: &[(u32, &str)]) -> bool {
+    let filled = |row: &&Vec<Vec<usize>>| row.iter().filter(|cell| !cell.is_empty()).count();
+    let width = rows.first().map_or(0, filled);
+    if rows.len() < MIN_BARE_ROWS
+        || width < MIN_BARE_COLUMNS
+        || !rows.iter().all(|row| filled(row) == width)
+    {
+        return false;
+    }
+    let mut seen: HashSet<String> = HashSet::with_capacity(counted.len());
+    counted.iter().zip(1..).all(|((value, rest), at)| {
+        *value == at && rest.chars().any(char::is_alphabetic) && seen.insert(rest.to_lowercase())
+    })
+}
+
 fn is_marker(text: &str) -> bool {
     let mut chars = text.chars();
     let single =
@@ -644,12 +662,25 @@ impl Grid {
                 _ => break,
             }
         }
+        let rows: Vec<&Vec<Vec<usize>>> = rows.collect();
         let mut marked: Vec<Vec<(list::Lane, u32)>> = Vec::new();
-        for cell in rows.flat_map(|row| row.iter().filter(|cell| !cell.is_empty())) {
-            match list::Marker::parse(&lines[cell[0]].text) {
+        let mut counted: Vec<(u32, &str)> = Vec::new();
+        for cell in rows
+            .iter()
+            .flat_map(|row| row.iter().filter(|cell| !cell.is_empty()))
+        {
+            let text = lines[cell[0]].text.as_str();
+            match list::Marker::parse(text) {
                 Some(marker) if !marker.is_bare() => marked.push(marker.lanes().collect()),
-                _ => return false,
+                Some(_) => return false,
+                None => match list::bare_number(text) {
+                    Some(number) => counted.push(number),
+                    None => return false,
+                },
             }
+        }
+        if !counted.is_empty() {
+            return marked.is_empty() && is_bare_enumeration(&rows, &counted);
         }
         marked.len() >= MIN_CHOICES
             && marked[0].iter().any(|(lane, first)| {

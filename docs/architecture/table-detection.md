@@ -72,6 +72,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A grid of two columns is a table only when its rows are uneven and its columns are set apart or one is short, and a column of list markers never makes one.
 - A grid whose every cell starts with a list marker of one lane that is not a bare number, with values that count on by one in row-major order across at least three cells, is an enumeration and not a table, so choices set in rows stay lines.
 - A leading row of one unmarked cell above such a grid is a stem and stays out of it.
+- A grid of at least two rows and two columns with no empty cell, whose every cell is a number of up to three digits and a space and then text with a letter in it, is an enumeration and not a table when the numbers count on from one by one in row-major order across every cell and no text repeats.
 - A grid with data in the cells beside its markers, or with markers that do not count on across the rows, stays a table.
 - A run of lines that reads as columns and is not a table comes out row by row where its entries line up, and column by column where they do not.
 - A list of short labels with values becomes a table, since its entries line up as cells.
@@ -109,4 +110,4 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A ruled grid whose cells make a sentence run across an edge, as a line of a form does across its check boxes, still reads as a table, with its words whole.
 - A two column index of short entries with page numbers still reads as a table because its runs hold too few flowing lines or none.
 - Prose in a script written without spaces never flows, so columns of it still read as tables.
-- Choices marked with bare numbers still read as a table, since a bare number is as often a value as a marker.
+- Choices marked with bare numbers that do not start at one, that repeat a text, or that leave a cell empty still read as a table.
