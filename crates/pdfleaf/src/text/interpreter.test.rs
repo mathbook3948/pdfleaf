@@ -1808,6 +1808,89 @@ fn an_empty_clip_path_narrows_nothing() {
 }
 
 #[test]
+fn text_after_a_mode_7_text_object_is_clipped_to_its_glyph_box() {
+    let content = "q BT /F1 10 Tf 7 Tr 10 30 Td (A) Tj ET \
+                   BT /F1 10 Tf 0 Tr 100 30 Td (B) Tj ET \
+                   BT /F1 10 Tf 0 Tr 10 30 Td (C) Tj ET Q";
+    assert_eq!(shown(content), "AC");
+}
+
+#[test]
+fn a_text_clip_ends_at_big_q() {
+    let content = "q BT /F1 10 Tf 7 Tr 10 30 Td (A) Tj ET Q \
+                   BT /F1 10 Tf 0 Tr 100 30 Td (B) Tj ET";
+    assert_eq!(shown(content), "AB");
+}
+
+#[test]
+fn modes_4_to_6_paint_and_clip() {
+    for mode in 4..=6 {
+        let content = format!(
+            "q BT /F1 10 Tf {mode} Tr 10 30 Td (A) Tj ET \
+             BT /F1 10 Tf 0 Tr 100 30 Td (B) Tj ET Q"
+        );
+        assert_eq!(shown(&content), "A", "mode {mode}");
+    }
+}
+
+#[test]
+fn modes_0_to_3_add_nothing_to_the_text_clip() {
+    for mode in 0..=3 {
+        let content = format!(
+            "q BT /F1 10 Tf {mode} Tr 10 30 Td (A) Tj ET \
+             BT /F1 10 Tf 0 Tr 100 30 Td (B) Tj ET Q"
+        );
+        assert_eq!(shown(&content), "AB", "mode {mode}");
+    }
+}
+
+#[test]
+fn a_text_clip_is_the_box_of_every_glyph_of_the_text_object() {
+    let content = "q BT /F1 10 Tf 7 Tr 10 30 Td (A) Tj 80 0 Td (B) Tj ET \
+                   BT /F1 10 Tf 0 Tr 50 33 Td (C) Tj ET Q";
+    assert_eq!(shown(content), "ABC");
+}
+
+#[test]
+fn a_text_clip_waits_for_the_end_of_the_text_object() {
+    let content = "q BT /F1 10 Tf 7 Tr 10 30 Td (A) Tj 0 Tr 100 0 Td (B) Tj ET Q";
+    assert_eq!(shown(content), "AB");
+}
+
+#[test]
+fn a_text_clip_hides_the_drawings_outside_its_box() {
+    let content = "q BT /F1 10 Tf 7 Tr 10 30 Td (A) Tj ET \
+                   0.5 g 10 30 4 4 re f 100 30 4 4 re f Q";
+    let fonts = dict(&[("F1", measured_font_dict())]);
+    let resources = dict(&[("Font", Object::Dictionary(fonts))]);
+    let page = page_with(HashMap::new(), content, &resources, &page(200.0, 100.0));
+    let found: Vec<_> = page
+        .drawings
+        .iter()
+        .map(|drawing| [drawing.x0, drawing.y0, drawing.x1, drawing.y1])
+        .collect();
+    assert_eq!(found, vec![[10.0, 30.0, 14.0, 34.0]]);
+}
+
+#[test]
+fn a_mode_7_text_object_with_no_glyphs_clips_nothing() {
+    let content = "q BT /F1 10 Tf 7 Tr ET BT /F1 10 Tf 0 Tr 100 30 Td (B) Tj ET Q";
+    assert_eq!(shown(content), "B");
+}
+
+#[test]
+fn a_text_clip_from_a_font_with_no_widths_clips_nothing() {
+    let content = "q BT /F3 10 Tf 7 Tr 10 30 Td (A) Tj ET \
+                   BT /F1 10 Tf 0 Tr 100 30 Td (B) Tj ET Q";
+    assert_eq!(shown(content), "AB");
+}
+
+#[test]
+fn mode_7_text_is_read_once() {
+    assert_eq!(read("BT /F1 10 Tf 7 Tr 10 30 Td (AB) Tj ET"), "AB");
+}
+
+#[test]
 fn a_clip_leaves_out_the_drawings_it_hides() {
     let content = "0 0 50 100 re W n 0.5 g 10 10 20 20 re f 100 10 20 20 re f";
     assert_eq!(

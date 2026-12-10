@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- Text, shapes, and images drawn after a text object that shows glyphs in rendering modes 4 to 7 are clipped to the bounding box of those glyphs until `Q` restores the state, so text a mode 7 heading or an image mask hides is no longer read. The glyphs in those modes are still read once, and a text object with no such glyph, or with a font that gives no widths, clips nothing.
+
 ## 0.1.2
 
 ### Added

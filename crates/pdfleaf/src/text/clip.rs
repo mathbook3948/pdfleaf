@@ -57,3 +57,35 @@ impl Clip {
         }
     }
 }
+
+/// The glyph boxes that text rendering modes 4 to 7 add to the clipping path of a text object.
+///
+/// Without outlines the clip is the bounding box of the union of the glyph boxes. A glyph whose
+/// box is a guess, or not finite, makes the whole clip unknown, which narrows nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct GlyphClip {
+    bounds: Option<[f64; 4]>,
+    unknown: bool,
+}
+
+impl GlyphClip {
+    /// Adds the box of one glyph, which is a guess unless `measured`.
+    pub(super) fn add(&mut self, glyph: [f64; 4], measured: bool) {
+        if !measured || !glyph.iter().all(|value| value.is_finite()) {
+            self.unknown = true;
+            return;
+        }
+        let [x0, y0, x1, y1] = glyph;
+        let (x0, x1) = (x0.min(x1), x0.max(x1));
+        let (y0, y1) = (y0.min(y1), y0.max(y1));
+        self.bounds = Some(match self.bounds {
+            None => [x0, y0, x1, y1],
+            Some([a0, b0, a1, b1]) => [x0.min(a0), y0.min(b0), x1.max(a1), y1.max(b1)],
+        });
+    }
+
+    /// The box of the clip, when at least one glyph was added and every box was known.
+    pub(super) fn bounds(&self) -> Option<[f64; 4]> {
+        self.bounds.filter(|_| !self.unknown)
+    }
+}
