@@ -6,6 +6,7 @@ use crate::layout::lines;
 use crate::layout::lines::LineCount;
 use crate::layout::lines::Siblings;
 use crate::layout::median;
+use crate::layout::panels;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TextChar;
@@ -492,15 +493,11 @@ fn rectangular_regions(
 
 /// Finds the tables the rulings of a page draw and takes their glyphs out of `chars`.
 ///
-/// Returns the tables, and leaves in `chars` the glyphs that belong to none of them, in their
-/// original order.
+/// Returns the tables and the panels, and leaves in `chars` the glyphs that belong to none of
+/// them, in their original order.
 /// Detection stops once it has tested too many glyphs against grids, keeping the tables found
 /// so far.
-pub(crate) fn detect(
-    rulings: &[Ruling],
-    chars: &mut Vec<TextChar>,
-    siblings: &Siblings,
-) -> Vec<Table> {
+pub(crate) fn detect(rulings: &[Ruling], chars: &mut Vec<TextChar>, siblings: &Siblings) -> Found {
     let horizontals = joined(rulings, Orientation::Horizontal);
     let verticals = joined(rulings, Orientation::Vertical);
     let mut grids: Vec<Grid> = components(&horizontals, &verticals)
@@ -508,12 +505,12 @@ pub(crate) fn detect(
         .filter_map(|(hs, vs)| grid_of(hs, vs))
         .collect();
     if grids.is_empty() {
-        return Vec::new();
+        return Found::default();
     }
     grids.sort_by(|a, b| a.area().total_cmp(&b.area()));
     let mut index = GlyphIndex::new(chars);
     let mut slots: Vec<Option<TextChar>> = chars.drain(..).map(Some).collect();
-    let mut tables = Vec::new();
+    let mut found = Found::default();
     let mut tests = 0;
     for grid in &grids {
         if tests >= MAX_CLAIM_TESTS {
@@ -521,12 +518,33 @@ pub(crate) fn detect(
         }
         let wider = grid.extended(&index, &mut tests);
         let grid = wider.as_ref().unwrap_or(grid);
-        if let Some(table) = claim(grid, siblings, &mut index, &mut slots, &mut tests) {
-            tables.push(table);
+        match claim(grid, siblings, &mut index, &mut slots, &mut tests) {
+            Some(Claimed::Table(table)) => found.tables.push(table),
+            Some(Claimed::Panels(panels)) => found.panels.push(panels),
+            None => {}
         }
     }
     chars.extend(slots.into_iter().flatten());
-    tables
+    found
+}
+
+/// What the grids of a page hold.
+#[derive(Default)]
+pub(crate) struct Found {
+    pub(crate) tables: Vec<Table>,
+    pub(crate) panels: Vec<Panels>,
+}
+
+/// A grid whose cells are panels and not the cells of a table.
+pub(crate) struct Panels {
+    pub(crate) rect: Rect,
+    /// The lines of each panel, row by row and left to right.
+    pub(crate) lines: Vec<Vec<Line>>,
+}
+
+enum Claimed {
+    Table(Table),
+    Panels(Panels),
 }
 
 #[derive(Clone, Copy)]
@@ -769,7 +787,7 @@ fn claim(
     index: &mut GlyphIndex,
     slots: &mut [Option<TextChar>],
     tests: &mut usize,
-) -> Option<Table> {
+) -> Option<Claimed> {
     let (left, right) = (grid.xs[0], grid.xs[grid.cols()]);
     let whole = Window {
         left,
@@ -826,6 +844,31 @@ fn claim(
         slots[*member] = None;
         index.remove(*member);
     }
+    let held: Vec<(usize, usize, &[Line])> = grid
+        .regions
+        .iter()
+        .zip(&built)
+        .map(|(region, lines)| (region.row, region.col, lines.as_slice()))
+        .collect();
+    if panels::are_panels(&held, grid.rows()) {
+        let mut order: Vec<usize> = (0..built.len()).collect();
+        order.sort_by_key(|at| (grid.regions[*at].row, grid.regions[*at].col));
+        let mut built: Vec<Option<Vec<Line>>> = built.into_iter().map(Some).collect();
+        let lines = order
+            .into_iter()
+            .filter_map(|at| built[at].take())
+            .filter(|lines| !lines.is_empty())
+            .collect();
+        return Some(Claimed::Panels(Panels {
+            rect: Rect {
+                x0: left,
+                y0: grid.ys[grid.rows()],
+                x1: right,
+                y1: grid.ys[0],
+            },
+            lines,
+        }));
+    }
     let mut cells: Vec<Cell> = grid
         .regions
         .iter()
@@ -842,7 +885,7 @@ fn claim(
     let (rows, cells) = unstack(grid.rows(), cells, &grid.xs);
     let (rows, cells) = merge_empty_rows(rows, cells);
     let (cols, cells) = drop_empty_columns(grid.cols(), cells);
-    Some(Table {
+    Some(Claimed::Table(Table {
         rect: Rect {
             x0: left,
             y0: grid.ys[grid.rows()],
@@ -852,7 +895,7 @@ fn claim(
         rows,
         cols,
         cells,
-    })
+    }))
 }
 
 fn merge_empty_rows(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {

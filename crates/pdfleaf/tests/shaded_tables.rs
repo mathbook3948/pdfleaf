@@ -261,3 +261,86 @@ fn a_shaded_page_background_leaves_a_table_on_it_as_it_was() {
     let content = shade(0.0, 0.0, 612.0, 792.0, 0.95) + &body_rows();
     assert_eq!(read(&content), read(&body_rows()));
 }
+
+const BODY: [&str; 4] = [
+    "Our team grew fast this",
+    "year and shipped three",
+    "products to customers",
+    "in new markets.",
+];
+
+fn panels(ruled: bool) -> String {
+    let mut content = String::new();
+    let origins = [(36.0, 400.0), (306.0, 400.0), (36.0, 130.0), (306.0, 130.0)];
+    for (index, (x, y)) in origins.into_iter().enumerate() {
+        if ruled {
+            content += &format!("0 G 1 w {x} {y} 270 270 re S\n");
+        } else {
+            content += &shade(x, y, 270.0, 270.0, 0.85 + 0.03 * index as f64);
+        }
+        content += &text(x + 12.0, y + 240.0, 14.0, &format!("Section {}", index + 1));
+        for (line, words) in BODY.iter().enumerate() {
+            content += &text(x + 12.0, y + 210.0 - 14.0 * line as f64, 10.0, words);
+        }
+    }
+    content
+}
+
+fn read_panels() -> String {
+    let paragraph = BODY.join(" ");
+    (1..=4)
+        .map(|section| format!("# Section {section}\n\n{paragraph}\n"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn shaded_panels_of_headed_paragraphs_are_read_one_by_one() {
+    assert_eq!(read(&panels(false)), read_panels());
+}
+
+#[test]
+fn ruled_panels_of_headed_paragraphs_are_read_one_by_one() {
+    assert_eq!(read(&panels(true)), read_panels());
+}
+
+#[test]
+fn ruled_cards_of_a_heading_over_two_lines_are_read_one_by_one() {
+    let mut content = String::new();
+    for (index, (x, y)) in [(36.0, 400.0), (306.0, 400.0), (36.0, 300.0), (306.0, 300.0)]
+        .into_iter()
+        .enumerate()
+    {
+        content += &format!("0 G 1 w {x} {y} 270 100 re S\n");
+        content += &text(x + 12.0, y + 70.0, 14.0, &format!("Card {}", index + 1));
+        content += &text(x + 12.0, y + 45.0, 10.0, "Keeps every plan in one place");
+        content += &text(x + 12.0, y + 31.0, 10.0, "and shows it to the whole team.");
+    }
+    let markdown = read(&content);
+    assert!(!markdown.contains('|'), "{markdown}");
+    for card in 1..=4 {
+        assert!(markdown.contains(&format!("Card {card}")), "{markdown}");
+    }
+}
+
+#[test]
+fn a_ruled_table_with_short_names_and_wrapped_descriptions_stays_a_table() {
+    let mut content = String::new();
+    let rows = [("Fees", 0), ("Limits", 1), ("Refunds", 2)];
+    for (index, (name, _)) in rows.iter().enumerate() {
+        let top = 700.0 - 60.0 * index as f64;
+        content += &format!("0 G 1 w 60 {} 120 60 re S\n", top - 50.0);
+        content += &format!("0 G 1 w 180 {} 260 60 re S\n", top - 50.0);
+        content += &text(70.0, top - 10.0, 10.0, name);
+        for (line, words) in BODY[..3].iter().enumerate() {
+            content += &text(190.0, top - 10.0 - 14.0 * line as f64, 10.0, words);
+        }
+    }
+    let markdown = read(&content);
+    assert!(
+        markdown.contains(
+            "| Limits | Our team grew fast this year and shipped three products to customers |"
+        ),
+        "{markdown}"
+    );
+}

@@ -5,6 +5,7 @@ use crate::text::Ruling;
 use crate::text::Shading;
 use crate::text::TextChar;
 use crate::work;
+use order::Item;
 
 mod aligned;
 mod banded;
@@ -16,6 +17,7 @@ mod kinsoku;
 mod lines;
 mod order;
 mod overprint;
+mod panels;
 mod ruled;
 mod tables;
 mod tilted;
@@ -152,10 +154,11 @@ fn read_group(
     bands: &[Ruling],
 ) -> Vec<Block> {
     let siblings = lines::Siblings::of(group);
-    let tables = match horizontal {
+    let found = match horizontal {
         true => tables::detect(rulings, group, &siblings),
-        false => Vec::new(),
+        false => tables::Found::default(),
     };
+    let tables = found.tables;
     let lines = lines::build_with(group, &siblings);
     let (sectioned, lines) = match horizontal {
         true => ruled::detect(rulings, lines, ruled::Framing::Sectioned, &held(&tables)),
@@ -181,11 +184,40 @@ fn read_group(
         .chain(aligned)
         .chain(bare);
     let text = blocks::build(lines);
+    let marks = found
+        .panels
+        .iter()
+        .enumerate()
+        .map(|(at, panels)| Item::Panels {
+            at,
+            rect: panels.rect,
+        });
     let items = text
         .into_iter()
         .map(|block| Block::Text(TextBlock { tilted, ..block }))
-        .chain(tables.map(Block::Table));
-    order::reading_order(items.collect(), horizontal)
+        .chain(tables.map(Block::Table))
+        .map(Item::Block)
+        .chain(marks);
+    let ordered = order::reading_order(items.collect(), horizontal);
+    let mut held: Vec<Option<tables::Panels>> = found.panels.into_iter().map(Some).collect();
+    let mut spread = Vec::with_capacity(ordered.len());
+    for item in ordered {
+        match item {
+            Item::Block(block) => spread.push(block),
+            Item::Panels { at, .. } => {
+                if let Some(panels) = held[at].take() {
+                    spread.extend(
+                        panels
+                            .lines
+                            .into_iter()
+                            .flat_map(blocks::build)
+                            .map(|block| Block::Text(TextBlock { tilted, ..block })),
+                    );
+                }
+            }
+        }
+    }
+    spread
 }
 
 fn held<'a>(tables: impl IntoIterator<Item = &'a Table>) -> Vec<Rect> {

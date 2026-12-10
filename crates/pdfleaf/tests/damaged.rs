@@ -494,6 +494,11 @@ fn a_page_of_many_shaded_cells_keeps_its_text() {
 }
 
 #[test]
+fn a_page_of_many_grids_of_shaded_panels_keeps_its_text() {
+    recovers(hostile::shaded_panels(400));
+}
+
+#[test]
 fn a_page_of_many_shaded_rows_keeps_its_text() {
     recovers(hostile::shaded_rows(20_000));
 }
