@@ -1254,3 +1254,31 @@ fn lettered_choices_set_in_two_columns_read_row_by_row() {
     ];
     assert_eq!(page_markdown(&document, 0), expected.join("\n"));
 }
+
+#[test]
+fn circled_choices_set_in_a_grid_are_a_list_not_a_table() {
+    let document = pdfleaf::Document::open(fixture("circled-choice-grids.pdf")).unwrap();
+    let expected = [
+        "1. 프랑스의 수도는 어디인가?",
+        "",
+        "- ① 파리",
+        "- ② 로마",
+        "- ③ 베를린",
+        "- ④ 마드리드",
+        "- ⑤ 런던",
+        "- ⑥ 빈",
+        "",
+        "2. 페루의 수도는 어디인가?",
+        "",
+        "- ① 리마",
+        "- ② 키토",
+        "- ③ 보고타",
+        "- ④ 라파스",
+        "- ⑤ 산티아고",
+        "- ⑥ 몬테비데오",
+        "",
+        "The end of the page.",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}

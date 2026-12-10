@@ -84,6 +84,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Blocks on the two sides of a column gap read row by row when every block that faces another across the gap starts with a marker of one numbered lane, and those markers count on from one to the next along a baseline more often than down each side, with at least two rows that each hold such a pair, so a grid of choices keeps its order.
 - A single row of choices is left to the gutter.
 - A region decided as such a grid passes the decision on to the parts above and below the rows it cuts, as long as their blocks that face each other still start with a marker of one lane and no column cut has come between, so a short last row or a line under the grid is not decided again on less evidence.
+- A grid of choices that unruled table detection leaves as lines is read here by these rules.
 - A full-width block, or a block with nothing beside it across the gap, is outside the gap and does not need a marker.
 - Only the first line of a block counts, and the markers that count together share one wrapping, case, and kind.
 - A gap whose sides hold prose beside numbered heads reads by columns.
@@ -95,3 +96,4 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 ## Open
 
 - A vertical column whose advance runs more than 10 degrees off the vertical, as a sheared vertical column does, is dropped whole instead of read as a leaning column.
+- A page that sets choices of two different lanes, such as circled numbers and lettered items, does not read them row by row.
