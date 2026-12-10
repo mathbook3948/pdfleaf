@@ -36,7 +36,23 @@ impl TextChar {
     }
 }
 
-/// Which way a glyph's baseline runs on the upright page, to the nearest quarter turn.
+/// The angle of a baseline that is no quarter turn, in radians counterclockwise from rightward,
+/// kept as the bits of the number so that equal angles compare and hash alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Tilt(u64);
+
+impl Tilt {
+    pub(crate) fn of(radians: f64) -> Tilt {
+        Tilt(radians.to_bits())
+    }
+
+    pub(crate) fn radians(self) -> f64 {
+        f64::from_bits(self.0)
+    }
+}
+
+/// Which way a glyph's baseline runs on the upright page: one of the four quarter turns, or a
+/// tilt of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Direction {
     /// Left to right.
@@ -48,11 +64,13 @@ pub(crate) enum Direction {
     Leftward,
     /// Top to bottom.
     Downward,
+    /// Along a baseline at any other angle.
+    Tilted(Tilt),
 }
 
 impl Direction {
-    /// The direction a baseline at `degrees` counterclockwise from rightward runs, or `None`
-    /// when it lies more than `tolerance` degrees from every quarter turn.
+    /// The quarter turn a baseline at `degrees` counterclockwise from rightward runs along, or
+    /// `None` when it lies more than `tolerance` degrees from every quarter turn.
     pub(crate) fn nearest(degrees: f64, tolerance: f64) -> Option<Direction> {
         let turns = degrees / 90.0;
         let nearest = turns.round();
@@ -67,6 +85,14 @@ impl Direction {
         })
     }
 
+    /// The direction of a baseline that advances by `reach` across and `rise` up, or `None`
+    /// when it does not advance by a finite amount.
+    pub(crate) fn along(reach: f64, rise: f64) -> Option<Direction> {
+        let angle = rise.atan2(reach);
+        (angle.is_finite() && (reach != 0.0 || rise != 0.0))
+            .then(|| Direction::Tilted(Tilt::of(angle)))
+    }
+
     /// Turns a point of the page into the frame where this direction reads left to right.
     pub(crate) fn upright(self, x: f64, y: f64) -> (f64, f64) {
         match self {
@@ -74,6 +100,27 @@ impl Direction {
             Direction::Upward => (y, -x),
             Direction::Leftward => (-x, -y),
             Direction::Downward => (-y, x),
+            Direction::Tilted(tilt) => {
+                let (sin, cos) = tilt.radians().sin_cos();
+                (x * cos + y * sin, y * cos - x * sin)
+            }
+        }
+    }
+
+    /// Whether the baseline runs at an angle that is no quarter turn.
+    pub(crate) fn is_tilted(self) -> bool {
+        matches!(self, Direction::Tilted(_))
+    }
+
+    /// A number that tells directions apart: the quarter turn in the low bits, and for a tilt
+    /// the bits of its angle mixed in.
+    pub(crate) fn code(self) -> u64 {
+        match self {
+            Direction::Rightward => 0,
+            Direction::Upward => 1,
+            Direction::Leftward => 2,
+            Direction::Downward => 3,
+            Direction::Tilted(tilt) => tilt.0.rotate_left(17) | 4,
         }
     }
 }
@@ -95,6 +142,11 @@ impl Direction {
 /// layout moved away from the glyphs it followed in the stream, so that glyph is never joined to
 /// the one before it. `annotation` is set on a glyph drawn from the appearance of an annotation,
 /// which no heading is made of.
+///
+/// A glyph whose baseline is tilted has in `cell` the box it fills in the frame of its baseline,
+/// where it stands upright: its left, lower, right, and upper edges, as offsets from its origin
+/// in that frame. The page box above is then the box of the tilted glyph, which says too little
+/// about its shape to lay it out.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextChar {
     pub(crate) text: Arc<str>,
@@ -111,6 +163,7 @@ pub(crate) struct TextChar {
     pub(crate) link: Option<Arc<str>>,
     pub(crate) run: usize,
     pub(crate) apart: bool,
+    pub(crate) cell: Option<[f64; 4]>,
     pub(crate) annotation: bool,
 }
 
