@@ -11,6 +11,7 @@ mod aligned;
 mod banded;
 mod blocks;
 mod bullets;
+mod clipped;
 mod columns;
 mod figures;
 pub(crate) use figures::Drawn;
@@ -52,8 +53,9 @@ pub(crate) struct Scratch {
     pub(crate) memo: overprint::Memo,
 }
 
-/// Leaves out glyphs drawn again over an earlier one, groups the glyphs of a page into lines
-/// and blocks, finds its tables, and puts the blocks and tables in reading order.
+/// Leaves out the words a clip hides and the glyphs drawn again over an earlier one, groups the
+/// glyphs of a page into lines and blocks, finds its tables, and puts the blocks and tables in
+/// reading order.
 ///
 /// Glyphs that run one way are laid out together, in the frame where that way reads left to
 /// right, and the largest such group comes first, so a sideways caption or a rotated page
@@ -71,6 +73,7 @@ pub(crate) fn lay_out(
     memo: &mut overprint::Memo,
 ) -> Vec<Block> {
     work::add(chars.len() + rulings.len() + shading.grids.len() + shading.bands.len());
+    clipped::drop_hidden(chars);
     overprint::dedupe(chars, memo);
     columns::mark(chars);
     tilted::settle(chars);

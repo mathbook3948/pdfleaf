@@ -926,6 +926,10 @@ impl Font {
 
     /// Whether the advance of each glyph comes from the font's own widths, so that a glyph
     /// lands where the page draws it.
+    ///
+    /// A font with `/Widths` still guesses the width of a code outside `FirstChar` to `LastChar`,
+    /// and the layout leaves out a clipped word only when all its glyphs are clipped, which makes
+    /// such a guess harmless.
     pub(crate) fn is_measured(&self) -> bool {
         self.measured
     }

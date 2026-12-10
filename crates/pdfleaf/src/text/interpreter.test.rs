@@ -1724,12 +1724,31 @@ fn shown_in(font: &str, content: &str) -> String {
     let fonts = dict(&[("F1", measured_font_dict()), ("F3", font_dict())]);
     let resources = dict(&[("Font", Object::Dictionary(fonts))]);
     let content = content.replace("/F1", font);
-    text_of(&run_with(
-        HashMap::new(),
-        &content,
-        &resources,
-        &page(200.0, 100.0),
-    ))
+    let chars = run_with(HashMap::new(), &content, &resources, &page(200.0, 100.0));
+    text_of(
+        &chars
+            .into_iter()
+            .filter(|char| !char.clipped)
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn read(content: &str) -> String {
+    let fonts = dict(&[("F1", measured_font_dict())]);
+    let resources = dict(&[("Font", Object::Dictionary(fonts))]);
+    let mut chars = run_with(HashMap::new(), content, &resources, &page(200.0, 100.0));
+    let blocks = crate::layout::lay_out(
+        &mut chars,
+        &[],
+        &Default::default(),
+        &Default::default(),
+        &mut Default::default(),
+    );
+    blocks
+        .iter()
+        .flat_map(|block| block.lines().into_iter().map(|line| line.text.clone()))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn shown(content: &str) -> String {
@@ -1817,4 +1836,23 @@ fn text_in_a_font_with_no_widths_is_not_clipped_as_its_advances_are_guesses() {
     let content = "0 0 50 100 re W n BT /F1 10 Tf 100 30 Td (A) Tj ET";
     assert_eq!(shown_in("/F3", content), "A");
     assert_eq!(shown_in("/F1", content), "");
+}
+
+#[test]
+fn a_word_the_clip_edge_cuts_is_kept_whole() {
+    let content = "0 0 22 100 re W n BT /F1 10 Tf 20 30 Td (airport) Tj ET";
+    assert_eq!(shown(content), "a");
+    assert_eq!(read(content), "airport");
+}
+
+#[test]
+fn a_word_wholly_outside_the_clip_is_dropped() {
+    let content = "0 0 50 100 re W n BT /F1 10 Tf 10 30 Td (in) Tj 100 0 Td (airport) Tj ET";
+    assert_eq!(read(content), "in");
+}
+
+#[test]
+fn a_word_set_with_kerning_that_the_clip_cuts_is_kept_whole() {
+    let content = "0 0 22 100 re W n BT /F1 10 Tf 20 30 Td [(ai) -20 (r) 30 (port)] TJ ET";
+    assert_eq!(read(content), "airport");
 }

@@ -798,10 +798,6 @@ impl<'a> Interpreter<'a> {
             };
             if self.hidden == 0
                 && !glyph.text.is_empty()
-                && (!font.is_measured()
-                    || state
-                        .clip
-                        .touches(placed.x0, placed.y0, placed.x1, placed.y1))
                 && let Some(direction) = placed.direction
             {
                 self.chars.push(TextChar {
@@ -821,6 +817,10 @@ impl<'a> Interpreter<'a> {
                     apart: false,
                     cell: placed.cell,
                     annotation: self.annotating,
+                    clipped: font.is_measured()
+                        && !state
+                            .clip
+                            .touches(placed.x0, placed.y0, placed.x1, placed.y1),
                 });
                 self.inks.push(state.fill);
             }

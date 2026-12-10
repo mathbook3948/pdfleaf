@@ -20,6 +20,7 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
         apart: false,
         cell: None,
         annotation: false,
+        clipped: false,
     }
 }
 
