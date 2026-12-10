@@ -9,6 +9,7 @@ use crate::text::FontStyle;
 use crate::text::ink::Ink;
 use std::sync::Arc;
 
+use super::Cluster;
 use super::Drawn;
 use super::clusters;
 use super::detect;
@@ -513,7 +514,7 @@ fn strips_as_wide_as_the_page_are_backdrops_even_when_each_pair_leaves_a_hairlin
             shape(DrawingKind::Image, (0.0, y, 612.0, y + 26.0))
         })
         .collect();
-    assert!(clusters(&strips, &LETTER, 10.0).is_empty());
+    assert!(clusters(&strips, &LETTER, 10.0, &[]).is_empty());
 }
 
 #[test]
@@ -523,7 +524,7 @@ fn a_drawing_that_bridges_two_open_clusters_joins_them_whatever_their_order() {
         shape(DrawingKind::Solid, (20.0, 30.0, 110.0, 40.0)),
         shape(DrawingKind::Solid, (30.0, 5.0, 50.0, 35.0)),
     ];
-    let found = clusters(&drawings, &LETTER, 10.0);
+    let found = clusters(&drawings, &LETTER, 10.0, &[]);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].figural, 3);
 }
@@ -536,7 +537,7 @@ fn only_a_bounded_number_of_clusters_stay_open_and_the_sweep_keeps_their_order()
             shape(DrawingKind::Solid, (100.0, y, 130.0, y + 2.0))
         })
         .collect();
-    let found = clusters(&drawings, &LETTER, 10.0);
+    let found = clusters(&drawings, &LETTER, 10.0, &[]);
     assert_eq!(found.len(), 200);
     assert!(found.iter().all(|cluster| cluster.figural == 1));
 }
@@ -702,7 +703,7 @@ fn a_wide_filled_area_on_a_landscape_slide_stays_a_figure() {
     let (figures, rest) = detect(&drawn, lines);
     assert_eq!(figures.len(), 1, "{rest:?}");
     assert!(rest.is_empty(), "{rest:?}");
-    let found = clusters(&drawings, &page, 8.0);
+    let found = clusters(&drawings, &page, 8.0, &[]);
     assert_eq!(found.len(), 1);
 }
 
@@ -714,8 +715,8 @@ fn a_band_as_wide_as_the_page_and_a_few_lines_tall_is_a_backdrop_and_a_taller_on
             (0.0, 100.0, 612.0, 100.0 + height),
         )]
     };
-    assert!(clusters(&band(30.0), &LETTER, 10.0).is_empty());
-    assert_eq!(clusters(&band(60.0), &LETTER, 10.0).len(), 1);
+    assert!(clusters(&band(30.0), &LETTER, 10.0, &[]).is_empty());
+    assert_eq!(clusters(&band(60.0), &LETTER, 10.0, &[]).len(), 1);
 }
 
 #[test]
@@ -726,8 +727,8 @@ fn a_column_as_tall_as_the_page_and_a_few_lines_wide_is_a_backdrop() {
             (100.0, 0.0, 100.0 + width, 792.0),
         )]
     };
-    assert!(clusters(&column(30.0), &LETTER, 10.0).is_empty());
-    assert_eq!(clusters(&column(60.0), &LETTER, 10.0).len(), 1);
+    assert!(clusters(&column(30.0), &LETTER, 10.0, &[]).is_empty());
+    assert_eq!(clusters(&column(60.0), &LETTER, 10.0, &[]).len(), 1);
 }
 
 #[test]
@@ -1342,6 +1343,38 @@ fn several_areas_over_one_span_are_a_chart_and_not_a_strip() {
     let (figure, rest) = detect_all(&drawings, lines);
     assert!(figure.contains(&"20".to_string()), "{figure:?}");
     assert!(rest.is_empty(), "{rest:?}");
+}
+
+fn text_line(words: &str) -> Line {
+    label(150.0, 500.0, 10.0, words)
+}
+
+#[test]
+fn a_radical_on_a_word_is_no_curve() {
+    let word = text_line("bonjour");
+    let radical = curve(DrawingKind::Bent, 3, (152.0, 499.0, 160.0, 508.0));
+    assert_eq!(Cluster::of(&radical, &[]).curves, 1);
+    assert_eq!(Cluster::of(&radical, &[word]).curves, 0);
+}
+
+#[test]
+fn a_path_through_the_band_of_a_line_is_a_series() {
+    let word = text_line("bonjour");
+    let series = curve(DrawingKind::Bent, 5, (152.0, 480.0, 300.0, 530.0));
+    assert_eq!(Cluster::of(&series, &[word]).curves, 1);
+}
+
+#[test]
+fn a_flat_series_across_a_plot_off_every_line_is_a_curve() {
+    let (mut drawings, mut lines) = chart_frame();
+    for span in series_spans() {
+        let flat = (span.0, span.1, span.2, span.1 + 6.0);
+        drawings.push(curve(DrawingKind::Bent, 8, flat));
+    }
+    lines.push(label(500.0, 300.0, 10.0, "elsewhere"));
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.contains(&"20".to_string()), "{figure:?}");
+    assert!(rest.contains(&"elsewhere".to_string()), "{rest:?}");
 }
 
 #[test]

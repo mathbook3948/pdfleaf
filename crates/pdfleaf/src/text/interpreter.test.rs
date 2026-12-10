@@ -1612,6 +1612,50 @@ fn a_slanted_segment_in_one_subpath_leaves_the_others_straight() {
     );
 }
 
+fn page_drawings(content: &str) -> Vec<Drawing> {
+    page_with(
+        HashMap::new(),
+        content,
+        &resources(&[]),
+        &page(200.0, 100.0),
+    )
+    .drawings
+}
+
+#[test]
+fn only_an_open_subpath_counts_its_slanted_segments() {
+    let slants = |content: &str| {
+        page_drawings(content)
+            .iter()
+            .map(|drawing| drawing.slants)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(slants("10 10 m 20 30 l 30 10 l 40 30 l S"), vec![3]);
+    assert_eq!(slants("10 10 m 30 10 l 20 30 l h S"), vec![0]);
+    assert_eq!(
+        slants("10 10 m 20 30 l 30 10 l 20 -10 l 10 10 l S"),
+        vec![0]
+    );
+    assert_eq!(slants("20 10 m 30 20 l 20 30 l 10 20 l h f"), vec![0]);
+    let outline =
+        "10 10 m 20 30 l 30 10 l 40 30 l 50 10 l 60 30 l 70 10 l 80 30 l 90 10 l 90 5 l h f";
+    assert_eq!(slants(outline), vec![9]);
+}
+
+#[test]
+fn a_stroked_path_takes_its_stroke_color_and_a_filled_one_its_fill_color() {
+    let red = "1 0 0 RG 0 0 1 rg";
+    let stroked = page_drawings(&format!("{red} 10 10 m 60 10 l S"));
+    let filled = page_drawings(&format!("{red} 10 10 20 30 re f"));
+    let both = page_drawings(&format!("{red} 10 10 20 30 re B"));
+    let stroke = page_drawings("1 0 0 RG 10 10 m 60 10 l S")[0].ink;
+    let fill = page_drawings("0 0 1 rg 10 10 20 30 re f")[0].ink;
+    assert!(!stroke.matches(fill));
+    assert!(stroked[0].ink.matches(stroke));
+    assert!(filled[0].ink.matches(fill));
+    assert!(both[0].ink.matches(fill));
+}
+
 #[test]
 fn a_white_fill_and_a_path_painted_with_no_ink_give_no_drawing() {
     assert!(drawings_of("1 g 10 10 20 30 re f").is_empty());

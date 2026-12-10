@@ -297,13 +297,27 @@ impl Path {
         self.current = Some(corners[0]);
     }
 
+    fn counts_slants(&self) -> bool {
+        let meets = match (self.start, self.current) {
+            (Some((x0, y0)), Some((x1, y1))) => {
+                (x1 - x0).abs() <= AXIS_TOLERANCE && (y1 - y0).abs() <= AXIS_TOLERANCE
+            }
+            _ => false,
+        };
+        !meets || self.open.len() > MAX_POLYGON_SIDES
+    }
+
     fn end_subpath(&mut self) {
         if let Some(reach) = self.reach.take()
             && (reach[2] > reach[0] || reach[3] > reach[1])
             && self.parts.len() < MAX_DRAWINGS
         {
-            self.parts
-                .push((reach, self.curved || self.diagonal, self.slants));
+            let counted = self.counts_slants();
+            self.parts.push((
+                reach,
+                self.curved || self.diagonal,
+                if counted { self.slants } else { 0 },
+            ));
         }
         self.diagonal = false;
         self.slants = 0;

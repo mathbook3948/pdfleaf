@@ -18,7 +18,9 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A line height is the median size of the lines of the page.
 - A cluster counts as a figure only with at least three solid, bent, or image drawings, or with a bent drawing and one more drawing that is not straight, or with a bent drawing and at least two straight ones, as a curve between two axes.
 - The solid, bent, and image drawings of a cluster must not all share one row or all share one column, since a strip of boxes is the header of a table and not a chart.
-- A bent drawing with at least three slanted segments is a curve, and a cluster with a curve is not a strip, so a chart of several lines or areas over one x range is a figure.
+- A bent drawing with at least three slanted segments on one open subpath is a curve, and a cluster with a curve is not a strip, so a chart of several lines or areas over one x range is a figure.
+- A subpath counts its slants only when it is open, with an end that does not meet its start, or when it is closed with more sides than a polygon of a marker has, so a triangle, a diamond, or an arrowhead never counts and the closed outline of an area does.
+- A path is not a curve when its box overlaps a line of text horizontally and stays inside that line's rect grown by half its size, as the radical of a formula does, since it belongs to the text and not to a series.
 - A line is a label when it is at most four words, or when every word is a number, and a line that starts with a list marker is never a label.
 - Words are counted by whitespace, and a run of characters of a script written with no spaces counts one word for every two characters.
 - A label is taken when the gap between its box and the box of the cluster is at most three of its line heights, and a line of more words is taken only when its center lies inside the box of the cluster.
@@ -63,6 +65,7 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A page keeps at most 4000 drawings and drops the rest, so a figure drawn after the cap has fewer shapes than it has, and a chart that falls wholly past the cap has none, so its labels stay in the text around it.
 - A legend drawn as markers, such as dots, and not as boxes or short lines is not found.
 - A chart of curves drawn with curve segments only and no slanted line segment is still a strip when they all span the same x range.
+- A series that runs along a line of text, such as a line chart whose flat series sits within half a line height of one label, is not counted as a curve.
 - A cluster that grows over a cluster that was already closed by the sweep does not take it in.
 - A page that is a screenshot of a web or app UI is read as a figure, since its input boxes and buttons are drawings that each hold one line.
 - On the page 9 of nlp2004slides, the annotation "1995年11月4日ラビン首相暗殺" inside a graph still becomes a heading, since no drawing holds that line alone. Page 10, of the same shape, comes out as labels.
