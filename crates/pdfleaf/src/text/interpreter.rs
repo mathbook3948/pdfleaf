@@ -909,6 +909,7 @@ impl<'a> Interpreter<'a> {
                 x1,
                 y1,
                 kind: DrawingKind::Image,
+                ink: Ink::UNKNOWN,
             });
         }
         let small = width.max(height) <= MAX_STORED_PIC_SIDE

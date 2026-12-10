@@ -218,7 +218,8 @@ pub(crate) enum DrawingKind {
     Image,
 }
 
-/// The box of one painted path or one placed image on the upright page, y growing up.
+/// The box of one painted path or one placed image on the upright page, y growing up, with the
+/// fill color of the path, or an unknown color for an image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Drawing {
     pub(crate) x0: f64,
@@ -226,6 +227,7 @@ pub(crate) struct Drawing {
     pub(crate) x1: f64,
     pub(crate) y1: f64,
     pub(crate) kind: DrawingKind,
+    pub(crate) ink: Ink,
 }
 
 const MIN_SQUARENESS: f64 = 0.6;

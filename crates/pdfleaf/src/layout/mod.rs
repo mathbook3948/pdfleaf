@@ -16,6 +16,7 @@ mod figures;
 pub(crate) use figures::Drawn;
 mod inline;
 mod kinsoku;
+mod legends;
 mod lines;
 mod order;
 mod overprint;

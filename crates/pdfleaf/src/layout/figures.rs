@@ -3,6 +3,8 @@ use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::layout::aligned::MAX_LINE_PITCH;
+use crate::layout::legends;
+use crate::layout::legends::Legend;
 use crate::list::Marker;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
@@ -15,6 +17,7 @@ const MIN_AXES: usize = 2;
 const MIN_LABELS: usize = 3;
 const MAX_LABEL_WORDS: usize = 4;
 const REACH: f64 = 3.0;
+const LEGEND_REACH: f64 = 8.0;
 const SAME_ROW: f64 = 0.4;
 const SAME_COLUMN: f64 = 0.5;
 const SAME_EDGE: f64 = 2.0;
@@ -190,7 +193,7 @@ fn clusters(drawings: &[Drawing], page: &Rect, unit: f64) -> Vec<Cluster> {
     closed
 }
 
-fn is_numeric(word: &str) -> bool {
+pub(super) fn is_numeric(word: &str) -> bool {
     word.chars().any(|char| char.is_ascii_digit())
         && word
             .chars()
@@ -201,7 +204,7 @@ fn is_unplain(char: char) -> bool {
     matches!(char as u32, 0x2e80..=0x9fff | 0xf900..=0xfaff | 0x20000..=0x3ffff)
 }
 
-fn word_count(text: &str) -> usize {
+pub(super) fn word_count(text: &str) -> usize {
     text.split_whitespace()
         .map(|word| {
             let mut count: usize = 0;
@@ -672,6 +675,32 @@ fn scattered(lines: &[&Line]) -> bool {
         && lines.len() * FILL_SHARE.1 <= rows.saturating_mul(columns) * FILL_SHARE.0
 }
 
+fn holds_only(cluster: &Cluster, legend: &Legend) -> bool {
+    contains(&cluster.rect, center(&legend.swatch)) && cluster.figural <= legend.lines.len() + 1
+}
+
+fn host_of(legend: &Legend, found: &[Cluster], holders: &[bool], unit: f64) -> Option<usize> {
+    work::add(found.len());
+    found
+        .iter()
+        .enumerate()
+        .filter(|&(slot, _)| !holders[slot])
+        .map(|(slot, cluster)| (slot, gap(&legend.rect, &cluster.rect)))
+        .filter(|&(_, apart)| apart <= LEGEND_REACH * unit)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(slot, _)| slot)
+}
+
+fn extent_of(group: &Group, lines: &[Line]) -> Option<Rect> {
+    group.base.or_else(|| {
+        group
+            .members
+            .iter()
+            .map(|&at| lines[at].rect)
+            .reduce(Rect::union)
+    })
+}
+
 fn reading_order(mut lines: Vec<Line>) -> Vec<Line> {
     lines.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
     let mut ordered = Vec::with_capacity(lines.len());
@@ -715,9 +744,30 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
     found.sort_by_key(|cluster| std::cmp::Reverse((cluster.figural, cluster.straight)));
     found.truncate(MAX_FIGURES);
     work::add_product(found.len(), lines.len());
+    let legends = legends::find(drawn.drawings, &lines, unit);
+    work::add_product(legends.len(), found.len());
+    let holders: Vec<bool> = found
+        .iter()
+        .map(|cluster| legends.iter().any(|legend| holds_only(cluster, legend)))
+        .collect();
+    let hosts: Vec<Option<usize>> = legends
+        .iter()
+        .map(|legend| host_of(legend, &found, &holders, unit))
+        .collect();
+    let mut tail_key: Vec<Option<(usize, usize)>> = vec![None; lines.len()];
+    for (nth, legend) in legends.iter().enumerate() {
+        if hosts[nth].is_some() {
+            for (place, &at) in legend.lines.iter().enumerate() {
+                tail_key[at] = Some((nth, place));
+            }
+        }
+    }
     let mut claimed: Vec<Vec<usize>> = vec![Vec::new(); found.len()];
     let mut owner: Vec<Option<usize>> = vec![None; lines.len()];
     for (at, line) in lines.iter().enumerate() {
+        if tail_key[at].is_some() {
+            continue;
+        }
         let taken = found.iter().position(|cluster| {
             contains(&cluster.rect, center(&line.rect))
                 || (is_label(line) && gap(&line.rect, &cluster.rect) <= REACH * line.size)
@@ -732,7 +782,7 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
         .map(|claimed| bands_of(claimed, &lines))
         .collect();
     for (at, line) in lines.iter().enumerate() {
-        if owner[at].is_some() {
+        if owner[at].is_some() || tail_key[at].is_some() {
             continue;
         }
         let between = found.iter().enumerate().position(|(slot, cluster)| {
@@ -763,13 +813,16 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
         }
     }
     let mut groups: Vec<Group> = Vec::new();
+    let mut slot_groups: Vec<std::ops::Range<usize>> = Vec::new();
     for (slot, mut heads) in heads.drain(..).enumerate() {
+        let first = groups.len();
         heads.append(&mut adopted[slot]);
         if heads.is_empty() {
             groups.push(Group {
                 members: std::mem::take(&mut claimed[slot]),
                 base: Some(found[slot].rect),
             });
+            slot_groups.push(first..groups.len());
             continue;
         }
         let mut titled = vec![false; lines.len()];
@@ -788,6 +841,13 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
             heads,
             &lines,
         ));
+        slot_groups.push(first..groups.len());
+    }
+    let mut slot_of: Vec<usize> = vec![0; groups.len()];
+    for (slot, range) in slot_groups.iter().enumerate() {
+        for group in range.clone() {
+            slot_of[group] = slot;
+        }
     }
     let mut group_of: Vec<Option<usize>> = vec![None; lines.len()];
     for (slot, group) in groups.iter().enumerate() {
@@ -795,43 +855,80 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
             group_of[at] = Some(slot);
         }
     }
+    let extents: Vec<Option<Rect>> = groups
+        .iter()
+        .map(|group| extent_of(group, &lines))
+        .collect();
+    work::add(groups.len() + lines.len());
+    let mut legends_in: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
+    for (nth, legend) in legends.iter().enumerate() {
+        let Some(host) = hosts[nth] else {
+            continue;
+        };
+        work::add(slot_groups[host].len());
+        let apart = |at: usize| extents[at].map_or(f64::MAX, |rect| gap(&legend.rect, &rect));
+        let nearest = slot_groups[host]
+            .clone()
+            .min_by(|&a, &b| apart(a).total_cmp(&apart(b)));
+        if let Some(group) = nearest {
+            legends_in[group].push(nth);
+            for &at in &legend.lines {
+                group_of[at] = Some(group);
+            }
+        }
+    }
     let kept: Vec<bool> = groups
         .iter()
-        .map(|group| {
-            let members: Vec<&Line> = group.members.iter().map(|&at| &lines[at]).collect();
-            let labels = members.iter().filter(|line| is_label(line)).count();
-            let prose = members.len() - labels;
-            let extent = group
-                .base
-                .or_else(|| members.iter().map(|line| line.rect).reduce(Rect::union))
-                .map_or(0.0, |rect| rect.width().max(rect.height()));
+        .enumerate()
+        .map(|(slot, group)| {
+            let own: Vec<&Line> = group.members.iter().map(|&at| &lines[at]).collect();
+            let key: Vec<&Line> = legends_in[slot]
+                .iter()
+                .flat_map(|&nth| legends[nth].lines.iter().map(|&at| &lines[at]))
+                .collect();
+            let labels = own.iter().filter(|line| is_label(line)).count();
+            let prose = own.len() - labels;
+            let labels = labels + key.len();
+            let mut members = own;
+            members.extend(key.iter().copied());
+            let extent = extents[slot].map_or(0.0, |rect| rect.width().max(rect.height()));
+            let wedges = found[slot_of[slot]].bent >= MIN_FIGURE_DRAWINGS;
             labels >= MIN_LABELS
                 && prose < labels
                 && extent >= REACH * median_size(&members)
-                && scattered(&members)
+                && (scattered(&members) || (wedges && key.len() >= MIN_LABELS))
         })
         .collect();
     let mut parts: Vec<Vec<Line>> = vec![Vec::new(); groups.len()];
+    let mut tails: Vec<Vec<((usize, usize), Line)>> = vec![Vec::new(); groups.len()];
     let mut rest = Vec::with_capacity(lines.len());
-    for (line, group) in lines.into_iter().zip(group_of) {
-        match group {
-            Some(slot) if kept[slot] => parts[slot].push(line),
+    for (at, (line, group)) in lines.into_iter().zip(group_of).enumerate() {
+        match (group, tail_key[at]) {
+            (Some(slot), Some(key)) if kept[slot] => tails[slot].push((key, line)),
+            (Some(slot), None) if kept[slot] => parts[slot].push(line),
             _ => rest.push(line),
         }
     }
     let figures: Vec<Figure> = groups
         .iter()
+        .enumerate()
         .zip(parts)
-        .zip(kept)
-        .filter(|(_, kept)| *kept)
-        .map(|((group, lines), _)| {
+        .zip(tails)
+        .filter(|(((slot, _), _), _)| kept[*slot])
+        .map(|(((slot, group), lines), mut tail)| {
             let rect = lines
                 .iter()
-                .fold(group.base, |rect, line| join_rect(rect, line.rect))
+                .map(|line| line.rect)
+                .chain(tail.iter().map(|(_, line)| line.rect))
+                .chain(legends_in[slot].iter().map(|&nth| legends[nth].rect))
+                .fold(group.base, join_rect)
                 .unwrap_or_default();
+            tail.sort_by_key(|&(key, _)| key);
+            let mut ordered = reading_order(lines);
+            ordered.extend(tail.into_iter().map(|(_, line)| line));
             Figure {
                 rect,
-                lines: reading_order(lines),
+                lines: ordered,
             }
         })
         .collect();
