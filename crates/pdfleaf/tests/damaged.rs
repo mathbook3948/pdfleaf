@@ -635,6 +635,12 @@ fn very_long_and_very_deep_lists_are_survived() {
 }
 
 #[test]
+fn very_many_charts_and_bars_are_survived() {
+    survives(hostile::many_charts(20_000));
+    survives(hostile::one_chart_of_many_bars(20_000));
+}
+
+#[test]
 fn very_many_footnote_marks_are_survived() {
     survives(hostile::many_footnote_marks(20_000));
     survives(hostile::many_separate_footnotes(20_000));

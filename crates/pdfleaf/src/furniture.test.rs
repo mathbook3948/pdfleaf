@@ -40,6 +40,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         lines: vec![line],
         rect,
         tilted: false,
+        figure: false,
     })
 }
 
@@ -640,6 +641,7 @@ fn a_tilted_block_is_never_a_candidate() {
     };
     let tilted = Block::Text(TextBlock {
         tilted: true,
+        figure: false,
         ..block
     });
     assert!(candidates_of(&[body(), tilted]).is_empty());

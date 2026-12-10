@@ -47,7 +47,7 @@ impl Mass {
         let mut mass = Mass::default();
         for line in blocks
             .iter()
-            .filter(|block| !matches!(block, Block::Text(text) if text.tilted))
+            .filter(|block| !matches!(block, Block::Text(text) if !text.is_structural()))
             .flat_map(Block::lines)
             .filter(|line| !line.annotation)
         {
@@ -172,6 +172,7 @@ pub(crate) fn analyze(blocks: &[Block], body: f64) -> Analysis<'_> {
 pub(crate) struct Stats {
     mass: Mass,
     own: Option<f64>,
+    figure: Option<f64>,
     shapes: Vec<Shape>,
 }
 
@@ -183,7 +184,14 @@ impl Stats {
         let own = (mass.glyphs() >= MIN_PAGE_GLYPHS).then(|| mass.body());
         let analysis = own.map(|body| analyze(blocks, body));
         let shapes = analysis.as_ref().map(Analysis::styles).unwrap_or_default();
-        (Stats { mass, own, shapes }, analysis)
+        let figure = figure_size(blocks);
+        let stats = Stats {
+            mass,
+            own,
+            figure,
+            shapes,
+        };
+        (stats, analysis)
     }
 
     /// The body size of the page when it has text enough to tell it.
@@ -204,6 +212,7 @@ impl Stats {
 #[derive(Debug)]
 pub(crate) struct Survey {
     own: Vec<Option<f64>>,
+    figure: Vec<Option<f64>>,
     all: Mass,
     sparse: Vec<usize>,
     evidence: Evidence,
@@ -214,6 +223,7 @@ impl Survey {
     pub(crate) fn new(pages: usize) -> Survey {
         Survey {
             own: vec![None; pages],
+            figure: vec![None; pages],
             all: Mass::default(),
             sparse: Vec::new(),
             evidence: Evidence::default(),
@@ -225,6 +235,9 @@ impl Survey {
     pub(crate) fn add_stats(&mut self, page: usize, stats: &Stats) {
         self.all.merge(&stats.mass);
         let glyphs = stats.mass.glyphs();
+        if let Some(figure) = self.figure.get_mut(page) {
+            *figure = stats.figure;
+        }
         if let Some(body) = stats.own {
             if let Some(own) = self.own.get_mut(page) {
                 *own = Some(body);
@@ -253,16 +266,17 @@ impl Survey {
         mut self,
         mut reread: impl FnMut(usize) -> Option<Vec<Block>>,
     ) -> HeadingModel {
-        let document_body = document_body(&self.own, &self.all);
+        let voted = voted_body(&self.own);
+        let document_body = voted.unwrap_or_else(|| self.all.body());
         let bodies: Vec<f64> = self
             .own
             .iter()
-            .map(|own| own.unwrap_or(document_body))
+            .zip(&self.figure)
+            .map(|(own, figure)| own.or(voted).or(*figure).unwrap_or(document_body))
             .collect();
         for page in std::mem::take(&mut self.sparse) {
-            if let Some(blocks) = reread(page) {
-                self.evidence
-                    .record(&analyze(&blocks, document_body).styles());
+            if let (Some(blocks), Some(body)) = (reread(page), bodies.get(page)) {
+                self.evidence.record(&analyze(&blocks, *body).styles());
             }
         }
         let Evidence {
@@ -332,18 +346,28 @@ impl HeadingModel {
     }
 }
 
-fn document_body(own: &[Option<f64>], all: &Mass) -> f64 {
+fn voted_body(own: &[Option<f64>]) -> Option<f64> {
     let mut votes: BTreeMap<i64, usize> = BTreeMap::new();
     for body in own.iter().flatten() {
         *votes.entry((body * 2.0).round() as i64).or_default() += 1;
     }
-    match votes
+    votes
         .iter()
         .max_by_key(|(size, votes)| (**votes, std::cmp::Reverse(**size)))
-    {
-        Some((size, _)) => *size as f64 / 2.0,
-        None => all.body(),
-    }
+        .map(|(size, _)| *size as f64 / 2.0)
+}
+
+fn figure_size(blocks: &[Block]) -> Option<f64> {
+    let mut sizes: Vec<f64> = blocks
+        .iter()
+        .filter_map(Block::as_text)
+        .filter(|text| text.figure)
+        .flat_map(|text| &text.lines)
+        .filter(|line| !line.annotation && line.size.is_finite())
+        .map(|line| line.size)
+        .collect();
+    sizes.sort_by(f64::total_cmp);
+    sizes.get(sizes.len() / 2).copied()
 }
 
 fn cluster_sizes(sizes: impl Iterator<Item = f64>) -> Vec<f64> {
@@ -397,7 +421,7 @@ fn text_of(block: &TextBlock) -> String {
 fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Option<Shape> {
     let block = blocks.get(index)?.as_text()?;
     if body <= 0.0
-        || block.tilted
+        || !block.is_structural()
         || block.lines.is_empty()
         || block.lines.len() > MAX_HEADING_LINES
         || block.lines.iter().all(|line| line.annotation)
@@ -442,7 +466,7 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
 }
 
 fn upright_text(block: &Block) -> Option<&TextBlock> {
-    block.as_text().filter(|text| !text.tilted)
+    block.as_text().filter(|text| text.is_structural())
 }
 
 fn in_row(blocks: &[Block]) -> Vec<bool> {
@@ -628,6 +652,7 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
         lines,
         rect: number.rect.union(title.rect),
         tilted: number.tilted,
+        figure: number.figure,
     })
 }
 

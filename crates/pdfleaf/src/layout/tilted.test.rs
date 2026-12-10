@@ -55,6 +55,7 @@ fn lay_out(mut chars: Vec<TextChar>) -> Vec<String> {
         &mut chars,
         &[],
         &Default::default(),
+        &Default::default(),
         &mut Default::default(),
     )
     .iter()
@@ -141,6 +142,7 @@ fn tilted_blocks_are_marked_and_upright_ones_are_not() {
         &mut tilted,
         &[],
         &Default::default(),
+        &Default::default(),
         &mut Default::default(),
     );
     assert!(
@@ -154,8 +156,13 @@ fn tilted_blocks_are_marked_and_upright_ones_are_not() {
         .enumerate()
         .map(|(at, letter)| flat_glyph(&letter.to_string(), 400.0 + at as f64 * 6.0, 600.0))
         .collect();
-    let blocks =
-        super::super::lay_out(&mut flat, &[], &Default::default(), &mut Default::default());
+    let blocks = super::super::lay_out(
+        &mut flat,
+        &[],
+        &Default::default(),
+        &Default::default(),
+        &mut Default::default(),
+    );
     assert!(
         blocks
             .iter()

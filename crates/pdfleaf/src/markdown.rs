@@ -407,7 +407,7 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
     for (at, block) in blocks.iter().enumerate() {
         let Some(text) = block
             .as_text()
-            .filter(|_| levels.get(at).copied().flatten().is_none())
+            .filter(|text| !text.figure && levels.get(at).copied().flatten().is_none())
         else {
             structure += 1;
             continue;
@@ -452,6 +452,14 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
 fn text_markup(block: &TextBlock, level: Option<Level>, markers: &[Option<Marker>]) -> Vec<Markup> {
     if let Some(level) = level {
         return vec![Markup::Heading(level, join_inline(&block.lines))];
+    }
+    if block.figure {
+        work::add(block.lines.len());
+        return block
+            .rows()
+            .into_iter()
+            .map(|row| Markup::Paragraph(join_inline(row).without_blank()))
+            .collect();
     }
     let mut items = Vec::new();
     let mut pending: Vec<&Line> = Vec::new();

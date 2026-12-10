@@ -935,6 +935,44 @@ fn page_of_content(content: &str, media_height: usize) -> Vec<u8> {
     })
 }
 
+const CHART_ACROSS: usize = 4;
+
+pub fn many_charts(count: usize) -> Vec<u8> {
+    let mut content = String::new();
+    for index in 0..count {
+        let left = 20 + 140 * (index % CHART_ACROSS);
+        let bottom = 40 + 100 * (index / CHART_ACROSS);
+        content.push_str(&format!("{left} {bottom} m {} {bottom} l S\n", left + 100));
+        for (bar, height) in [30, 60, 45].into_iter().enumerate() {
+            content.push_str(&format!(
+                "0.4 g {} {bottom} 20 {height} re f 0 g\nBT /F1 6 Tf 1 0 0 1 {} {} Tm (v{bar}) Tj ET\n",
+                left + 10 + 30 * bar,
+                left + 12 + 30 * bar,
+                bottom + height + 3
+            ));
+        }
+        content.push_str(&format!(
+            "BT /F1 6 Tf 1 0 0 1 {left} {} Tm (low) Tj ET\n",
+            bottom - 8
+        ));
+    }
+    page_of_content(&content, 100 * (count / CHART_ACROSS + 2))
+}
+
+pub fn one_chart_of_many_bars(count: usize) -> Vec<u8> {
+    let mut content = String::from("20 40 m 20000 40 l S\n");
+    for bar in 0..count {
+        let height = 20 + (bar * 7) % 50;
+        content.push_str(&format!(
+            "0.4 g {} 40 4 {height} re f 0 g\nBT /F1 3 Tf 1 0 0 1 {} {} Tm (v) Tj ET\n",
+            20 + 6 * bar,
+            20 + 6 * bar,
+            40 + height + 2
+        ));
+    }
+    page_of_content(&content, 200)
+}
+
 pub fn vector_bullet_list(items: usize) -> Vec<u8> {
     let mut content = String::new();
     for row in 0..items {

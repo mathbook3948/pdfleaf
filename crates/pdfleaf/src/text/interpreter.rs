@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::error::Error;
@@ -13,6 +14,8 @@ use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
+use crate::text::Drawing;
+use crate::text::DrawingKind;
 use crate::text::Orientation;
 use crate::text::PageContent;
 use crate::text::Pic;
@@ -883,7 +886,7 @@ impl<'a> Interpreter<'a> {
     }
 
     fn place_picture(&mut self, stencil: bool, id: PicId) {
-        if self.hidden > 0 || self.pics.len() >= MAX_PICS {
+        if self.hidden > 0 {
             return;
         }
         let ctm = self.state.ctm;
@@ -898,10 +901,20 @@ impl<'a> Interpreter<'a> {
             |at: fn(&(f64, f64)) -> f64| corners.iter().map(at).fold(f64::NEG_INFINITY, f64::max);
         let (x0, y0, x1, y1) = (low(|c| c.0), low(|c| c.1), high(|c| c.0), high(|c| c.1));
         let (width, height) = (x1 - x0, y1 - y0);
+        let finite = [x0, y0, x1, y1].iter().all(|value| value.is_finite());
+        if finite && width > 0.0 && height > 0.0 {
+            self.dots.add_drawing(Drawing {
+                x0,
+                y0,
+                x1,
+                y1,
+                kind: DrawingKind::Image,
+            });
+        }
         let small = width.max(height) <= MAX_STORED_PIC_SIDE
             && width.min(height) >= MIN_PIC_SQUARENESS * width.max(height)
             && width.min(height) > 0.0;
-        if small && [x0, y0, x1, y1].iter().all(|value| value.is_finite()) {
+        if small && finite && self.pics.len() < MAX_PICS {
             self.pics.push(Pic {
                 id,
                 x0,
@@ -1053,6 +1066,9 @@ fn clip_to_page(content: &mut PageContent, geometry: &PageGeometry) {
     content
         .pics
         .retain(|pic| overlaps(pic.x0, pic.x1, width) && overlaps(pic.y0, pic.y1, height));
+    content.drawings.retain(|drawing| {
+        overlaps(drawing.x0, drawing.x1, width) && overlaps(drawing.y0, drawing.y1, height)
+    });
 }
 
 /// The glyphs and rulings shown by a page's content streams, placed on the upright page.
@@ -1084,14 +1100,24 @@ pub(crate) fn extract_page(
     match interpreter.stopped {
         Some(error) => Err(error),
         None => {
-            let (rulings, shading) = interpreter.rulings.into_found();
+            let (rulings, mut shading) = interpreter.rulings.into_found();
+            let (dots, mut drawings) = interpreter.dots.into_found();
+            let tiles: HashSet<[u64; 4]> = std::mem::take(&mut shading.tiles)
+                .iter()
+                .map(|tile| tile.map(f64::to_bits))
+                .collect();
+            drawings.retain(|drawing| {
+                let bits = [drawing.x0, drawing.y0, drawing.x1, drawing.y1].map(f64::to_bits);
+                drawing.kind != DrawingKind::Solid || !tiles.contains(&bits)
+            });
             let mut content = PageContent {
                 chars: interpreter.chars,
                 inks: interpreter.inks,
                 rulings,
                 shading,
-                dots: interpreter.dots.into_found(),
+                dots,
                 pics: interpreter.pics,
+                drawings,
             };
             clip_to_page(&mut content, geometry);
             Ok(content)

@@ -13,7 +13,7 @@ use crate::work;
 const SAME_BASELINE: f64 = 0.4;
 const MAX_ROW_PITCH: f64 = 4.0;
 const GAP_GROWTH: f64 = 1.5;
-const MAX_LINE_PITCH: f64 = 1.55;
+pub(super) const MAX_LINE_PITCH: f64 = 1.55;
 const MIN_LINE_PITCH: f64 = 0.9;
 const MAX_SIZE_RATIO: f64 = 1.08;
 const SAME_EDGE: f64 = 0.1;
