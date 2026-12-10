@@ -1444,6 +1444,24 @@ fn a_table_whose_cells_are_marked_but_not_in_one_sequence_stays_a_table() {
 }
 
 #[test]
+fn a_table_whose_columns_each_carry_their_own_labels_stays_a_table() {
+    let lines = grid_of(
+        &[
+            "(a) apple",
+            "(a) red",
+            "(b) pear",
+            "(b) green",
+            "(c) plum",
+            "(c) purple",
+        ],
+        2,
+        &NEAR,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
 fn consecutive_bare_numbers_in_cells_stay_a_table() {
     let lines = grid_of(
         &[

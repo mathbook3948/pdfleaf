@@ -20,6 +20,7 @@ const SAME_EDGE: f64 = 0.1;
 const TIGHT_PITCH: f64 = 0.15;
 const CHANNEL: f64 = 1.0;
 const MIN_ROWS: usize = 3;
+const MIN_CHOICES: usize = 3;
 const MAX_HEADER_WRAPS: usize = 3;
 const MIN_GROW_ROWS: usize = 2;
 const MAX_GROWN_ROWS: usize = 16;
@@ -650,7 +651,7 @@ impl Grid {
                 _ => return false,
             }
         }
-        marked.len() >= MIN_ROWS
+        marked.len() >= MIN_CHOICES
             && marked[0].iter().any(|(lane, first)| {
                 marked.iter().enumerate().all(|(at, lanes)| {
                     u32::try_from(at)
