@@ -19,8 +19,8 @@ The first page of a published paper and the Markdown pdfleaf gives for it, unedi
 <th>pdfleaf output</th>
 </tr>
 <tr>
-<td width="400" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/tidyverse-page-1.png" alt="First page of the paper Welcome to the Tidyverse: a sidebar with the DOI, links, editor, and license on the left, and the title, authors, affiliations, and Summary section on the right" width="380"></td>
-<td width="460" valign="top">
+<td width="440" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/tidyverse-page-1.png" alt="First page of the paper Welcome to the Tidyverse: a sidebar with the DOI, links, editor, and license on the left, and the title, authors, affiliations, and Summary section on the right" width="420"></td>
+<td width="420" valign="top">
 
 <!-- page 1 -->
 
@@ -74,7 +74,7 @@ Wickham et al., (2019). Welcome to the Tidyverse. *Journal of Open Source Softwa
 </tr>
 </table>
 
-The paper is "Welcome to the Tidyverse" by Wickham et al., Journal of Open Source Software, 2019 ([doi:10.21105/joss.01686](https://doi.org/10.21105/joss.01686)), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file and the script that remakes this example are in [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets).
+The paper is "Welcome to the Tidyverse" by Wickham et al., Journal of Open Source Software, 2019 ([doi:10.21105/joss.01686](https://doi.org/10.21105/joss.01686)), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shown here as a picture of its first page beside pdfleaf's conversion. The file and the script that remakes this example are in [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets).
 
 ## Install
 

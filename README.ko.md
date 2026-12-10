@@ -19,8 +19,8 @@ PDF를 사람이 읽는 순서대로 Markdown으로 바꿔 주는 순수 Rust �
 <th>pdfleaf 출력</th>
 </tr>
 <tr>
-<td width="400" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/tidyverse-page-1.png" alt="논문 Welcome to the Tidyverse의 첫 페이지. 왼쪽 사이드바에는 DOI, 링크, 편집자, 라이선스가 있고, 오른쪽에는 제목, 저자, 소속, Summary 섹션이 있습니다" width="380"></td>
-<td width="460" valign="top">
+<td width="440" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/tidyverse-page-1.png" alt="논문 Welcome to the Tidyverse의 첫 페이지. 왼쪽 사이드바에는 DOI, 링크, 편집자, 라이선스가 있고, 오른쪽에는 제목, 저자, 소속, Summary 섹션이 있습니다" width="420"></td>
+<td width="420" valign="top">
 
 <!-- page 1 -->
 
@@ -74,7 +74,7 @@ Wickham et al., (2019). Welcome to the Tidyverse. *Journal of Open Source Softwa
 </tr>
 </table>
 
-논문은 Wickham 외, "Welcome to the Tidyverse", Journal of Open Source Software, 2019([doi:10.21105/joss.01686](https://doi.org/10.21105/joss.01686))이고, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 라이선스를 따릅니다. 파일과 이 예시를 다시 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets)에 있습니다.
+논문은 Wickham 외, "Welcome to the Tidyverse", Journal of Open Source Software, 2019([doi:10.21105/joss.01686](https://doi.org/10.21105/joss.01686))이고, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 라이선스를 따릅니다. 여기서는 첫 페이지를 그림으로, 그 옆에 pdfleaf의 변환 결과를 보여 드립니다. 파일과 이 예시를 다시 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets)에 있습니다.
 
 ## 설치
 

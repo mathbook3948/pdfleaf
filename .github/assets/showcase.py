@@ -28,11 +28,14 @@ PNG = ASSETS / "tidyverse-page-1.png"
 
 def main():
     subprocess.run(
-        ["pdftoppm", "-png", "-r", "110", "-f", "1", "-l", "1", "-singlefile", str(PDF), str(PNG.with_suffix(""))],
+        ["pdftoppm", "-png", "-r", "144", "-f", "1", "-l", "1", "-singlefile", str(PDF), str(PNG.with_suffix(""))],
         check=True,
     )
     subprocess.run(
-        ["convert", str(PNG), "-bordercolor", "#d0d7de", "-border", "1", "-strip", str(PNG)],
+        [
+            "convert", str(PNG), "-trim", "+repage", "-bordercolor", "white", "-border", "24",
+            "-bordercolor", "#d0d7de", "-border", "1", "-strip", str(PNG),
+        ],
         check=True,
     )
     markdown = subprocess.run(

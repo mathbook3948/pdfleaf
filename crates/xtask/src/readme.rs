@@ -26,7 +26,7 @@ pub fn copy_problems(root: &[u8], copy: &[u8], copy_is_symlink: bool) -> Vec<Str
 /// edited by hand and never goes stale.
 pub fn example_problems(readme_name: &str, readme: &str, markdown: &str) -> Vec<String> {
     let cell = format!(
-        "<td width=\"460\" valign=\"top\">\n\n{}\n\n</td>",
+        "<td width=\"420\" valign=\"top\">\n\n{}\n\n</td>",
         markdown.trim_end()
     );
     if readme.contains(&cell) {

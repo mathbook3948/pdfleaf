@@ -26,7 +26,7 @@ fn line_ending_changes_fail() {
     );
 }
 
-const CELL: &str = "<td width=\"460\" valign=\"top\">\n\n# Title\n\nBody.\n\n</td>";
+const CELL: &str = "<td width=\"420\" valign=\"top\">\n\n# Title\n\nBody.\n\n</td>";
 
 #[test]
 fn an_example_cell_with_the_current_output_passes() {
@@ -43,7 +43,7 @@ fn an_example_cell_with_stale_output_fails() {
 
 #[test]
 fn an_example_cell_with_text_added_after_the_output_fails() {
-    let readme = "<td width=\"460\" valign=\"top\">\n\n# Title\n\nBody.\n\nAdded.\n\n</td>";
+    let readme = "<td width=\"420\" valign=\"top\">\n\n# Title\n\nBody.\n\nAdded.\n\n</td>";
     assert_eq!(
         example_problems("README.md", readme, "# Title\n\nBody.\n").len(),
         1
