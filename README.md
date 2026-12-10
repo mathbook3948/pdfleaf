@@ -7,9 +7,9 @@
 
 English | [한국어](https://github.com/mathbook3948/pdfleaf/blob/main/README.ko.md)
 
-PDF to Markdown, in reading order. Pure Rust, a small API, and long files can be read one page range at a time.
+A PDF to Markdown converter in pure Rust that keeps the reading order.
 
-pdfleaf is for programs that feed PDFs to a search index or a language model and want each page as structured text in the order a person reads it, not the order the file draws it. It is written from the PDF specification, with no PDF library underneath.
+pdfleaf is for programs that feed PDFs to a search index or a language model. It gives you each page as Markdown, with headings, lists, and tables intact, in the order a person would read it rather than the order the file happens to draw it. `Document` has just four methods, long files can be read a page range at a time, and there is no other PDF library underneath.
 
 ## Install
 
