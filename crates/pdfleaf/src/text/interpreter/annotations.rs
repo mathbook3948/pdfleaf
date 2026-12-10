@@ -146,7 +146,7 @@ struct Cache {
     resources: Option<Option<Dictionary>>,
 }
 
-fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
+pub(super) fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
     let entry = dict.get(key)?;
     let value = resolved(resolver, entry);
     let items = value.as_array()?;

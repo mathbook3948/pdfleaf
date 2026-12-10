@@ -280,6 +280,35 @@ fn an_appearance_is_mapped_from_its_box_onto_the_rectangle() {
     assert!((glyph.size - 40.0).abs() < 1e-6, "{}", glyph.size);
 }
 
+fn measured_resources() -> String {
+    let widths = vec!["500"; 256].join(" ");
+    format!(
+        "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+         /Encoding /WinAnsiEncoding /FirstChar 0 /Widths [{widths}] >> >> >>"
+    )
+}
+
+#[test]
+fn an_appearance_box_clips_the_text_it_draws_outside_of_it() {
+    let widget = "<< /Subtype /Widget /FT /Tx /Rect [100 50 200 90] /AP << /N 7 0 R >> >>";
+    let dict = format!("<< /BBox [0 0 50 10] {} >>", measured_resources());
+    let content = placed(
+        widget,
+        Some((&dict, "BT /F1 4 Tf 5 2 Td (A) Tj 50 0 Td (B) Tj ET")),
+        0,
+    );
+    let hidden: Vec<bool> = content.chars.iter().map(|glyph| glyph.clipped).collect();
+    assert_eq!(hidden, vec![false, true]);
+}
+
+#[test]
+fn an_appearance_with_a_malformed_box_draws_nothing() {
+    let widget = "<< /Subtype /Widget /FT /Tx /Rect [100 50 200 90] /AP << /N 7 0 R >> >>";
+    let dict = format!("<< /BBox [0 0 0 10] {} >>", measured_resources());
+    let content = placed(widget, Some((&dict, "BT /F1 4 Tf 5 2 Td (A) Tj ET")), 0);
+    assert!(content.chars.is_empty());
+}
+
 #[test]
 fn an_appearance_matrix_turns_the_text_to_run_upward() {
     let widget = "<< /Subtype /Widget /FT /Tx /Rect [100 50 120 150] /AP << /N 7 0 R >> >>";
