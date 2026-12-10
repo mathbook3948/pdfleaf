@@ -8,6 +8,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - The text of a chart or a diagram stays together as one block in its place on the page, where its axis ticks, legend entries, and data labels were read between the lines of the paragraphs around it, as a broken table, or as one paragraph each. A cluster of painted shapes that are not rules, such as bars, wedges, curves, arrows, or the shapes of a diagram, with short lines of text scattered in and around it, makes a figure, and its lines come out top to bottom and left to right along a row, one row to a paragraph, so that a value stays on the row of its label. A large or bold line above the labels of a figure is its title, and is read as any other text, so it can be a heading. A ruled or shaded table, a strip of shaded cells such as a table header, a box around a paragraph, and a page laid out in boxes are not figures. The text of a figure is never a heading, a running header or footer, or a footnote.
 
+### Fixed
+
+- Two neighbouring columns of vertical text stay two lines when their glyphs step sideways down the column, as a slightly sheared vertical column does, and a glyph narrower than the rest of its column stays in that column. Columns are followed glyph by glyph along their length and glyphs sit side by side by the overlap of their cross-axis extents when their sizes are close and neither cell is much wider than its glyph, so a large title column or an oversized cell does not take in the small glyphs beside it, where columns that leaned into each other's place were chained into one and read out of order, one glyph to a line.
+
 ## 0.1.1
 
 ### Added

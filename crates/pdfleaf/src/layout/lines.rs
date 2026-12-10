@@ -6,6 +6,7 @@ use crate::layout::Inline;
 use crate::layout::Rect;
 use crate::layout::Run;
 use crate::layout::Script;
+use crate::layout::columns;
 use crate::layout::kinsoku;
 use crate::layout::median;
 use crate::list::Kind;
@@ -258,7 +259,9 @@ struct Builder<'a> {
 pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
     let size = last.size.max(next.size).max(1.0);
     let shift = (next.origin_y - last.origin_y).abs();
-    let same_baseline = shift <= SAME_BASELINE * size || is_script_shift(last, next, shift);
+    let same_baseline = shift <= SAME_BASELINE * size
+        || is_script_shift(last, next, shift)
+        || columns::abreast(last, next);
     let gap = next.x0 - last.x1;
     !next.apart
         && last.annotation == next.annotation
