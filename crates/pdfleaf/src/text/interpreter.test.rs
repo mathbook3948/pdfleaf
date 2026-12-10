@@ -1737,6 +1737,7 @@ fn read(content: &str) -> String {
     let fonts = dict(&[("F1", measured_font_dict())]);
     let resources = dict(&[("Font", Object::Dictionary(fonts))]);
     let mut chars = run_with(HashMap::new(), content, &resources, &page(200.0, 100.0));
+    crate::layout::drop_hidden(&mut chars, &mut Vec::new());
     let blocks = crate::layout::lay_out(
         &mut chars,
         &[],
@@ -1855,4 +1856,11 @@ fn a_word_wholly_outside_the_clip_is_dropped() {
 fn a_word_set_with_kerning_that_the_clip_cuts_is_kept_whole() {
     let content = "0 0 22 100 re W n BT /F1 10 Tf 20 30 Td [(ai) -20 (r) 30 (port)] TJ ET";
     assert_eq!(read(content), "airport");
+}
+
+#[test]
+fn a_word_cut_at_a_columns_clip_edge_does_not_run_into_the_next_column() {
+    let content = "q 0 0 22 100 re W n BT /F1 10 Tf 20 30 Td (airport) Tj ET Q \
+        q 40 0 100 100 re W n BT /F1 10 Tf 56 30 Td (1074) Tj ET Q";
+    assert_eq!(read(content), "airport 1074");
 }

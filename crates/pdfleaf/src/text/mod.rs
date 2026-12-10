@@ -146,6 +146,8 @@ impl Direction {
 /// the one before it. `annotation` is set on a glyph drawn from the appearance of an annotation,
 /// which no heading is made of. `clipped` is set on a glyph whose box has no overlap with the
 /// clipping path in force, and the layout leaves out a word only when all its glyphs are clipped.
+/// `clip` holds the edges of the clipping path in force on a glyph whose box reaches past them,
+/// and the layout pulls such a glyph back onto them.
 ///
 /// A glyph whose baseline is tilted has in `cell` the box it fills in the frame of its baseline,
 /// where it stands upright: its left, lower, right, and upper edges, as offsets from its origin
@@ -170,6 +172,7 @@ pub(crate) struct TextChar {
     pub(crate) cell: Option<[f64; 4]>,
     pub(crate) annotation: bool,
     pub(crate) clipped: bool,
+    pub(crate) clip: Option<[f64; 4]>,
 }
 
 /// Which way a ruling runs on the displayed page.

@@ -22,6 +22,7 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         cell: None,
         annotation: false,
         clipped: false,
+        clip: None,
     }
 }
 

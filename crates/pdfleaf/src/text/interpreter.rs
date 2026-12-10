@@ -821,6 +821,10 @@ impl<'a> Interpreter<'a> {
                         && !state
                             .clip
                             .touches(placed.x0, placed.y0, placed.x1, placed.y1),
+                    clip: state
+                        .clip
+                        .edges_cutting(placed.x0, placed.y0, placed.x1, placed.y1)
+                        .filter(|_| font.is_measured()),
                 });
                 self.inks.push(state.fill);
             }

@@ -34,6 +34,18 @@ impl Clip {
         }
     }
 
+    /// The edges of the clip when the box `x0, y0, x1, y1` is not wholly inside it.
+    pub(super) fn edges_cutting(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Option<[f64; 4]> {
+        match self {
+            Clip::Within(edges @ [a0, b0, a1, b1])
+                if x0.min(x1) < *a0 || x0.max(x1) > *a1 || y0.min(y1) < *b0 || y0.max(y1) > *b1 =>
+            {
+                Some(*edges)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether any part of the box `x0, y0, x1, y1` lies inside the clip.
     pub(super) fn touches(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
         match self {

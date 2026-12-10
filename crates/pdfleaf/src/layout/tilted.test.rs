@@ -27,6 +27,7 @@ fn tilted_glyph(text: &str, degrees: f64, along: f64, across: f64) -> TextChar {
         cell: Some([0.0, -2.0, 6.0, 8.0]),
         annotation: false,
         clipped: false,
+        clip: None,
     }
 }
 
