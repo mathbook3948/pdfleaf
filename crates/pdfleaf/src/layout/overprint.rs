@@ -94,7 +94,7 @@ fn intern(chars: &[TextChar], seed: Seeded) -> Vec<u64> {
                     *known.entry(&*char.text).or_insert(next)
                 }
             };
-            (payload << 3) | (char.direction as u64) << 1 | u64::from(char.vertical)
+            (payload << 3) ^ char.direction.code() << 1 ^ u64::from(char.vertical)
         })
         .collect()
 }

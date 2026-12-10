@@ -39,6 +39,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
     Block::Text(TextBlock {
         lines: vec![line],
         rect,
+        tilted: false,
     })
 }
 
@@ -630,4 +631,16 @@ fn a_header_seen_on_the_last_pages_only_is_kept_once_too_few_pages_are_left() {
     let mut tracker = Tracker::new(10);
     let fates = tracker.pass(0, &[candidate(0, Edge::Top, "Early Title", 750.0, false)]);
     assert_eq!(fates, [Fate::Open]);
+}
+
+#[test]
+fn a_tilted_block_is_never_a_candidate() {
+    let Block::Text(block) = footer("SAMPLE", 20.0) else {
+        unreachable!();
+    };
+    let tilted = Block::Text(TextBlock {
+        tilted: true,
+        ..block
+    });
+    assert!(candidates_of(&[body(), tilted]).is_empty());
 }

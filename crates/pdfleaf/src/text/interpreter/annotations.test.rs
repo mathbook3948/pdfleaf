@@ -159,6 +159,18 @@ fn free_text_and_stamp_appearances_show_their_text_and_links_do_not() {
 }
 
 #[test]
+fn a_free_text_set_at_an_angle_is_read_as_a_line_and_never_a_heading() {
+    let free = "<< /Type /Annot /Subtype /FreeText /Rect [100 400 300 600] /AP << /N 7 0 R >> >>";
+    let tilted = stream_object(
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Matrix [0.866 0.5 -0.5 0.866 0 0] /Resources << /Font << /F1 5 0 R >> >>",
+        "BT /F1 24 Tf 2 5 Td (Tilted note) Tj ET",
+    );
+    let text = read(file("", &[free], &[tilted]));
+    assert_eq!(count(&text, "Tilted note"), 1, "{text}");
+    assert!(!text.contains('#'), "{text}");
+}
+
+#[test]
 fn an_appearance_that_draws_itself_is_skipped_and_the_page_still_reads() {
     let looping = stream_object(
         "/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Resources << /Font << /F1 5 0 R >> /XObject << /Me 7 0 R >> >>",
