@@ -454,6 +454,36 @@ fn a_page_with_one_to_three_on_the_left_and_four_to_six_on_the_right_reads_by_co
 }
 
 #[test]
+fn numbered_terms_with_unnumbered_descriptions_keep_the_order_of_main() {
+    let blocks = grid(
+        &[
+            "1. alpha",
+            "the first thing",
+            "2. beta",
+            "the second thing",
+            "3. gamma",
+            "the third thing",
+            "4. delta",
+            "the fourth thing",
+        ],
+        2,
+    );
+    assert_eq!(
+        texts(blocks),
+        vec![
+            "1. alpha",
+            "the first thing",
+            "2. beta",
+            "the second thing",
+            "3. gamma",
+            "4. delta",
+            "the third thing",
+            "the fourth thing"
+        ]
+    );
+}
+
+#[test]
 fn the_work_of_reading_grids_grows_in_step_with_the_choices() {
     let measure = |rows: usize| {
         let cells: Vec<String> = (0..rows * 2).map(|n| format!("{}. c", n + 1)).collect();

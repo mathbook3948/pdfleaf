@@ -438,6 +438,7 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
     let tolerance = SAME_BASELINE * size;
     let (mut across, mut down) = (0, 0);
     let (mut grid, mut led) = (false, false);
+    let mut each_side = false;
     for mut marks in lanes.into_values() {
         work::add(marks.len());
         let faced = || marks.iter().filter(|mark| mark.faced);
@@ -479,16 +480,20 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
         led |= covers;
         grid |= covers && paired_rows >= MIN_GRID_ROWS;
         order.sort_by_key(|&at| marks[at].right);
-        down += order
-            .windows(2)
-            .filter(|pair| {
-                marks[pair[0]].right == marks[pair[1]].right
-                    && marks[pair[0]].value.checked_add(1) == Some(marks[pair[1]].value)
-            })
-            .count();
+        let mut sides_down = [0, 0];
+        for pair in order.windows(2) {
+            if marks[pair[0]].right == marks[pair[1]].right
+                && marks[pair[0]].value.checked_add(1) == Some(marks[pair[1]].value)
+            {
+                sides_down[usize::from(marks[pair[0]].right)] += 1;
+            }
+        }
+        down += sides_down[0] + sides_down[1];
+        each_side |= sides_down[0] > 0 && sides_down[1] > 0;
     }
     let order = match across.cmp(&down) {
         Ordering::Greater if !grid => Ordering::Equal,
+        Ordering::Less if !each_side => Ordering::Equal,
         counted => counted,
     };
     Numbers { order, led }
