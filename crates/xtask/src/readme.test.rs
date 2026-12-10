@@ -26,26 +26,12 @@ fn line_ending_changes_fail() {
     );
 }
 
-const CELL: &str = "<td valign=\"top\">\n\n# Title\n\nBody.\n\n</td>";
-
 #[test]
-fn a_showcase_cell_with_the_current_output_passes() {
-    assert!(showcase_problems("README.md", CELL, "# Title\n\nBody.\n").is_empty());
+fn a_showcase_that_matches_the_current_output_passes() {
+    assert!(showcase_problems("# Title\n", "# Title\n").is_empty());
 }
 
 #[test]
-fn a_showcase_cell_with_stale_output_fails() {
-    assert_eq!(
-        showcase_problems("README.md", CELL, "# Title\n\nNew body.\n").len(),
-        1
-    );
-}
-
-#[test]
-fn a_showcase_cell_with_extra_text_after_the_output_fails() {
-    let readme = "<td valign=\"top\">\n\n# Title\n\nBody.\n\nAdded by hand.\n\n</td>";
-    assert_eq!(
-        showcase_problems("README.md", readme, "# Title\n\nBody.\n").len(),
-        1
-    );
+fn a_stale_showcase_fails() {
+    assert_eq!(showcase_problems("# Title\n", "# New title\n").len(), 1);
 }

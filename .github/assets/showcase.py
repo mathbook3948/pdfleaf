@@ -1,27 +1,36 @@
 #!/usr/bin/env python3
-"""Rebuild the README showcase: a sample PDF, a picture of its page, and pdfleaf's Markdown of it.
+"""Rebuild the README showcase: a sample PDF beside the Markdown pdfleaf gives for it.
 
-Run from the repository root:
+Run from the repository root, with markdown-it-py installed:
 
     python3 .github/assets/showcase.py
 
-The PDF is written by hand here with the standard Helvetica fonts, so it needs no
-PDF library and comes out the same byte for byte. The page picture needs
-`pdftoppm` from Poppler and `convert` from ImageMagick.
+It writes, next to itself:
 
-The script prints the Markdown that the `to_markdown` example gives for the PDF.
-Both READMEs must hold it unedited, which `mise run check` checks, so paste it
-in when it changes.
+- showcase.pdf, written by hand here with the standard Helvetica fonts, so it
+  needs no PDF library and comes out the same byte for byte.
+- showcase.md, the unedited output of the `to_markdown` example for that PDF.
+  `mise run check` fails when it differs from what pdfleaf gives now.
+- showcase-light.png and showcase-dark.png, the page beside that Markdown as
+  GitHub renders it in each theme.
+
+The pictures need `pdftoppm` from Poppler, `convert` from ImageMagick, and a
+Chromium or Chrome binary, taken from $CHROME or else `chromium`.
 """
 
+import base64
+import html
+import os
 import pathlib
 import subprocess
-import sys
+import tempfile
+
+from markdown_it import MarkdownIt
 
 ASSETS = pathlib.Path(__file__).resolve().parent
 ROOT = ASSETS.parent.parent
 PDF = ASSETS / "showcase.pdf"
-PNG = ASSETS / "showcase.png"
+MARKDOWN = ASSETS / "showcase.md"
 
 WIDTH, HEIGHT = 612, 470
 MARGIN = 54
@@ -139,14 +148,96 @@ def write_pdf():
     PDF.write_bytes(bytes(out))
 
 
+THEMES = {
+    "light": {
+        "canvas": "#ffffff",
+        "header": "#f6f8fa",
+        "text": "#1f2328",
+        "muted": "#59636e",
+        "border": "#d1d9e0",
+        "row": "#f6f8fa",
+        "code": "#818b981f",
+    },
+    "dark": {
+        "canvas": "#0d1117",
+        "header": "#151b23",
+        "text": "#f0f6fc",
+        "muted": "#9198a1",
+        "border": "#3d444d",
+        "row": "#151b23",
+        "code": "#656c7633",
+    },
+}
+
+STYLE = """
+* { box-sizing: border-box; }
+body { margin: 0; background: transparent; }
+.card { width: 960px; display: grid; grid-template-columns: 9fr 11fr;
+  border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
+  background: var(--canvas); color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+.label { padding: 8px 16px; background: var(--header); border-bottom: 1px solid var(--border);
+  text-align: center; font-weight: 600; }
+.label code { font: 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  padding: 2px 6px; border-radius: 6px; background: var(--code); }
+.cell { padding: 16px; }
+.cell + .cell, .label + .label { border-left: 1px solid var(--border); }
+.page { display: block; width: 100%; border: 1px solid var(--border); }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md h1, .md h2, .md h3 { margin: 20px 0 12px; font-weight: 600; line-height: 1.25;
+  padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+.md h1 { font-size: 2em; }
+.md h2 { font-size: 1.5em; }
+.md p, .md ol, .md ul, .md table { margin: 0 0 12px; }
+.md ol, .md ul { padding-left: 2em; }
+.md table { border-collapse: collapse; }
+.md th, .md td { padding: 4px 10px; border: 1px solid var(--border); }
+.md th { font-weight: 600; text-align: left; }
+.md tbody tr:nth-child(2n) { background: var(--row); }
+"""
+
+
+def page_picture(folder):
+    stem = folder / "page"
+    subprocess.run(["pdftoppm", "-png", "-r", "144", "-singlefile", str(PDF), str(stem)], check=True)
+    return base64.b64encode(stem.with_suffix(".png").read_bytes()).decode()
+
+
+def render(folder, theme, page, markdown):
+    colors = "".join(f"--{name}: {value}; " for name, value in THEMES[theme].items())
+    rendered = MarkdownIt("gfm-like", {"html": True, "linkify": False, "typographer": False}).render(markdown)
+    document = f"""<!doctype html><meta charset="utf-8"><style>{STYLE}</style>
+<div class="card" style="{colors}">
+<div class="label"><code>{html.escape(PDF.name)}</code></div>
+<div class="label"><code>{html.escape(MARKDOWN.name)}</code></div>
+<div class="cell"><img class="page" src="data:image/png;base64,{page}"></div>
+<div class="cell md">{rendered}</div>
+</div>"""
+    source = folder / f"{theme}.html"
+    source.write_text(document)
+    shot = folder / f"{theme}.png"
+    subprocess.run(
+        [
+            os.environ.get("CHROME", "chromium"),
+            "--headless",
+            "--no-sandbox",
+            "--hide-scrollbars",
+            "--force-device-scale-factor=2",
+            "--default-background-color=00000000",
+            "--window-size=962,2000",
+            f"--screenshot={shot}",
+            source.as_uri(),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    target = ASSETS / f"showcase-{theme}.png"
+    subprocess.run(["convert", str(shot), "-trim", "+repage", str(target)], check=True)
+
+
 def main():
     write_pdf()
-    subprocess.run(
-        ["pdftoppm", "-png", "-r", "144", "-singlefile", str(PDF), str(PNG.with_suffix(""))],
-        check=True,
-    )
-    # A thin grey edge keeps the white page apart from a light README background.
-    subprocess.run(["convert", str(PNG), "-bordercolor", "#d0d7de", "-border", "2", str(PNG)], check=True)
     markdown = subprocess.run(
         ["cargo", "run", "--quiet", "--release", "--example", "to_markdown", "--", str(PDF)],
         cwd=ROOT,
@@ -154,7 +245,12 @@ def main():
         capture_output=True,
         text=True,
     ).stdout
-    sys.stdout.write(markdown)
+    MARKDOWN.write_text(markdown)
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = pathlib.Path(temporary)
+        page = page_picture(folder)
+        for theme in THEMES:
+            render(folder, theme, page, markdown)
 
 
 if __name__ == "__main__":
