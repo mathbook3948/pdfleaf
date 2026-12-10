@@ -32,6 +32,19 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A cell's lines join with a space, a word hyphenated across them joined without the hyphen.
 - A table renders as a GitHub table whose first row is the header, with each spanning cell's text in its top left grid cell and the cells it covers left empty.
 
+- A ruled or shaded grid whose cells are panels is not a table: each panel is read as its own text, row by row and left to right, and takes part in reading order as one unit with the box of its grid, so the heading of a panel stays a heading.
+- A grid whose every cell in the top row, or in the first column, is one short line is a table, for a header names its columns or rows from outside the cells, however much prose the other cells hold.
+- Otherwise a grid is panels when most of its cells that hold text are headed, each with a first line set larger or bolder than the lines under it that read as words, so a table of prose cells without a header stays a table, as wrapping alone makes no panels.
+- A grid of a single row has no rows to pair, so most of its cells wrapping into paragraphs is enough there, as in a boxed article of two columns.
+
+- A filled upright rectangle that is not thin and not white is a shade, and a page that draws more shades than pdfleaf collects has none.
+- Shades that tile a region without a hole, at least four of them in at least two rows and two columns whose edges meet, give the edges of their cells as the rulings of a shaded grid.
+- Cells whose shared edges differ by less than the two points that join rulings count as sharing them, and a lone box, two boxes, a box with an accent bar, a backdrop, and a highlight are no grid.
+- A page with a shaded grid is read twice, with and without its edges as rulings, and the grid counts only when the second reading keeps every table of the first, so shading adds tables to what the rulings and the text give and never replaces one.
+- Three or more shades of one width that stack without overlapping and repeat a color, as the shaded rows of a zebra table do, are bands, and the segments of a bar in different colors are not.
+- An aligned table that lies within the width of bands takes its rows from them: the lines in one band, or in one gap between two, are one row, and its columns stay those the text gave.
+- A table is not read again from bands when a line crosses the edge of a band, when a row of it sits partly over the bands, when it has spanning cells, or when a band would join rows that each hold an entry, since only a row that leaves a column empty continues the row above it.
+
 - A table drawn without rulings is found, after ruled tables, from lines of text that sit apart on one baseline: each such run of glyphs is a cell candidate, and a baseline holding two or more of them is a row candidate.
 - A row of an unruled table is a baseline shared by two or more runs of glyphs, and a line of text that continues the entry above it belongs to that entry's row instead of starting one.
 - A row also begins at a line that sits alone when the lines above and below it show that its column holds an entry there, so a long wrapped description beside short entries on the first line of each row stays one cell.
@@ -87,6 +100,8 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 
 ## Open
 
+- A table shaded in alternate cells, or one whose shading covers a strip of it, gives no grid, since the unshaded cells have no edge, and its columns come from the text alone.
+- Shading drawn as an image, or as shapes of no opacity, shows no cells.
 - A frame whose rows each need two cells of text would drop forms with a column left blank to fill in, so a frame still needs only half of its cells held, and a column of free text beside labels that sit on every other row, answers alternating in two languages, still reads as a table.
 - A ruled grid whose cells make a sentence run across an edge, as a line of a form does across its check boxes, still reads as a table, with its words whole.
 - A two column index of short entries with page numbers, and a few lines of footnotes next to a margin of line numbers, still read as tables because their runs hold too few flowing lines or none.

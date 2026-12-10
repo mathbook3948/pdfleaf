@@ -1,4 +1,6 @@
 use crate::layout::Block;
+use crate::layout::Rect;
+use crate::layout::TextBlock;
 use crate::work;
 
 const MIN_COLUMN_GAP: f64 = 0.8;
@@ -12,6 +14,30 @@ const MIN_SHARED_ROWS: usize = 3;
 const MIN_UNEVEN_ROWS: usize = 2;
 const SHARED_ROWS_SHARE: (usize, usize) = (3, 4);
 
+/// One unit to put in reading order: a block of text or a table, or the panels of a grid, which
+/// stand for the box of the grid at index `at` of the panel groups of the page.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Item {
+    Block(Block),
+    Panels { at: usize, rect: Rect },
+}
+
+impl Item {
+    pub(crate) fn rect(&self) -> Rect {
+        match self {
+            Item::Block(block) => block.rect(),
+            Item::Panels { rect, .. } => *rect,
+        }
+    }
+
+    pub(crate) fn as_text(&self) -> Option<&TextBlock> {
+        match self {
+            Item::Block(block) => block.as_text(),
+            Item::Panels { .. } => None,
+        }
+    }
+}
+
 /// Puts blocks in reading order with a recursive XY cut: a region splits at its leftmost
 /// vertical gap that no block crosses and that is a column gap, giving columns read left to
 /// right, and where it has no such gap, into its bands between horizontal gaps, read top to
@@ -22,18 +48,18 @@ const SHARED_ROWS_SHARE: (usize, usize) = (3, 4);
 /// is set, a region whose blocks on the two sides of a gap start on shared baselines, as the
 /// terms and descriptions of a list do, or whose bands hold a cell on each side that start and
 /// end together, is read row by row.
-pub(crate) fn reading_order(blocks: Vec<Block>, rows: bool) -> Vec<Block> {
+pub(crate) fn reading_order(blocks: Vec<Item>, rows: bool) -> Vec<Item> {
     let mut ordered = Vec::with_capacity(blocks.len());
     cut(blocks, rows, 0, &mut ordered);
     ordered
 }
 
 enum Slice {
-    Columns(Vec<Block>, f64),
-    Rest(Vec<Block>),
+    Columns(Vec<Item>, f64),
+    Rest(Vec<Item>),
 }
 
-fn cut(blocks: Vec<Block>, rows: bool, depth: usize, ordered: &mut Vec<Block>) {
+fn cut(blocks: Vec<Item>, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
     work::add(blocks.len());
     if blocks.len() <= 1 || depth >= MAX_DEPTH {
         ordered.extend(sorted(blocks));
@@ -78,16 +104,16 @@ fn cut(blocks: Vec<Block>, rows: bool, depth: usize, ordered: &mut Vec<Block>) {
     cut(below, rows, depth + 1, ordered);
 }
 
-fn cut_at(blocks: Vec<Block>, x: f64, rows: bool, depth: usize, ordered: &mut Vec<Block>) {
+fn cut_at(blocks: Vec<Item>, x: f64, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
     let (left, right) = blocks.into_iter().partition(|block| block.rect().x1 <= x);
     cut(left, rows, depth + 1, ordered);
     cut(right, rows, depth + 1, ordered);
 }
 
-fn slices(mut blocks: Vec<Block>, rows: bool) -> Result<Vec<Slice>, Vec<Block>> {
+fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
     work::add(blocks.len());
     blocks.sort_by(|a, b| b.rect().y1.total_cmp(&a.rect().y1));
-    let mut bands: Vec<Vec<Block>> = Vec::new();
+    let mut bands: Vec<Vec<Item>> = Vec::new();
     let mut floor = f64::NEG_INFINITY;
     for block in blocks {
         let rect = block.rect();
@@ -103,7 +129,7 @@ fn slices(mut blocks: Vec<Block>, rows: bool) -> Result<Vec<Slice>, Vec<Block>> 
         }
     }
     let mut out = Vec::new();
-    let mut run: Vec<Vec<Block>> = Vec::new();
+    let mut run: Vec<Vec<Item>> = Vec::new();
     let mut common: Vec<(f64, f64)> = Vec::new();
     for band in bands {
         let size = typical_size(&band);
@@ -136,9 +162,9 @@ fn bounded(gaps: &[(f64, f64)]) -> bool {
     gaps.iter().any(|(lo, hi)| lo.is_finite() && hi.is_finite())
 }
 
-fn flush(run: Vec<Vec<Block>>, common: &[(f64, f64)], rows: bool, out: &mut Vec<Slice>) {
+fn flush(run: Vec<Vec<Item>>, common: &[(f64, f64)], rows: bool, out: &mut Vec<Slice>) {
     let lengths: Vec<usize> = run.iter().map(Vec::len).collect();
-    let all: Vec<Block> = run.into_iter().flatten().collect();
+    let all: Vec<Item> = run.into_iter().flatten().collect();
     if all.is_empty() {
         return;
     }
@@ -154,7 +180,7 @@ fn flush(run: Vec<Vec<Block>>, common: &[(f64, f64)], rows: bool, out: &mut Vec<
     }
 }
 
-fn cells_in_rows(blocks: &[Block], lengths: &[usize], x: f64, size: f64) -> bool {
+fn cells_in_rows(blocks: &[Item], lengths: &[usize], x: f64, size: f64) -> bool {
     work::add(blocks.len());
     let tolerance = SAME_BASELINE * size;
     let (mut start, mut both, mut aligned) = (0, 0, 0);
@@ -163,7 +189,7 @@ fn cells_in_rows(blocks: &[Block], lengths: &[usize], x: f64, size: f64) -> bool
         start += length;
         let extent = |left: bool| {
             band.iter()
-                .map(Block::rect)
+                .map(Item::rect)
                 .filter(|rect| (rect.x1 <= x) == left)
                 .fold(None, |extent: Option<(f64, f64)>, rect| {
                     let (top, bottom) = extent.unwrap_or((rect.y1, rect.y0));
@@ -197,11 +223,11 @@ fn intersect(a: &[(f64, f64)], b: &[(f64, f64)], floor: f64) -> Vec<(f64, f64)> 
     shared
 }
 
-fn gutter(blocks: &[Block], size: f64) -> Option<f64> {
+fn gutter(blocks: &[Item], size: f64) -> Option<f64> {
     accepted(blocks, &gaps(blocks, NARROW_GAP * size), size)
 }
 
-fn prose_gutter(blocks: &[Block], gaps: &[(f64, f64)], size: f64) -> Option<f64> {
+fn prose_gutter(blocks: &[Item], gaps: &[(f64, f64)], size: f64) -> Option<f64> {
     let evidence = wrapped_at(blocks, gaps, size);
     gaps.iter()
         .zip(evidence)
@@ -209,7 +235,7 @@ fn prose_gutter(blocks: &[Block], gaps: &[(f64, f64)], size: f64) -> Option<f64>
         .map(|((lo, hi), _)| lo + (hi - lo) / 2.0)
 }
 
-fn accepted(blocks: &[Block], gaps: &[(f64, f64)], size: f64) -> Option<f64> {
+fn accepted(blocks: &[Item], gaps: &[(f64, f64)], size: f64) -> Option<f64> {
     let min_gap = MIN_COLUMN_GAP * size;
     let evidence = match gaps.iter().any(|(lo, hi)| hi - lo <= min_gap) {
         true => wrapped_at(blocks, gaps, size),
@@ -221,11 +247,11 @@ fn accepted(blocks: &[Block], gaps: &[(f64, f64)], size: f64) -> Option<f64> {
         .map(|(_, (lo, hi))| lo + (hi - lo) / 2.0)
 }
 
-fn wrapped_at(blocks: &[Block], gaps: &[(f64, f64)], size: f64) -> Vec<bool> {
+fn wrapped_at(blocks: &[Item], gaps: &[(f64, f64)], size: f64) -> Vec<bool> {
     let reach = EDGE_TOLERANCE * size;
     let mut ends = vec![[0_usize; 2]; gaps.len()];
     let mut starts = vec![[0_usize; 2]; gaps.len()];
-    for block in blocks.iter().filter_map(Block::as_text) {
+    for block in blocks.iter().filter_map(Item::as_text) {
         work::add(block.lines.len());
         if block.lines.len() < 2 {
             continue;
@@ -255,7 +281,7 @@ fn wrapped_at(blocks: &[Block], gaps: &[(f64, f64)], size: f64) -> Vec<bool> {
         .collect()
 }
 
-fn free_space(blocks: &[Block], floor: f64) -> Vec<(f64, f64)> {
+fn free_space(blocks: &[Item], floor: f64) -> Vec<(f64, f64)> {
     let mut found = gaps(blocks, floor);
     let left = blocks.iter().map(|block| block.rect().x0);
     let right = blocks.iter().map(|block| block.rect().x1);
@@ -264,7 +290,7 @@ fn free_space(blocks: &[Block], floor: f64) -> Vec<(f64, f64)> {
     found
 }
 
-fn gaps(blocks: &[Block], floor: f64) -> Vec<(f64, f64)> {
+fn gaps(blocks: &[Item], floor: f64) -> Vec<(f64, f64)> {
     let mut spans: Vec<(f64, f64)> = blocks
         .iter()
         .map(|block| (block.rect().x0, block.rect().x1))
@@ -281,10 +307,10 @@ fn gaps(blocks: &[Block], floor: f64) -> Vec<(f64, f64)> {
     found
 }
 
-fn shares_rows(blocks: &[Block], x: f64, size: f64) -> bool {
+fn shares_rows(blocks: &[Item], x: f64, size: f64) -> bool {
     work::add(blocks.len());
     let mut sides: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
-    for block in blocks.iter().filter_map(Block::as_text) {
+    for block in blocks.iter().filter_map(Item::as_text) {
         if let Some(first) = block.lines.first() {
             sides[usize::from(block.rect.x1 > x)].push((first.baseline, block.rect.height()));
         }
@@ -313,7 +339,7 @@ fn shares_rows(blocks: &[Block], x: f64, size: f64) -> bool {
         && shared * SHARED_ROWS_SHARE.1 >= most * SHARED_ROWS_SHARE.0
 }
 
-fn sorted(mut blocks: Vec<Block>) -> Vec<Block> {
+fn sorted(mut blocks: Vec<Item>) -> Vec<Item> {
     blocks.sort_by(|a, b| {
         b.rect()
             .y1
@@ -323,11 +349,11 @@ fn sorted(mut blocks: Vec<Block>) -> Vec<Block> {
     blocks
 }
 
-fn typical_size(blocks: &[Block]) -> f64 {
+fn typical_size(blocks: &[Item]) -> f64 {
     crate::layout::median(
         blocks
             .iter()
-            .filter_map(Block::as_text)
+            .filter_map(Item::as_text)
             .flat_map(|block| block.lines.iter().map(|line| line.size)),
     )
     .max(1.0)

@@ -31,8 +31,18 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
     })
 }
 
+fn ordered(blocks: Vec<Block>) -> Vec<Block> {
+    reading_order(blocks.into_iter().map(Item::Block).collect(), true)
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Block(block) => Some(block),
+            Item::Panels { .. } => None,
+        })
+        .collect()
+}
+
 fn order(blocks: Vec<Block>) -> Vec<String> {
-    reading_order(blocks, true)
+    ordered(blocks)
         .into_iter()
         .map(|block| block.lines()[0].text.clone())
         .collect()
@@ -126,13 +136,13 @@ fn blocks_that_overlap_vertically_and_horizontally_still_come_out_top_first() {
 
 #[test]
 fn an_empty_input_gives_nothing() {
-    assert!(reading_order(Vec::new(), true).is_empty());
+    assert!(ordered(Vec::new()).is_empty());
 }
 
 #[test]
 fn a_single_block_comes_back_unchanged() {
     let only = block("only", 5.0, 50.0, 70.0);
-    assert_eq!(reading_order(vec![only.clone()], true), vec![only]);
+    assert_eq!(ordered(vec![only.clone()]), vec![only]);
 }
 
 const LEADING: f64 = 12.0;
@@ -177,7 +187,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
 }
 
 fn labels(blocks: Vec<Block>) -> Vec<String> {
-    reading_order(blocks, true)
+    ordered(blocks)
         .into_iter()
         .map(|block| block.lines()[0].text.replace(" line 0", ""))
         .collect()
@@ -301,7 +311,7 @@ fn the_work_of_cutting_columns_above_a_figure_grows_in_step_with_the_blocks() {
     let measure = |pairs: usize| {
         let mut blocks = staggered_columns(pairs);
         blocks.push(figure(10_000.0 - 100.0 * pairs as f64 - 20.0));
-        crate::work::measure(|| reading_order(blocks, true)).1
+        crate::work::measure(|| ordered(blocks)).1
     };
     let small = measure(400);
     let large = measure(1_600);

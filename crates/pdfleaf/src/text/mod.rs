@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::syntax::object::ObjRef;
 use crate::text::ink::Ink;
 
 pub(crate) mod ink;
@@ -7,6 +8,7 @@ pub(crate) mod interpreter;
 pub(crate) mod links;
 pub(crate) mod optional;
 mod path;
+mod shade;
 
 /// How a font looks, as far as layout cares: its name and style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -214,7 +216,45 @@ impl Dot {
     }
 }
 
-/// What a page's content streams show: its glyphs, its rulings, and its small shapes.
+/// What the shaded rectangles of a page show of tables, as rulings.
+///
+/// `grids` holds the edges of rectangles that tile a region in a grid of cells, and `bands` the
+/// top and bottom edges of rectangles that stack as the shaded rows of a zebra table do.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Shading {
+    pub(crate) grids: Vec<Ruling>,
+    pub(crate) bands: Vec<Ruling>,
+}
+
+/// Which image a page places, told without reading its pixels: an image object by its number, an
+/// image object that is no indirect object by the name it has in the resources of one content
+/// stream, and an inline image by a hash of its dictionary and data.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum PicId {
+    Object(ObjRef),
+    Named { scope: u32, name: Vec<u8> },
+    Inline(u64),
+}
+
+/// A small image the page places, such as a picture bullet, with the box it covers on the
+/// upright page, y growing up. The pixels are never read.
+///
+/// `ink` is the color a stencil mask is painted in, and unknown for any other image.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Pic {
+    pub(crate) id: PicId,
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) x1: f64,
+    pub(crate) y1: f64,
+    pub(crate) ink: Ink,
+}
+
+/// What a page's content streams show: its glyphs, its rulings, its small shapes, its shading,
+/// and its small images.
+///
+/// `shading` holds what the filled rectangles of the page show of tables, apart from `rulings`
+/// since it is weaker evidence of one.
 ///
 /// `inks` holds the color of each glyph of `chars`, in the same order.
 #[derive(Clone, Debug, Default)]
@@ -222,5 +262,7 @@ pub(crate) struct PageContent {
     pub(crate) chars: Vec<TextChar>,
     pub(crate) inks: Vec<Ink>,
     pub(crate) rulings: Vec<Ruling>,
+    pub(crate) shading: Shading,
     pub(crate) dots: Vec<Dot>,
+    pub(crate) pics: Vec<Pic>,
 }

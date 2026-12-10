@@ -15,6 +15,8 @@ use crate::syntax::resolve::Resolve;
 use crate::text::Direction;
 use crate::text::Orientation;
 use crate::text::PageContent;
+use crate::text::Pic;
+use crate::text::PicId;
 use crate::text::TextChar;
 use crate::text::ink::Ink;
 use crate::text::interpreter::annotations::PageForms;
@@ -31,6 +33,12 @@ const MAX_FORM_DEPTH: usize = 12;
 const MAX_GLYPHS: usize = 1_000_000;
 const MAX_FORM_CALLS: usize = 10_000;
 const MAX_MARKS: usize = 4096;
+const MAX_PICS: usize = 2_000;
+
+/// The longest side, in points, of a placed image that is kept in `PageContent::pics`. It bounds
+/// what the page stores, not what counts as a bullet, which layout decides from the line.
+pub(crate) const MAX_STORED_PIC_SIDE: f64 = 40.0;
+const MIN_PIC_SQUARENESS: f64 = 0.5;
 pub(crate) const MAX_CONTENT_BYTES: usize = 64 << 20;
 const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
 
@@ -265,12 +273,20 @@ struct Marks {
     overflow: usize,
 }
 
+enum Image {
+    Shown { stencil: bool, id: PicId },
+    Hidden,
+    Other,
+}
+
 #[derive(Default)]
 struct Scope {
+    id: u32,
     fonts: Option<Option<Dictionary>>,
     properties: Option<Option<Dictionary>>,
     marks: Marks,
     xobjects: Option<Option<Dictionary>>,
+    images: HashMap<Vec<u8>, Image>,
     loaded: HashMap<Vec<u8>, Option<Arc<Font>>>,
 }
 
@@ -285,6 +301,8 @@ struct Interpreter<'a> {
     path: Path,
     rulings: Rulings,
     dots: Dots,
+    pics: Vec<Pic>,
+    scopes: u32,
     state: GraphicsState,
     base: Matrix,
     text_matrix: Matrix,
@@ -339,6 +357,8 @@ impl<'a> Interpreter<'a> {
             path: Path::default(),
             rulings: Rulings::default(),
             dots: Dots::default(),
+            pics: Vec::new(),
+            scopes: 0,
             state: GraphicsState::initial(page_matrix(geometry)),
             base: page_matrix(geometry),
             text_matrix: Matrix::IDENTITY,
@@ -363,7 +383,11 @@ impl<'a> Interpreter<'a> {
 
     fn run_chunks(&mut self, chunks: &[&[u8]], resources: &Dictionary, depth: usize) {
         let mut stack: Vec<GraphicsState> = Vec::new();
-        let mut scope = Scope::default();
+        self.scopes += 1;
+        let mut scope = Scope {
+            id: self.scopes,
+            ..Scope::default()
+        };
         let mut pending = Vec::new();
         for chunk in chunks {
             self.content_read += chunk.len();
@@ -548,6 +572,19 @@ impl<'a> Interpreter<'a> {
                 if let Some(Object::Name(name)) = operands.first() {
                     self.invoke(name.as_bytes(), resources, depth, scope);
                 }
+            }
+            b"BI" => {
+                let stencil = operands
+                    .first()
+                    .and_then(Object::as_dictionary)
+                    .is_some_and(|dict| {
+                        ["IM", "ImageMask"].iter().any(|key| {
+                            dict.get(key)
+                                .is_some_and(|value| *value == Object::Boolean(true))
+                        })
+                    });
+                let hash = operands.get(1).and_then(Object::as_integer).unwrap_or(0);
+                self.place_picture(stencil, PicId::Inline(hash as u64));
             }
             b"g" | b"rg" | b"k" | b"sc" | b"scn" | b"cs" => {
                 if let Some(ink) = Ink::from_operator(operation.operator, operands, &values) {
@@ -790,7 +827,94 @@ impl<'a> Interpreter<'a> {
         else {
             return;
         };
+        match scope.images.get(name) {
+            Some(Image::Shown { stencil, id }) => {
+                let (stencil, id) = (*stencil, id.clone());
+                self.place_picture(stencil, id);
+                return;
+            }
+            Some(Image::Hidden) => return,
+            Some(Image::Other) => {}
+            None => {
+                if let Object::Stream(stream) = resolved(self.resolver, &entry) {
+                    let is_image = stream
+                        .dict
+                        .get("Subtype")
+                        .map(|subtype| resolved(self.resolver, subtype))
+                        .is_some_and(|subtype| {
+                            subtype.as_name().is_some_and(|name| name.is("Image"))
+                        });
+                    if is_image {
+                        let hidden = stream
+                            .dict
+                            .get("OC")
+                            .is_some_and(|group| self.is_hidden(group));
+                        let stencil = stream
+                            .dict
+                            .get("ImageMask")
+                            .map(|mask| resolved(self.resolver, mask))
+                            .is_some_and(|mask| mask == Object::Boolean(true));
+                        let id = match entry.as_reference() {
+                            Some(reference) => PicId::Object(reference),
+                            None => PicId::Named {
+                                scope: scope.id,
+                                name: name.to_vec(),
+                            },
+                        };
+                        if hidden {
+                            scope.images.insert(name.to_vec(), Image::Hidden);
+                        } else {
+                            scope.images.insert(
+                                name.to_vec(),
+                                Image::Shown {
+                                    stencil,
+                                    id: id.clone(),
+                                },
+                            );
+                            self.place_picture(stencil, id);
+                        }
+                        return;
+                    }
+                }
+                scope.images.insert(name.to_vec(), Image::Other);
+            }
+        }
         self.draw_form(&entry, resources, depth);
+    }
+
+    fn place_picture(&mut self, stencil: bool, id: PicId) {
+        if self.hidden > 0 || self.pics.len() >= MAX_PICS {
+            return;
+        }
+        let ctm = self.state.ctm;
+        let corners = [
+            ctm.apply(0.0, 0.0),
+            ctm.apply(1.0, 0.0),
+            ctm.apply(1.0, 1.0),
+            ctm.apply(0.0, 1.0),
+        ];
+        let low = |at: fn(&(f64, f64)) -> f64| corners.iter().map(at).fold(f64::INFINITY, f64::min);
+        let high =
+            |at: fn(&(f64, f64)) -> f64| corners.iter().map(at).fold(f64::NEG_INFINITY, f64::max);
+        let (x0, y0, x1, y1) = (low(|c| c.0), low(|c| c.1), high(|c| c.0), high(|c| c.1));
+        let (width, height) = (x1 - x0, y1 - y0);
+        let small = width.max(height) <= MAX_STORED_PIC_SIDE
+            && width.min(height) >= MIN_PIC_SQUARENESS * width.max(height)
+            && width.min(height) > 0.0;
+        if small && [x0, y0, x1, y1].iter().all(|value| value.is_finite()) {
+            self.pics.push(Pic {
+                id,
+                x0,
+                y0,
+                x1,
+                y1,
+                ink: if stencil {
+                    self.state.fill
+                } else {
+                    Ink::UNKNOWN
+                },
+            });
+        }
     }
 
     fn draw_form(&mut self, entry: &Object, resources: &Dictionary, depth: usize) {
@@ -910,16 +1034,25 @@ fn clip_to_page(content: &mut PageContent, geometry: &PageGeometry) {
             keep[index - 1]
         });
     }
-    content.rulings.retain(|ruling| {
-        let (across, along) = match ruling.orientation {
-            Orientation::Horizontal => (height, width),
-            Orientation::Vertical => (width, height),
-        };
-        overlaps(ruling.at, ruling.at, across) && overlaps(ruling.from, ruling.to, along)
-    });
+    for rulings in [
+        &mut content.rulings,
+        &mut content.shading.grids,
+        &mut content.shading.bands,
+    ] {
+        rulings.retain(|ruling| {
+            let (across, along) = match ruling.orientation {
+                Orientation::Horizontal => (height, width),
+                Orientation::Vertical => (width, height),
+            };
+            overlaps(ruling.at, ruling.at, across) && overlaps(ruling.from, ruling.to, along)
+        });
+    }
     content
         .dots
         .retain(|dot| overlaps(dot.x0, dot.x1, width) && overlaps(dot.y0, dot.y1, height));
+    content
+        .pics
+        .retain(|pic| overlaps(pic.x0, pic.x1, width) && overlaps(pic.y0, pic.y1, height));
 }
 
 /// The glyphs and rulings shown by a page's content streams, placed on the upright page.
@@ -951,11 +1084,14 @@ pub(crate) fn extract_page(
     match interpreter.stopped {
         Some(error) => Err(error),
         None => {
+            let (rulings, shading) = interpreter.rulings.into_found();
             let mut content = PageContent {
                 chars: interpreter.chars,
                 inks: interpreter.inks,
-                rulings: interpreter.rulings.into_found(),
+                rulings,
+                shading,
                 dots: interpreter.dots.into_found(),
+                pics: interpreter.pics,
             };
             clip_to_page(&mut content, geometry);
             Ok(content)

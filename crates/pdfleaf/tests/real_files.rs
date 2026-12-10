@@ -1073,6 +1073,32 @@ fn text_overprinted_for_fake_bold_or_a_shadow_reads_once() {
 }
 
 #[test]
+fn bullets_a_browser_draws_as_images_make_a_list_and_a_lone_icon_or_a_table_icon_do_not() {
+    let document = pdfleaf::Document::open(fixture("image-bullet-lists.pdf")).unwrap();
+    let expected = [
+        "Packing list for the trip.",
+        "",
+        "- Tent and sleeping bags",
+        "- Stove, fuel, and a lighter",
+        "- Water filter",
+        "- First aid kit",
+        "",
+        "Warning heading set alone",
+        "",
+        "Plain prose follows the single icon and stays a paragraph of its own.",
+        "",
+        "| Alpha cell |",
+        "| --- |",
+        "| Beta cell |",
+        "| Gamma cell |",
+        "",
+        "The end of the page is plain prose that follows the table.",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}
+
+#[test]
 fn bullets_a_browser_draws_as_shapes_make_nested_lists_and_colored_swatches_do_not() {
     let document = pdfleaf::Document::open(fixture("vector-bullet-lists.pdf")).unwrap();
     let expected = [

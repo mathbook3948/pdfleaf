@@ -64,6 +64,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A filled shape, not outlined, that holds a smaller filled shape painted in white, the color of the paper, is a hollow bullet and counts as one bullet of the outer shape.
 - An outlined frame, or an inner shape of any other color than white, keeps a nested pair a check box or a radio button.
 - A page records only a limited number of small shapes, so bullets beyond that limit are not recognized.
+- A small image that a page places, whether an image object or an inline image, is a bullet when it lies just left of the first glyph of a line with nothing close to its left, on the height of the letters, and no higher than the leading of its line, the distance to the neighbouring baselines in the same column, or, with no neighbouring line, a single line spacing of the line's own size, and no smaller than a vector bullet of that line.
+- An image is a bullet only when the same image, an image object by its number or an inline image by a hash of its dictionary and data, is placed at the same size, equal up to float rounding, in its column on the page, so images that only look alike are no bullets, and a lone icon before a heading or a line is no bullet.
+- An image is no bullet when a vertical ruling lies between it and the text, so an icon in the cell of a table stays in its cell, and a stencil mask is a bullet only when it is painted in the color of the glyph it leads.
+- Image pixels are never read, and a page records only a limited number of images of no more than 40 points, a bound on what is stored and not on what is a bullet, so bullets beyond that limit are not recognized.
 - A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
 - A list item that sits higher on the page than the item before it starts a new column, and it returns to the first level.
 - A line indented past a list item's marker joins that item.
@@ -86,6 +90,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Within one kind, an item continues the open list only when its number is the one after the item before it, and any other number starts a new list at its own value, so a restart, a skip, and a descending run keep the numbers of the source.
 - The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
+- The fixture `image-bullet-lists.pdf` is a Chrome print of the HTML beside it, with a list whose bullets are images, a lone icon before a line, and icons in the cells of a table.
 - The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
 - A character of running text is escaped only where CommonMark could read it as syntax at that position, in a paragraph, heading, list item, table cell, link text, and emphasis alike, so a page renders as what it says and is not littered with backslashes.

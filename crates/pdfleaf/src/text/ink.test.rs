@@ -57,3 +57,13 @@ fn other_operators_set_no_color() {
 fn components_outside_the_unit_range_are_clamped() {
     assert!(set("g", &[3.0]).unwrap().matches(set("g", &[1.0]).unwrap()));
 }
+
+#[test]
+fn paper_is_white_up_to_rounding_and_a_light_gray_is_not() {
+    assert!(set("g", &[1.0]).unwrap().is_paper());
+    assert!(set("rg", &[1.0, 0.999, 1.0]).unwrap().is_paper());
+    assert!(set("k", &[0.0, 0.0, 0.0, 0.0]).unwrap().is_paper());
+    assert!(!set("g", &[0.95]).unwrap().is_paper());
+    assert!(set("g", &[0.95]).unwrap().is_white());
+    assert!(!Ink::UNKNOWN.is_paper());
+}

@@ -267,10 +267,8 @@ impl Run {
                 };
                 let line = &lines[*index];
                 if here[col].is_none() {
-                    let flows = above[col].is_some_and(|last| {
-                        last.baseline - line.baseline <= MAX_LINE_PITCH * last.size.max(line.size)
-                            && (is_hyphenated(&last.text) || leads_on(last, line, edges.reach[col]))
-                    });
+                    let flows =
+                        above[col].is_some_and(|last| runs_on(last, line, edges.reach[col]));
                     continuing[col] += usize::from(flows);
                 }
                 here[col] = Some(line);
@@ -445,7 +443,7 @@ fn starts_entry(text: &str) -> bool {
         .is_some_and(|char| char.is_uppercase() || char.is_numeric())
 }
 
-fn is_wordy(text: &str) -> bool {
+pub(super) fn is_wordy(text: &str) -> bool {
     let words = text.split_whitespace().count();
     let (letters, marks) = text
         .chars()
@@ -459,6 +457,13 @@ fn is_wordy(text: &str) -> bool {
 fn is_hyphenated(text: &str) -> bool {
     let mut chars = text.chars().rev();
     chars.next() == Some('-') && chars.next().is_some_and(char::is_alphabetic)
+}
+
+/// Whether `below` carries on the sentence of `above`, one line pitch under it, within a block of
+/// text that reaches no further right than `edge`.
+pub(super) fn runs_on(above: &Line, below: &Line, edge: f64) -> bool {
+    above.baseline - below.baseline <= MAX_LINE_PITCH * above.size.max(below.size)
+        && (is_hyphenated(&above.text) || leads_on(above, below, edge))
 }
 
 fn leads_on(above: &Line, below: &Line, edge: f64) -> bool {

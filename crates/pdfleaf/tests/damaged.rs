@@ -489,6 +489,26 @@ fn a_page_drawing_a_hundred_thousand_tiny_rectangles_keeps_its_text() {
 }
 
 #[test]
+fn a_page_of_many_shaded_cells_keeps_its_text() {
+    recovers(hostile::shaded_cells(20_000));
+}
+
+#[test]
+fn a_page_of_many_grids_of_shaded_panels_keeps_its_text() {
+    recovers(hostile::shaded_panels(400));
+}
+
+#[test]
+fn a_page_of_many_shaded_rows_keeps_its_text() {
+    recovers(hostile::shaded_rows(20_000));
+}
+
+#[test]
+fn a_page_of_shaded_rectangles_piled_on_shared_edges_keeps_its_text() {
+    recovers(hostile::shaded_clutter(20_000));
+}
+
+#[test]
 fn many_empty_ruled_grids_over_much_text_are_survived() {
     match survives(hostile::empty_grids(300)) {
         Outcome::Read(text) => assert!(text.contains(&hostile::grid_text_line()), "text lost"),
@@ -607,6 +627,8 @@ fn very_long_and_very_deep_lists_are_survived() {
     survives(hostile::deepening_list(20_000));
     survives(hostile::sawtooth_list(20_000));
     survives(hostile::vector_bullet_list(20_000));
+    survives(hostile::image_bullet_list(20_000));
+    survives(hostile::inline_image_bullet_list(20_000));
     survives(hostile::checked_box_list(20_000));
     survives(hostile::marker_set_apart_list(20_000));
     survives(hostile::list_in_two_columns(20_000));

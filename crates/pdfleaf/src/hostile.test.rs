@@ -116,6 +116,89 @@ pub fn empty_grids(count: usize) -> Vec<u8> {
     })
 }
 
+const SHADE_COLUMNS: usize = 20;
+
+fn shaded_page(content: &str, words: usize) -> Vec<u8> {
+    let mut drawing = String::from(CONTENT);
+    drawing.push('\n');
+    drawing.push_str(content);
+    drawing.push_str("BT /F1 4 Tf\n");
+    for index in 0..words {
+        drawing.push_str(&format!(
+            "1 0 0 1 {} {} Tm (ab) Tj\n",
+            2 + 10 * (index % SHADE_COLUMNS),
+            302 + 10 * (index / SHADE_COLUMNS % 100)
+        ));
+    }
+    drawing.push_str("ET\n");
+    with_content(&drawing)
+}
+
+pub fn shaded_cells(count: usize) -> Vec<u8> {
+    let mut drawing = String::new();
+    for index in 0..count {
+        let shade = 0.5 + 0.4 * ((index % 7) as f64 / 7.0);
+        drawing.push_str(&format!(
+            "{shade} g {} {} 10 10 re f\n",
+            10 * (index % SHADE_COLUMNS),
+            300 + 10 * (index / SHADE_COLUMNS)
+        ));
+    }
+    shaded_page(&drawing, count)
+}
+
+const PANEL_ROWS: usize = 10;
+const PANEL_LINES: [&str; 3] = [
+    "our team grew fast this",
+    "year and shipped three",
+    "products to customers.",
+];
+
+pub fn shaded_panels(count: usize) -> Vec<u8> {
+    let mut drawing = String::from(CONTENT);
+    drawing.push('\n');
+    let mut text = String::from("BT /F1 6 Tf\n");
+    for index in 0..count {
+        let (left, bottom) = (100 * (index % PANEL_ROWS), 300 + 100 * (index / PANEL_ROWS));
+        for cell in 0..4 {
+            let (x, y) = (left + 50 * (cell % 2), bottom + 50 * (cell / 2));
+            let shade = 0.6 + 0.1 * (cell as f64);
+            drawing.push_str(&format!("{shade} g {x} {y} 50 50 re f\n"));
+            for (at, line) in PANEL_LINES.iter().enumerate() {
+                text.push_str(&format!(
+                    "1 0 0 1 {} {} Tm ({line}) Tj\n",
+                    x + 2,
+                    y + 40 - 8 * at
+                ));
+            }
+        }
+    }
+    text.push_str("ET\n");
+    drawing.push_str(&text);
+    with_content(&drawing)
+}
+
+pub fn shaded_rows(count: usize) -> Vec<u8> {
+    let mut drawing = String::new();
+    for index in 0..count {
+        drawing.push_str(&format!("0.9 g 10 {} 200 12 re f\n", 20 * index));
+    }
+    shaded_page(&drawing, count)
+}
+
+pub fn shaded_clutter(count: usize) -> Vec<u8> {
+    let mut drawing = String::new();
+    for index in 0..count {
+        let shade = 0.5 + 0.4 * ((index % 11) as f64 / 11.0);
+        drawing.push_str(&format!(
+            "{shade} g {} 300 10 {} re f\n",
+            10 * (index % 2),
+            20 + index % 50
+        ));
+    }
+    shaded_page(&drawing, count)
+}
+
 const NESTED_GRIDS: usize = 8;
 
 pub fn crowd_under_nested_grids(glyphs: usize) -> Vec<u8> {
@@ -865,6 +948,45 @@ pub fn vector_bullet_list(items: usize) -> Vec<u8> {
         ));
     }
     page_of_content(&content, 12 * items + 60)
+}
+
+const IMAGE: &str =
+    "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8";
+const INLINE_IMAGE: &str = "BI /W 2 /H 2 /CS /G /BPC 8 ID abcd EI";
+
+pub fn page_with_image(content: &str, media_height: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R /Im2 7 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", content);
+        objects.push(stream_object(IMAGE, &"x".repeat(64)));
+        objects.push(stream_object(IMAGE, &"y".repeat(64)));
+    })
+}
+
+fn picture_item(picture: &str, row: usize, y: usize, x: usize) -> String {
+    format!(
+        "q 8 0 0 8 60 {} cm {picture} Q\nBT /F1 10 Tf 1 0 0 1 {x} {y} Tm (item number {row}) Tj ET\n",
+        y + 1
+    )
+}
+
+pub fn image_bullet_list(items: usize) -> Vec<u8> {
+    let mut content = String::new();
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        let picture = if row % 2 == 0 { "/Im1 Do" } else { "/Im2 Do" };
+        content.push_str(&picture_item(picture, row, y, 72));
+    }
+    page_with_image(&content, 12 * items + 60)
+}
+
+pub fn inline_image_bullet_list(items: usize) -> Vec<u8> {
+    let mut content = String::new();
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        content.push_str(&picture_item(INLINE_IMAGE, row, y, 72));
+    }
+    page_with_image(&content, 12 * items + 60)
 }
 
 pub fn checked_box_list(items: usize) -> Vec<u8> {
