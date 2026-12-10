@@ -376,7 +376,7 @@ fn parents_that_loop_are_followed_a_bounded_number_of_steps() {
     let resolver = Objects(objects);
     let interpreter = Interpreter::new(&resolver, &optional, &geometry, Vec::new());
     let mut nodes = HashMap::new();
-    let found = interpreter.attributes_of(annotation.as_dictionary().unwrap(), 0, &mut nodes);
+    let found = interpreter.attributes_of(annotation.as_dictionary().unwrap(), &mut nodes);
     assert!(found.field.is_none());
     assert_eq!(nodes.len(), 1);
 }
@@ -397,15 +397,203 @@ fn a_parent_shared_by_many_widgets_is_read_once() {
     let interpreter = Interpreter::new(&resolver, &optional, &geometry, Vec::new());
     let mut nodes = HashMap::new();
     let widget = parsed("<< /Subtype /Widget /Parent 8 0 R >>");
-    let first = interpreter.attributes_of(widget.as_dictionary().unwrap(), 0, &mut nodes);
+    let first = interpreter.attributes_of(widget.as_dictionary().unwrap(), &mut nodes);
     let counted = crate::work::measure(|| {
-        let again = interpreter.attributes_of(widget.as_dictionary().unwrap(), 0, &mut nodes);
-        assert_eq!(again.quadding, Some(2));
+        let again = interpreter.attributes_of(widget.as_dictionary().unwrap(), &mut nodes);
+        assert_eq!(again.quadding, Some(Some(2)));
     })
     .1;
-    assert_eq!(first.field, Some(Field::Text));
-    assert_eq!(first.flags, Some(4096));
-    assert_eq!(first.quadding, Some(2));
+    assert_eq!(first.field, Some(Some(Field::Text)));
+    assert_eq!(first.flags, Some(Some(4096)));
+    assert_eq!(first.quadding, Some(Some(2)));
     assert_eq!(nodes.len(), 2);
     assert!(counted <= 4, "{counted}");
+}
+
+fn read_each(objects: &[(u32, &str)], widgets: &[&str]) -> Vec<Inherited> {
+    let objects: HashMap<u32, Object> = objects
+        .iter()
+        .map(|(number, text)| (*number, parsed(text)))
+        .collect();
+    let geometry = PageGeometry {
+        crop_box: [0.0, 0.0, 300.0, 200.0],
+        rotate: 0,
+    };
+    let optional = OptionalContent::default();
+    let resolver = Objects(objects);
+    let interpreter = Interpreter::new(&resolver, &optional, &geometry, Vec::new());
+    let mut nodes = HashMap::new();
+    widgets
+        .iter()
+        .map(|widget| {
+            let widget = parsed(widget);
+            interpreter.attributes_of(widget.as_dictionary().unwrap(), &mut nodes)
+        })
+        .collect()
+}
+
+fn summary(found: &Inherited) -> (Option<Option<Field>>, Option<Option<i64>>) {
+    (found.field, found.quadding)
+}
+
+fn deep_chain(length: u32) -> Vec<(u32, String)> {
+    (0..length)
+        .map(|index| {
+            let number = 100 + index;
+            let text = if index + 1 == length {
+                "<< /FT /Tx /Q 2 /V (root) >>".to_string()
+            } else {
+                format!("<< /Parent {} 0 R >>", number + 1)
+            };
+            (number, text)
+        })
+        .collect()
+}
+
+#[test]
+fn widgets_sharing_a_deep_parent_read_the_same_whichever_comes_first() {
+    let chain = deep_chain(40);
+    let objects: Vec<(u32, &str)> = chain
+        .iter()
+        .map(|(number, text)| (*number, text.as_str()))
+        .collect();
+    let deep = "<< /Subtype /Widget /Parent 100 0 R >>";
+    let shallow = "<< /Subtype /Widget /Parent 120 0 R >>";
+    let near = "<< /Subtype /Widget /Parent 139 0 R >>";
+    let first = read_each(&objects, &[deep, shallow, near]);
+    let second = read_each(&objects, &[near, shallow, deep]);
+    assert_eq!(summary(&first[1]), summary(&second[1]));
+    assert_eq!(first[1].value, second[1].value);
+    assert_eq!(summary(&first[0]), summary(&second[2]));
+    assert_eq!(first[1].quadding, Some(Some(2)));
+    assert!(first[1].value.is_some());
+    assert!(first[0].value.is_none());
+    assert_eq!(first[2].quadding, Some(Some(2)));
+}
+
+#[test]
+fn a_chain_of_exactly_the_limit_still_reaches_its_root() {
+    let chain = deep_chain(31);
+    let objects: Vec<(u32, &str)> = chain
+        .iter()
+        .map(|(number, text)| (*number, text.as_str()))
+        .collect();
+    let widget = "<< /Subtype /Widget /Parent 100 0 R >>";
+    assert_eq!(read_each(&objects, &[widget])[0].quadding, Some(Some(2)));
+    let chain = deep_chain(32);
+    let objects: Vec<(u32, &str)> = chain
+        .iter()
+        .map(|(number, text)| (*number, text.as_str()))
+        .collect();
+    assert_eq!(read_each(&objects, &[widget])[0].quadding, None);
+}
+
+#[test]
+fn a_parent_cycle_gives_the_same_values_from_every_entry() {
+    let objects = [
+        (7, "<< /Parent 9 0 R /Q 1 >>"),
+        (8, "<< /Parent 7 0 R /Q 2 >>"),
+        (9, "<< /Parent 8 0 R /FT /Tx >>"),
+    ];
+    let widgets = [
+        "<< /Subtype /Widget /Parent 7 0 R >>",
+        "<< /Subtype /Widget /Parent 8 0 R >>",
+        "<< /Subtype /Widget /Parent 9 0 R >>",
+    ];
+    let orders: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let mut seen: Vec<Vec<_>> = Vec::new();
+    for order in orders {
+        let picked: Vec<&str> = order.iter().map(|index| widgets[*index]).collect();
+        let found = read_each(&objects, &picked);
+        let mut by_widget = vec![None; 3];
+        for (slot, index) in order.iter().enumerate() {
+            by_widget[*index] = Some(summary(&found[slot]));
+        }
+        seen.push(by_widget);
+    }
+    assert!(seen.windows(2).all(|pair| pair[0] == pair[1]));
+    assert_eq!(seen[0][0], Some((None, Some(Some(1)))));
+    assert_eq!(seen[0][2], Some((Some(Some(Field::Text)), Some(Some(2)))));
+}
+
+#[test]
+fn a_node_that_leads_into_a_cycle_reads_the_cycle_the_same_way() {
+    let objects = [
+        (7, "<< /Parent 8 0 R /Q 1 >>"),
+        (8, "<< /Parent 7 0 R /FT /Tx >>"),
+        (9, "<< /Parent 8 0 R >>"),
+    ];
+    let tail = "<< /Subtype /Widget /Parent 9 0 R >>";
+    let member = "<< /Subtype /Widget /Parent 8 0 R >>";
+    let one = read_each(&objects, &[tail, member]);
+    let other = read_each(&objects, &[member, tail]);
+    assert_eq!(summary(&one[0]), summary(&other[1]));
+    assert_eq!(summary(&one[1]), summary(&other[0]));
+    assert_eq!(summary(&one[0]), summary(&one[1]));
+}
+
+#[test]
+fn a_value_that_is_present_but_not_text_is_not_inherited() {
+    let objects = [(7, "<< /FT /Tx /V (parent) >>")];
+    let found = read_each(
+        &objects,
+        &[
+            "<< /Subtype /Widget /Parent 7 0 R /V /Chosen >>",
+            "<< /Subtype /Widget /Parent 7 0 R /V 12 >>",
+            "<< /Subtype /Widget /Parent 7 0 R /V null >>",
+            "<< /Subtype /Widget /Parent 7 0 R >>",
+        ],
+    );
+    assert_eq!(found[0].value, Some(None));
+    assert_eq!(found[1].value, Some(None));
+    assert!(matches!(&found[2].value, Some(Some(_))));
+    assert!(matches!(&found[3].value, Some(Some(_))));
+}
+
+#[test]
+fn the_other_keys_follow_the_same_presence_rule() {
+    let objects = [(7, "<< /FT /Tx /Ff 8192 /Q 2 /DA (/Helv 9 Tf) >>")];
+    let found = read_each(
+        &objects,
+        &[
+            "<< /Subtype /Widget /Parent 7 0 R /FT (x) /Ff /x /Q /x /DA 3 >>",
+            "<< /Subtype /Widget /Parent 7 0 R /FT null /Ff null /Q null /DA null >>",
+        ],
+    );
+    assert_eq!(found[0].field, Some(None));
+    assert_eq!(found[0].flags, Some(None));
+    assert_eq!(found[0].quadding, Some(None));
+    assert!(matches!(found[0].face, Some(None)));
+    assert_eq!(found[1].field, Some(Some(Field::Text)));
+    assert_eq!(found[1].flags, Some(Some(8192)));
+    assert_eq!(found[1].quadding, Some(Some(2)));
+    assert!(matches!(&found[1].face, Some(Some(_))));
+}
+
+#[test]
+fn a_kid_with_an_unusable_value_does_not_show_the_parent_value() {
+    let kid = |extra: &str| {
+        format!("<< /Type /Annot /Subtype /Widget /Rect [100 700 200 720] /Parent 7 0 R {extra} >>")
+    };
+    let parent = b"<< /FT /Tx /V (Inherited) >>".to_vec();
+    let unusable = kid("/V /Chosen");
+    let absent = kid("");
+    let text = read(file(ACRO, &[&unusable], std::slice::from_ref(&parent)));
+    assert_eq!(count(&text, "Inherited"), 0);
+    let text = read(file(ACRO, &[&absent], &[parent]));
+    assert_eq!(count(&text, "Inherited"), 1);
+}
+
+#[test]
+fn a_kid_with_an_unusable_flag_word_is_not_made_a_password_by_the_parent() {
+    let widget = "<< /Type /Annot /Subtype /Widget /Rect [100 700 200 720] /Parent 7 0 R /Ff /none /V (Open) >>";
+    let parent = b"<< /FT /Tx /Ff 8192 >>".to_vec();
+    assert_eq!(count(&read(file(ACRO, &[widget], &[parent])), "Open"), 1);
 }
