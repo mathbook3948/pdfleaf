@@ -70,6 +70,9 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A line is cut in one pass over its words and the columns it crosses, however many cells fused into it.
 - A cut or a join that no table keeps is undone, so text that is not a table reads as it was set.
 - A grid of two columns is a table only when its rows are uneven and its columns are set apart or one is short, and a column of list markers never makes one.
+- A grid whose every cell starts with a list marker of one lane that is not a bare number, with values that count on by one in row-major order across at least three cells, is an enumeration and not a table, so choices set in rows stay lines.
+- A leading row of one unmarked cell above such a grid is a stem and stays out of it.
+- A grid with data in the cells beside its markers, or with markers that do not count on across the rows, stays a table.
 - A run of lines that reads as columns and is not a table comes out row by row where its entries line up, and column by column where they do not.
 - A list of short labels with values becomes a table, since its entries line up as cells.
 - A table of contents is not a table: rows whose last column holds a page number in each row that has one, at least three of them, never run back among arabic or among roman numbers, and rise by more than a page between at least half of the entries, with a title in each row, are read as one line per row, the title and its page number joined, so each entry reads and numbers as the list item or the line it is.
@@ -106,3 +109,4 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A ruled grid whose cells make a sentence run across an edge, as a line of a form does across its check boxes, still reads as a table, with its words whole.
 - A two column index of short entries with page numbers, and a few lines of footnotes next to a margin of line numbers, still read as tables because their runs hold too few flowing lines or none.
 - Prose in a script written without spaces never flows, so columns of it still read as tables.
+- Choices marked with bare numbers still read as a table, since a bare number is as often a value as a marker.
