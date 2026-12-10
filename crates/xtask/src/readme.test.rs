@@ -25,3 +25,13 @@ fn line_ending_changes_fail() {
         1
     );
 }
+
+#[test]
+fn a_showcase_that_matches_the_current_output_passes() {
+    assert!(showcase_problems("# Title\n", "# Title\n").is_empty());
+}
+
+#[test]
+fn a_stale_showcase_fails() {
+    assert_eq!(showcase_problems("# Title\n", "# New title\n").len(), 1);
+}

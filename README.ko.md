@@ -11,6 +11,13 @@ PDF를 사람이 읽는 순서대로 Markdown으로 바꿔 주는 순수 Rust �
 
 검색 인덱스나 언어 모델에 PDF를 넣어야 하는 프로그램을 위해 만들었습니다. 제목, 목록, 표 같은 구조를 살린 Markdown을 페이지마다 돌려주고, 텍스트는 파일에 그려진 순서가 아니라 사람이 읽는 순서로 나옵니다. `Document`의 메서드 네 개만 알면 되고, 긴 파일은 필요한 페이지만 골라 읽을 수 있으며, 다른 PDF 라이브러리에 의존하지 않습니다.
 
+아래는 예시 PDF 한 페이지와, pdfleaf가 변환한 Markdown을 손대지 않고 GitHub 스타일로 렌더링한 모습입니다. PDF와 Markdown, 이를 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets)에 있습니다.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/showcase-dark.png">
+  <img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/showcase-light.png" alt="제목, 두 단으로 된 본문, 헤더 셀이 두 열에 걸친 표가 있는 PDF 페이지와 그 Markdown. 제목과 소제목은 그대로, 각 단은 별도 섹션으로, 표는 GitHub 표로 나옵니다">
+</picture>
+
 ## 설치
 
 ```bash
