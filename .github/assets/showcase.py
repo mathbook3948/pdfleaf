@@ -11,8 +11,8 @@ It writes, next to itself:
   needs no PDF library and comes out the same byte for byte.
 - showcase.md, the unedited output of the `to_markdown` example for that PDF.
   `mise run check` fails when it differs from what pdfleaf gives now.
-- showcase-light.png and showcase-dark.png, the page beside that Markdown as
-  GitHub renders it in each theme.
+- showcase-light.png and showcase-dark.png, the page beside that Markdown
+  styled as on GitHub, in each theme.
 
 The pictures need `pdftoppm` from Poppler, `convert` from ImageMagick, and a
 Chromium or Chrome binary, taken from $CHROME or else `chromium`.
@@ -157,6 +157,7 @@ THEMES = {
         "border": "#d1d9e0",
         "row": "#f6f8fa",
         "code": "#818b981f",
+        "link": "#0969da",
     },
     "dark": {
         "canvas": "#0d1117",
@@ -166,6 +167,7 @@ THEMES = {
         "border": "#3d444d",
         "row": "#151b23",
         "code": "#656c7633",
+        "link": "#4493f8",
     },
 }
 
@@ -191,6 +193,10 @@ body { margin: 0; background: transparent; }
 .md h2 { font-size: 1.5em; }
 .md p, .md ol, .md ul, .md table { margin: 0 0 12px; }
 .md ol, .md ul { padding-left: 2em; }
+.md li > ol, .md li > ul { margin: 0; }
+.md li + li { margin-top: 0.25em; }
+.md a { color: var(--link); text-decoration: underline; text-underline-offset: 0.2rem; }
+.md blockquote { margin: 0 0 12px; padding: 0 1em; color: var(--muted); border-left: 0.25em solid var(--border); }
 .md table { border-collapse: collapse; }
 .md th, .md td { padding: 4px 10px; border: 1px solid var(--border); }
 .md th { font-weight: 600; text-align: left; }
@@ -239,7 +245,7 @@ def render(folder, theme, page, markdown):
         capture_output=True,
     )
     target = ASSETS / f"showcase-{theme}.png"
-    subprocess.run(["convert", str(shot), "-trim", "+repage", str(target)], check=True)
+    subprocess.run(["convert", str(shot), "-trim", "+repage", "-strip", str(target)], check=True)
 
 
 def main():
