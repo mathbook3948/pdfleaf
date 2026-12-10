@@ -2,6 +2,7 @@ use crate::layout::Block;
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
+use crate::list::Marker;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
 use crate::work;
@@ -17,7 +18,9 @@ const SAME_ROW: f64 = 0.4;
 const SAME_COLUMN: f64 = 0.5;
 const SAME_EDGE: f64 = 2.0;
 const SPAN: f64 = 0.9;
-const TITLE_SIZE: f64 = 1.1;
+const THIN: f64 = 4.0;
+const SIZE_EPSILON: f64 = 0.01;
+const CJK_CHARS_PER_WORD: usize = 2;
 const FILL_SHARE: (usize, usize) = (1, 2);
 
 #[derive(Clone, Copy, Debug)]
@@ -140,19 +143,19 @@ fn covers_half(rect: &Rect, page: &Rect) -> bool {
     rect.width() * rect.height() * 2.0 > page.width() * page.height()
 }
 
-fn is_backdrop(cluster: &Cluster, page: &Rect) -> bool {
-    let band = cluster.figural > 0
-        && (cluster.rect.width() >= SPAN * page.width()
-            || cluster.rect.height() >= SPAN * page.height());
-    band || covers_half(&cluster.rect, page)
+fn is_backdrop(cluster: &Cluster, page: &Rect, unit: f64) -> bool {
+    let rect = &cluster.rect;
+    let wide = rect.width() >= SPAN * page.width() && rect.height() <= THIN * unit;
+    let tall = rect.height() >= SPAN * page.height() && rect.width() <= THIN * unit;
+    (cluster.figural > 0 && (wide || tall)) || covers_half(rect, page)
 }
 
-fn clusters(drawings: &[Drawing], page: &Rect) -> Vec<Cluster> {
+fn clusters(drawings: &[Drawing], page: &Rect, unit: f64) -> Vec<Cluster> {
     work::add(drawings.len());
     let mut order: Vec<Cluster> = drawings
         .iter()
         .map(Cluster::of)
-        .filter(|cluster| !is_backdrop(cluster, page))
+        .filter(|cluster| !is_backdrop(cluster, page, unit))
         .collect();
     order.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
     let mut open: Vec<Cluster> = Vec::new();
@@ -189,10 +192,37 @@ fn is_numeric(word: &str) -> bool {
             .all(|char| char.is_ascii_digit() || "%.,-+$()".contains(char))
 }
 
+fn is_unplain(char: char) -> bool {
+    matches!(char as u32, 0x2e80..=0x9fff | 0xf900..=0xfaff | 0x20000..=0x3ffff)
+}
+
+fn word_count(text: &str) -> usize {
+    text.split_whitespace()
+        .map(|word| {
+            let mut count: usize = 0;
+            let mut run: usize = 0;
+            let mut plain = false;
+            for char in word.chars() {
+                if is_unplain(char) {
+                    run += 1;
+                    count += usize::from(plain);
+                    plain = false;
+                } else {
+                    count += run.div_ceil(CJK_CHARS_PER_WORD);
+                    run = 0;
+                    plain = true;
+                }
+            }
+            count + run.div_ceil(CJK_CHARS_PER_WORD) + usize::from(plain)
+        })
+        .sum()
+}
+
 fn is_label(line: &Line) -> bool {
     let mut words = line.text.split_whitespace();
-    let count = words.clone().count();
-    count > 0 && (count <= MAX_LABEL_WORDS || words.all(is_numeric))
+    words.clone().next().is_some()
+        && (words.all(is_numeric)
+            || (word_count(&line.text) <= MAX_LABEL_WORDS && Marker::parse(&line.text).is_none()))
 }
 
 fn center(rect: &Rect) -> (f64, f64) {
@@ -259,7 +289,10 @@ fn is_between(line: &Line, bands: &[Band]) -> bool {
 
 fn stands_out(line: &Line, members: &[&Line]) -> bool {
     let bold = members.iter().filter(|member| member.font.bold).count();
-    let larger = line.size > TITLE_SIZE * median_size(members);
+    let larger = members
+        .iter()
+        .filter(|member| !std::ptr::eq(**member, line))
+        .all(|member| line.size > member.size + SIZE_EPSILON);
     let bolder = line.font.bold && bold * 2 < members.len();
     !line.text.split_whitespace().all(is_numeric) && (larger || bolder)
 }
@@ -373,16 +406,20 @@ fn reading_order(mut lines: Vec<Line>) -> Vec<Line> {
 ///
 /// A figure is a cluster of painted shapes that are not rules, or of images, with short lines of
 /// text inside and around it that sit scattered about it and fill no grid of rows and columns.
-/// A line of text above all the other labels that is larger or bolder than they are, and no
-/// number, is the title of the figure and stays outside it.
+/// A line of text above all the other labels that is larger than each of them or bolder than they
+/// are, and no number, is the title of the figure and stays outside it.
 pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>) {
     let page = &drawn.page;
-    let mut found: Vec<Cluster> = clusters(drawn.drawings, page)
+    if lines.is_empty() {
+        return (Vec::new(), lines);
+    }
+    let unit = median_size(&lines.iter().collect::<Vec<_>>());
+    let mut found: Vec<Cluster> = clusters(drawn.drawings, page, unit)
         .into_iter()
         .filter(Cluster::is_figural)
         .filter(|cluster| !covers_half(&cluster.rect, page))
         .collect();
-    if found.is_empty() || lines.is_empty() {
+    if found.is_empty() {
         return (Vec::new(), lines);
     }
     found.sort_by_key(|cluster| std::cmp::Reverse((cluster.figural, cluster.straight)));

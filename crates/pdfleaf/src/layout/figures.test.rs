@@ -1,10 +1,16 @@
 use crate::Document;
 use crate::hostile::with_content;
+use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::plain_runs;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
+use crate::text::FontStyle;
+use std::sync::Arc;
 
+use super::Drawn;
 use super::clusters;
+use super::detect;
 
 fn read(content: &str) -> String {
     let markdown = Document::from_bytes(with_content(content))
@@ -430,11 +436,11 @@ const LETTER: Rect = Rect {
 fn strips_as_wide_as_the_page_are_backdrops_even_when_each_pair_leaves_a_hairline() {
     let strips: Vec<Drawing> = (0..12)
         .map(|at| {
-            let y = 792.0 - 66.0 * (at + 1) as f64;
-            shape(DrawingKind::Image, (0.0, y, 612.0, y + 65.9))
+            let y = 792.0 - 26.1 * (at + 1) as f64;
+            shape(DrawingKind::Image, (0.0, y, 612.0, y + 26.0))
         })
         .collect();
-    assert!(clusters(&strips, &LETTER).is_empty());
+    assert!(clusters(&strips, &LETTER, 10.0).is_empty());
 }
 
 #[test]
@@ -444,7 +450,7 @@ fn a_drawing_that_bridges_two_open_clusters_joins_them_whatever_their_order() {
         shape(DrawingKind::Solid, (20.0, 30.0, 110.0, 40.0)),
         shape(DrawingKind::Solid, (30.0, 5.0, 50.0, 35.0)),
     ];
-    let found = clusters(&drawings, &LETTER);
+    let found = clusters(&drawings, &LETTER, 10.0);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].figural, 3);
 }
@@ -457,7 +463,7 @@ fn only_a_bounded_number_of_clusters_stay_open_and_the_sweep_keeps_their_order()
             shape(DrawingKind::Solid, (100.0, y, 130.0, y + 2.0))
         })
         .collect();
-    let found = clusters(&drawings, &LETTER);
+    let found = clusters(&drawings, &LETTER, 10.0);
     assert_eq!(found.len(), 200);
     assert!(found.iter().all(|cluster| cluster.figural == 1));
 }
@@ -485,4 +491,203 @@ fn a_long_line_beside_the_labels_of_a_row_and_not_between_them_stays_text() {
         + &text(400.0, 526.0, 8.0, "Beta Gamma Delta Epsilon Zeta");
     let markdown = read(&content);
     assert!(!markdown.contains("Alpha Beta"), "{markdown}");
+}
+
+fn label(x: f64, baseline: f64, size: f64, words: &str) -> Line {
+    Line {
+        annotation: false,
+        text: words.to_string(),
+        runs: plain_runs(words),
+        rect: Rect {
+            x0: x,
+            y0: baseline - 0.2 * size,
+            x1: x + words.chars().count() as f64 * size * 0.5,
+            y1: baseline + 0.8 * size,
+        },
+        baseline,
+        size,
+        font: Arc::new(FontStyle::default()),
+        first_word: 0.0,
+        bullet: 0,
+        words: Vec::new(),
+    }
+}
+
+fn bars_with_ticks() -> (Vec<Drawing>, Vec<Line>) {
+    let mut drawings = vec![
+        shape(DrawingKind::Straight, (360.0, 560.0, 560.0, 560.5)),
+        shape(DrawingKind::Straight, (360.0, 560.0, 360.5, 720.0)),
+    ];
+    let mut lines = Vec::new();
+    for (at, (height, year, value)) in [
+        (60.0, "2019", "60"),
+        (140.0, "2020", "140"),
+        (100.0, "2021", "100"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let x = 380.0 + 60.0 * at as f64;
+        drawings.push(shape(
+            DrawingKind::Solid,
+            (x, 560.0, x + 36.0, 560.0 + height),
+        ));
+        lines.push(label(x + 6.0, 548.0, 8.0, year));
+        lines.push(label(x + 8.0, 564.0 + height, 8.0, value));
+    }
+    for (at, tick) in ["0", "50", "100", "150"].into_iter().enumerate() {
+        lines.push(label(346.0, 557.0 + 50.0 * at as f64, 8.0, tick));
+    }
+    (drawings, lines)
+}
+
+const PORTRAIT: Drawn<'static> = Drawn {
+    drawings: &[],
+    page: LETTER,
+};
+
+fn texts(lines: &[Line]) -> Vec<&str> {
+    lines.iter().map(|line| line.text.as_str()).collect()
+}
+
+fn detect_near_chart(extra: Line) -> (Vec<String>, Vec<String>) {
+    let (drawings, mut lines) = bars_with_ticks();
+    lines.push(extra);
+    let drawn = Drawn {
+        drawings: &drawings,
+        ..PORTRAIT
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    let kept = figures
+        .iter()
+        .flat_map(|figure| texts(&figure.lines))
+        .map(str::to_string)
+        .collect();
+    (kept, texts(&rest).into_iter().map(str::to_string).collect())
+}
+
+#[test]
+fn a_sentence_of_japanese_beside_a_chart_is_no_label() {
+    let sentence = "このような語は大量にある";
+    let (kept, rest) = detect_near_chart(label(370.0, 730.0, 8.0, sentence));
+    assert!(kept.contains(&"150".to_string()), "{kept:?}");
+    assert!(!kept.contains(&sentence.to_string()), "{kept:?}");
+    assert_eq!(rest, [sentence]);
+}
+
+#[test]
+fn a_short_cjk_name_beside_a_chart_is_a_label() {
+    let (kept, rest) = detect_near_chart(label(370.0, 730.0, 8.0, "売上高"));
+    assert!(kept.contains(&"売上高".to_string()), "{kept:?}");
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[test]
+fn a_bulleted_line_beside_a_chart_is_no_label() {
+    for item in [
+        "\u{2022} Zipf\u{306e}\u{6cd5}\u{5247}",
+        "\u{2022} Zipf law",
+        "1. Zipf law",
+    ] {
+        let (kept, rest) = detect_near_chart(label(370.0, 730.0, 8.0, item));
+        assert!(!kept.contains(&item.to_string()), "{kept:?}");
+        assert_eq!(rest, [item]);
+    }
+}
+
+#[test]
+fn a_negative_tick_is_a_label_though_a_hyphen_opens_a_bullet() {
+    let (kept, _) = detect_near_chart(label(340.0, 540.0, 8.0, "-50"));
+    assert!(kept.contains(&"-50".to_string()), "{kept:?}");
+}
+
+#[test]
+fn a_wide_filled_area_on_a_landscape_slide_stays_a_figure() {
+    let page = Rect {
+        x0: 0.0,
+        y0: 0.0,
+        x1: 792.0,
+        y1: 612.0,
+    };
+    let drawings = [
+        shape(DrawingKind::Straight, (30.0, 200.0, 770.0, 200.5)),
+        shape(DrawingKind::Straight, (30.0, 200.0, 30.5, 400.0)),
+        shape(DrawingKind::Bent, (30.0, 200.0, 770.0, 380.0)),
+    ];
+    let mut lines: Vec<Line> = ["Jan", "Mar", "May", "Jul", "Sep", "Nov"]
+        .into_iter()
+        .enumerate()
+        .map(|(at, month)| label(60.0 + 120.0 * at as f64, 188.0, 8.0, month))
+        .collect();
+    for (at, tick) in ["0", "20", "40", "60"].into_iter().enumerate() {
+        lines.push(label(12.0, 197.0 + 60.0 * at as f64, 8.0, tick));
+    }
+    let drawn = Drawn {
+        drawings: &drawings,
+        page,
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    assert_eq!(figures.len(), 1, "{rest:?}");
+    assert!(rest.is_empty(), "{rest:?}");
+    let found = clusters(&drawings, &page, 8.0);
+    assert_eq!(found.len(), 1);
+}
+
+#[test]
+fn a_band_as_wide_as_the_page_and_a_few_lines_tall_is_a_backdrop_and_a_taller_one_is_not() {
+    let band = |height: f64| {
+        [shape(
+            DrawingKind::Solid,
+            (0.0, 100.0, 612.0, 100.0 + height),
+        )]
+    };
+    assert!(clusters(&band(30.0), &LETTER, 10.0).is_empty());
+    assert_eq!(clusters(&band(60.0), &LETTER, 10.0).len(), 1);
+}
+
+#[test]
+fn a_column_as_tall_as_the_page_and_a_few_lines_wide_is_a_backdrop() {
+    let column = |width: f64| {
+        [shape(
+            DrawingKind::Solid,
+            (100.0, 0.0, 100.0 + width, 792.0),
+        )]
+    };
+    assert!(clusters(&column(30.0), &LETTER, 10.0).is_empty());
+    assert_eq!(clusters(&column(60.0), &LETTER, 10.0).len(), 1);
+}
+
+#[test]
+fn two_titles_of_one_size_are_no_title() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &text(380.0, 735.0, 18.0, "Yield")
+        + &text(380.0, 758.0, 18.0, "Sales");
+    let markdown = read(&content);
+    assert!(!markdown.contains('#'), "{markdown}");
+    assert!(markdown.contains("Sales\n\nYield\n\n150"), "{markdown}");
+}
+
+#[test]
+fn a_title_over_a_chart_alone_on_the_page_is_a_heading() {
+    let content = bar_chart(200.0, 400.0) + &text(210.0, 600.0, 18.0, "Test of figures");
+    let markdown = read(&content);
+    assert!(markdown.starts_with("# Test of figures\n\n"), "{markdown}");
+}
+
+#[test]
+fn a_longer_line_among_the_names_of_one_row_of_categories_is_read_in_its_place() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &text(330.0, 538.0, 8.0, "Brunei")
+        + &text(366.0, 538.0, 8.0, "Cambodia")
+        + &text(406.0, 538.0, 8.0, "Indonesia")
+        + &text(446.0, 538.0, 8.0, "Lao Peoples Democratic Republic")
+        + &text(578.0, 538.0, 8.0, "Malaysia");
+    let markdown = read(&content);
+    assert!(
+        markdown
+            .ends_with("\n\nBrunei Cambodia Indonesia Lao Peoples Democratic Republic Malaysia"),
+        "{markdown}"
+    );
 }

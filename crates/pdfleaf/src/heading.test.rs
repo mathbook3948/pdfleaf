@@ -651,3 +651,32 @@ fn tilted_blocks_on_the_baseline_of_a_bold_line_do_not_make_it_a_row_cell() {
     assert_eq!(levels_of(vec![page(false)])[0][6], None);
     assert_eq!(levels_of(vec![page(true)])[0][6], Some(1));
 }
+
+fn figure_of(size: f64) -> Block {
+    let lines = vec![
+        line("12", size, false, 300.0, 500.0),
+        line("10", size, false, 300.0, 460.0),
+        line("Jan", size, false, 340.0, 420.0),
+    ];
+    let Block::Text(block) = block_of(lines) else {
+        unreachable!();
+    };
+    Block::Text(TextBlock {
+        figure: true,
+        ..block
+    })
+}
+
+#[test]
+fn a_page_of_a_title_and_a_figure_ranks_the_title_against_the_labels() {
+    let page = vec![at("Test of figures", 18.0, false, 700.0), figure_of(8.0)];
+    assert_eq!(level_of_last(vec![vec![page[0].clone()]]), None);
+    assert_eq!(levels_of(vec![page])[0], [Some(1), None]);
+}
+
+#[test]
+fn a_page_of_a_title_and_a_figure_takes_the_body_of_the_other_pages_before_the_labels() {
+    let sparse = vec![at("Overview", 12.0, false, 700.0), figure_of(20.0)];
+    let levels = levels_of(vec![page_of(Vec::new()), sparse]);
+    assert_eq!(levels[1], [Some(1), None]);
+}
