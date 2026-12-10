@@ -3,6 +3,7 @@ use crate::layout::Line;
 use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::plain_runs;
+use crate::text::Direction;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
@@ -40,6 +41,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         lines: vec![line],
         rect,
         tilted: false,
+        direction: crate::text::Direction::Rightward,
         figure: false,
     })
 }
@@ -641,8 +643,234 @@ fn a_tilted_block_is_never_a_candidate() {
     };
     let tilted = Block::Text(TextBlock {
         tilted: true,
+        direction: crate::text::Direction::Rightward,
         figure: false,
         ..block
     });
     assert!(candidates_of(&[body(), tilted]).is_empty());
+}
+
+fn text_body() -> Block {
+    let Block::Text(mut block) = body() else {
+        unreachable!()
+    };
+    let line = block.lines[0].clone();
+    block.lines = vec![line; 5];
+    Block::Text(block)
+}
+
+fn turned_block(text: &str, direction: Direction, page: Rect) -> Block {
+    let Rect { x0, y0, x1, y1 } = page;
+    let group = match direction {
+        Direction::Upward => Rect {
+            x0: y0,
+            y0: -x1,
+            x1: y1,
+            y1: -x0,
+        },
+        _ => Rect {
+            x0: -y1,
+            y0: x0,
+            x1: -y0,
+            y1: x1,
+        },
+    };
+    let Block::Text(mut block) = block_at(text, 0.0, 10.0) else {
+        unreachable!()
+    };
+    block.rect = group;
+    block.direction = direction;
+    Block::Text(block)
+}
+
+fn stamp(x0: f64, x1: f64, direction: Direction) -> Block {
+    let page = Rect {
+        x0,
+        y0: 200.0,
+        x1,
+        y1: 600.0,
+    };
+    turned_block("Review copy", direction, page)
+}
+
+#[test]
+fn a_turned_block_reads_its_box_on_the_page() {
+    let page = Rect {
+        x0: 20.0,
+        y0: 200.0,
+        x1: 32.0,
+        y1: 600.0,
+    };
+    for direction in [Direction::Upward, Direction::Downward] {
+        let Block::Text(block) = turned_block("Review copy", direction, page) else {
+            unreachable!()
+        };
+        assert_eq!(block.page_rect(), page);
+    }
+}
+
+#[test]
+fn a_turned_block_left_of_the_body_is_a_candidate_at_the_side() {
+    let found = page_of(vec![text_body(), stamp(20.0, 32.0, Direction::Upward)]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].block, 1);
+    assert_eq!(found[0].edge, Edge::Side);
+    assert_eq!(found[0].y, 20.0);
+}
+
+#[test]
+fn the_gap_is_measured_from_the_nearer_side_of_the_page() {
+    let left = page_of(vec![text_body(), stamp(20.0, 32.0, Direction::Upward)]);
+    let right = page_of(vec![text_body(), stamp(580.0, 592.0, Direction::Downward)]);
+    assert_eq!(right[0].edge, Edge::Side);
+    assert_eq!(right[0].y, left[0].y);
+}
+
+#[test]
+fn a_turned_block_inside_the_body_or_far_from_the_side_is_no_candidate() {
+    assert!(page_of(vec![text_body(), stamp(100.0, 112.0, Direction::Upward)]).is_empty());
+    assert!(page_of(vec![text_body(), stamp(320.0, 332.0, Direction::Upward)]).is_empty());
+    assert!(page_of(vec![text_body(), stamp(580.0, 620.0, Direction::Downward)]).is_empty());
+}
+
+#[test]
+fn a_turned_block_beside_a_wider_upright_block_is_no_candidate() {
+    let wide = Block::Text(TextBlock {
+        rect: Rect {
+            x0: 10.0,
+            ..rect(300.0, 500.0)
+        },
+        ..match text_body() {
+            Block::Text(block) => block,
+            Block::Table(_) => unreachable!(),
+        }
+    });
+    assert!(page_of(vec![wide, stamp(20.0, 32.0, Direction::Upward)]).is_empty());
+}
+
+#[test]
+fn a_page_of_mostly_turned_lines_has_no_side_candidates() {
+    let found = page_of(vec![
+        body(),
+        stamp(20.0, 32.0, Direction::Upward),
+        stamp(40.0, 52.0, Direction::Upward),
+    ]);
+    assert!(found.is_empty());
+}
+
+#[test]
+fn upright_columns_are_never_candidates_at_the_side() {
+    let column = |x0: f64, x1: f64| match block_at("Column text", 300.0, 500.0) {
+        Block::Text(block) => Block::Text(TextBlock {
+            rect: Rect {
+                x0,
+                x1,
+                ..block.rect
+            },
+            ..block
+        }),
+        Block::Table(_) => unreachable!(),
+    };
+    assert!(page_of(vec![column(40.0, 280.0), column(330.0, 570.0)]).is_empty());
+}
+
+#[test]
+fn a_turned_block_does_not_hide_the_footer_of_the_page() {
+    let found = page_of(vec![
+        text_body(),
+        footer("Annual Report 1", 40.0),
+        turned_block(
+            "Review copy",
+            Direction::Upward,
+            Rect {
+                x0: 20.0,
+                y0: 20.0,
+                x1: 32.0,
+                y1: 120.0,
+            },
+        ),
+    ]);
+    let edges: Vec<Edge> = found.iter().map(|candidate| candidate.edge).collect();
+    assert_eq!(edges, [Edge::Bottom, Edge::Side]);
+}
+
+fn pages_with_stamp(texts: &[Option<(&str, f64, Direction)>]) -> Vec<Vec<Candidate>> {
+    texts
+        .iter()
+        .map(|text| match text {
+            Some((text, x0, direction)) => {
+                let page = Rect {
+                    x0: *x0,
+                    y0: 200.0,
+                    x1: x0 + 12.0,
+                    y1: 600.0,
+                };
+                page_of(vec![text_body(), turned_block(text, *direction, page)])
+            }
+            None => page_of(vec![text_body()]),
+        })
+        .collect()
+}
+
+#[test]
+fn a_stamp_that_repeats_at_one_gap_is_running() {
+    let up = |text| Some((text, 20.0, Direction::Upward));
+    let pages = pages_with_stamp(&[up("Draft 1"), up("Draft 2"), up("Draft 3"), None]);
+    let dropped = running_of(&pages);
+    assert!(dropped[0].is_empty());
+    assert_eq!(dropped[1], HashSet::from([1]));
+    assert_eq!(dropped[2], HashSet::from([1]));
+    assert!(dropped[3].is_empty());
+}
+
+#[test]
+fn a_title_that_alternates_sides_is_running() {
+    let left = Some(("Journal", 20.0, Direction::Upward));
+    let right = Some(("Journal", 580.0, Direction::Downward));
+    let pages = pages_with_stamp(&[left, right, left, right]);
+    let dropped = running_of(&pages);
+    assert_eq!(dropped_pages(&dropped), [false, true, true, true]);
+}
+
+#[test]
+fn a_stamp_at_different_gaps_does_not_repeat() {
+    let pages = pages_with_stamp(&[
+        Some(("Draft", 20.0, Direction::Upward)),
+        Some(("Draft", 30.0, Direction::Upward)),
+        Some(("Draft", 40.0, Direction::Upward)),
+    ]);
+    assert!(running_of(&pages).iter().all(HashSet::is_empty));
+}
+
+#[test]
+fn a_stamp_at_the_side_and_the_same_text_at_the_foot_do_not_repeat() {
+    let pages: Vec<Vec<Candidate>> = (0..3)
+        .map(|page| {
+            if page == 0 {
+                pages_with_stamp(&[Some(("Draft", 20.0, Direction::Upward))]).remove(0)
+            } else {
+                page_of(vec![text_body(), footer("Draft", 40.0)])
+            }
+        })
+        .collect();
+    assert!(running_of(&pages).iter().all(HashSet::is_empty));
+}
+
+#[test]
+fn turning_a_point_upright_and_back_onto_the_page_gives_the_point() {
+    let directions = [
+        Direction::Rightward,
+        Direction::Upward,
+        Direction::Leftward,
+        Direction::Downward,
+        Direction::along(3.0, 4.0).unwrap(),
+    ];
+    for direction in directions {
+        let (x, y) = direction.upright(12.5, -7.25);
+        let (x, y) = direction.onto_page(x, y);
+        assert!(
+            (x - 12.5).abs() < 1e-9 && (y + 7.25).abs() < 1e-9,
+            "{direction:?}"
+        );
+    }
 }

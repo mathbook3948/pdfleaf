@@ -4,13 +4,16 @@ use std::collections::HashSet;
 use crate::heading::HEADING_RATIO;
 use crate::layout::Block;
 use crate::layout::Rect;
+use crate::layout::TextBlock;
 use crate::markdown;
+use crate::text::Direction;
 use crate::text::interpreter::PageGeometry;
 
 const EDGE_FRACTION: f64 = 0.1;
 const HEIGHT_TOLERANCE: f64 = 3.0;
 const MIN_PAGES: usize = 3;
 const MAX_DIGITS: usize = 5;
+const EDGES: usize = 3;
 const MIN_SEQUENCE: usize = 2;
 const MIN_LONG_SEQUENCE: usize = 3;
 
@@ -34,10 +37,15 @@ pub(crate) struct PageNumber {
 pub(crate) enum Edge {
     Top,
     Bottom,
+    Side,
 }
 
 /// A text block that could be furniture: it lies wholly within the top or bottom tenth of the
-/// page with no other text block between it and that edge.
+/// page with no other text block between it and that edge, or it is turned a quarter and lies
+/// wholly within the left or right tenth, outside every upright block.
+///
+/// For a block at the `Side`, `y` is the gap between the block and the side of the page it is
+/// nearest to, so a title down the outer margin has the same `y` on a left and a right page.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Candidate {
     pub(crate) block: usize,
@@ -68,8 +76,10 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
         blocks
             .iter()
             .filter_map(Block::as_text)
-            .map(|block| block.rect)
+            .map(TextBlock::page_rect)
     };
+    let columns = body_columns(blocks);
+    let band_width = (displayed.x1 - displayed.x0) * EDGE_FRACTION;
     let highest_bottom = texts().map(|rect| rect.y0).fold(f64::MIN, f64::max);
     let lowest_top = texts().map(|rect| rect.y1).fold(f64::MAX, f64::min);
     let body = markdown::body_size(blocks);
@@ -78,7 +88,15 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
         let Some(text) = block.as_text().filter(|text| text.is_structural()) else {
             continue;
         };
-        let rect = text.rect;
+        let rect = text.page_rect();
+        if text.direction.is_turned() {
+            if let Some(side) =
+                columns.and_then(|columns| side_gap(rect, displayed, band_width, columns))
+            {
+                found.push(candidate(index, text, Edge::Side, side, body));
+            }
+            continue;
+        }
         if rect.y1.partial_cmp(&rect.y0) != Some(std::cmp::Ordering::Greater) {
             continue;
         }
@@ -89,25 +107,63 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
         } else {
             continue;
         };
-        let words: Vec<&str> = text
-            .lines
-            .iter()
-            .flat_map(|line| line.text.split_whitespace())
-            .collect();
-        let joined = words.join(" ");
-        found.push(Candidate {
-            block: index,
-            edge,
-            key: digits_as_placeholder(&joined),
-            y: rect.y0,
-            page_number: parse_page_number(&joined),
-            heading: text
+        found.push(candidate(index, text, edge, rect.y0, body));
+    }
+    found
+}
+
+fn candidate(index: usize, text: &TextBlock, edge: Edge, y: f64, body: f64) -> Candidate {
+    let words: Vec<&str> = text
+        .lines
+        .iter()
+        .flat_map(|line| line.text.split_whitespace())
+        .collect();
+    let joined = words.join(" ");
+    Candidate {
+        block: index,
+        edge,
+        key: digits_as_placeholder(&joined),
+        y,
+        page_number: parse_page_number(&joined),
+        heading: edge != Edge::Side
+            && text
                 .lines
                 .iter()
                 .any(|line| line.size >= HEADING_RATIO * body),
-        });
     }
-    found
+}
+
+fn body_columns(blocks: &[Block]) -> Option<(f64, f64)> {
+    let mut upright = 0usize;
+    let mut turned = 0usize;
+    let mut span: Option<(f64, f64)> = None;
+    for block in blocks {
+        let direction = match block {
+            Block::Text(text) => text.direction,
+            Block::Table(_) => Direction::Rightward,
+        };
+        if direction.is_turned() {
+            turned += block.lines().len();
+        } else if !direction.is_tilted() {
+            upright += block.lines().len();
+            let rect = block.rect();
+            span = Some(span.map_or((rect.x0, rect.x1), |(left, right)| {
+                (left.min(rect.x0), right.max(rect.x1))
+            }));
+        }
+    }
+    span.filter(|_| upright > turned)
+}
+
+fn side_gap(rect: Rect, displayed: Rect, band: f64, (left, right): (f64, f64)) -> Option<f64> {
+    let finite = rect.x0 < rect.x1 && rect.y0 < rect.y1;
+    let near_left = rect.x0 >= displayed.x0 && rect.x1 <= displayed.x0 + band && rect.x1 <= left;
+    let near_right = rect.x1 <= displayed.x1 && rect.x0 >= displayed.x1 - band && rect.x0 >= right;
+    match (finite, near_left, near_right) {
+        (true, true, false) => Some(rect.x0 - displayed.x0),
+        (true, false, true) => Some(displayed.x1 - rect.x1),
+        _ => None,
+    }
 }
 
 /// For each page, the blocks that are left out as page numbers or running headers and footers of
@@ -239,7 +295,7 @@ pub(crate) struct Tracker {
     passed: usize,
     readable: usize,
     numbers: HashMap<(Edge, NumberStyle, i64), usize>,
-    running: [HashMap<String, Seen>; 2],
+    running: [HashMap<String, Seen>; EDGES],
 }
 
 impl Tracker {
@@ -250,7 +306,7 @@ impl Tracker {
             passed: 0,
             readable: 0,
             numbers: HashMap::new(),
-            running: [HashMap::new(), HashMap::new()],
+            running: [HashMap::new(), HashMap::new(), HashMap::new()],
         }
     }
 

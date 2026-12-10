@@ -126,7 +126,6 @@ fn lay_out_group(
     (rulings, shading, drawn): (&[Ruling], &Shading, &Drawn),
 ) -> Vec<Block> {
     let horizontal = direction == Direction::Rightward && !vertical;
-    let tilted = direction.is_tilted();
     if vertical {
         *group = columns::in_columns(std::mem::take(group));
     }
@@ -134,14 +133,14 @@ fn lay_out_group(
         weave::weave(group);
     }
     if !horizontal || shading.grids.is_empty() {
-        return read_group(horizontal, tilted, group, rulings, &shading.bands, drawn);
+        return read_group(horizontal, direction, group, rulings, &shading.bands, drawn);
     }
     let mut shaded = group.clone();
-    let plain = read_group(horizontal, tilted, group, rulings, &shading.bands, drawn);
+    let plain = read_group(horizontal, direction, group, rulings, &shading.bands, drawn);
     let with_grids: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
     let richer = read_group(
         horizontal,
-        tilted,
+        direction,
         &mut shaded,
         &with_grids,
         &shading.bands,
@@ -163,7 +162,7 @@ fn adds_only_tables(plain: &[Block], richer: &[Block]) -> bool {
 
 fn read_group(
     horizontal: bool,
-    tilted: bool,
+    direction: Direction,
     group: &mut Vec<TextChar>,
     rulings: &[Ruling],
     bands: &[Ruling],
@@ -214,7 +213,13 @@ fn read_group(
         });
     let items = text
         .into_iter()
-        .map(|block| Block::Text(TextBlock { tilted, ..block }))
+        .map(|block| {
+            Block::Text(TextBlock {
+                tilted: direction.is_tilted(),
+                direction,
+                ..block
+            })
+        })
         .chain(figures.into_iter().map(figures::Figure::into_block))
         .chain(tables.map(Block::Table))
         .map(Item::Block)
@@ -232,7 +237,13 @@ fn read_group(
                             .lines
                             .into_iter()
                             .flat_map(blocks::build)
-                            .map(|block| Block::Text(TextBlock { tilted, ..block })),
+                            .map(|block| {
+                                Block::Text(TextBlock {
+                                    tilted: direction.is_tilted(),
+                                    direction,
+                                    ..block
+                                })
+                            }),
                     );
                 }
             }

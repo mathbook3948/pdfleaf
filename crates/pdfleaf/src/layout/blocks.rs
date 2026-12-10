@@ -1,6 +1,7 @@
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::Table;
+use crate::text::Direction;
 use crate::work;
 
 const MAX_LINE_PITCH: f64 = 1.55;
@@ -28,6 +29,7 @@ pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
     pub(crate) rect: Rect,
     pub(crate) tilted: bool,
+    pub(crate) direction: Direction,
     pub(crate) figure: bool,
 }
 
@@ -111,6 +113,23 @@ impl TextBlock {
         !self.tilted && !self.figure
     }
 
+    /// The box the block takes on the page. A block of a quarter-turned group is laid out in the
+    /// frame where it reads left to right, so its box is turned back onto the page.
+    pub(crate) fn page_rect(&self) -> Rect {
+        if !self.direction.is_turned() {
+            return self.rect;
+        }
+        let Rect { x0, y0, x1, y1 } = self.rect;
+        let (ax, ay) = self.direction.onto_page(x0, y0);
+        let (bx, by) = self.direction.onto_page(x1, y1);
+        Rect {
+            x0: ax.min(bx),
+            y0: ay.min(by),
+            x1: ax.max(bx),
+            y1: ay.max(by),
+        }
+    }
+
     /// The lines of a figure block cut into the rows they were set in.
     pub(crate) fn rows(&self) -> Vec<&[Line]> {
         super::figures::rows(&self.lines)
@@ -121,6 +140,7 @@ impl TextBlock {
             rect: line.rect,
             lines: vec![line],
             tilted: false,
+            direction: Direction::Rightward,
             figure: false,
         }
     }
