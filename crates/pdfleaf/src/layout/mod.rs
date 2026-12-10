@@ -133,14 +133,28 @@ fn lay_out_group(
         weave::weave(group);
     }
     if !horizontal || shading.grids.is_empty() {
-        return read_group(horizontal, direction, group, rulings, &shading.bands, drawn);
+        return read_group(
+            horizontal,
+            (direction, vertical),
+            group,
+            rulings,
+            &shading.bands,
+            drawn,
+        );
     }
     let mut shaded = group.clone();
-    let plain = read_group(horizontal, direction, group, rulings, &shading.bands, drawn);
+    let plain = read_group(
+        horizontal,
+        (direction, vertical),
+        group,
+        rulings,
+        &shading.bands,
+        drawn,
+    );
     let with_grids: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
     let richer = read_group(
         horizontal,
-        direction,
+        (direction, vertical),
         &mut shaded,
         &with_grids,
         &shading.bands,
@@ -162,7 +176,7 @@ fn adds_only_tables(plain: &[Block], richer: &[Block]) -> bool {
 
 fn read_group(
     horizontal: bool,
-    direction: Direction,
+    (direction, vertical): (Direction, bool),
     group: &mut Vec<TextChar>,
     rulings: &[Ruling],
     bands: &[Ruling],
@@ -217,6 +231,7 @@ fn read_group(
             Block::Text(TextBlock {
                 tilted: direction.is_tilted(),
                 direction,
+                vertical,
                 ..block
             })
         })
@@ -241,6 +256,7 @@ fn read_group(
                                 Block::Text(TextBlock {
                                     tilted: direction.is_tilted(),
                                     direction,
+                                    vertical,
                                     ..block
                                 })
                             }),

@@ -92,6 +92,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         tilted: false,
         direction: crate::text::Direction::Rightward,
         figure: false,
+        vertical: false,
     })
 }
 

@@ -25,6 +25,8 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A page number turned at the side follows the page number rules.
 - A stamp that appears on one page stays.
 - A turned block takes part in furniture by its box on the page.
+- A turned block at the left side of a page whose upright lines outnumber its turned lines is placed before the other blocks of the page, since it stands left of all of them, so a stamp on one page reads first.
+- A block at the right side keeps its place after the upright text.
 
 ## Open
 

@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
+use crate::furniture;
 use crate::layout::Block;
 use crate::layout::Line;
 use crate::layout::Script;
@@ -160,8 +161,15 @@ impl Analysis<'_> {
 pub(crate) fn analyze(blocks: &[Block], body: f64) -> Analysis<'_> {
     let blocks = joined(blocks, body);
     let in_row = in_row(&blocks);
+    let beside_upright = furniture::upright_span(&blocks).is_some();
     let shapes = (0..blocks.len())
-        .map(|index| shape_at(&blocks, &in_row, index, body))
+        .map(|index| {
+            let turned = matches!(&blocks[index], Block::Text(text) if text.is_turned());
+            if beside_upright && turned {
+                return None;
+            }
+            shape_at(&blocks, &in_row, index, body)
+        })
         .collect();
     Analysis { blocks, shapes }
 }
@@ -654,6 +662,7 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
         tilted: number.tilted,
         direction: number.direction,
         figure: number.figure,
+        vertical: number.vertical,
     })
 }
 
