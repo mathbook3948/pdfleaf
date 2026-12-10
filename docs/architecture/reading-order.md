@@ -19,6 +19,9 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A glyph in vertical writing mode joins the column it sits in, in order from top to bottom, wherever the stream shows it.
 - A vertical glyph stays upright, hangs from its position vector on the center line of its column, and its box spans its advance along the column, so the column reads as one line top to bottom.
 - A vertical column has no tables and no aligned text, and its columns come out right to left as the lines of its frame come out top to bottom.
+- Two glyphs of vertical columns sit side by side across a column when their centre lines are within four tenths of the size, or when their sizes are within a quarter of each other, neither cell reaches past twice its size, and the cross-axis extents of their cells overlap by at least six tenths of the narrower one.
+- A column is followed glyph by glyph along its length, each glyph joining the column whose latest glyph it sits beside, and never by chaining centre lines across the page, so two columns that lean into each other's place stay two lines.
+- A line of a vertical column continues across glyphs that sit side by side by the same rule as the column does.
 - The group with the most glyphs comes first, so the body of a rotated page reads as text rather than breaking the page up.
 - A baseline within 10 degrees of a quarter turn reads as that quarter turn, and any other baseline is tilted and keeps its own angle.
 - Tilted glyphs that share an angle to within the rounding of the numbers that placed them are one group, laid out in the frame where that angle reads left to right, with its own lines and blocks and with no tables or aligned text, as a group of vertical glyphs is.
@@ -83,4 +86,4 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 
 ## Open
 
-None
+- A vertical column whose advance runs more than 10 degrees off the vertical, as a sheared vertical column does, is dropped whole instead of read as a leaning column.
