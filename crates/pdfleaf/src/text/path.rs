@@ -18,6 +18,7 @@ const MIN_LENGTH: f64 = 2.0;
 const MAX_THIN_SIDE: f64 = 3.0;
 const MIN_POLYGON_SIDES: usize = 3;
 const MAX_POLYGON_SIDES: usize = 8;
+const TURN_EPSILON: f64 = 1e-4;
 const MIN_FRAME_SIDES: usize = 8;
 const MIN_FRAME_EDGES: usize = 4;
 const MIN_FRAME_SIZE: f64 = 4.0 * MAX_THIN_SIDE;
@@ -193,6 +194,54 @@ fn max_of(values: &[f64; 4]) -> f64 {
 }
 
 #[derive(Debug, Default)]
+struct Turns {
+    first: Option<Point>,
+    last: Option<Point>,
+    side: f64,
+    reflex: bool,
+}
+
+impl Turns {
+    fn edge(&mut self, from: Point, to: Point) {
+        let edge = (to.0 - from.0, to.1 - from.1);
+        if edge == (0.0, 0.0) {
+            return;
+        }
+        match self.last {
+            Some(last) => self.turn(last, edge),
+            None => self.first = Some(edge),
+        }
+        self.last = Some(edge);
+    }
+
+    fn turn(&mut self, (ax, ay): Point, (bx, by): Point) {
+        let cross = ax * by - ay * bx;
+        if cross.abs() <= TURN_EPSILON * ax.hypot(ay) * bx.hypot(by) {
+            return;
+        }
+        let side = cross.signum();
+        if self.side == 0.0 {
+            self.side = side;
+        } else if self.side != side {
+            self.reflex = true;
+        }
+    }
+
+    fn is_convex_ring(&self) -> bool {
+        let mut closed = Turns {
+            first: self.first,
+            last: self.last,
+            side: self.side,
+            reflex: self.reflex,
+        };
+        if let (Some(last), Some(first)) = (self.last, self.first) {
+            closed.turn(last, first);
+        }
+        !closed.reflex
+    }
+}
+
+#[derive(Debug, Default)]
 pub(super) struct Path {
     start: Option<Point>,
     current: Option<Point>,
@@ -208,6 +257,7 @@ pub(super) struct Path {
     round: bool,
     diagonal: bool,
     slants: usize,
+    turns: Turns,
     reach: Option<[f64; 4]>,
     parts: Vec<([f64; 4], bool, usize)>,
 }
@@ -250,6 +300,7 @@ impl Path {
             self.open.push((current, point));
         }
         self.note_edge(current, point);
+        self.turns.edge(current, point);
         self.extend(point);
         self.current = Some(point);
     }
@@ -266,6 +317,7 @@ impl Path {
         if self.current.is_some() {
             self.curved = true;
             self.round = true;
+            self.turns.reflex = true;
             for control in controls {
                 self.extend(*control);
             }
@@ -280,6 +332,11 @@ impl Path {
                 self.open.push((current, start));
             }
             self.note_edge(current, start);
+            if (start.0 - current.0).abs() > AXIS_TOLERANCE
+                || (start.1 - current.1).abs() > AXIS_TOLERANCE
+            {
+                self.turns.edge(current, start);
+            }
             self.current = Some(start);
         }
     }
@@ -304,7 +361,7 @@ impl Path {
             }
             _ => false,
         };
-        !meets || self.open.len() > MAX_POLYGON_SIDES
+        !meets || (self.open.len() > MAX_POLYGON_SIDES && !self.turns.is_convex_ring())
     }
 
     fn end_subpath(&mut self) {
@@ -321,6 +378,7 @@ impl Path {
         }
         self.diagonal = false;
         self.slants = 0;
+        self.turns = Turns::default();
         if self.curved {
             self.open.clear();
         } else {

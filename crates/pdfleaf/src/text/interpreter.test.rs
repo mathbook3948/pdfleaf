@@ -1643,6 +1643,33 @@ fn only_an_open_subpath_counts_its_slanted_segments() {
 }
 
 #[test]
+fn a_closed_polygon_counts_its_slants_only_when_it_is_not_convex() {
+    let slants = |content: &str| page_drawings(content)[0].slants;
+    let ring = |points: &[(f64, f64)]| {
+        let mut path = String::new();
+        for (at, (x, y)) in points.iter().enumerate() {
+            path += &format!("{x} {y} {} ", if at == 0 { "m" } else { "l" });
+        }
+        path + "h S"
+    };
+    let convex: Vec<(f64, f64)> = (0..12)
+        .map(|at| {
+            let angle = (7.5 + 30.0 * at as f64).to_radians();
+            (50.0 + 30.0 * angle.cos(), 50.0 + 30.0 * angle.sin())
+        })
+        .collect();
+    assert_eq!(slants(&ring(&convex)), 0);
+    let mut dented = convex.clone();
+    dented[3] = (50.0, 50.0);
+    assert_eq!(slants(&ring(&dented)), 12);
+    let mut collinear = convex;
+    let ((x0, y0), (x1, y1)) = (collinear[0], collinear[1]);
+    collinear.insert(1, ((x0 * 2.0 + x1) / 3.0, (y0 * 2.0 + y1) / 3.0));
+    collinear.insert(2, ((x0 + x1 * 2.0) / 3.0, (y0 + y1 * 2.0) / 3.0));
+    assert_eq!(slants(&ring(&collinear)), 0);
+}
+
+#[test]
 fn a_stroked_path_takes_its_stroke_color_and_a_filled_one_its_fill_color() {
     let red = "1 0 0 RG 0 0 1 rg";
     let stroked = page_drawings(&format!("{red} 10 10 m 60 10 l S"));

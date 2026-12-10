@@ -1466,3 +1466,66 @@ fn dashes_of_one_color_beside_text_are_no_key() {
     let tail = figure.len() - 3;
     assert_ne!(figure[tail..], ["Alpha", "Beta", "Gamma"], "{figure:?}");
 }
+
+fn polyline(points: &[(f64, f64)]) -> String {
+    let mut path = String::new();
+    for (at, (x, y)) in points.iter().enumerate() {
+        path += &format!("{x:.3} {y:.3} {}\n", if at == 0 { "m" } else { "l" });
+    }
+    path + "h S\n"
+}
+
+fn rounded_box(left: f64, bottom: f64, (width, height): (f64, f64), radius: f64) -> String {
+    let corners = [
+        (left + width - radius, bottom + radius, -90.0),
+        (left + width - radius, bottom + height - radius, 0.0),
+        (left + radius, bottom + height - radius, 90.0),
+        (left + radius, bottom + radius, 180.0),
+    ];
+    let mut points = Vec::new();
+    for (cx, cy, from) in corners {
+        for step in 0..=4 {
+            let angle = (from + 22.5 * step as f64).to_radians();
+            points.push((cx + radius * angle.cos(), cy + radius * angle.sin()));
+        }
+    }
+    polyline(&points)
+}
+
+fn polygon_circle(cx: f64, cy: f64, radius: f64) -> String {
+    let points: Vec<(f64, f64)> = (0..24)
+        .map(|at| {
+            let angle = (7.5 + 15.0 * at as f64).to_radians();
+            (cx + radius * angle.cos(), cy + radius * angle.sin())
+        })
+        .collect();
+    polyline(&points)
+}
+
+fn labels_of_strip() -> String {
+    let mut content = String::new();
+    for (at, year) in ["2019", "2020", "2021"].into_iter().enumerate() {
+        content += &text(120.0 + 100.0 * at as f64, 470.0, 8.0, year);
+    }
+    for (at, tick) in ["0", "50", "100", "150"].into_iter().enumerate() {
+        content += &text(80.0, 480.0 + 25.0 * at as f64, 8.0, tick);
+    }
+    content
+}
+
+fn assert_strip(shapes: impl Iterator<Item = String>) {
+    let drawn = String::from("0 G 1 w\n") + &shapes.collect::<String>() + &labels_of_strip();
+    assert_eq!(read(&drawn), read(&labels_of_strip()));
+}
+
+#[test]
+fn a_strip_of_rounded_boxes_drawn_as_polylines_is_no_figure() {
+    assert_strip(
+        (0..3).map(|at| rounded_box(100.0 + 100.0 * at as f64, 490.0, (100.0, 60.0), 12.0)),
+    );
+}
+
+#[test]
+fn a_strip_of_circles_drawn_as_polygons_is_no_figure() {
+    assert_strip((0..3).map(|at| polygon_circle(150.0 + 100.0 * at as f64, 520.0, 52.0)));
+}
