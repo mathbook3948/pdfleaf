@@ -8,6 +8,7 @@ pub(crate) mod interpreter;
 pub(crate) mod links;
 pub(crate) mod optional;
 mod path;
+mod shade;
 
 /// How a font looks, as far as layout cares: its name and style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -215,6 +216,16 @@ impl Dot {
     }
 }
 
+/// What the shaded rectangles of a page show of tables, as rulings.
+///
+/// `grids` holds the edges of rectangles that tile a region in a grid of cells, and `bands` the
+/// top and bottom edges of rectangles that stack as the shaded rows of a zebra table do.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Shading {
+    pub(crate) grids: Vec<Ruling>,
+    pub(crate) bands: Vec<Ruling>,
+}
+
 /// Which image a page places, told without reading its pixels: an image object by its number, an
 /// image object that is no indirect object by the name it has in the resources of one content
 /// stream, and an inline image by a hash of its dictionary and data.
@@ -239,8 +250,11 @@ pub(crate) struct Pic {
     pub(crate) ink: Ink,
 }
 
-/// What a page's content streams show: its glyphs, its rulings, its small shapes, and its small
-/// images.
+/// What a page's content streams show: its glyphs, its rulings, its small shapes, its shading,
+/// and its small images.
+///
+/// `shading` holds what the filled rectangles of the page show of tables, apart from `rulings`
+/// since it is weaker evidence of one.
 ///
 /// `inks` holds the color of each glyph of `chars`, in the same order.
 #[derive(Clone, Debug, Default)]
@@ -248,6 +262,7 @@ pub(crate) struct PageContent {
     pub(crate) chars: Vec<TextChar>,
     pub(crate) inks: Vec<Ink>,
     pub(crate) rulings: Vec<Ruling>,
+    pub(crate) shading: Shading,
     pub(crate) dots: Vec<Dot>,
     pub(crate) pics: Vec<Pic>,
 }

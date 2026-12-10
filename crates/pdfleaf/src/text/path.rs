@@ -1,9 +1,13 @@
 use crate::text::Dot;
 use crate::text::Orientation;
 use crate::text::Ruling;
+use crate::text::Shading;
 use crate::text::ink::Ink;
+use crate::text::shade;
+use crate::text::shade::Shade;
 
 pub(super) const MAX_RAW_RULINGS: usize = 4_000;
+pub(super) const MAX_SHADES: usize = 2_000;
 const MAX_DOTS: usize = 4_000;
 const MAX_DOT_SIDE: f64 = 40.0;
 const AXIS_TOLERANCE: f64 = 1.0;
@@ -20,8 +24,10 @@ pub(super) type Point = (f64, f64);
 #[derive(Debug, Default)]
 pub(super) struct Rulings {
     found: Vec<Ruling>,
+    shades: Vec<Shade>,
     raw: usize,
     overflowed: bool,
+    shades_overflowed: bool,
 }
 
 impl Rulings {
@@ -29,12 +35,21 @@ impl Rulings {
         self.overflowed
     }
 
-    pub(super) fn into_found(self) -> Vec<Ruling> {
+    pub(super) fn into_found(self) -> (Vec<Ruling>, Shading) {
         if self.overflowed {
-            Vec::new()
-        } else {
-            self.found
+            return (Vec::new(), Shading::default());
         }
+        let mut shading = Shading::default();
+        if !self.shades_overflowed {
+            shading = shade::shading(&self.shades);
+            if self.found.len() + shading.grids.len() > MAX_RAW_RULINGS {
+                shading.grids.clear();
+            }
+            if shading.bands.len() > MAX_RAW_RULINGS {
+                shading.bands.clear();
+            }
+        }
+        (self.found, shading)
     }
 
     fn overflow(&mut self) {
@@ -75,16 +90,37 @@ impl Rulings {
         }
     }
 
-    fn add_filled(&mut self, corners: &[Point; 4]) {
+    fn add_filled(&mut self, corners: &[Point; 4], ink: Ink) {
         let upright = (0..4).all(|index| {
             let (from, to) = (corners[index], corners[(index + 1) % 4]);
             (to.0 - from.0).abs() <= AXIS_TOLERANCE || (to.1 - from.1).abs() <= AXIS_TOLERANCE
         });
         if upright {
-            self.add_thin_box(
+            let (xs, ys) = (
                 corners.map(|corner| corner.0),
                 corners.map(|corner| corner.1),
             );
+            self.add_thin_box(xs, ys);
+            self.add_shade(xs, ys, ink);
+        }
+    }
+
+    fn add_shade(&mut self, xs: [f64; 4], ys: [f64; 4], ink: Ink) {
+        let (x0, x1, y0, y1) = (min_of(&xs), max_of(&xs), min_of(&ys), max_of(&ys));
+        let thick = (x1 - x0).min(y1 - y0) > MAX_THIN_SIDE;
+        if !(thick && (x1 - x0).max(y1 - y0).is_finite()) || ink.is_paper() {
+            return;
+        }
+        if self.shades.len() < MAX_SHADES {
+            self.shades.push(Shade {
+                x0,
+                y0,
+                x1,
+                y1,
+                ink,
+            });
+        } else {
+            self.shades_overflowed = true;
         }
     }
 
@@ -319,7 +355,7 @@ impl Path {
         }
         if fill && !out.is_overflowed() {
             for corners in &self.rects {
-                out.add_filled(corners);
+                out.add_filled(corners, inks.0);
             }
             for bounds in &self.polygons {
                 out.add_polygon(*bounds);

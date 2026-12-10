@@ -40,6 +40,37 @@ fn a_hundred_thousand_rectangles_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn a_grid_of_shaded_cells_costs_in_step_with_its_cells() {
+    assert_scales("shaded cells", 400, hostile::shaded_cells);
+}
+
+#[test]
+fn shaded_cells_past_the_shade_cap_cost_in_step_with_their_number() {
+    assert_scales("shaded cells past the cap", 1_000, hostile::shaded_cells);
+}
+
+#[test]
+fn many_grids_of_shaded_panels_cost_in_step_with_their_number() {
+    assert_scales("shaded panels", 60, hostile::shaded_panels);
+}
+
+#[test]
+fn many_shaded_rows_cost_in_step_with_their_number() {
+    assert_scales("shaded rows", 200, hostile::shaded_rows);
+}
+
+#[test]
+fn shaded_rectangles_piled_on_two_shared_edges_cost_in_step_with_their_number() {
+    assert_scales("piled shades", 400, hostile::shaded_clutter);
+}
+
+#[test]
+fn shaded_cells_just_under_the_shade_cap_cost_a_bounded_amount() {
+    let counted = work_to_read(hostile::shaded_cells(1_900));
+    assert!(counted <= CEILING_NEAR_RULING_CAP, "{counted}");
+}
+
+#[test]
 fn many_empty_ruled_grids_past_the_ruling_cap_cost_in_step_with_their_number() {
     assert_scales("grids past the cap", 800, hostile::empty_grids);
 }

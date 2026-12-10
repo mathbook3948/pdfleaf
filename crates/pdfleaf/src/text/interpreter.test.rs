@@ -7,6 +7,7 @@ use crate::text::Dot;
 use crate::text::Orientation;
 use crate::text::Pic;
 use crate::text::Ruling;
+use crate::text::Shading;
 use crate::text::ink::Ink;
 
 struct Objects(HashMap<u32, Object>);
@@ -119,6 +120,16 @@ fn rulings_of(content: &str) -> Vec<Ruling> {
         &page(200.0, 100.0),
     )
     .rulings
+}
+
+fn shading_of(content: &str) -> Shading {
+    page_with(
+        HashMap::new(),
+        content,
+        &resources(&[]),
+        &page(200.0, 100.0),
+    )
+    .shading
 }
 
 fn dots_of(content: &str) -> Vec<Dot> {
@@ -458,6 +469,31 @@ fn a_small_filled_outline_with_many_sides_gives_no_ruling() {
 fn a_filled_rectangle_that_is_not_thin_is_not_a_ruling() {
     assert!(rulings_of("10 10 50 20 re f").is_empty());
     assert!(rulings_of("10 10 50 4 re f").is_empty());
+}
+
+#[test]
+fn shaded_cells_that_tile_a_region_are_read_as_the_edges_of_a_grid() {
+    let cells = "0.9 g 10 10 40 20 re f 0.8 g 50 10 40 20 re f 0.8 g 10 30 40 20 re f 0.9 g 50 30 40 20 re f";
+    let shading = shading_of(cells);
+    assert_eq!(shading.grids.len(), 16);
+    assert!(shading.bands.is_empty());
+    assert!(rulings_of(cells).is_empty());
+}
+
+#[test]
+fn white_rectangles_and_strokes_are_not_shading() {
+    let white = "1 g 10 10 40 20 re f 50 10 40 20 re f 10 30 40 20 re f 50 30 40 20 re f";
+    assert!(shading_of(white).grids.is_empty());
+    let stroked = "10 10 40 20 re S 50 10 40 20 re S 10 30 40 20 re S 50 30 40 20 re S";
+    assert!(shading_of(stroked).grids.is_empty());
+}
+
+#[test]
+fn shading_outside_the_page_is_dropped() {
+    let rows = "0.9 g 500 10 40 20 re f 500 40 40 20 re f 500 70 40 20 re f";
+    assert!(shading_of(rows).bands.is_empty());
+    let inside = "0.9 g 10 10 40 20 re f 10 40 40 20 re f 10 70 40 20 re f";
+    assert_eq!(shading_of(inside).bands.len(), 6);
 }
 
 #[test]
