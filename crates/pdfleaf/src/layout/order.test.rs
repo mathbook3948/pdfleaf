@@ -465,3 +465,53 @@ fn the_work_of_reading_grids_grows_in_step_with_the_choices() {
     let large = measure(1_600);
     assert!(large <= 6 * small + 2_000, "{small} then {large}");
 }
+fn offset_paper(heads: &[(&str, f64, &str)]) -> (Vec<Block>, Vec<String>) {
+    let mut blocks = Vec::new();
+    let mut want = Vec::new();
+    for (x0, x1, start, tag) in [(0.0, 250.0, 700.0, "L"), (300.0, 550.0, 693.0, "R")] {
+        let mut top: f64 = start;
+        let mut n = 0;
+        while top > 100.0 {
+            let head = heads
+                .iter()
+                .find(|(t, at, _)| *t == tag && (*at - top).abs() < 10.0);
+            let (text, at) = match head {
+                Some((_, at, h)) => (h.to_string(), *at),
+                None => {
+                    n += 1;
+                    (format!("{tag} prose line {n} of the column text here"), top)
+                }
+            };
+            blocks.push(block(&text, x0, x1, at));
+            want.push(text);
+            top -= 20.0;
+        }
+    }
+    (blocks, want)
+}
+
+#[test]
+fn two_offset_prose_columns_read_column_by_column() {
+    let (blocks, want) = offset_paper(&[]);
+    assert_eq!(texts(blocks), want);
+}
+
+#[test]
+fn four_numbered_heads_across_offset_columns_read_column_by_column() {
+    let (blocks, want) = offset_paper(&[
+        ("L", 700.0, "1. Introduction"),
+        ("L", 386.0, "2. Related work"),
+        ("R", 386.0, "3. Method"),
+        ("R", 193.0, "4. Results"),
+    ]);
+    assert_eq!(texts(blocks), want);
+}
+
+#[test]
+fn two_numbered_heads_on_one_baseline_across_offset_columns_read_column_by_column() {
+    let (blocks, want) = offset_paper(&[
+        ("L", 386.0, "1. Introduction"),
+        ("R", 386.0, "2. Background"),
+    ]);
+    assert_eq!(texts(blocks), want);
+}

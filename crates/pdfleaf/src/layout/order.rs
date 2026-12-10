@@ -51,10 +51,10 @@ impl Item {
 /// narrower and lines of prose wrap at its left edge and start at its right edge. When `rows`
 /// is set, a region whose blocks on the two sides of a gap start on shared baselines, as the
 /// terms and descriptions of a list do, or whose bands hold a cell on each side that start and
-/// end together, is read row by row. Where the markers of the numbered items on the two sides
-/// of a gap count on from one to the next along the rows more often than down each side, the
-/// blocks are a grid of choices and read row by row, and where they count on down each side
-/// more often, they read by columns whatever the baselines say.
+/// end together, is read row by row. Where every block that faces another across a gap starts
+/// with a marker of one numbered lane, and those markers count on along a baseline more often
+/// than down each side, the blocks are a grid of choices and read row by row. Where the markers
+/// count on down each side more often, they read by columns whatever the baselines say.
 pub(crate) fn reading_order(blocks: Vec<Item>, rows: bool) -> Vec<Item> {
     let mut ordered = Vec::with_capacity(blocks.len());
     cut(blocks, rows, 0, &mut ordered);
@@ -362,34 +362,75 @@ struct Numbered {
     baseline: f64,
     x: f64,
     right: bool,
+    faced: bool,
+}
+
+fn facing(blocks: &[Item], x: f64) -> Vec<bool> {
+    work::add(blocks.len());
+    let mut spans: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
+    for block in blocks {
+        let rect = block.rect();
+        if rect.x0 < x && rect.x1 > x {
+            continue;
+        }
+        spans[usize::from(rect.x1 > x)].push((rect.y0, rect.y1));
+    }
+    for side in &mut spans {
+        side.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, f64)> = Vec::with_capacity(side.len());
+        for &(lo, hi) in side.iter() {
+            match merged.last_mut() {
+                Some(last) if lo <= last.1 => last.1 = last.1.max(hi),
+                _ => merged.push((lo, hi)),
+            }
+        }
+        *side = merged;
+    }
+    blocks
+        .iter()
+        .map(|block| {
+            let rect = block.rect();
+            let across = &spans[usize::from(rect.x1 <= x)];
+            let at = across.partition_point(|span| span.1 <= rect.y0);
+            across.get(at).is_some_and(|span| span.0 < rect.y1)
+        })
+        .collect()
 }
 
 fn numbering(blocks: &[Item], x: f64, size: f64) -> Ordering {
+    let faced = facing(blocks, x);
     let mut lanes: HashMap<Lane, Vec<Numbered>> = HashMap::new();
-    for block in blocks {
-        let Some(text) = block.as_text() else {
+    let mut sides = 0;
+    for (block, faced) in blocks.iter().zip(faced) {
+        let rect = block.rect();
+        let faced = faced && !(rect.x0 < x && rect.x1 > x);
+        sides += usize::from(faced);
+        let Some(line) = block.as_text().and_then(|text| text.lines.first()) else {
             continue;
         };
-        work::add(text.lines.len());
-        let right = text.rect.x1 > x;
-        for line in &text.lines {
-            let Some(marker) = Marker::parse(&line.text) else {
-                continue;
-            };
-            for (lane, value) in marker.lanes() {
-                lanes.entry(lane).or_default().push(Numbered {
-                    value,
-                    baseline: line.baseline,
-                    x: line.rect.x0,
-                    right,
-                });
-            }
+        work::add(1);
+        let Some(marker) = Marker::parse(&line.text) else {
+            continue;
+        };
+        for (lane, value) in marker.lanes() {
+            lanes.entry(lane).or_default().push(Numbered {
+                value,
+                baseline: line.baseline,
+                x: line.rect.x0,
+                right: rect.x1 > x,
+                faced,
+            });
         }
     }
     let tolerance = SAME_BASELINE * size;
     let (mut across, mut down) = (0, 0);
+    let mut grid = false;
     for mut marks in lanes.into_values() {
         work::add(marks.len());
+        let faced = || marks.iter().filter(|mark| mark.faced);
+        let covers = faced().count() == sides
+            && faced().any(|mark| mark.right)
+            && faced().any(|mark| !mark.right);
         marks.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
         let mut rows = Vec::with_capacity(marks.len());
         let mut top = f64::INFINITY;
@@ -407,19 +448,15 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Ordering {
                 .cmp(&rows[b])
                 .then(marks[a].x.total_cmp(&marks[b].x))
         });
-        let (mut within, mut between) = (0, 0);
-        for pair in order.windows(2) {
-            if marks[pair[0]].value.checked_add(1) == Some(marks[pair[1]].value) {
-                if rows[pair[0]] == rows[pair[1]] {
-                    within += 1;
-                } else {
-                    between += 1;
-                }
-            }
-        }
-        if within > 0 {
-            across += within + between;
-        }
+        let within = order
+            .windows(2)
+            .filter(|pair| {
+                rows[pair[0]] == rows[pair[1]]
+                    && marks[pair[0]].value.checked_add(1) == Some(marks[pair[1]].value)
+            })
+            .count();
+        across += within;
+        grid |= covers && within > 0;
         order.sort_by_key(|&at| marks[at].right);
         down += order
             .windows(2)
@@ -429,7 +466,10 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Ordering {
             })
             .count();
     }
-    across.cmp(&down)
+    match across.cmp(&down) {
+        Ordering::Greater if !grid => Ordering::Equal,
+        counted => counted,
+    }
 }
 
 fn sorted(mut blocks: Vec<Item>) -> Vec<Item> {
