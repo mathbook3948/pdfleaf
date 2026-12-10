@@ -25,6 +25,9 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A line of more words that sits within reach of a cluster, on the row of a label the figure takes and between two of that row, is a run of labels set close and is taken with them.
 - A cluster whose box is smaller than three line heights each way is a form control or an icon and not a figure.
 - The lines of the largest size of a figure, no numbers, that exceed every other line of it by more than a rounding epsilon are its titles, and each is left out of the block and read as any block, so heading detection applies to it.
+- A line of the largest size whose center lies inside the box of a solid, bent, or image drawing of its cluster, or of a stroked box at least a line height each way that is no more than half of the cluster, and that takes in at least half of the line each way, is a label and not a title, so node names, the center word of a donut or a pie, and big values over bars stay in the figure, and a title in the gap between drawings or above them stays a title.
+- A drawing that holds two or more others of its cluster is a backdrop and not a box for that test, and the lines of the tier left out as labels are not weighed against the lines below the titles.
+- The cost of that test is the figural drawings of a cluster times the lines of its largest tier, and both are capped at a fixed number.
 - A figure with titles is split into one panel for each title, and one for the labels above the first, where each panel takes the labels and drawings below its title up to the next title, by the titles' rows and, in one row, by the nearest title across.
 - A panel is a figure when it passes the tests of a figure by itself, and its box joins its labels with the drawings that lie wholly below its title, so it reads after its title even where a backdrop covers the title.
 - A title that lies inside the box of another cluster than the one that took it is the title of that cluster too.
@@ -47,3 +50,4 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A page keeps at most 4000 drawings and drops the rest, so a figure drawn after the cap has fewer shapes than it has, and a chart that falls wholly past the cap has none, so its labels stay in the text around it.
 - A legend to the right of a chart is read in row-major order with the ticks of the y axis, so its entries come out threaded between them.
 - A cluster that grows over a cluster that was already closed by the sweep does not take it in.
+- A page of a browser with large lines inside its input boxes is read as a figure once those lines are labels, so its text comes out in the order of a figure and a large line inside a box is no heading.

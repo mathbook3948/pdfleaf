@@ -279,8 +279,8 @@ fn diagram(left: f64, top: f64) -> String {
         left + 138.0,
         top - 85.0
     );
-    chart += &text(left + 20.0, top - 50.0, 9.0, "pull");
-    chart += &text(left + 150.0, top - 50.0, 9.0, "push");
+    chart += &text(left + 20.0, top - 50.0, 8.0, "pull");
+    chart += &text(left + 150.0, top - 50.0, 8.0, "push");
     chart
 }
 
@@ -293,6 +293,76 @@ fn the_labels_of_a_diagram_of_boxes_and_arrows_stay_together() {
          and the growers report that the yield rose in every district they were asked about.\n\n\
          Source Cache\n\npull push\n\nReader"
     );
+}
+
+fn disc(cx: f64, cy: f64, r: f64) -> String {
+    let k = 0.5523 * r;
+    format!(
+        "{} {cy} m {} {} {} {} {cx} {} c {} {} {} {} {} {cy} c {} {} {} {} {cx} {} c {} {} {} {} {} {cy} c f\n",
+        cx + r,
+        cx + r,
+        cy + k,
+        cx + k,
+        cy + r,
+        cy + r,
+        cx - k,
+        cy + r,
+        cx - r,
+        cy + k,
+        cx - r,
+        cx - r,
+        cy - k,
+        cx - k,
+        cy - r,
+        cy - r,
+        cx + k,
+        cy - r,
+        cx + r,
+        cy - k,
+        cx + r,
+    )
+}
+
+#[test]
+fn the_center_word_of_a_donut_is_a_label_and_not_a_title() {
+    let mut content = paragraph(72.0, 700.0, &FIRST);
+    content += "0.8 g\n";
+    content += &disc(450.0, 600.0, 80.0);
+    content += "0.5 g\n";
+    content += &disc(450.0, 600.0, 60.0);
+    content += "0.9 g\n";
+    content += &disc(450.0, 600.0, 40.0);
+    content += "0 g\n";
+    content += &text(436.0, 596.0, 14.0, "Total");
+    content += &text(350.0, 600.0, 8.0, "North");
+    content += &text(520.0, 640.0, 8.0, "South");
+    content += &text(430.0, 700.0, 8.0, "East");
+    content += &text(430.0, 500.0, 8.0, "West");
+    let markdown = read(&content);
+    assert!(!markdown.contains('#'), "{markdown}");
+    assert!(markdown.contains("Total"), "{markdown}");
+    let (_, rest) = (markdown.find("Total"), markdown.find("North"));
+    assert!(rest.is_some(), "{markdown}");
+}
+
+#[test]
+fn a_big_value_over_a_bar_is_a_label_and_not_a_title() {
+    let mut content = paragraph(72.0, 700.0, &FIRST) + &bar_chart(360.0, 560.0);
+    content += &text(384.0, 580.0, 14.0, "Low");
+    content += &text(440.0, 600.0, 14.0, "Peak");
+    let markdown = read(&content);
+    assert!(!markdown.contains('#'), "{markdown}");
+    assert!(markdown.contains("Peak"), "{markdown}");
+}
+
+#[test]
+fn a_title_with_a_speck_under_its_center_is_still_a_title() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &disc(425.0, 739.0, 4.0)
+        + &text(380.0, 735.0, 18.0, "Yield");
+    let markdown = read(&content);
+    assert!(markdown.contains("\n\n# Yield\n\n"), "{markdown}");
 }
 
 #[test]

@@ -20,6 +20,9 @@ const SAME_EDGE: f64 = 2.0;
 const SPAN: f64 = 0.9;
 const THIN: f64 = 4.0;
 const SIZE_EPSILON: f64 = 0.01;
+const MAX_BOXES: usize = 256;
+const MAX_TIER: usize = 64;
+const BACKDROP_HOLDS: usize = 2;
 const CJK_CHARS_PER_WORD: usize = 2;
 const FILL_SHARE: (usize, usize) = (1, 2);
 
@@ -291,7 +294,53 @@ fn is_number_only(line: &Line) -> bool {
     line.text.split_whitespace().all(is_numeric)
 }
 
-fn titles(claimed: &[usize], lines: &[Line]) -> Vec<usize> {
+fn is_box(drawing: &Drawing, cluster: &Rect, unit: f64) -> bool {
+    drawing.kind != DrawingKind::Straight
+        || ((drawing.x1 - drawing.x0).min(drawing.y1 - drawing.y0) >= unit
+            && (drawing.x1 - drawing.x0) * (drawing.y1 - drawing.y0) * 2.0
+                <= cluster.width() * cluster.height())
+}
+
+fn sits_in(rect: &Rect, line: &Rect) -> bool {
+    let across = rect.x1.min(line.x1) - rect.x0.max(line.x0);
+    let down = rect.y1.min(line.y1) - rect.y0.max(line.y0);
+    contains(rect, center(line)) && across * 2.0 >= line.width() && down * 2.0 >= line.height()
+}
+
+fn holds(outer: &Rect, inner: &Rect) -> bool {
+    outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1
+}
+
+fn figural_boxes(cluster: &Cluster, drawings: &[Drawing], page: &Rect, unit: f64) -> Vec<Rect> {
+    work::add(drawings.len());
+    let boxes: Vec<Rect> = drawings
+        .iter()
+        .filter(|drawing| !is_backdrop(&Cluster::of(drawing), page, unit))
+        .filter(|drawing| is_box(drawing, &cluster.rect, unit))
+        .map(|drawing| Rect {
+            x0: drawing.x0,
+            y0: drawing.y0,
+            x1: drawing.x1,
+            y1: drawing.y1,
+        })
+        .filter(|rect| contains(&cluster.rect, center(rect)))
+        .take(MAX_BOXES)
+        .collect();
+    work::add_product(boxes.len(), boxes.len());
+    boxes
+        .iter()
+        .filter(|outer| {
+            boxes
+                .iter()
+                .filter(|inner| *inner != *outer && holds(outer, inner))
+                .count()
+                < BACKDROP_HOLDS
+        })
+        .copied()
+        .collect()
+}
+
+fn titles(claimed: &[usize], lines: &[Line], boxes: &[Rect]) -> Vec<usize> {
     let largest = claimed
         .iter()
         .filter(|&&at| !is_number_only(&lines[at]))
@@ -303,11 +352,21 @@ fn titles(claimed: &[usize], lines: &[Line]) -> Vec<usize> {
     let (tier, rest): (Vec<usize>, Vec<usize>) = claimed
         .iter()
         .partition(|&&at| lines[at].size >= largest - SIZE_EPSILON && !is_number_only(&lines[at]));
+    work::add_product(boxes.len(), tier.len().min(MAX_TIER));
+    let tier: Vec<usize> = tier
+        .iter()
+        .enumerate()
+        .filter(|&(nth, &at)| {
+            nth >= MAX_TIER || !boxes.iter().any(|rect| sits_in(rect, &lines[at].rect))
+        })
+        .map(|(_, &at)| at)
+        .collect();
     let smallest = tier
         .iter()
         .map(|&at| lines[at].size)
         .fold(largest, f64::min);
-    let set_apart = !rest.is_empty()
+    let set_apart = !tier.is_empty()
+        && !rest.is_empty()
         && rest
             .iter()
             .all(|&at| lines[at].size < smallest - SIZE_EPSILON);
@@ -514,7 +573,9 @@ fn reading_order(mut lines: Vec<Line>) -> Vec<Line> {
 /// A figure is a cluster of painted shapes that are not rules, or of images, with short lines of
 /// text inside and around it that sit scattered about it and fill no grid of rows and columns.
 /// The lines of the largest size of a figure, no numbers, that are larger than every other line of
-/// it, are its titles and stay outside it. Titles split the figure into
+/// it, are its titles and stay outside it, unless their center lies inside the box of a solid,
+/// bent, or image drawing of it, or of a stroked box of it, that holds fewer than two others and
+/// takes in at least half of the line each way, which makes them labels. Titles split the figure into
 /// panels, one for each, that take the labels and drawings below it up to the next title.
 pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>) {
     let page = &drawn.page;
@@ -563,7 +624,11 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
     }
     let mut heads: Vec<Vec<usize>> = claimed
         .iter()
-        .map(|claimed| titles(claimed, &lines))
+        .enumerate()
+        .map(|(slot, claimed)| {
+            let boxes = figural_boxes(&found[slot], drawn.drawings, page, unit);
+            titles(claimed, &lines, &boxes)
+        })
         .collect();
     let mut adopted: Vec<Vec<usize>> = vec![Vec::new(); found.len()];
     for (slot, heads) in heads.iter().enumerate() {
