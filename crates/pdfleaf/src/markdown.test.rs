@@ -974,8 +974,21 @@ fn at(text: &str, x: f64) -> Line {
     line
 }
 
+thread_local! {
+    static NEXT_BASELINE: std::cell::Cell<f64> = const { std::cell::Cell::new(10_000.0) };
+}
+
 fn items_at(items: &[(&str, f64)]) -> Block {
-    block_of(items.iter().map(|(text, x)| at(text, *x)).collect())
+    block_of(
+        items
+            .iter()
+            .map(|(text, x)| {
+                let mut line = at(text, *x);
+                line.baseline = NEXT_BASELINE.replace(NEXT_BASELINE.get() - 20.0);
+                line
+            })
+            .collect(),
+    )
 }
 
 #[test]
@@ -1132,9 +1145,13 @@ fn consecutive_letters_are_a_list() {
 
 #[test]
 fn a_list_item_keeps_its_inline_styles_when_nested() {
-    let parent = at("- parent", 10.0);
+    let parent = Line {
+        baseline: 90.0,
+        ..at("- parent", 10.0)
+    };
     let child = Line {
         runs: rich(&[plain("- "), bold("one "), linked("two", "https://a.test/")]).runs,
+        baseline: 70.0,
         ..at("- one two", 30.0)
     };
     let rendered = page(vec![block_of(vec![parent, child])]);
@@ -1693,6 +1710,16 @@ fn nesting_inside_a_column_still_follows_the_markers_of_that_column() {
         ]),
     ]);
     assert_eq!(rendered, "- one\n- two\n\n- three\n  - inner\n- four\n");
+}
+
+#[test]
+fn numbered_items_set_side_by_side_in_a_row_are_one_flat_list() {
+    let rendered = page(vec![column_of(&[
+        ("1. k", 100.0, 90.0),
+        ("2. 2k", 170.0, 90.0),
+        ("3. 3k", 240.0, 89.9),
+    ])]);
+    assert_eq!(rendered, "1. k\n2. 2k\n3. 3k\n");
 }
 
 #[test]

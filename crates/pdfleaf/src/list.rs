@@ -607,38 +607,51 @@ pub(crate) struct Placed {
 #[derive(Debug, Default)]
 pub(crate) struct Nesting {
     levels: Vec<Level>,
+    last: Option<(f64, f64)>,
 }
 
 impl Nesting {
     /// Closes every level, as when a paragraph or a heading ends the list.
     pub(crate) fn end(&mut self) {
         self.levels.clear();
+        self.last = None;
     }
 
-    /// Puts the next item of the run, whose marker sits at `x` in text of size `size`, at the
-    /// level that its position names.
-    pub(crate) fn place(&mut self, kind: Kind, x: f64, size: f64) -> Placed {
+    /// Puts the next item of the run, whose marker sits at `x` on the baseline `y` in text of
+    /// size `size`, at the level that its position names. An item to the right of the item
+    /// before it on the same baseline is its sibling, whatever its `x`, since items set side by
+    /// side in a row are not nested in each other. An item above the one before it, on the page,
+    /// starts a new column and closes the levels.
+    pub(crate) fn place(&mut self, kind: Kind, x: f64, y: f64, size: f64) -> Placed {
         work::add(1);
         let margin = INDENT_STEP * size;
+        let beside = self
+            .last
+            .is_some_and(|(last_x, last_y)| x > last_x && (y - last_y).abs() <= margin);
+        if self.last.is_some_and(|(_, last_y)| y - last_y > margin) {
+            self.end();
+        }
+        self.last = Some((x, y));
         let first = self.levels.is_empty();
         if first {
             self.levels.push(Level::at(x, 0));
         }
         let mut opened = first;
-        if let Some(top) = self.levels.last()
-            && !first
-            && x > top.x + margin
-        {
-            if self.levels.len() < MAX_DEPTH {
-                let indent = top.indent + top.label_width;
-                self.levels.push(Level::at(x, indent));
-                opened = true;
-            }
-        } else if !first {
-            while self.levels.len() > 1 && self.levels.last().is_some_and(|top| x < top.x - margin)
-            {
-                self.levels.pop();
-                work::add(1);
+        if !beside && !first {
+            let top = &self.levels[self.levels.len() - 1];
+            if x > top.x + margin {
+                if self.levels.len() < MAX_DEPTH {
+                    let indent = top.indent + top.label_width;
+                    self.levels.push(Level::at(x, indent));
+                    opened = true;
+                }
+            } else {
+                while self.levels.len() > 1
+                    && self.levels.last().is_some_and(|top| x < top.x - margin)
+                {
+                    self.levels.pop();
+                    work::add(1);
+                }
             }
         }
         let depth = self.levels.len() - 1;

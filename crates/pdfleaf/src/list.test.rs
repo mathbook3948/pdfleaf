@@ -19,12 +19,23 @@ fn marker(text: &str) -> Marker {
     Marker::parse(text).unwrap()
 }
 
+fn next_row(nesting: &Nesting) -> f64 {
+    nesting.last.map_or(500.0, |(_, y)| y - 20.0)
+}
+
 fn bullet_at(nesting: &mut Nesting, x: f64) -> Placed {
-    nesting.place(Kind::Bullet, x, 10.0)
+    let y = next_row(nesting);
+    nesting.place(Kind::Bullet, x, y, 10.0)
 }
 
 fn numbered_at(nesting: &mut Nesting, text: &str, x: f64) -> Placed {
-    nesting.place(marker(text).kind(), x, 10.0)
+    let y = next_row(nesting);
+    nesting.place(marker(text).kind(), x, y, 10.0)
+}
+
+fn numbered_beside(nesting: &mut Nesting, text: &str, x: f64) -> Placed {
+    let y = nesting.last.map_or(500.0, |(_, y)| y);
+    nesting.place(marker(text).kind(), x, y, 10.0)
 }
 
 fn shape(placed: &Placed) -> (usize, &str, bool) {
@@ -1046,4 +1057,39 @@ fn a_marker_that_already_has_a_neighbour_does_not_reach_across_body_text() {
         ]),
         [true, true, false]
     );
+}
+
+#[test]
+fn items_in_one_row_share_a_level_whatever_their_x() {
+    let mut nesting = Nesting::default();
+    assert_eq!(
+        shape(&numbered_beside(&mut nesting, "1. a", 100.0)),
+        (0, "1. ", false)
+    );
+    for (text, x, label) in [
+        ("2. a", 170.0, "2. "),
+        ("3. a", 240.0, "3. "),
+        ("4. a", 310.0, "4. "),
+    ] {
+        let placed = numbered_beside(&mut nesting, text, x);
+        assert_eq!(shape(&placed), (0, label, true));
+    }
+}
+
+#[test]
+fn a_row_that_follows_a_row_nests_by_its_x_like_any_item() {
+    let mut nesting = Nesting::default();
+    numbered_beside(&mut nesting, "1. a", 100.0);
+    numbered_beside(&mut nesting, "2. a", 170.0);
+    assert_eq!(shape(&bullet_at(&mut nesting, 120.0)), (3, "- ", true));
+}
+
+#[test]
+fn an_item_higher_than_the_row_before_it_starts_over() {
+    let mut nesting = Nesting::default();
+    numbered_beside(&mut nesting, "1. a", 100.0);
+    numbered_beside(&mut nesting, "2. a", 170.0);
+    let y = nesting.last.map_or(0.0, |(_, y)| y) + 40.0;
+    let placed = nesting.place(marker("3. a").kind(), 300.0, y, 10.0);
+    assert_eq!(shape(&placed), (0, "3. ", false));
 }

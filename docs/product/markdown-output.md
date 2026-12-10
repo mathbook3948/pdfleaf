@@ -65,7 +65,8 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - An outlined frame, or an inner shape of any other color than white, keeps a nested pair a check box or a radio button.
 - A page records only a limited number of small shapes, so bullets beyond that limit are not recognized.
 - A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
-- A list item that sits higher on the page than the item before it starts a new column, and it returns to the first level.
+- A list item that sits higher on the page than the item before it by more than half its font size starts a new column, and it returns to the first level.
+- An item whose marker sits right of the item before it on the same baseline, within half its font size, is that item's sibling and shares its level, so a row of choices such as `1. k  2. 2k  3. 3k` is one flat list and not a staircase.
 - A line indented past a list item's marker joins that item.
 - A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.

@@ -12,6 +12,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A row of numbered items set side by side on one baseline, such as the answer choices `1. k  2. 2k  3. 3k` of an exam, is one flat list, where each item was nested one level deeper than the one before it because its marker sat further right.
 - A form field that sits under a deep or looping `/Parent` chain reads the same attributes whichever of its widgets the page reaches first: the values of a field node are composed from the root of its chain down, a chain cut at 32 levels or a loop cut at its lowest object number gives every node one answer, and a node no longer keeps values that were truncated or filled with defaults by the widget that read it first.
 - A form field whose `/V`, `/FT`, `/Ff`, `/DA`, or `/Q` is present but cannot be used, such as a name for `/V`, no longer takes the value of its parent, as inheritance goes by the presence of the key.
 - A ruled or shaded grid of panels, such as a slide of four boxes or a row of feature cards that each hold a heading over wrapped words, is no longer read as a table that merges each heading into its paragraph: when most of its cells are headed, each panel is read as its own text in reading order and keeps its heading. A table whose top row or first column is made of short labels stays a table however much prose its other cells hold, and so does a table of prose cells without a header.
