@@ -131,13 +131,16 @@ fn three_columns_of_prose_read_down_each_column_and_are_not_a_table() {
 }
 
 #[test]
-fn line_numbers_beside_a_transcript_are_text_before_the_lines_they_number() {
+fn line_numbers_beside_a_transcript_are_left_out() {
     let document = pdfleaf::Document::open(fixture("line-numbered-transcript.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
     assert!(!markdown.contains('|'), "{markdown}");
-    let numbers: Vec<&str> = markdown.split("\n\n").take(13).collect();
-    let expected: Vec<String> = (1..=13).map(|number| number.to_string()).collect();
-    assert_eq!(numbers, expected, "{markdown}");
+    assert!(
+        markdown
+            .split("\n\n")
+            .all(|block| !block.chars().all(|char| char.is_ascii_digit())),
+        "{markdown}"
+    );
     assert!(
         markdown.contains("the witness said that he had walked along the river road toward the mill just after the church bell struck six"),
         "{markdown}"
