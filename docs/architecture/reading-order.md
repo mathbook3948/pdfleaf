@@ -81,7 +81,9 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Bands that make no such slice are cut from the top as before, so the text below a spanning block still splits into columns when it has a gap of its own.
 - A table is one unit of the cut, with the box of its grid, so the text around it is cut as it would be around any other block.
 - Blocks that share baselines across most of a horizontal group read row by row, so the entries of a list set in columns keep the pairs they sit in.
-- Blocks on the two sides of a column gap read row by row when every block that faces another across the gap starts with a marker of one numbered lane, and those markers count on from one to the next along a baseline more often than down each side, so a grid of choices keeps its order.
+- Blocks on the two sides of a column gap read row by row when every block that faces another across the gap starts with a marker of one numbered lane, and those markers count on from one to the next along a baseline more often than down each side, with at least two rows that each hold such a pair, so a grid of choices keeps its order.
+- A single row of choices is left to the gutter.
+- A region decided as such a grid passes the decision on to the parts above and below the rows it cuts, as long as their blocks that face each other still start with a marker of one lane and no column cut has come between, so a short last row or a line under the grid is not decided again on less evidence.
 - A full-width block, or a block with nothing beside it across the gap, is outside the gap and does not need a marker.
 - Only the first line of a block counts, and the markers that count together share one wrapping, case, and kind.
 - A gap whose sides hold prose beside numbered heads reads by columns.

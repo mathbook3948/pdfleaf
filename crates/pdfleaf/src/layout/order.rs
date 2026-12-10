@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 const MIN_COLUMN_GAP: f64 = 0.8;
 const NARROW_GAP: f64 = 0.3;
+const MIN_GRID_ROWS: usize = 2;
 const EDGE_TOLERANCE: f64 = 0.5;
 const GUTTER_LINES: usize = 3;
 const GUTTER_SHARE: (usize, usize) = (1, 2);
@@ -53,11 +54,13 @@ impl Item {
 /// terms and descriptions of a list do, or whose bands hold a cell on each side that start and
 /// end together, is read row by row. Where every block that faces another across a gap starts
 /// with a marker of one numbered lane, and those markers count on along a baseline more often
-/// than down each side, the blocks are a grid of choices and read row by row. Where the markers
-/// count on down each side more often, they read by columns whatever the baselines say.
+/// than down each side in at least two rows, the blocks are a grid of choices and read row by
+/// row, and the parts cut above and below its rows keep that reading while the blocks that face
+/// each other in them still start with a marker. Where the markers count on down each side more
+/// often, they read by columns whatever the baselines say.
 pub(crate) fn reading_order(blocks: Vec<Item>, rows: bool) -> Vec<Item> {
     let mut ordered = Vec::with_capacity(blocks.len());
-    cut(blocks, rows, 0, &mut ordered);
+    cut(blocks, rows, false, 0, &mut ordered);
     ordered
 }
 
@@ -66,7 +69,7 @@ enum Slice {
     Rest(Vec<Item>),
 }
 
-fn cut(blocks: Vec<Item>, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
+fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Vec<Item>) {
     work::add(blocks.len());
     if blocks.len() <= 1 || depth >= MAX_DEPTH {
         ordered.extend(sorted(blocks));
@@ -81,12 +84,16 @@ fn cut(blocks: Vec<Item>, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
         0.0,
     )
     .map(|edge| -edge);
-    let by_rows = rows
-        && bands.is_some()
-        && columns.is_some_and(|x| match numbering(&blocks, x, size) {
-            Ordering::Equal => shares_rows(&blocks, x, size),
+    let mut by_rows = false;
+    let mut led = false;
+    if let (true, Some(_), Some(x)) = (rows, bands, columns) {
+        let numbers = numbering(&blocks, x, size);
+        led = numbers.led;
+        by_rows = match numbers.order {
+            Ordering::Equal => (grid && led) || shares_rows(&blocks, x, size),
             counted => counted.is_gt(),
-        });
+        };
+    }
     if let (Some(x), false) = (columns, by_rows) {
         cut_at(blocks, x, rows, depth, ordered);
         return;
@@ -103,7 +110,7 @@ fn cut(blocks: Vec<Item>, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
                 for slice in slices {
                     match slice {
                         Slice::Columns(blocks, x) => cut_at(blocks, x, rows, depth, ordered),
-                        Slice::Rest(blocks) => cut(blocks, rows, depth + 1, ordered),
+                        Slice::Rest(blocks) => cut(blocks, rows, false, depth + 1, ordered),
                     }
                 }
                 return;
@@ -112,14 +119,15 @@ fn cut(blocks: Vec<Item>, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
         }
     };
     let (below, above) = blocks.into_iter().partition(|block| block.rect().y1 <= y);
-    cut(above, rows, depth + 1, ordered);
-    cut(below, rows, depth + 1, ordered);
+    let grid = by_rows && led;
+    cut(above, rows, grid, depth + 1, ordered);
+    cut(below, rows, grid, depth + 1, ordered);
 }
 
 fn cut_at(blocks: Vec<Item>, x: f64, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
     let (left, right) = blocks.into_iter().partition(|block| block.rect().x1 <= x);
-    cut(left, rows, depth + 1, ordered);
-    cut(right, rows, depth + 1, ordered);
+    cut(left, rows, false, depth + 1, ordered);
+    cut(right, rows, false, depth + 1, ordered);
 }
 
 fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
@@ -184,7 +192,7 @@ fn flush(run: Vec<Vec<Item>>, common: &[(f64, f64)], rows: bool, out: &mut Vec<S
     let shared = intersect(common, &gaps(&all, NARROW_GAP * size), NARROW_GAP * size);
     let x = prose_gutter(&all, &shared, size).filter(|&x| {
         !(rows
-            && match numbering(&all, x, size) {
+            && match numbering(&all, x, size).order {
                 Ordering::Equal => {
                     shares_rows(&all, x, size) || cells_in_rows(&all, &lengths, x, size)
                 }
@@ -397,7 +405,12 @@ fn facing(blocks: &[Item], x: f64) -> Vec<bool> {
         .collect()
 }
 
-fn numbering(blocks: &[Item], x: f64, size: f64) -> Ordering {
+struct Numbers {
+    order: Ordering,
+    led: bool,
+}
+
+fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
     let faced = facing(blocks, x);
     let mut lanes: HashMap<Lane, Vec<Numbered>> = HashMap::new();
     let mut sides = 0;
@@ -424,7 +437,7 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Ordering {
     }
     let tolerance = SAME_BASELINE * size;
     let (mut across, mut down) = (0, 0);
-    let mut grid = false;
+    let (mut grid, mut led) = (false, false);
     for mut marks in lanes.into_values() {
         work::add(marks.len());
         let faced = || marks.iter().filter(|mark| mark.faced);
@@ -448,15 +461,23 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Ordering {
                 .cmp(&rows[b])
                 .then(marks[a].x.total_cmp(&marks[b].x))
         });
-        let within = order
-            .windows(2)
-            .filter(|pair| {
-                rows[pair[0]] == rows[pair[1]]
-                    && marks[pair[0]].value.checked_add(1) == Some(marks[pair[1]].value)
-            })
-            .count();
+        let mut within = 0;
+        let mut paired_rows = 0;
+        let mut last_paired = usize::MAX;
+        for pair in order.windows(2) {
+            if rows[pair[0]] == rows[pair[1]]
+                && marks[pair[0]].value.checked_add(1) == Some(marks[pair[1]].value)
+            {
+                within += 1;
+                if last_paired != rows[pair[0]] {
+                    last_paired = rows[pair[0]];
+                    paired_rows += 1;
+                }
+            }
+        }
         across += within;
-        grid |= covers && within > 0;
+        led |= covers;
+        grid |= covers && paired_rows >= MIN_GRID_ROWS;
         order.sort_by_key(|&at| marks[at].right);
         down += order
             .windows(2)
@@ -466,10 +487,11 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Ordering {
             })
             .count();
     }
-    match across.cmp(&down) {
+    let order = match across.cmp(&down) {
         Ordering::Greater if !grid => Ordering::Equal,
         counted => counted,
-    }
+    };
+    Numbers { order, led }
 }
 
 fn sorted(mut blocks: Vec<Item>) -> Vec<Item> {

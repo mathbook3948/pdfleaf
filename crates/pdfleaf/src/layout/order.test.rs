@@ -515,3 +515,37 @@ fn two_numbered_heads_on_one_baseline_across_offset_columns_read_column_by_colum
     ]);
     assert_eq!(texts(blocks), want);
 }
+
+#[test]
+fn one_aligned_pair_of_numbers_above_an_unfaced_trailer_reads_by_columns() {
+    let blocks = vec![
+        block("(1) aaa", 0.0, 100.0, 500.0),
+        block("(2) bbb", 150.0, 250.0, 500.0),
+        block("trailer text", 0.0, 100.0, 480.0),
+    ];
+    assert_eq!(texts(blocks), vec!["(1) aaa", "trailer text", "(2) bbb"]);
+}
+
+#[test]
+fn a_grid_of_two_full_rows_above_a_trailer_reads_by_rows() {
+    let mut blocks = grid(&["(A) a", "(B) b", "(C) c", "(D) d"], 2);
+    blocks.push(block("trailer text", 0.0, 100.0, 440.0));
+    assert_eq!(
+        texts(blocks),
+        vec!["(A) a", "(B) b", "(C) c", "(D) d", "trailer text"]
+    );
+}
+
+#[test]
+fn a_lone_row_of_three_numbers_does_not_count_as_two_rows() {
+    let blocks = vec![
+        block("(1) aaa", 0.0, 100.0, 500.0),
+        block("(2) bbb", 150.0, 250.0, 500.0),
+        block("(3) ccc", 300.0, 400.0, 500.0),
+        block("trailer text", 0.0, 100.0, 480.0),
+    ];
+    assert_eq!(
+        texts(blocks),
+        vec!["(1) aaa", "trailer text", "(2) bbb", "(3) ccc"]
+    );
+}
