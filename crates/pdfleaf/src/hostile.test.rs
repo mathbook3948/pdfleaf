@@ -950,6 +950,45 @@ pub fn vector_bullet_list(items: usize) -> Vec<u8> {
     page_of_content(&content, 12 * items + 60)
 }
 
+const IMAGE: &str =
+    "/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8";
+const INLINE_IMAGE: &str = "BI /W 2 /H 2 /CS /G /BPC 8 ID abcd EI";
+
+pub fn page_with_image(content: &str, media_height: usize) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R /Im2 7 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", content);
+        objects.push(stream_object(IMAGE, &"x".repeat(64)));
+        objects.push(stream_object(IMAGE, &"y".repeat(64)));
+    })
+}
+
+fn picture_item(picture: &str, row: usize, y: usize, x: usize) -> String {
+    format!(
+        "q 8 0 0 8 60 {} cm {picture} Q\nBT /F1 10 Tf 1 0 0 1 {x} {y} Tm (item number {row}) Tj ET\n",
+        y + 1
+    )
+}
+
+pub fn image_bullet_list(items: usize) -> Vec<u8> {
+    let mut content = String::new();
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        let picture = if row % 2 == 0 { "/Im1 Do" } else { "/Im2 Do" };
+        content.push_str(&picture_item(picture, row, y, 72));
+    }
+    page_with_image(&content, 12 * items + 60)
+}
+
+pub fn inline_image_bullet_list(items: usize) -> Vec<u8> {
+    let mut content = String::new();
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        content.push_str(&picture_item(INLINE_IMAGE, row, y, 72));
+    }
+    page_with_image(&content, 12 * items + 60)
+}
+
 pub fn checked_box_list(items: usize) -> Vec<u8> {
     let mut content = String::new();
     for row in 0..items {

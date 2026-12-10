@@ -357,7 +357,6 @@ fn a_paragraph_starting_like_markdown_structure_is_escaped() {
     for (text, expected) in [
         ("# not a title", "\\# not a title\n"),
         ("> not a quote", "\\> not a quote\n"),
-        ("| not a table |", "\\| not a table |\n"),
     ] {
         assert_eq!(page(vec![text_block(text, 10.0)]), expected);
     }
@@ -897,7 +896,6 @@ fn every_block_start_is_escaped_so_it_stays_text() {
         ("1.", "1\\."),
         ("12)", "12\\)"),
         ("1.\tx", "1\\.\tx"),
-        ("=", "\\="),
         ("#", "\\#"),
         ("# tag", "\\# tag"),
         ("###### tag", "\\###### tag"),
@@ -1028,6 +1026,42 @@ fn a_numbered_list_nests_in_bullets_and_bullets_in_a_numbered_list() {
         ("- inner", 30.0),
     ])]);
     assert_eq!(rendered, "9. one\n   - inner\n10. two\n    - inner\n");
+}
+
+#[test]
+fn a_nested_numbered_list_that_starts_above_one_follows_a_blank_line() {
+    let rendered = page(vec![items_at(&[
+        ("7. one", 10.0),
+        ("8. two", 30.0),
+        ("9. three", 30.0),
+        ("8. four", 10.0),
+    ])]);
+    assert_eq!(rendered, "7. one\n\n   8. two\n   9. three\n8. four\n");
+}
+
+#[test]
+fn a_backslash_ends_flowing_text_escaped_and_ends_a_cell_or_heading_as_it_is() {
+    assert_eq!(page(vec![text_block("No \\", 10.0)]), "No \\\\\n");
+    assert_eq!(page(vec![lines_block(&["\u{2022} a\\"])]), "- a\\\\\n");
+    assert_eq!(heading_of("a\\"), "# a\\\n");
+    assert_eq!(
+        page(vec![table_of(&[&["h"], &["a\\"]])]),
+        "| h |\n| --- |\n| a\\ |\n"
+    );
+}
+
+#[test]
+fn a_line_start_that_is_no_structure_is_left_alone() {
+    for text in ["=", "=5 + 3", "| a | b |", "||", "=Hunting="] {
+        assert_eq!(page(vec![text_block(text, 10.0)]), format!("{text}\n"));
+    }
+}
+
+#[test]
+fn a_thematic_break_is_escaped_once() {
+    assert_eq!(page(vec![text_block("______", 10.0)]), "\\______\n");
+    assert_eq!(page(vec![text_block("***", 10.0)]), "\\***\n");
+    assert_eq!(page(vec![text_block("_ _ _", 10.0)]), "\\_ _ _\n");
 }
 
 #[test]
@@ -1201,7 +1235,7 @@ fn a_subscript_renders_as_sub() {
 #[test]
 fn raised_text_is_escaped_inside_its_tag() {
     let rendered = scripted_page(&[("a", Script::Normal), ("<b>*", Script::Superscript)]);
-    assert_eq!(rendered, "a<sup>\\<b>\\*</sup>\n");
+    assert_eq!(rendered, "a<sup>\\<b>*</sup>\n");
 }
 
 #[test]
@@ -1746,7 +1780,7 @@ fn a_fill_in_blank_that_ends_an_item_or_a_paragraph_is_left_out() {
 #[test]
 fn an_item_that_is_only_a_blank_keeps_it() {
     let rendered = page(vec![lines_block(&["\u{2022} ________"])]);
-    assert_eq!(rendered, "- \\_\\_\\_\\_\\_\\_\\_\\_\n");
+    assert_eq!(rendered, "- \\________\n");
 }
 
 fn stacked(parts: &[Part], baseline: f64) -> Block {

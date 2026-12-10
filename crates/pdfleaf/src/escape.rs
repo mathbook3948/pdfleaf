@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use crate::html::Markup;
 use crate::punctuation::is_punctuation;
 use crate::punctuation::is_space;
 use crate::work;
@@ -56,13 +57,17 @@ type Marks = Vec<bool>;
 /// as white space.
 #[cfg(test)]
 pub(crate) fn escape<'a>(pieces: impl IntoIterator<Item = (&'a str, bool)>) -> String {
-    escape_with_ends(pieces).0
+    escape_with_ends(pieces, true).0
 }
 
 /// Writes pieces as `escape` does, and says where each piece ends in the text written, which is
 /// where a backslash put before the next piece would come after.
+///
+/// A line that `flowing` text ends is one that the lines after it could continue, so a backslash at
+/// its end is escaped to keep it from reading as a hard break.
 pub(crate) fn escape_with_ends<'a>(
     pieces: impl IntoIterator<Item = (&'a str, bool)>,
+    flowing: bool,
 ) -> (String, Vec<usize>) {
     let mut cells: Vec<Cell> = Vec::new();
     let mut ends_in_cells: Vec<usize> = Vec::new();
@@ -72,7 +77,7 @@ pub(crate) fn escape_with_ends<'a>(
     }
     work::add(cells.len());
     let mut marks: Marks = vec![false; cells.len()];
-    backslashes(&cells, &mut marks);
+    backslashes(&cells, &mut marks, flowing);
     delimiter_runs(&cells, &mut marks);
     thematic_break(&cells, &mut marks);
     backtick_runs(&cells, &mut marks);
@@ -105,28 +110,45 @@ fn is_literal(cells: &[Cell], index: usize, char: char) -> bool {
         .is_some_and(|cell| !cell.syntax && cell.char == char)
 }
 
-fn backslashes(cells: &[Cell], marks: &mut Marks) {
+fn backslashes(cells: &[Cell], marks: &mut Marks, flowing: bool) {
     for (index, mark) in marks.iter_mut().enumerate() {
         *mark = is_literal(cells, index, '\\')
-            && char_at(cells, index + 1).is_some_and(|next| next.is_ascii_punctuation());
+            && match char_at(cells, index + 1) {
+                Some(next) => next.is_ascii_punctuation(),
+                None => flowing,
+            };
     }
 }
 
-fn delimits(delimiter: char, before: Option<char>, after: Option<char>) -> bool {
+fn capability(delimiter: char, before: Option<char>, after: Option<char>) -> (bool, bool) {
     let (before, after) = (Edge::of(before), Edge::of(after));
     if before == Edge::Unknown || after == Edge::Unknown {
-        return true;
+        return (true, true);
     }
     let left = left_flanking(before, after);
     let right = right_flanking(before, after);
     if delimiter == '*' {
-        return left || right;
+        return (left, right);
     }
-    left && (!right || before == Edge::Punctuation)
-        || right && (!left || after == Edge::Punctuation)
+    (
+        left && (!right || before == Edge::Punctuation),
+        right && (!left || after == Edge::Punctuation),
+    )
 }
 
-fn delimiter_runs(cells: &[Cell], marks: &mut Marks) {
+struct Delimiters {
+    start: usize,
+    end: usize,
+    delimiter: char,
+    opens: bool,
+    closes: bool,
+    markup: bool,
+    literal: bool,
+    mixed: bool,
+}
+
+fn delimiter_runs_of(cells: &[Cell]) -> Vec<Delimiters> {
+    let mut runs = Vec::new();
     let mut index = 0;
     while index < cells.len() {
         let delimiter = cells[index].char;
@@ -139,16 +161,69 @@ fn delimiter_runs(cells: &[Cell], marks: &mut Marks) {
                 .iter()
                 .take_while(|cell| cell.char == delimiter)
                 .count();
-        let own_markup = cells[index..end].iter().any(|cell| cell.syntax);
         let before = index
             .checked_sub(1)
             .and_then(|before| char_at(cells, before));
-        if own_markup || delimits(delimiter, before, char_at(cells, end)) {
-            for at in index..end {
+        let (opens, closes) = capability(delimiter, before, char_at(cells, end));
+        runs.push(Delimiters {
+            start: index,
+            end,
+            delimiter,
+            opens,
+            closes,
+            markup: cells[index..end].iter().any(|cell| cell.syntax),
+            literal: cells[index..end].iter().all(|cell| !cell.syntax),
+            mixed: cells[index..end].iter().any(|cell| cell.syntax)
+                && cells[index..end].iter().any(|cell| !cell.syntax),
+        });
+        index = end;
+    }
+    runs
+}
+
+fn delimiter_runs(cells: &[Cell], marks: &mut Marks) {
+    let runs = delimiter_runs_of(cells);
+    let mut escaped = vec![false; runs.len()];
+    for delimiter in ['*', '_'] {
+        let mut markers_open = 0usize;
+        let mut literal_open = false;
+        for (at, run) in runs.iter().enumerate() {
+            if run.delimiter != delimiter {
+                continue;
+            }
+            if run.literal {
+                escaped[at] |= run.closes && (markers_open > 0 || literal_open);
+                literal_open |= run.opens;
+            } else {
+                if run.closes && !run.mixed {
+                    markers_open = markers_open.saturating_sub(1);
+                }
+                markers_open += usize::from(run.opens || run.mixed);
+            }
+        }
+        let mut markers_close = 0usize;
+        let mut literal_close = false;
+        for (at, run) in runs.iter().enumerate().rev() {
+            if run.delimiter != delimiter {
+                continue;
+            }
+            if run.literal {
+                escaped[at] |= run.opens && (markers_close > 0 || literal_close);
+                literal_close |= run.closes;
+            } else {
+                if run.opens && !run.mixed {
+                    markers_close = markers_close.saturating_sub(1);
+                }
+                markers_close += usize::from(run.closes || run.mixed);
+            }
+        }
+    }
+    for (run, escaped) in runs.iter().zip(escaped) {
+        if escaped || run.markup {
+            for at in run.start..run.end {
                 marks[at] |= !cells[at].syntax;
             }
         }
-        index = end;
     }
 }
 
@@ -160,13 +235,9 @@ fn thematic_break(cells: &[Cell], marks: &mut Marks) {
     let only_mark = cells
         .iter()
         .all(|cell| !cell.syntax && (cell.char == mark || matches!(cell.char, ' ' | '\t')));
-    if matches!(mark, '*' | '_')
-        && only_mark
-        && cells.iter().filter(|cell| cell.char == mark).count() >= 3
-    {
-        for (cell, marked) in cells.iter().zip(marks.iter_mut()) {
-            *marked |= cell.char == mark;
-        }
+    let count = cells.iter().filter(|cell| cell.char == mark).count();
+    if matches!(mark, '*' | '_') && only_mark && count >= 3 {
+        marks[cells.iter().position(|cell| cell.char == mark).unwrap_or(0)] = true;
     }
 }
 
@@ -204,58 +275,54 @@ fn backtick_runs(cells: &[Cell], marks: &mut Marks) {
     }
 }
 
-fn is_email_local(char: char) -> bool {
-    char.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(char)
-}
-
-fn starts_markup(cells: &[Cell], after: usize) -> bool {
-    let Some(first) = char_at(cells, after) else {
-        return false;
-    };
-    if first.is_ascii_alphabetic() || matches!(first, '/' | '!' | '?') {
-        return true;
-    }
-    let mut at = after;
-    while char_at(cells, at).is_some_and(is_email_local) {
-        at += 1;
-    }
-    work::add(at - after);
-    at > after && char_at(cells, at) == Some('@')
-}
-
 fn angle_brackets(cells: &[Cell], marks: &mut Marks) {
-    let last_close = cells.iter().rposition(|cell| cell.char == '>');
+    let chars: Vec<char> = cells.iter().map(|cell| cell.char).collect();
+    let mut markup = Markup::new(&chars);
     let mut starts_line = true;
     for (index, cell) in cells.iter().enumerate() {
-        if !cell.syntax && cell.char == '<' {
-            let before_close = last_close.is_some_and(|last| index < last);
-            let block_html = starts_line
-                && char_at(cells, index + 1).is_some_and(|next| {
-                    next.is_ascii_alphabetic() || matches!(next, '/' | '!' | '?')
-                });
-            if block_html || before_close && starts_markup(cells, index + 1) {
-                marks[index] = true;
-            }
+        if !cell.syntax
+            && cell.char == '<'
+            && (starts_line && markup.starts_block(index) || markup.starts_inline(index))
+        {
+            marks[index] = true;
         }
         starts_line &= !cell.syntax && matches!(cell.char, ' ' | '\t');
     }
 }
 
+fn digits_at(cells: &[Cell], from: usize, radix: u32, limit: usize) -> usize {
+    let count = cells[from.min(cells.len())..]
+        .iter()
+        .take(limit)
+        .take_while(|cell| cell.char.is_digit(radix))
+        .count();
+    work::add(count);
+    count
+}
+
+fn entity_at(cells: &[Cell], ampersand: usize) -> bool {
+    let first = ampersand + 1;
+    let end = match char_at(cells, first) {
+        Some('#') => match char_at(cells, first + 1) {
+            Some('x' | 'X') => (digits_at(cells, first + 2, 16, 6), first + 2),
+            _ => (digits_at(cells, first + 1, 10, 7), first + 1),
+        },
+        Some(char) if char.is_ascii_alphabetic() => {
+            let rest = cells[first..]
+                .iter()
+                .take_while(|cell| cell.char.is_ascii_alphanumeric())
+                .count();
+            work::add(rest);
+            (rest, first)
+        }
+        _ => return false,
+    };
+    end.0 > 0 && char_at(cells, end.1 + end.0) == Some(';')
+}
+
 fn ampersands(cells: &[Cell], marks: &mut Marks) {
     for (index, mark) in marks.iter_mut().enumerate() {
-        if !is_literal(cells, index, '&') {
-            continue;
-        }
-        let mut at = index + 1;
-        if char_at(cells, at) == Some('#') {
-            at += 1;
-        }
-        let name = at;
-        while char_at(cells, at).is_some_and(|char| char.is_ascii_alphanumeric()) {
-            at += 1;
-        }
-        work::add(at - name);
-        if at > name && char_at(cells, at) == Some(';') {
+        if is_literal(cells, index, '&') && entity_at(cells, index) {
             *mark = true;
         }
     }
@@ -308,8 +375,9 @@ fn tildes(cells: &[Cell], marks: &mut Marks) {
             at.and_then(|at| cells.get(at))
                 .is_some_and(|cell| matches!(cell.char, '*' | '_'))
         };
-        let beside_emphasis = run.opens && is_emphasis(Some(run.end))
-            || run.closes && is_emphasis(run.start.checked_sub(1));
+        let beside_emphasis = runs.len() > 1
+            && (run.opens && is_emphasis(Some(run.end))
+                || run.closes && is_emphasis(run.start.checked_sub(1)));
         if pairs_after || pairs_before || beside_emphasis {
             for mark in &mut marks[run.start..run.end] {
                 *mark = true;

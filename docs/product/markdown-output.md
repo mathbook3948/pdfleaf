@@ -64,6 +64,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A filled shape, not outlined, that holds a smaller filled shape painted in white, the color of the paper, is a hollow bullet and counts as one bullet of the outer shape.
 - An outlined frame, or an inner shape of any other color than white, keeps a nested pair a check box or a radio button.
 - A page records only a limited number of small shapes, so bullets beyond that limit are not recognized.
+- A small image that a page places, whether an image object or an inline image, is a bullet when it lies just left of the first glyph of a line with nothing close to its left, on the height of the letters, and no higher than the leading of its line, the distance to the neighbouring baselines in the same column, or, with no neighbouring line, a single line spacing of the line's own size, and no smaller than a vector bullet of that line.
+- An image is a bullet only when the same image, an image object by its number or an inline image by a hash of its dictionary and data, is placed at the same size, equal up to float rounding, in its column on the page, so images that only look alike are no bullets, and a lone icon before a heading or a line is no bullet.
+- An image is no bullet when a vertical ruling lies between it and the text, so an icon in the cell of a table stays in its cell, and a stencil mask is a bullet only when it is painted in the color of the glyph it leads.
+- Image pixels are never read, and a page records only a limited number of images of no more than 40 points, a bound on what is stored and not on what is a bullet, so bullets beyond that limit are not recognized.
 - A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
 - A list item that sits higher on the page than the item before it by more than half its font size starts a new column, and it returns to the first level.
 - An item whose marker sits right of the item before it on the same baseline, within half its font size, is that item's sibling and shares its level, so a row of choices such as `1. k  2. 2k  3. 3k` is one flat list and not a staircase.
@@ -78,6 +82,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - An item whose marker sits clearly right of the item before it opens a deeper level, and an item whose marker sits left of it returns to the level it matches, or the nearest shallower one.
 - A deeper item is indented by the width of its parent's marker and the space after it, and numbered and bulleted lists nest in each other.
 - Nesting is bounded, and an item past the bound stays at the deepest level.
+- A nested numbered list that starts above 1 follows a blank line, since CommonMark lets only a list that starts at 1 interrupt a paragraph.
 - A list that spans several blocks of a page is one list, and a paragraph or a heading ends it.
 - Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
 - The kind of an ordered item is its closer or wrapping, its case, and its script (ASCII, fullwidth, or circled), and a change of any of them, or from a digit marker to another one, at one level starts a new list.
@@ -87,16 +92,20 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Within one kind, an item continues the open list only when its number is the one after the item before it, and any other number starts a new list at its own value, so a restart, a skip, and a descending run keep the numbers of the source.
 - The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
+- The fixture `image-bullet-lists.pdf` is a Chrome print of the HTML beside it, with a list whose bullets are images, a lone icon before a line, and icons in the cells of a table.
 - The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
 - A character of running text is escaped only where CommonMark could read it as syntax at that position, in a paragraph, heading, list item, table cell, link text, and emphasis alike, so a page renders as what it says and is not littered with backslashes.
-- Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text.
-- A run of `*` or `_` is escaped when the spec's flanking rules let it open or close emphasis there, so intraword underscores in identifiers and a lone `*` between spaces stay plain, and a run that touches an emphasis marker of ours is always escaped.
+- Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text, and a thematic break is escaped at its first mark only.
+- A `=` or a `|` at the start of a line is left alone, since a setext underline and a table need a line above that a block never has.
+- A run of `*` or `_` is escaped when the spec's flanking rules let it open and a run of the same character after it close, or let it close and one before it open, so intraword underscores in identifiers, a lone `*`, and a blank of underscores that nothing can pair with stay plain, and a run that touches an emphasis marker of ours is always escaped.
+- A `*` or `_` after a closed pair of our own emphasis markers has nothing of ours left to pair with, so it stays plain.
 - A bracket pair is escaped when it could make a link or reference, meaning it is followed by `(`, holds a number that one of our own `[n]` link definitions could match, opens with `^` as a footnote reference does, or starts the line as a definition or a task box, while a lone `]`, a pair followed by another bracket, and a pair that cannot link stay plain and a bracket inside the text of one of our links is always escaped.
-- A run of `~` is escaped when another run before or after it could pair with it as strikethrough under the flanking rules, or when it touches an emphasis marker, so a lone `~5` or an approximate range stays plain.
-- A `<` is escaped when markup could start there, a tag, comment, or autolink with a `>` later in the line or any such start at the line start, so `a < b` and `x<=y` stay plain.
+- A run of `~` is escaped when another run before or after it could pair with it as strikethrough under the flanking rules, or when it touches an emphasis marker and another run exists, so a lone `~5` or an approximate range stays plain.
+- A `<` is escaped when the text from it on is an open tag, a closing tag, a comment, a processing instruction, a declaration, a CDATA section, a URI autolink, or an email autolink as the spec writes them, or when it starts a line with the head of an HTML block, so `a < b`, `x<=y`, and `<1 2>` stay plain.
+- The scan that decides a `<` has a budget of a few steps for each character of its line, and a line that runs it out escapes its remaining `<`, so the cost stays linear.
 - A backtick run is escaped when a later run of the same length, counting each escaped backtick as a run of one, could close it, and a run of three or more at the line start is always escaped.
-- A backslash is escaped only before ASCII punctuation, and an ampersand only where an entity could start.
+- A backslash is escaped before ASCII punctuation and at the end of a paragraph, list item, or footnote body, where a line after it would make a hard break, and an ampersand only where a named or numeric entity could start, with the digit counts the spec allows.
 - A heading that ends in `#` characters keeps them.
 - A paragraph that is bold or italic from end to end renders plain, unless it is stacked right under or over, in the same style and size, a paragraph that is not wholly in that style, so the lines of a bold quotation that broke into several paragraphs keep their bold.
 - Bold text renders between double asterisks, italic between single ones, and both between triple ones.
@@ -142,4 +151,6 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A heading that differs from body text only by capitals or by the space around it is not found.
 - A list of letters or roman numerals whose items are each one full line without closing punctuation reads as one paragraph, because a sibling letter cannot be told from the initials of two names.
 - Whether to mark a heading that a tagged PDF names as one.
+- An inline image repeated at the start of lines inside a flowing paragraph can still read as a bullet list, because it is geometrically the same as a flush-wrapped list.
+- A bracketed number such as `[24]` is escaped even when the document has fewer links than that number, because the link count is known only when the pages are joined.
 - A short label set larger or bold inside a drawn diagram can still read as a heading, because the text layer does not say which text lies in a drawn shape.
