@@ -32,11 +32,13 @@ pub(super) struct Legend {
     pub(super) rect: Rect,
     pub(super) lines: Vec<usize>,
     pub(super) swatch: Rect,
+    pub(super) boxes: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Entry {
     swatch: Rect,
+    boxed: bool,
     ink: Ink,
     line: usize,
     gap: f64,
@@ -61,6 +63,13 @@ fn is_swatch(rect: &Rect, unit: f64) -> bool {
         && (SWATCH_WIDTH.0 * unit..=SWATCH_WIDTH.1 * unit).contains(&width)
 }
 
+fn is_handle(drawing: &Drawing, unit: f64) -> bool {
+    let (width, height) = (drawing.x1 - drawing.x0, drawing.y1 - drawing.y0);
+    drawing.kind == DrawingKind::Straight
+        && height < SWATCH_HEIGHT.0 * unit
+        && (SWATCH_WIDTH.0 * unit..=SWATCH_WIDTH.1 * unit).contains(&width)
+}
+
 fn is_entry(line: &Line) -> bool {
     !line.text.trim().is_empty()
         && word_count(&line.text) <= MAX_ENTRY_WORDS
@@ -68,13 +77,13 @@ fn is_entry(line: &Line) -> bool {
 }
 
 fn entries_of(
-    swatches: &[(Rect, Ink)],
+    swatches: &[(Rect, Ink, bool)],
     lines: &[Line],
     by_height: &[(f64, usize)],
     unit: f64,
 ) -> Vec<Entry> {
     let mut found: Vec<Entry> = Vec::new();
-    for &(ref swatch, ink) in swatches {
+    for &(ref swatch, ink, boxed) in swatches {
         let height = middle(swatch).1;
         let from = by_height.partition_point(|&(at, _)| at < height - unit);
         let window = by_height[from..]
@@ -91,6 +100,7 @@ fn entries_of(
             if level && near && best.is_none_or(|held| gap < held.gap) {
                 best = Some(Entry {
                     swatch: *swatch,
+                    boxed,
                     ink,
                     line: at,
                     gap,
@@ -202,6 +212,7 @@ fn legend_of(run: &[Entry], lines: &[Line]) -> Legend {
         rect,
         lines: run.iter().map(|entry| entry.line).collect(),
         swatch: swatch.unwrap_or_default(),
+        boxes: run.iter().filter(|entry| entry.boxed).count(),
     }
 }
 
@@ -210,11 +221,14 @@ fn legend_of(run: &[Entry], lines: &[Line]) -> Legend {
 /// a steady pitch or sit in one row at a steady gap. `unit` is the line height of the page.
 pub(super) fn find(drawings: &[Drawing], lines: &[Line], unit: f64) -> Vec<Legend> {
     work::add(drawings.len());
-    let swatches: Vec<(Rect, Ink)> = drawings
+    let swatches: Vec<(Rect, Ink, bool)> = drawings
         .iter()
-        .filter(|drawing| drawing.kind == DrawingKind::Solid)
-        .map(|drawing| (rect_of(drawing), drawing.ink))
-        .filter(|(rect, _)| is_swatch(rect, unit))
+        .map(|drawing| {
+            let boxed = drawing.kind == DrawingKind::Solid && is_swatch(&rect_of(drawing), unit);
+            (drawing, boxed)
+        })
+        .filter(|&(drawing, boxed)| boxed || is_handle(drawing, unit))
+        .map(|(drawing, boxed)| (rect_of(drawing), drawing.ink, boxed))
         .take(MAX_SWATCHES)
         .collect();
     if swatches.len() < MIN_ENTRIES {

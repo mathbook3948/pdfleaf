@@ -9,6 +9,7 @@ use crate::text::FontStyle;
 use crate::text::ink::Ink;
 use std::sync::Arc;
 
+use super::Cluster;
 use super::Drawn;
 use super::clusters;
 use super::detect;
@@ -493,6 +494,7 @@ fn shape(kind: DrawingKind, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
         x1,
         y1,
         kind,
+        slants: 0,
         ink: Ink::BLACK,
     }
 }
@@ -512,7 +514,7 @@ fn strips_as_wide_as_the_page_are_backdrops_even_when_each_pair_leaves_a_hairlin
             shape(DrawingKind::Image, (0.0, y, 612.0, y + 26.0))
         })
         .collect();
-    assert!(clusters(&strips, &LETTER, 10.0).is_empty());
+    assert!(clusters(&strips, &LETTER, 10.0, &[]).is_empty());
 }
 
 #[test]
@@ -522,7 +524,7 @@ fn a_drawing_that_bridges_two_open_clusters_joins_them_whatever_their_order() {
         shape(DrawingKind::Solid, (20.0, 30.0, 110.0, 40.0)),
         shape(DrawingKind::Solid, (30.0, 5.0, 50.0, 35.0)),
     ];
-    let found = clusters(&drawings, &LETTER, 10.0);
+    let found = clusters(&drawings, &LETTER, 10.0, &[]);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].figural, 3);
 }
@@ -535,7 +537,7 @@ fn only_a_bounded_number_of_clusters_stay_open_and_the_sweep_keeps_their_order()
             shape(DrawingKind::Solid, (100.0, y, 130.0, y + 2.0))
         })
         .collect();
-    let found = clusters(&drawings, &LETTER, 10.0);
+    let found = clusters(&drawings, &LETTER, 10.0, &[]);
     assert_eq!(found.len(), 200);
     assert!(found.iter().all(|cluster| cluster.figural == 1));
 }
@@ -701,7 +703,7 @@ fn a_wide_filled_area_on_a_landscape_slide_stays_a_figure() {
     let (figures, rest) = detect(&drawn, lines);
     assert_eq!(figures.len(), 1, "{rest:?}");
     assert!(rest.is_empty(), "{rest:?}");
-    let found = clusters(&drawings, &page, 8.0);
+    let found = clusters(&drawings, &page, 8.0, &[]);
     assert_eq!(found.len(), 1);
 }
 
@@ -713,8 +715,8 @@ fn a_band_as_wide_as_the_page_and_a_few_lines_tall_is_a_backdrop_and_a_taller_on
             (0.0, 100.0, 612.0, 100.0 + height),
         )]
     };
-    assert!(clusters(&band(30.0), &LETTER, 10.0).is_empty());
-    assert_eq!(clusters(&band(60.0), &LETTER, 10.0).len(), 1);
+    assert!(clusters(&band(30.0), &LETTER, 10.0, &[]).is_empty());
+    assert_eq!(clusters(&band(60.0), &LETTER, 10.0, &[]).len(), 1);
 }
 
 #[test]
@@ -725,8 +727,8 @@ fn a_column_as_tall_as_the_page_and_a_few_lines_wide_is_a_backdrop() {
             (100.0, 0.0, 100.0 + width, 792.0),
         )]
     };
-    assert!(clusters(&column(30.0), &LETTER, 10.0).is_empty());
-    assert_eq!(clusters(&column(60.0), &LETTER, 10.0).len(), 1);
+    assert!(clusters(&column(30.0), &LETTER, 10.0, &[]).is_empty());
+    assert_eq!(clusters(&column(60.0), &LETTER, 10.0, &[]).len(), 1);
 }
 
 #[test]
@@ -1287,4 +1289,243 @@ fn finding_keys_counts_work_in_proportion_to_the_boxes() {
         count(20),
         count(40)
     );
+}
+
+fn curve(kind: DrawingKind, slants: usize, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
+    Drawing {
+        slants,
+        ..shape(kind, (x0, y0, x1, y1))
+    }
+}
+
+fn chart_frame() -> (Vec<Drawing>, Vec<Line>) {
+    let mut drawings = vec![
+        shape(DrawingKind::Straight, (100.0, 400.0, 400.0, 400.5)),
+        shape(DrawingKind::Straight, (100.0, 400.0, 100.5, 600.0)),
+    ];
+    let mut lines = Vec::new();
+    for at in 0..5 {
+        let x = 100.0 + 60.0 * at as f64;
+        drawings.push(shape(DrawingKind::Straight, (x, 396.0, x + 0.5, 400.0)));
+        lines.push(label(x - 3.0, 385.0, 8.0, &format!("{at}")));
+        let y = 400.0 + 50.0 * at as f64;
+        drawings.push(shape(DrawingKind::Straight, (96.0, y, 100.0, y + 0.5)));
+        lines.push(label(80.0, y - 3.0, 8.0, &format!("{}", 5 * at)));
+    }
+    (drawings, lines)
+}
+
+fn series_spans() -> [(f64, f64, f64, f64); 3] {
+    [
+        (110.0, 410.0, 390.0, 470.0),
+        (110.0, 450.0, 390.0, 540.0),
+        (110.0, 500.0, 390.0, 590.0),
+    ]
+}
+
+#[test]
+fn several_curves_over_one_span_are_a_chart_and_not_a_strip() {
+    let (mut drawings, lines) = chart_frame();
+    for span in series_spans() {
+        drawings.push(curve(DrawingKind::Bent, 5, span));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.contains(&"20".to_string()), "{figure:?}");
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[test]
+fn several_areas_over_one_span_are_a_chart_and_not_a_strip() {
+    let (mut drawings, lines) = chart_frame();
+    for span in series_spans() {
+        drawings.push(curve(DrawingKind::Bent, 4, span));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.contains(&"20".to_string()), "{figure:?}");
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+fn text_line(words: &str) -> Line {
+    label(150.0, 500.0, 10.0, words)
+}
+
+#[test]
+fn a_radical_on_a_word_is_no_curve() {
+    let word = text_line("bonjour");
+    let radical = curve(DrawingKind::Bent, 3, (152.0, 499.0, 160.0, 508.0));
+    assert_eq!(Cluster::of(&radical, &[]).curves, 1);
+    assert_eq!(Cluster::of(&radical, &[word]).curves, 0);
+}
+
+#[test]
+fn a_path_through_the_band_of_a_line_is_a_series() {
+    let word = text_line("bonjour");
+    let series = curve(DrawingKind::Bent, 5, (152.0, 480.0, 300.0, 530.0));
+    assert_eq!(Cluster::of(&series, &[word]).curves, 1);
+}
+
+#[test]
+fn a_flat_series_across_a_plot_off_every_line_is_a_curve() {
+    let (mut drawings, mut lines) = chart_frame();
+    for span in series_spans() {
+        let flat = (span.0, span.1, span.2, span.1 + 6.0);
+        drawings.push(curve(DrawingKind::Bent, 8, flat));
+    }
+    lines.push(label(500.0, 300.0, 10.0, "elsewhere"));
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.contains(&"20".to_string()), "{figure:?}");
+    assert!(rest.contains(&"elsewhere".to_string()), "{rest:?}");
+}
+
+#[test]
+fn bent_boxes_over_one_span_with_no_run_of_slants_stay_a_strip() {
+    let (mut drawings, lines) = chart_frame();
+    for span in series_spans() {
+        drawings.push(curve(DrawingKind::Bent, 2, span));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.is_empty(), "{figure:?}");
+    assert_eq!(rest.len(), 10, "{rest:?}");
+}
+
+#[test]
+fn a_table_with_rulings_across_its_width_is_no_figure() {
+    let mut drawings = Vec::new();
+    let mut lines = Vec::new();
+    for row in 0..4 {
+        let y = 600.0 - 20.0 * row as f64;
+        drawings.push(shape(DrawingKind::Straight, (100.0, y, 400.0, y + 0.5)));
+        drawings.push(shape(DrawingKind::Solid, (100.0, y - 18.0, 400.0, y - 1.0)));
+        for (at, word) in ["Name", "Qty", "Cost"].into_iter().enumerate() {
+            lines.push(label(110.0 + 100.0 * at as f64, y - 14.0, 8.0, word));
+        }
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.is_empty(), "{figure:?}");
+    assert_eq!(rest.len(), 12, "{rest:?}");
+}
+
+#[test]
+fn stacked_underlines_are_no_figure() {
+    let mut drawings = Vec::new();
+    let mut lines = Vec::new();
+    for row in 0..4 {
+        let y = 600.0 - 20.0 * row as f64;
+        drawings.push(shape(
+            DrawingKind::Straight,
+            (100.0, y - 2.0, 400.0, y - 1.5),
+        ));
+        lines.push(label(100.0, y, 8.0, "Sign"));
+        lines.push(label(250.0, y, 8.0, "Date"));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.is_empty(), "{figure:?}");
+    assert_eq!(rest.len(), 8, "{rest:?}");
+}
+
+fn line_key(inks: [Ink; 3]) -> (Vec<Drawing>, Vec<Line>) {
+    let mut drawings = Vec::new();
+    let mut lines = Vec::new();
+    for (at, name) in ["Alpha", "Beta", "Gamma"].into_iter().enumerate() {
+        let baseline = 560.0 - 12.0 * at as f64;
+        drawings.push(Drawing {
+            ink: inks[at],
+            ..shape(
+                DrawingKind::Straight,
+                (300.0, baseline + 3.0, 320.0, baseline + 3.0),
+            )
+        });
+        lines.push(label(326.0, baseline, 8.0, name));
+    }
+    (drawings, lines)
+}
+
+fn curves_with_key(inks: [Ink; 3]) -> (Vec<String>, Vec<String>) {
+    let (mut drawings, mut lines) = chart_frame();
+    for span in series_spans() {
+        drawings.push(curve(DrawingKind::Bent, 5, span));
+    }
+    let (marks, names) = line_key(inks);
+    drawings.extend(marks);
+    lines.extend(names);
+    detect_all(&drawings, lines)
+}
+
+#[test]
+fn a_key_of_short_lines_comes_after_the_labels_of_its_chart() {
+    let (figure, rest) = curves_with_key([series_ink(0), series_ink(1), series_ink(2)]);
+    assert!(rest.is_empty(), "{rest:?}");
+    let tail = figure.len() - 3;
+    assert_eq!(figure[tail..], ["Alpha", "Beta", "Gamma"], "{figure:?}");
+}
+
+#[test]
+fn dashes_of_one_color_beside_text_are_no_key() {
+    let (figure, rest) = curves_with_key([series_ink(0); 3]);
+    assert!(rest.is_empty(), "{rest:?}");
+    let tail = figure.len() - 3;
+    assert_ne!(figure[tail..], ["Alpha", "Beta", "Gamma"], "{figure:?}");
+}
+
+fn polyline(points: &[(f64, f64)]) -> String {
+    let mut path = String::new();
+    for (at, (x, y)) in points.iter().enumerate() {
+        path += &format!("{x:.3} {y:.3} {}\n", if at == 0 { "m" } else { "l" });
+    }
+    path + "h S\n"
+}
+
+fn rounded_box(left: f64, bottom: f64, (width, height): (f64, f64), radius: f64) -> String {
+    let corners = [
+        (left + width - radius, bottom + radius, -90.0),
+        (left + width - radius, bottom + height - radius, 0.0),
+        (left + radius, bottom + height - radius, 90.0),
+        (left + radius, bottom + radius, 180.0),
+    ];
+    let mut points = Vec::new();
+    for (cx, cy, from) in corners {
+        for step in 0..=4 {
+            let angle = (from + 22.5 * step as f64).to_radians();
+            points.push((cx + radius * angle.cos(), cy + radius * angle.sin()));
+        }
+    }
+    polyline(&points)
+}
+
+fn polygon_circle(cx: f64, cy: f64, radius: f64) -> String {
+    let points: Vec<(f64, f64)> = (0..24)
+        .map(|at| {
+            let angle = (7.5 + 15.0 * at as f64).to_radians();
+            (cx + radius * angle.cos(), cy + radius * angle.sin())
+        })
+        .collect();
+    polyline(&points)
+}
+
+fn labels_of_strip() -> String {
+    let mut content = String::new();
+    for (at, year) in ["2019", "2020", "2021"].into_iter().enumerate() {
+        content += &text(120.0 + 100.0 * at as f64, 470.0, 8.0, year);
+    }
+    for (at, tick) in ["0", "50", "100", "150"].into_iter().enumerate() {
+        content += &text(80.0, 480.0 + 25.0 * at as f64, 8.0, tick);
+    }
+    content
+}
+
+fn assert_strip(shapes: impl Iterator<Item = String>) {
+    let drawn = String::from("0 G 1 w\n") + &shapes.collect::<String>() + &labels_of_strip();
+    assert_eq!(read(&drawn), read(&labels_of_strip()));
+}
+
+#[test]
+fn a_strip_of_rounded_boxes_drawn_as_polylines_is_no_figure() {
+    assert_strip(
+        (0..3).map(|at| rounded_box(100.0 + 100.0 * at as f64, 490.0, (100.0, 60.0), 12.0)),
+    );
+}
+
+#[test]
+fn a_strip_of_circles_drawn_as_polygons_is_no_figure() {
+    assert_strip((0..3).map(|at| polygon_circle(150.0 + 100.0 * at as f64, 520.0, 52.0)));
 }

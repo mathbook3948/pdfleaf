@@ -909,6 +909,7 @@ impl<'a> Interpreter<'a> {
                 x1,
                 y1,
                 kind: DrawingKind::Image,
+                slants: 0,
                 ink: Ink::UNKNOWN,
             });
         }

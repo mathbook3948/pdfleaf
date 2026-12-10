@@ -18,6 +18,7 @@ const MIN_LENGTH: f64 = 2.0;
 const MAX_THIN_SIDE: f64 = 3.0;
 const MIN_POLYGON_SIDES: usize = 3;
 const MAX_POLYGON_SIDES: usize = 8;
+const TURN_EPSILON: f64 = 1e-4;
 const MIN_FRAME_SIDES: usize = 8;
 const MIN_FRAME_EDGES: usize = 4;
 const MIN_FRAME_SIZE: f64 = 4.0 * MAX_THIN_SIDE;
@@ -193,6 +194,54 @@ fn max_of(values: &[f64; 4]) -> f64 {
 }
 
 #[derive(Debug, Default)]
+struct Turns {
+    first: Option<Point>,
+    last: Option<Point>,
+    side: f64,
+    reflex: bool,
+}
+
+impl Turns {
+    fn edge(&mut self, from: Point, to: Point) {
+        let edge = (to.0 - from.0, to.1 - from.1);
+        if edge == (0.0, 0.0) {
+            return;
+        }
+        match self.last {
+            Some(last) => self.turn(last, edge),
+            None => self.first = Some(edge),
+        }
+        self.last = Some(edge);
+    }
+
+    fn turn(&mut self, (ax, ay): Point, (bx, by): Point) {
+        let cross = ax * by - ay * bx;
+        if cross.abs() <= TURN_EPSILON * ax.hypot(ay) * bx.hypot(by) {
+            return;
+        }
+        let side = cross.signum();
+        if self.side == 0.0 {
+            self.side = side;
+        } else if self.side != side {
+            self.reflex = true;
+        }
+    }
+
+    fn is_convex_ring(&self) -> bool {
+        let mut closed = Turns {
+            first: self.first,
+            last: self.last,
+            side: self.side,
+            reflex: self.reflex,
+        };
+        if let (Some(last), Some(first)) = (self.last, self.first) {
+            closed.turn(last, first);
+        }
+        !closed.reflex
+    }
+}
+
+#[derive(Debug, Default)]
 pub(super) struct Path {
     start: Option<Point>,
     current: Option<Point>,
@@ -207,8 +256,10 @@ pub(super) struct Path {
     subpaths: usize,
     round: bool,
     diagonal: bool,
+    slants: usize,
+    turns: Turns,
     reach: Option<[f64; 4]>,
-    parts: Vec<([f64; 4], bool)>,
+    parts: Vec<([f64; 4], bool, usize)>,
 }
 
 impl Path {
@@ -249,6 +300,7 @@ impl Path {
             self.open.push((current, point));
         }
         self.note_edge(current, point);
+        self.turns.edge(current, point);
         self.extend(point);
         self.current = Some(point);
     }
@@ -257,6 +309,7 @@ impl Path {
         let (dx, dy) = ((to.0 - from.0).abs(), (to.1 - from.1).abs());
         if dx > AXIS_TOLERANCE && dy > AXIS_TOLERANCE {
             self.diagonal = true;
+            self.slants += 1;
         }
     }
 
@@ -264,6 +317,7 @@ impl Path {
         if self.current.is_some() {
             self.curved = true;
             self.round = true;
+            self.turns.reflex = true;
             for control in controls {
                 self.extend(*control);
             }
@@ -278,6 +332,11 @@ impl Path {
                 self.open.push((current, start));
             }
             self.note_edge(current, start);
+            if (start.0 - current.0).abs() > AXIS_TOLERANCE
+                || (start.1 - current.1).abs() > AXIS_TOLERANCE
+            {
+                self.turns.edge(current, start);
+            }
             self.current = Some(start);
         }
     }
@@ -295,14 +354,31 @@ impl Path {
         self.current = Some(corners[0]);
     }
 
+    fn counts_slants(&self) -> bool {
+        let meets = match (self.start, self.current) {
+            (Some((x0, y0)), Some((x1, y1))) => {
+                (x1 - x0).abs() <= AXIS_TOLERANCE && (y1 - y0).abs() <= AXIS_TOLERANCE
+            }
+            _ => false,
+        };
+        !meets || (self.open.len() > MAX_POLYGON_SIDES && !self.turns.is_convex_ring())
+    }
+
     fn end_subpath(&mut self) {
         if let Some(reach) = self.reach.take()
             && (reach[2] > reach[0] || reach[3] > reach[1])
             && self.parts.len() < MAX_DRAWINGS
         {
-            self.parts.push((reach, self.curved || self.diagonal));
+            let counted = self.counts_slants();
+            self.parts.push((
+                reach,
+                self.curved || self.diagonal,
+                if counted { self.slants } else { 0 },
+            ));
         }
         self.diagonal = false;
+        self.slants = 0;
+        self.turns = Turns::default();
         if self.curved {
             self.open.clear();
         } else {
@@ -363,13 +439,18 @@ impl Path {
         &self,
         fill: bool,
         stroke: bool,
-        fill_ink: Ink,
+        (fill_ink, stroke_ink): (Ink, Ink),
     ) -> impl Iterator<Item = Drawing> + '_ {
+        let ink = if stroke && !fill {
+            stroke_ink
+        } else {
+            fill_ink
+        };
         let blank = fill && !stroke && fill_ink.is_paper();
         self.parts
             .iter()
-            .filter(move |(bounds, _)| !blank && bounds.iter().all(|value| value.is_finite()))
-            .map(move |&([x0, y0, x1, y1], bent)| Drawing {
+            .filter(move |(bounds, ..)| !blank && bounds.iter().all(|value| value.is_finite()))
+            .map(move |&([x0, y0, x1, y1], bent, slants)| Drawing {
                 x0,
                 y0,
                 x1,
@@ -379,7 +460,8 @@ impl Path {
                     (false, true) => DrawingKind::Solid,
                     (false, false) => DrawingKind::Straight,
                 },
-                ink: fill_ink,
+                slants,
+                ink,
             })
     }
 
@@ -395,7 +477,7 @@ impl Path {
         if let Some(dot) = self.dot(stroke, fill, if fill { inks.0 } else { inks.1 }) {
             dots.add(dot);
         }
-        for drawing in self.drawings(fill, stroke, inks.0) {
+        for drawing in self.drawings(fill, stroke, inks) {
             dots.add_drawing(drawing);
         }
         if self.full {
