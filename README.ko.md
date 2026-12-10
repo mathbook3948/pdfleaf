@@ -7,9 +7,9 @@
 
 [English](README.md) | 한국어
 
-PDF를 사람이 읽는 순서대로 Markdown으로 바꿉니다. 순수 Rust로 만들었고, API가 작으며, 긴 파일은 필요한 쪽만 골라 읽을 수 있습니다.
+PDF를 사람이 읽는 순서대로 Markdown으로 바꿔 주는 순수 Rust 라이브러리입니다.
 
-검색 색인이나 언어 모델에 PDF를 넣는 프로그램을 위한 라이브러리입니다. 파일이 글자를 그리는 순서가 아니라 사람이 읽는 순서로, 쪽마다 구조가 살아 있는 글을 돌려줍니다. 다른 PDF 라이브러리 없이 PDF 명세를 보고 직접 만들었습니다.
+검색 인덱스나 언어 모델에 PDF를 넣어야 하는 프로그램을 위해 만들었습니다. 제목, 목록, 표 같은 구조를 살린 Markdown을 페이지마다 돌려주고, 텍스트는 파일에 그려진 순서가 아니라 사람이 읽는 순서로 나옵니다. API는 메서드 네 개가 전부이고, 긴 파일은 필요한 페이지만 골라 읽을 수 있으며, 다른 PDF 라이브러리에 의존하지 않습니다.
 
 ## 설치
 
@@ -17,7 +17,7 @@ PDF를 사람이 읽는 순서대로 Markdown으로 바꿉니다. 순수 Rust로
 cargo add pdfleaf
 ```
 
-Rust 1.100 이상이 필요합니다. 클론한 저장소에서 명령줄 예제로 바로 써 볼 수도 있습니다.
+Rust 1.100 이상이 필요합니다. 저장소를 클론하면 명령줄 예제로 바로 써 볼 수 있습니다.
 
 ```bash
 git clone https://github.com/mathbook3948/pdfleaf
@@ -36,7 +36,7 @@ fn main() -> pdfleaf::Result<()> {
 }
 ```
 
-`Document::markdown`은 0부터 세는 쪽 번호 범위를 받습니다. 제목 단계는 문서 전체를 보고 정하므로, 어떤 범위로 읽어도 같은 쪽은 같은 단계가 나옵니다. 그래서 처음 일부만 읽을 때 모든 쪽을 한 번 훑고, 그다음부터는 읽는 범위만큼만 비용이 듭니다.
+`Document::markdown`에는 0부터 시작하는 페이지 범위를 넘깁니다. 제목 수준은 문서 전체를 기준으로 정하기 때문에 어느 범위로 읽어도 같은 페이지는 같은 결과가 나옵니다. 이를 위해 처음 일부를 읽을 때 전체 페이지를 한 번 훑고, 그 뒤로는 읽는 범위만큼만 시간이 듭니다.
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-결과는 문자열 하나이고, 쪽마다 1부터 세는 `<!-- page N -->` 표시 뒤에 이어집니다. 아래는 선으로 그린 표가 있는 테스트 파일(`crates/pdfleaf/tests/fixtures/bordered-table-with-colspan-header.pdf`)의 실제 결과입니다.
+결과는 문자열 하나이고, 각 페이지는 1부터 세는 `<!-- page N -->` 주석으로 시작합니다. 아래는 테두리가 있는 표가 들어간 테스트 파일(`crates/pdfleaf/tests/fixtures/bordered-table-with-colspan-header.pdf`)을 실제로 변환한 결과입니다.
 
 ```markdown
 <!-- page 1 -->
@@ -63,69 +63,69 @@ Before the table.
 After the table.
 ```
 
-공개 API는 `Document`의 `open`, `from_bytes`, `page_count`, `markdown`과 `Error`, `ErrorKind`, `Result`가 전부입니다.
+공개 API는 `Document`(`open`, `from_bytes`, `page_count`, `markdown`)와 `Error`, `ErrorKind`, `Result`가 전부입니다.
 
-## 읽는 것
+## 지원하는 것
 
-- 단순 글꼴, Type 3 글꼴, 복합 글꼴의 글자. 유니코드 대응표가 없는 글꼴은 내장된 글꼴 파일로 읽고, 내장되지 않은 한중일 글꼴은 중국어, 일본어, 한국어 문자 모음과 기존 CMap으로 읽습니다.
-- 여러 단, 사이드바, 캡션을 넘나드는 읽기 순서. 세로쓰기는 오른쪽 열부터 한 열을 한 줄로 읽습니다.
-- GitHub 표로 옮기는 표. 선으로 그린 표는 병합된 칸까지 읽고, 선이 없는 표는 열을 맞춘 글자에서 찾습니다.
-- 문서 전체를 보고 정한 제목 단계, 중첩된 글머리표와 번호 목록(라틴, 전각, 원문자, 한자 숫자), 굵은 글씨와 기울임, 웹, 메일, FTP 링크, `[^n]` 참조와 정의로 옮긴 각주.
-- 위첨자와 아래첨자는 `<sup>`, `<sub>`로 옮깁니다.
-- 쪽 번호와 반복되는 머리글, 바닥글. 여러 쪽을 함께 읽을 때는 걸러 냅니다(쪽 하나만으로는 무엇이 반복되는지 알 수 없습니다).
-- 선택 콘텐츠. 기본으로 숨겨 둔 레이어의 글자와 선은 뺍니다.
-- 빈 사용자 암호로 열리는 암호화 파일. 40~128비트 RC4, AES-128, AES-256을 지원합니다.
+- Simple, Type 3, 복합(composite) 폰트의 텍스트. 유니코드 매핑이 없는 폰트는 임베드된 폰트 파일로 읽고, 임베드되지 않은 CJK 폰트는 한중일 문자 컬렉션과 레거시 CMap으로 읽습니다.
+- 다단, 사이드바, 캡션이 섞인 페이지의 읽기 순서. 세로쓰기는 오른쪽 열부터 한 열씩 읽습니다.
+- 표. 테두리가 있는 표는 병합된 셀까지, 테두리가 없는 표는 열을 맞춰 놓은 텍스트에서 찾아 GitHub 표로 만듭니다.
+- 문서 전체를 기준으로 정한 제목 수준, 중첩된 글머리 기호 목록과 번호 목록(라틴 문자, 전각, 원 문자, 한자 숫자), 굵게와 기울임, 웹, 메일, FTP 링크, 그리고 `[^n]` 형식의 각주.
+- 위 첨자와 아래 첨자(`<sup>`, `<sub>`).
+- 페이지 번호와 반복되는 헤더, 푸터. 여러 페이지를 함께 읽을 때만 걸러 냅니다. 한 페이지만 봐서는 무엇이 반복되는지 알 수 없기 때문입니다.
+- 선택적 콘텐츠(레이어). 기본으로 숨겨진 레이어의 텍스트와 선은 뺍니다.
+- 빈 사용자 암호로 열리는 암호화 파일(40~128비트 RC4, AES-128, AES-256).
 
-## 읽지 않는 것
+## 지원하지 않는 것
 
-- 스캔한 쪽. OCR이 없어서 글자를 찍은 그림에서는 글을 얻지 못합니다.
-- 이미지. 꺼내지도, 설명하지도 않습니다.
-- 주석과 양식 필드 안의 글. 링크 주석은 주소만 읽습니다.
-- 직각이 아닌 각도로 쓴 글, 곡선을 따라 한 글자씩 놓은 글.
-- 암호가 필요한 파일. 사용자 암호가 걸려 있으면 `ErrorKind::Encrypted`로 거절합니다. 소유자 암호만 걸린 파일은 그대로 읽습니다.
+- 스캔한 페이지. OCR을 하지 않으므로 텍스트가 이미지로만 있으면 아무것도 나오지 않습니다.
+- 이미지. 추출하지도, 설명을 붙이지도 않습니다.
+- 주석(annotation)과 양식 필드 안의 텍스트. 링크 주석은 주소만 읽습니다.
+- 90도 단위가 아닌 각도로 기울어진 텍스트, 곡선을 따라 한 글자씩 배치한 텍스트.
+- 암호가 필요한 파일. 사용자 암호가 걸린 파일은 `ErrorKind::Encrypted`를 반환합니다. 소유자 암호만 걸린 파일은 평소대로 읽습니다.
 
-PDF에서 글을 뽑으면 어느 정도 손실은 피할 수 없습니다. 제목, 표, 목록은 글자가 쪽에 놓인 모양으로 찾기 때문에, 흔치 않은 배치는 평범한 문단으로 나올 수 있습니다. 결과가 이상하면 파일과 함께 알려 주세요.
+PDF는 구조 정보가 없는 경우가 많아서 변환에는 한계가 있습니다. 제목, 표, 목록은 텍스트가 페이지에 놓인 모양을 보고 판단하므로, 독특한 레이아웃은 일반 문단으로 나올 수 있습니다. 결과가 이상하면 파일과 함께 이슈로 알려 주세요.
 
 ## 오류와 한도
 
-모든 호출은 `pdfleaf::Result`를 돌려줍니다. `Error::kind`로 `ErrorKind`를 얻습니다.
+모든 호출은 `pdfleaf::Result`를 반환하고, `Error::kind`로 `ErrorKind`를 확인할 수 있습니다.
 
-| 종류 | 뜻 |
+| 종류 | 의미 |
 | --- | --- |
 | `Io` | 디스크에서 파일을 읽지 못했습니다. |
-| `NotPdf` | PDF처럼 시작하지 않고 PDF 객체도 없습니다. |
-| `Damaged` | pdfleaf에 필요한 부분이 손상됐고, 대신 쓸 만한 것도 없습니다. |
+| `NotPdf` | PDF 헤더도, PDF 객체도 없습니다. |
+| `Damaged` | 꼭 필요한 부분이 손상됐고, 대신 쓸 데이터도 없습니다. |
 | `Encrypted` | pdfleaf가 열 수 없는 방식으로 암호화됐거나 암호가 필요합니다. |
-| `Unsupported` | 꼭 필요한 곳에 pdfleaf가 읽지 못하는 기능을 씁니다. |
-| `PageOutOfRange` | 쪽 번호가 마지막 쪽을 넘었습니다. |
-| `LimitExceeded` | 메모리, 쪽 내용, 중첩 깊이가 pdfleaf의 한도를 넘습니다. |
+| `Unsupported` | 꼭 필요한 부분에 pdfleaf가 지원하지 않는 기능을 씁니다. |
+| `PageOutOfRange` | 페이지 인덱스가 마지막 페이지를 넘었습니다. |
+| `LimitExceeded` | 메모리, 페이지 내용, 중첩 깊이가 한도를 넘습니다. |
 
-`ErrorKind`는 `#[non_exhaustive]`이므로 `match`할 때 와일드카드 갈래를 남겨 두세요.
+`ErrorKind`는 `#[non_exhaustive]`이므로 `match`할 때 와일드카드 패턴을 꼭 넣어 주세요.
 
-손상된 파일은 읽을 수 있는 만큼 읽습니다. 읽지 못한 쪽은 한도를 넘은 쪽을 포함해 표시만 남고, `markdown`은 범위 안의 어느 쪽도 읽지 못했을 때만 첫 쪽의 오류를 돌려줍니다. 한도 때문이었다면 `ErrorKind::LimitExceeded`입니다.
+손상된 파일도 읽을 수 있는 데까지는 읽습니다. 읽지 못한 페이지는 한도를 넘은 경우를 포함해 페이지 주석만 남고, `markdown`은 범위 안의 페이지를 하나도 읽지 못했을 때만 오류를 반환합니다. 이때는 첫 페이지의 오류이며, 한도 때문이었다면 `ErrorKind::LimitExceeded`입니다.
 
-pdfleaf는 모르는 사람이 보낸 파일을 읽는 데 쓰라고 만들었습니다. 패닉하지 않도록 만들었고 악의적이거나 손상된 파일로 테스트하지만, 퍼저는 아직 돌리지 않았습니다. 파일에 적힌 숫자로 크기가 정해지는 할당은 모두 한도가 있습니다. 예를 들어 스트림 하나는 128 MiB, 한 쪽의 스트림은 합쳐서 512 MiB를 넘지 않고, 객체는 64단계까지만 중첩되며, 상호 참조 색인은 객체 800만 개까지만 받습니다. 한도를 넘은 파일은 메모리가 바닥나는 대신 실패하거나 그 쪽을 잃습니다.
+pdfleaf는 출처를 알 수 없는 파일을 열어도 안전하도록 만들었습니다. 패닉하지 않게 설계했고 악의적인 파일과 손상된 파일로 테스트하고 있습니다. 다만 퍼징은 아직 하지 않았습니다. 파일에 적힌 값으로 크기가 정해지는 메모리 할당에는 모두 상한이 있습니다. 예를 들어 디코딩한 스트림 하나는 128 MiB, 한 페이지의 스트림 전체는 512 MiB를 넘을 수 없고, 객체 중첩은 64단계, 상호 참조 테이블의 객체 수는 800만 개까지입니다. 한도를 넘는 파일은 메모리를 다 쓰는 대신 오류를 내거나 해당 페이지만 건너뜁니다.
 
 ## 기여와 보안
 
-기여를 환영합니다. 개발 환경, 검사, 커밋 방식은 [CONTRIBUTING.md](https://github.com/mathbook3948/pdfleaf/blob/main/.github/CONTRIBUTING.md)에 있습니다. 설계 결정은 [docs](https://github.com/mathbook3948/pdfleaf/blob/main/docs/README.md)에, 변경 내역은 [changelog](https://github.com/mathbook3948/pdfleaf/blob/main/CHANGELOG.md)에 있습니다.
+기여는 언제나 환영합니다. 개발 환경 준비, 검사, 커밋 규칙은 [CONTRIBUTING.md](https://github.com/mathbook3948/pdfleaf/blob/main/.github/CONTRIBUTING.md)에 있습니다. 설계 결정은 [docs](https://github.com/mathbook3948/pdfleaf/blob/main/docs/README.md), 변경 내역은 [CHANGELOG](https://github.com/mathbook3948/pdfleaf/blob/main/CHANGELOG.md)에서 볼 수 있습니다.
 
-pdfleaf를 패닉시키거나, 멈추게 하거나, 메모리를 다 쓰게 만드는 파일은 공개 이슈 대신 [SECURITY.md](https://github.com/mathbook3948/pdfleaf/blob/main/.github/SECURITY.md)에 적힌 대로 [비공개 취약점 제보](https://github.com/mathbook3948/pdfleaf/security/advisories/new)로 알려 주세요.
+pdfleaf가 패닉하거나, 멈추거나, 메모리를 다 쓰게 만드는 파일을 발견했다면 공개 이슈 대신 [SECURITY.md](https://github.com/mathbook3948/pdfleaf/blob/main/.github/SECURITY.md)에 안내된 대로 [비공개 취약점 제보](https://github.com/mathbook3948/pdfleaf/security/advisories/new)를 이용해 주세요.
 
 ## 성능
 
-한 컴퓨터(2.3 GHz Xeon 4코어, 15.7 GiB)에서 잰 결과입니다. 시간은 한 프로세스에서 미리 한 번 돌린 뒤 파일 하나를 바꾸는 데 걸린 시간이고, 메모리는 파일을 한 번만 바꾸는 별도 프로세스의 최대 사용량입니다.
+한 대의 머신(Xeon 2.3 GHz 4코어, 메모리 15.7 GiB)에서 측정했습니다. 시간은 한 프로세스에서 워밍업 후 파일 하나를 변환하는 데 걸린 시간이고, 메모리는 파일을 한 번만 변환하는 별도 프로세스의 최대 사용량입니다.
 
 | 입력 | pdfleaf | pdf.js | pdfminer.six | pdfplumber | markitdown | pymupdf4llm | opendataloader-pdf |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 14쪽 논문 | 38.5 ms, 13 MiB | 3배 느림, 138 MiB | 22배 느림, 42 MiB | 46배 느림, 202 MiB | 42배 느림, 125 MiB | 101배 느림, 402 MiB | 9배 느림, 298 MiB |
-| 50쪽 서식 | 131 ms, 11 MiB | 2배 느림, 160 MiB | 18배 느림, 44 MiB | 48배 느림, 616 MiB | 36배 느림, 112 MiB | 191배 느림, 547 MiB | 8배 느림, 884 MiB |
-| 352쪽 책 | 242 ms, 21 MiB | 3배 느림, 170 MiB | 19배 느림, 46 MiB | 65배 느림, 1428 MiB | 51배 느림, 113 MiB | 169배 느림, 598 MiB | 9배 느림, 1167 MiB |
-| 526쪽 생성 문서 | 907 ms, 40 MiB | 4배 느림, 165 MiB | 64배 느림, 94 MiB | 95배 느림, 4494 MiB | 실패 | 85배 느림, 397 MiB | 25배 느림, 3058 MiB |
+| 14페이지 논문 | 38.5 ms, 13 MiB | 3배 느림, 138 MiB | 22배 느림, 42 MiB | 46배 느림, 202 MiB | 42배 느림, 125 MiB | 101배 느림, 402 MiB | 9배 느림, 298 MiB |
+| 50페이지 서식 | 131 ms, 11 MiB | 2배 느림, 160 MiB | 18배 느림, 44 MiB | 48배 느림, 616 MiB | 36배 느림, 112 MiB | 191배 느림, 547 MiB | 8배 느림, 884 MiB |
+| 352페이지 책 | 242 ms, 21 MiB | 3배 느림, 170 MiB | 19배 느림, 46 MiB | 65배 느림, 1428 MiB | 51배 느림, 113 MiB | 169배 느림, 598 MiB | 9배 느림, 1167 MiB |
+| 526페이지 생성 문서 | 907 ms, 40 MiB | 4배 느림, 165 MiB | 64배 느림, 94 MiB | 95배 느림, 4494 MiB | 실패 | 85배 느림, 397 MiB | 25배 느림, 3058 MiB |
 
-18개 파일 전체(markitdown은 526쪽 파일에서 실패해 17개)의 기하 평균으로 보면 다른 도구는 pdf.js 4.1배, opendataloader-pdf 9.2배, pdfminer.six 25배, pdfplumber 43배, markitdown 45배, pymupdf4llm 169배 느립니다. 새 프로세스로 한 쪽짜리 파일을 바꾸면 pdfleaf는 2~8 ms, 다른 도구는 런타임을 띄우고 라이브러리를 불러오느라 86 ms~3.2초가 걸립니다. 최대 메모리는 모든 파일에서 pdfleaf가 가장 적습니다.
+측정한 파일 18개 전체의 기하 평균으로 보면 다른 도구들은 pdfleaf보다 pdf.js 4.1배, opendataloader-pdf 9.2배, pdfminer.six 25배, pdfplumber 43배, markitdown 45배(526페이지 파일에서 실패해 17개 기준), pymupdf4llm 169배 느립니다. 프로세스를 새로 띄워 한 페이지짜리 파일을 변환하면 pdfleaf는 2~8 ms, 런타임과 라이브러리를 먼저 불러와야 하는 다른 도구들은 86 ms~3.2초가 걸립니다. 최대 메모리 사용량은 모든 파일에서 pdfleaf가 가장 적습니다.
 
-opendataloader-bench의 문서 200개에 대한 품질입니다. 점수는 이 벤치마크의 설명대로 다시 만든 지표로 매겼습니다.
+다음은 opendataloader-bench의 문서 200개로 잰 변환 품질입니다. 점수는 벤치마크 설명을 바탕으로 다시 구현한 지표로 계산했습니다.
 
 | 도구 | 종합 | NID | TEDS | MHS | 제목 F1 | 목록 F1 | 표 칸 F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -137,9 +137,9 @@ opendataloader-bench의 문서 200개에 대한 품질입니다. 점수는 이 �
 | pdfminer.six | 0.302 | 0.906 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 | pdfplumber | 0.292 | 0.876 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 
-종합 점수와 표 구조 점수(TEDS)는 pdfleaf가 가장 높고, 글 순서(NID), 제목, 목록, 표 칸은 pymupdf4llm이나 opendataloader-pdf보다 낮습니다. 글만 뽑는 도구는 애초에 구조 점수가 0입니다. 구조를 알고 만든 문서 18개에 대한 문서별 점수는 [bench/results.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/results.md)에 있습니다.
+pdfleaf는 종합 점수와 표 구조 점수(TEDS)가 가장 높고, 읽기 순서(NID), 제목, 목록, 표 셀 점수는 pymupdf4llm이나 opendataloader-pdf보다 낮습니다. 텍스트만 추출하는 도구들은 구조 점수가 처음부터 0입니다. 구조를 알고 만든 문서 18개의 문서별 점수는 [bench/results.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/results.md)에 있습니다.
 
-각 도구는 버전을 고정하고 공식 문서의 사용법대로 불렀습니다. 모든 숫자는 한 컴퓨터에서 한 번 돌린 결과이니 배수는 참고로만 보세요. 버전, 방법, 한계는 [bench/README.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/README.md)에 있고, `python3 bench/run.py`로 다시 돌릴 수 있습니다. 도구마다 내놓는 결과가 다르니 속도는 품질과 함께 보세요.
+모든 도구는 버전을 고정하고 문서에 나온 방법으로 호출했습니다. 수치는 한 머신에서 한 번 실행한 결과이니 배수는 참고용으로 봐 주세요. 버전, 측정 방법, 한계는 [bench/README.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/README.md)에 있고, `python3 bench/run.py`로 직접 다시 돌려 볼 수 있습니다. 도구마다 출력하는 내용이 다르므로 속도는 품질과 함께 보는 것이 좋습니다.
 
 ## 라이선스
 
