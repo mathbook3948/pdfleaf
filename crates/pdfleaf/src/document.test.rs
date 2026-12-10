@@ -1193,3 +1193,30 @@ fn footnotes_number_across_pages_as_they_do_with_every_page_held() {
         "{text}"
     );
 }
+
+#[test]
+fn a_word_a_clip_hides_anchors_no_bullet() {
+    let content = "q 15 702 3 3 re f Q BT /F1 10 Tf 30 700 Td (One) Tj ET \
+        q 15 682 3 3 re f Q BT /F1 10 Tf 30 680 Td (Two) Tj ET \
+        q 0 0 25 792 re W n 15 662 3 3 re f BT /F1 10 Tf 30 660 Td (Three) Tj ET Q";
+    let widths = vec!["500"; 256].join(" ");
+    let document = Document::from_bytes(file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
+            &format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+            &format!(
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 0 /LastChar 255 /Widths [{widths}] >>"
+            ),
+        ],
+        1,
+    ))
+    .unwrap();
+    let text = page_text(&document.page(0).unwrap());
+    assert_eq!(text.lines().count(), 2, "{text:?}");
+    assert!(text.ends_with("Two"), "{text:?}");
+}

@@ -468,6 +468,8 @@ pub(crate) fn insert(
                 apart: false,
                 cell: None,
                 annotation: char.annotation,
+                clipped: false,
+                clip: None,
             });
         }
         out.push(char);

@@ -21,6 +21,8 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         apart: false,
         cell: None,
         annotation: false,
+        clipped: false,
+        clip: None,
     }
 }
 

@@ -416,6 +416,10 @@ impl Path {
         }
     }
 
+    pub(super) fn bounds(&self) -> Option<[f64; 4]> {
+        self.bounds
+    }
+
     pub(super) fn discard(&mut self) {
         *self = Path::default();
     }
