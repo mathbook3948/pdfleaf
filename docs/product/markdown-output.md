@@ -71,7 +71,9 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
 - A list item that sits higher on the page than the item before it by more than half its font size starts a new column, and it returns to the first level.
 - An item whose marker sits right of the item before it on the same baseline, within half its font size, is that item's sibling and shares its level, so a row of choices such as `1. k  2. 2k  3. 3k` is one flat list and not a staircase.
-- A sibling's marker position joins the marker positions of its level, so a later item at any of them is a sibling too, as in a second column that starts beside the last item of the first, and an item nests only when it sits right of every position of the open level.
+- A sibling's marker position joins the marker positions of its level, so a later item at any of them is a sibling too, as in a second column that starts beside the last item of the first.
+- An item that matches no marker position of its level nests when it sits more than half its font size right of the first one and pops when it sits left of the leftmost, so a sub-note at x 120 under a row of items at x 100 and 170 still nests.
+- A level keeps at most 16 marker positions and records no more past that, so the scan per item stays constant.
 - A line indented past a list item's marker joins that item.
 - A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.

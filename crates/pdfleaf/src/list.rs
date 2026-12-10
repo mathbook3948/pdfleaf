@@ -6,6 +6,7 @@ use crate::work;
 const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
 const MAX_DEPTH: usize = 8;
 const INDENT_STEP: f64 = 0.5;
+const MAX_POSITIONS: usize = 16;
 const MAX_ROMAN: u32 = 39;
 const MAX_BRIDGE_BLOCKS: usize = 6;
 const MIN_BODY_LINES: usize = 2;
@@ -621,8 +622,9 @@ impl Nesting {
     /// size `size`, at the level that its position names. An item to the right of the item
     /// before it on the same baseline is its sibling, whatever its `x`, since items set side by
     /// side in a row are not nested in each other, and its `x` becomes another marker position
-    /// of that level, so a later item at any of them is a sibling too and only an item right of
-    /// all of them nests. An item above the one before it, on the page,
+    /// of that level, so a later item at any of them is a sibling too. Any other item nests when it
+    /// sits right of the first position of the level and pops when it sits left of the leftmost.
+    /// An item above the one before it, on the page,
     /// starts a new column and closes the levels.
     pub(crate) fn place(&mut self, kind: Kind, x: f64, y: f64, size: f64) -> Placed {
         work::add(1);
@@ -647,21 +649,23 @@ impl Nesting {
             let Some(top) = self.levels.last() else {
                 unreachable!("a list that is not new has a level");
             };
-            if top.xs.iter().all(|&level_x| x > level_x + margin) {
-                if self.levels.len() < MAX_DEPTH {
-                    let indent = top.indent + top.label_width;
-                    self.levels.push(Level::at(x, indent));
-                    opened = true;
-                }
-            } else {
-                while self.levels.len() > 1
-                    && self
-                        .levels
-                        .last()
-                        .is_some_and(|top| x < top.left() - margin)
-                {
-                    self.levels.pop();
-                    work::add(1);
+            if !top.matches(x, margin) {
+                if x > top.xs[0] + margin {
+                    if self.levels.len() < MAX_DEPTH {
+                        let indent = top.indent + top.label_width;
+                        self.levels.push(Level::at(x, indent));
+                        opened = true;
+                    }
+                } else {
+                    while self.levels.len() > 1
+                        && self
+                            .levels
+                            .last()
+                            .is_some_and(|top| x < top.left() - margin)
+                    {
+                        self.levels.pop();
+                        work::add(1);
+                    }
                 }
             }
         }
@@ -732,8 +736,12 @@ impl Level {
         self.xs.iter().copied().fold(f64::INFINITY, f64::min)
     }
 
+    fn matches(&self, x: f64, margin: f64) -> bool {
+        self.xs.iter().any(|level_x| (x - level_x).abs() <= margin)
+    }
+
     fn record(&mut self, x: f64, margin: f64) {
-        if self.xs.iter().all(|level_x| (x - level_x).abs() > margin) {
+        if self.xs.len() < MAX_POSITIONS && !self.matches(x, margin) {
             self.xs.push(x);
         }
     }

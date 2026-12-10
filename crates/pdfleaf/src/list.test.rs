@@ -1104,7 +1104,18 @@ fn a_row_that_follows_a_row_nests_by_its_x_like_any_item() {
     let mut nesting = Nesting::default();
     numbered_beside(&mut nesting, "1. a", 100.0);
     numbered_beside(&mut nesting, "2. a", 170.0);
-    assert_eq!(shape(&bullet_at(&mut nesting, 200.0)), (3, "- ", true));
+    assert_eq!(shape(&bullet_at(&mut nesting, 120.0)), (3, "- ", true));
+}
+
+#[test]
+fn an_item_that_matches_a_recorded_position_other_than_the_first_is_a_sibling() {
+    let mut nesting = Nesting::default();
+    numbered_beside(&mut nesting, "1. a", 100.0);
+    numbered_beside(&mut nesting, "2. a", 170.0);
+    assert_eq!(
+        shape(&numbered_at(&mut nesting, "3. a", 172.0)),
+        (0, "3. ", true)
+    );
 }
 
 #[test]
