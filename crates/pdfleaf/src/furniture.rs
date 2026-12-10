@@ -135,7 +135,8 @@ fn candidate(index: usize, text: &TextBlock, edge: Edge, y: f64, body: f64) -> C
 
 /// The columns of the upright text of a page, as the span from its leftmost to its rightmost
 /// edge, or `None` when the page has no upright text or turned lines outnumber upright ones, as
-/// on a page set down its side.
+/// on a page set down its side. Lines of vertical writing count as turned here, so a page set
+/// mostly in vertical writing has no upright span either.
 pub(crate) fn upright_span(blocks: &[Block]) -> Option<(f64, f64)> {
     let mut upright = 0usize;
     let mut turned = 0usize;
