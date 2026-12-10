@@ -665,6 +665,40 @@ fn legacy_predefined_cmaps_give_text_through_the_collection() {
 }
 
 #[test]
+fn an_adobe_kr_font_without_to_unicode_gives_korean_text() {
+    let font = cid_font("Identity-H", Some("KR"));
+    assert_eq!(
+        texts(&font, &[0x0B, 0x13, 0x01, 0x61, 0x07, 0x5F]).concat(),
+        "\u{D55C}\u{AD6D}\u{C5B4}"
+    );
+}
+
+#[test]
+fn unicode_utf8_and_utf32_cmaps_give_their_code_as_text() {
+    let utf8 = "\u{D55C}\u{AE00} A\u{20087}";
+    let font = cid_font("UniKS-UTF8-H", None);
+    assert_eq!(texts(&font, utf8.as_bytes()).concat(), utf8);
+    let utf32: Vec<u8> = utf8
+        .chars()
+        .flat_map(|c| u32::from(c).to_be_bytes())
+        .collect();
+    let font = cid_font("UniKS-UTF32-H", Some("Korea1"));
+    assert_eq!(texts(&font, &utf32).concat(), utf8);
+    let font = cid_font("UniAKR-UTF8-V", Some("KR"));
+    assert_eq!(texts(&font, utf8.as_bytes()).concat(), utf8);
+}
+
+#[test]
+fn malformed_utf8_shows_no_text_for_the_bad_bytes_and_keeps_the_rest() {
+    let font = cid_font("UniKS-UTF8-H", None);
+    let bytes = [b'A', 0xED, 0xA0, 0x80, 0xFF, 0xE1, b'B'];
+    let shown = texts(&font, &bytes);
+    assert_eq!(shown.first().map(String::as_str), Some("A"));
+    assert_eq!(shown.last().map(String::as_str), Some("B"));
+    assert!(shown.iter().all(|text| !text.contains('\u{FFFD}')));
+}
+
+#[test]
 fn an_adobe_ordering_gives_text_for_identity_encoded_identifiers() {
     let font = cid_font("Identity-H", Some("Japan1"));
     assert_eq!(texts(&font, &[0x03, 0x4B]), ["\u{3042}"]);

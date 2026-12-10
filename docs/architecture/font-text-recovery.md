@@ -31,7 +31,12 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - A predefined legacy CMap of ISO 32000-1 Table 118 is generated into sorted `(first code, last code, first CID)` ranges, and a `-V` form holds only the codes it changes and builds on its `-H` form.
 - Legacy CMap lookups binary search the decoded ranges, so loading one copies no per-code table.
 - A UTF-16 predefined CMap reads its text from the code itself, as a Unicode-coded CMap does, and gives every code the default width.
+- A UTF-8 or UTF-32 predefined CMap reads its text from the code itself, as a UTF-16 one does, and gives every code the default width.
+- A UTF-8 predefined CMap has the codespace ranges Adobe's resources give, and a code that is not well-formed UTF-8, such as an overlong form or a surrogate, shows no text.
+- A UTF-32 predefined CMap has the single four byte codespace up to U+10FFFF, and a surrogate code shows no text.
+- A code no codespace range matches is one byte, so reading a string is linear in its length.
 - The collection of a composite font is the one its `/CIDSystemInfo` names when the registry is Adobe, and otherwise the one its predefined encoding CMap belongs to.
+- The collections are Adobe-GB1, CNS1, Japan1, Korea1, and KR, where KR is the newer Korean collection that `/Ordering (KR)` names and no predefined legacy CMap belongs to.
 - The CID to Unicode table of a collection comes from Adobe's `Adobe-<collection>-UCS2` mapping, drops variation selectors, and holds the entries of several characters in a separate list.
 - Both tables are stored as deflated binary files that the crate embeds, with the ranges as varint gaps, spans, and identifier steps and the CID to Unicode table as two byte planes, and they are inflated once on first use under a size bound, where a failure means no table.
 - Both files come from `cargo run -p xtask -- cmap-data <cmap-resources> <mapping-resources-pdf>`, run on checkouts of Adobe's `cmap-resources` and `mapping-resources-pdf` at the commits in `THIRD-PARTY-NOTICES.md`, and rerunning it gives byte-identical files with nothing else to run.
@@ -46,4 +51,4 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 
 ## Open
 
-- The Adobe-KR collection and the UTF-8 and UTF-32 predefined CMaps are not read.
+None

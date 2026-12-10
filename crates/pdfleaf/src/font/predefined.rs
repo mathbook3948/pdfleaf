@@ -5,13 +5,14 @@ use crate::work;
 
 const MAX_PARENT_DEPTH: usize = 4;
 
-/// One of the four Adobe character collections that predefined CMaps and CIDFonts refer to.
+/// One of the five Adobe character collections that predefined CMaps and CIDFonts refer to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Collection {
     Gb1,
     Cns1,
     Japan1,
     Korea1,
+    Kr,
 }
 
 /// A predefined multibyte CMap and the CMaps it builds on, nearest first.
@@ -38,6 +39,7 @@ impl Collection {
             b"CNS1" => Some(Collection::Cns1),
             b"Japan1" => Some(Collection::Japan1),
             b"Korea1" => Some(Collection::Korea1),
+            b"KR" => Some(Collection::Kr),
             _ => None,
         }
     }
@@ -49,6 +51,7 @@ impl Collection {
             Collection::Cns1 => "CNS1",
             Collection::Japan1 => "Japan1",
             Collection::Korea1 => "Korea1",
+            Collection::Kr => "KR",
         }
     }
 

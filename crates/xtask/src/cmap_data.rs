@@ -54,7 +54,7 @@ const LEGACY_CMAPS: [&str; 43] = [
     "KSCpc-EUC-V",
 ];
 
-const COLLECTIONS: [&str; 4] = ["GB1", "CNS1", "Japan1", "Korea1"];
+const COLLECTIONS: [&str; 5] = ["GB1", "CNS1", "Japan1", "Korea1", "KR"];
 
 #[derive(Debug, Default)]
 pub struct ParsedCMap {
