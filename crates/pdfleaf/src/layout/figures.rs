@@ -2,6 +2,7 @@ use crate::layout::Block;
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
+use crate::layout::aligned::MAX_LINE_PITCH;
 use crate::list::Marker;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
@@ -22,6 +23,8 @@ const THIN: f64 = 4.0;
 const SIZE_EPSILON: f64 = 0.01;
 const MAX_BOXES: usize = 256;
 const MAX_TIER: usize = 64;
+const EDGE_EPSILON: f64 = 0.01;
+const SEAM: f64 = 1.0;
 const CJK_CHARS_PER_WORD: usize = 2;
 const FILL_SHARE: (usize, usize) = (1, 2);
 
@@ -299,20 +302,130 @@ fn sits_in(rect: &Rect, line: &Rect) -> bool {
     contains(rect, center(line)) && across * 2.0 >= line.width() && down * 2.0 >= line.height()
 }
 
+struct Edge {
+    at: f64,
+    high: bool,
+    lo: f64,
+    hi: f64,
+    image: usize,
+}
+
+fn tile_images(images: &[Rect]) -> Vec<Rect> {
+    let mut parents: Vec<usize> = (0..images.len()).collect();
+    for across in [false, true] {
+        let mut edges: Vec<Edge> = images
+            .iter()
+            .enumerate()
+            .flat_map(|(image, rect)| {
+                let ((at0, at1), (lo, hi)) = if across {
+                    ((rect.y0, rect.y1), (rect.x0, rect.x1))
+                } else {
+                    ((rect.x0, rect.x1), (rect.y0, rect.y1))
+                };
+                [
+                    Edge {
+                        at: at0,
+                        high: false,
+                        lo,
+                        hi,
+                        image,
+                    },
+                    Edge {
+                        at: at1,
+                        high: true,
+                        lo,
+                        hi,
+                        image,
+                    },
+                ]
+            })
+            .collect();
+        work::add(edges.len());
+        edges.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let mut start = 0;
+        while start < edges.len() {
+            let mut end = start + 1;
+            while end < edges.len() && edges[end].at - edges[end - 1].at <= SEAM {
+                end += 1;
+            }
+            let group = &mut edges[start..end];
+            group.sort_by(|a, b| a.lo.total_cmp(&b.lo));
+            let mut lows: Vec<(f64, usize)> = Vec::new();
+            let mut highs: Vec<(f64, usize)> = Vec::new();
+            for edge in group.iter() {
+                work::add(lows.len() + highs.len());
+                lows.retain(|&(hi, _)| hi > edge.lo + EDGE_EPSILON);
+                highs.retain(|&(hi, _)| hi > edge.lo + EDGE_EPSILON);
+                let (mine, other) = if edge.high {
+                    (&mut highs, &lows)
+                } else {
+                    (&mut lows, &highs)
+                };
+                for &(_, image) in other.iter() {
+                    let a = find(&mut parents, edge.image);
+                    let b = find(&mut parents, image);
+                    parents[a] = b;
+                }
+                mine.push((edge.hi, edge.image));
+            }
+            start = end;
+        }
+    }
+    let mut merged: Vec<Option<Rect>> = vec![None; images.len()];
+    for (at, rect) in images.iter().enumerate() {
+        let root = find(&mut parents, at);
+        merged[root] = Some(merged[root].map_or(*rect, |held| held.union(*rect)));
+    }
+    merged.into_iter().flatten().collect()
+}
+
 fn figural_boxes(cluster: &Cluster, drawings: &[Drawing], page: &Rect, unit: f64) -> Vec<Rect> {
     work::add(drawings.len());
-    drawings
+    let held: Vec<&Drawing> = drawings
         .iter()
         .filter(|drawing| !is_backdrop(&Cluster::of(drawing), page, unit))
-        .map(|drawing| Rect {
-            x0: drawing.x0,
-            y0: drawing.y0,
-            x1: drawing.x1,
-            y1: drawing.y1,
-        })
-        .filter(|rect| contains(&cluster.rect, center(rect)))
+        .filter(|drawing| contains(&cluster.rect, center(&box_of(drawing))))
         .take(MAX_BOXES)
-        .collect()
+        .collect();
+    let (images, others): (Vec<&Drawing>, Vec<&Drawing>) = held
+        .into_iter()
+        .partition(|drawing| drawing.kind == DrawingKind::Image);
+    let images: Vec<Rect> = images.into_iter().map(box_of).collect();
+    let mut rects: Vec<Rect> = others.into_iter().map(box_of).collect();
+    rects.extend(tile_images(&images));
+    rects
+}
+
+fn box_of(drawing: &Drawing) -> Rect {
+    Rect {
+        x0: drawing.x0,
+        y0: drawing.y0,
+        x1: drawing.x1,
+        y1: drawing.y1,
+    }
+}
+
+fn stacks(above: &Line, below: &Line) -> bool {
+    let pitch = above.baseline - below.baseline;
+    pitch > SAME_ROW * above.size
+        && pitch <= MAX_LINE_PITCH * above.size
+        && above.rect.x0 < below.rect.x1
+        && below.rect.x0 < above.rect.x1
+}
+
+fn runs_of(tier: &[usize], lines: &[Line]) -> Vec<usize> {
+    work::add(tier.len());
+    let mut order: Vec<usize> = (0..tier.len()).collect();
+    order.sort_by(|&a, &b| lines[tier[b]].baseline.total_cmp(&lines[tier[a]].baseline));
+    let mut run_of = vec![0; tier.len()];
+    let mut run = 0;
+    for (at, &nth) in order.iter().enumerate() {
+        if at > 0 && !stacks(&lines[tier[order[at - 1]]], &lines[tier[nth]]) {
+            run = at;
+        }
+        run_of[nth] = run;
+    }
+    run_of
 }
 
 fn titles(claimed: &[usize], lines: &[Line], boxes: &[Rect]) -> Vec<usize> {
@@ -338,17 +451,27 @@ fn titles(claimed: &[usize], lines: &[Line], boxes: &[Rect]) -> Vec<usize> {
         })
         .collect();
     work::add_product(boxes.len(), tier.len().min(MAX_TIER));
-    let tier: Vec<usize> = tier
+    let inside: Vec<bool> = tier
         .iter()
         .enumerate()
-        .filter(|&(nth, &at)| {
-            nth >= MAX_TIER
-                || !boxes
+        .map(|(nth, &at)| {
+            nth < MAX_TIER
+                && boxes
                     .iter()
                     .zip(&held)
                     .any(|(rect, &held)| held == 1 && sits_in(rect, &lines[at].rect))
         })
-        .map(|(_, &at)| at)
+        .collect();
+    let run_of = runs_of(&tier, lines);
+    let mut labelled = vec![false; tier.len()];
+    for (nth, &run) in run_of.iter().enumerate() {
+        labelled[run] |= inside[nth];
+    }
+    let tier: Vec<usize> = tier
+        .iter()
+        .zip(&run_of)
+        .filter(|&(_, &run)| !labelled[run])
+        .map(|(&at, _)| at)
         .collect();
     let smallest = tier
         .iter()
@@ -563,7 +686,8 @@ fn reading_order(mut lines: Vec<Line>) -> Vec<Line> {
 /// text inside and around it that sit scattered about it and fill no grid of rows and columns.
 /// The lines of the largest size of a figure, no numbers, that are larger than every other line of
 /// it, are its titles and stay outside it, unless some drawing of it takes in at least half of the
-/// line each way and no other line of it, which makes them labels. Titles split the figure into
+/// line each way and no other line of it, which makes them labels, with images that meet edge to
+/// edge taken as one drawing and lines that stack as one wrapped run that shares one fate. Titles split the figure into
 /// panels, one for each, that take the labels and drawings below it up to the next title.
 pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>) {
     let page = &drawn.page;

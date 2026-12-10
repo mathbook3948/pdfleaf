@@ -836,3 +836,123 @@ fn titles_in_one_row_split_a_figure_into_panels_side_by_side() {
         "{markdown}"
     );
 }
+
+fn figure_texts(figures: &[super::Figure]) -> Vec<&str> {
+    figures
+        .iter()
+        .flat_map(|figure| texts(&figure.lines))
+        .collect()
+}
+
+#[test]
+fn a_title_alone_in_one_tile_of_a_tiled_image_background_stays_a_title() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.push(shape(DrawingKind::Image, (330.0, 730.0, 590.0, 780.0)));
+    drawings.push(shape(DrawingKind::Image, (330.0, 540.0, 460.7, 730.4)));
+    drawings.push(shape(DrawingKind::Image, (460.0, 540.0, 590.0, 730.4)));
+    lines.push(label(380.0, 745.0, 18.0, "Yield"));
+    let drawn = Drawn {
+        drawings: &drawings,
+        ..PORTRAIT
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    assert_eq!(texts(&rest), ["Yield"]);
+    assert_eq!(figures.len(), 1);
+}
+
+#[test]
+fn a_title_alone_in_an_image_that_overlaps_the_others_and_meets_no_edge_is_a_label() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.push(shape(DrawingKind::Image, (330.0, 730.0, 590.0, 780.0)));
+    drawings.push(shape(DrawingKind::Image, (330.0, 540.0, 450.0, 740.0)));
+    drawings.push(shape(DrawingKind::Image, (470.0, 540.0, 590.0, 740.0)));
+    lines.push(label(380.0, 745.0, 18.0, "Yield"));
+    let drawn = Drawn {
+        drawings: &drawings,
+        ..PORTRAIT
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    assert!(rest.is_empty(), "{:?}", texts(&rest));
+    assert!(figure_texts(&figures).contains(&"Yield"));
+}
+
+#[test]
+fn two_wrapped_lines_of_the_largest_size_are_labels_when_one_sits_in_a_box() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.push(shape(DrawingKind::Solid, (480.0, 692.0, 580.0, 740.0)));
+    lines.push(label(500.0, 700.0, 14.0, "Peak"));
+    lines.push(label(500.0, 683.2, 14.0, "Season"));
+    let drawn = Drawn {
+        drawings: &drawings,
+        ..PORTRAIT
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    assert!(rest.is_empty(), "{:?}", texts(&rest));
+    let kept = figure_texts(&figures);
+    assert!(
+        kept.contains(&"Peak") && kept.contains(&"Season"),
+        "{kept:?}"
+    );
+}
+
+#[test]
+fn two_large_lines_that_do_not_stack_are_judged_one_by_one() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.push(shape(DrawingKind::Solid, (480.0, 692.0, 580.0, 740.0)));
+    lines.push(label(500.0, 700.0, 14.0, "Peak"));
+    lines.push(label(380.0, 745.0, 14.0, "Season"));
+    let drawn = Drawn {
+        drawings: &drawings,
+        ..PORTRAIT
+    };
+    let (_, rest) = detect(&drawn, lines);
+    assert_eq!(texts(&rest), ["Season"]);
+}
+
+#[test]
+fn the_top_node_of_an_org_chart_is_a_label() {
+    let drawings = vec![
+        shape(DrawingKind::Solid, (310.0, 700.0, 410.0, 730.0)),
+        shape(DrawingKind::Straight, (359.5, 671.0, 360.5, 700.0)),
+        shape(DrawingKind::Straight, (325.0, 670.0, 445.0, 671.0)),
+        shape(DrawingKind::Solid, (300.0, 640.0, 350.0, 670.0)),
+        shape(DrawingKind::Solid, (360.0, 640.0, 410.0, 670.0)),
+        shape(DrawingKind::Solid, (420.0, 640.0, 470.0, 670.0)),
+    ];
+    let lines = vec![
+        label(330.0, 708.0, 14.0, "Director"),
+        label(305.0, 652.0, 8.0, "Sales"),
+        label(365.0, 652.0, 8.0, "Ops"),
+        label(425.0, 652.0, 8.0, "Dev"),
+    ];
+    let drawn = Drawn {
+        drawings: &drawings,
+        ..PORTRAIT
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    assert!(rest.is_empty(), "{:?}", texts(&rest));
+    assert!(figure_texts(&figures).contains(&"Director"));
+}
+
+#[test]
+fn tiling_images_counts_work_in_proportion_to_the_images() {
+    let tiles = |count: usize| -> u64 {
+        let rects: Vec<Rect> = (0..count)
+            .map(|at| Rect {
+                x0: 10.0 * at as f64,
+                y0: 0.0,
+                x1: 10.0 * (at + 1) as f64,
+                y1: 10.0,
+            })
+            .collect();
+        let (merged, counted) = crate::work::measure(|| super::tile_images(&rects));
+        assert_eq!(merged.len(), 1);
+        counted
+    };
+    assert!(
+        tiles(200) <= 2 * tiles(100) + 16,
+        "{} {}",
+        tiles(100),
+        tiles(200)
+    );
+}
