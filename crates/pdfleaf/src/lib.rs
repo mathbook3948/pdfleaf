@@ -44,6 +44,7 @@ mod footnote;
 mod furniture;
 mod hash;
 mod heading;
+mod html;
 mod layout;
 mod list;
 mod markdown;

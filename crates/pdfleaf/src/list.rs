@@ -670,8 +670,10 @@ impl Nesting {
         if let Some(number) = number {
             level.expected = Some(number.saturating_add(1));
         }
+        let mut interrupts = true;
         let label = if number.is_some() {
             let closer = if level.parenthesis { ')' } else { '.' };
+            interrupts = level.next == 1;
             let label = format!("{}{closer} ", level.next);
             level.next += 1;
             label
@@ -682,7 +684,7 @@ impl Nesting {
         Placed {
             indent: level.indent,
             label,
-            tight: !first && (opened || same_list),
+            tight: !first && (opened && interrupts || same_list),
         }
     }
 }

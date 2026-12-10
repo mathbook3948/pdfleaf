@@ -182,11 +182,23 @@ fn generated() -> Vec<String> {
 }
 
 fn entity_follows(rest: &str) -> bool {
-    let name = rest.strip_prefix('#').unwrap_or(rest);
-    let end = name
+    let counted = |digits: &str, radix: u32, limit: usize| {
+        let count = digits
+            .chars()
+            .take_while(|char| char.is_digit(radix))
+            .count();
+        (1..=limit).contains(&count) && digits[count..].starts_with(';')
+    };
+    if let Some(hex) = rest.strip_prefix("#x").or_else(|| rest.strip_prefix("#X")) {
+        return counted(hex, 16, 6);
+    }
+    if let Some(decimal) = rest.strip_prefix('#') {
+        return counted(decimal, 10, 7);
+    }
+    let end = rest
         .find(|char: char| !char.is_ascii_alphanumeric())
-        .unwrap_or(name.len());
-    end > 0 && name[end..].starts_with(';')
+        .unwrap_or(rest.len());
+    rest.starts_with(|char: char| char.is_ascii_alphabetic()) && rest[end..].starts_with(';')
 }
 
 const SYNTAX_OPEN: char = '\u{E001}';
@@ -248,23 +260,6 @@ fn bracket_pair_reads_as_syntax(cells: &[(char, bool)], open: usize, close: usiz
         || starts_line && (next == Some(':') || matches!(inside, [(' ' | 'x' | 'X', _)]))
 }
 
-fn could_start_markup(cells: &[(char, bool)], at: usize) -> bool {
-    let first = cells.get(at + 1).map(|cell| cell.0);
-    if first.is_some_and(|char| char.is_ascii_alphabetic() || matches!(char, '/' | '!' | '?')) {
-        return cells[at + 1..].iter().any(|cell| cell.0 == '>')
-            || cells[..at].iter().all(|cell| matches!(cell.0, ' ' | '\t'));
-    }
-    let local = cells[at + 1..]
-        .iter()
-        .take_while(|cell| {
-            cell.0.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(cell.0)
-        })
-        .count();
-    local > 0
-        && cells.get(at + 1 + local).map(|cell| cell.0) == Some('@')
-        && cells[at + 1..].iter().any(|cell| cell.0 == '>')
-}
-
 fn literal(rendered: &str) -> Option<String> {
     let cells = decode(rendered);
     let chars: Vec<char> = cells.iter().map(|cell| cell.0).collect();
@@ -282,6 +277,9 @@ fn literal(rendered: &str) -> Option<String> {
     let mut brackets: Vec<usize> = Vec::new();
     let mut backtick_runs: Vec<(usize, bool)> = Vec::new();
     let mut tilde_runs: Vec<(bool, bool)> = Vec::new();
+    let mut emphasis_runs: Vec<(char, bool, bool)> = Vec::new();
+    let mut beside_emphasis = false;
+    let mut markup = crate::html::Markup::new(&chars);
     let mut index = 0;
     while index < cells.len() {
         let (char, escaped) = cells[index];
@@ -299,16 +297,24 @@ fn literal(rendered: &str) -> Option<String> {
         let before = index.checked_sub(1).map(|before| chars[before]);
         let after = chars.get(index + run).copied();
         match char {
-            '*' => {
-                if (class_of(before), class_of(after)) != (Class::Space, Class::Space) {
-                    return None;
-                }
-            }
-            '_' => {
-                let sides = (class_of(before), class_of(after));
-                if sides != (Class::Space, Class::Space) && sides != (Class::Word, Class::Word) {
-                    return None;
-                }
+            '*' | '_' => {
+                let (left, right) = (
+                    class_of(after) != Class::Space
+                        && (class_of(after) != Class::Punctuation
+                            || class_of(before) != Class::Word),
+                    class_of(before) != Class::Space
+                        && (class_of(before) != Class::Punctuation
+                            || class_of(after) != Class::Word),
+                );
+                let (opens, closes) = if char == '*' {
+                    (left, right)
+                } else {
+                    (
+                        left && (!right || class_of(before) == Class::Punctuation),
+                        right && (!left || class_of(after) == Class::Punctuation),
+                    )
+                };
+                emphasis_runs.push((char, opens, closes));
             }
             '`' => backtick_runs.push((run, false)),
             '~' => {
@@ -319,13 +325,14 @@ fn literal(rendered: &str) -> Option<String> {
                     after != Class::Space && (after != Class::Punctuation || before != Class::Word);
                 let closes = before != Class::Space
                     && (before != Class::Punctuation || after != Class::Word);
-                if opens && emphasis_after || closes && emphasis_before {
-                    return None;
-                }
+                beside_emphasis |= opens && emphasis_after || closes && emphasis_before;
                 tilde_runs.push((opens, closes));
             }
             '<' => {
-                if could_start_markup(&cells, index) {
+                let starts_line = cells[..index]
+                    .iter()
+                    .all(|cell| matches!(cell.0, ' ' | '\t') && !cell.1);
+                if markup.starts_inline(index) || starts_line && markup.starts_block(index) {
                     return None;
                 }
             }
@@ -370,6 +377,17 @@ fn literal(rendered: &str) -> Option<String> {
         } else {
             run
         };
+    }
+    for (position, (delimiter, opens, _)) in emphasis_runs.iter().enumerate() {
+        let closes_later = emphasis_runs[position + 1..]
+            .iter()
+            .any(|(other, _, closes)| other == delimiter && *closes);
+        if *opens && closes_later {
+            return None;
+        }
+    }
+    if beside_emphasis && tilde_runs.len() > 1 {
+        return None;
     }
     for (position, (opens, _)) in tilde_runs.iter().enumerate() {
         if *opens && tilde_runs[position + 1..].iter().any(|(_, closes)| *closes) {
@@ -487,6 +505,45 @@ fn a_paragraph_comes_out_as_its_own_text() {
             "{text:?} gave {line:?}"
         );
     }
+}
+
+fn escape_positions(rendered: &str) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut chars = rendered.char_indices();
+    while let Some((index, char)) = chars.next() {
+        if char == '\\'
+            && chars
+                .next()
+                .is_some_and(|(_, next)| next.is_ascii_punctuation())
+        {
+            found.push(index);
+        }
+    }
+    found
+}
+
+#[test]
+fn an_escape_that_no_other_escape_pairs_with_is_needed() {
+    let mut checked = 0;
+    for text in generated().iter().filter(|text| !is_list_start(text)) {
+        let rendered = page_of(vec![text_block(text, 10.0)]);
+        let line = rendered.strip_suffix('\n').unwrap();
+        for at in escape_positions(line) {
+            let escaped = line[at + 1..].chars().next().unwrap();
+            let bare = format!("{}{}", &line[..at], &line[at + 1..]);
+            if matches!(escaped, '\\' | '*' | '_' | '~' | '`' | '[' | ']') {
+                continue;
+            }
+            let reads_as_text =
+                block_start(&bare).is_none() && literal(&bare).as_deref() == Some(text.as_str());
+            assert!(
+                !reads_as_text,
+                "{text:?} gave {line:?}, which needs no escape at {at}"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 300, "{checked}");
 }
 
 #[test]
@@ -615,6 +672,7 @@ fn link_text_comes_out_as_its_own_text() {
 fn markers(rendered: &str) -> Option<(String, Vec<(usize, usize)>)> {
     let mut plain = String::new();
     let mut runs = Vec::new();
+    let tags = rendered.contains("<strong>") || rendered.contains("<em>");
     let mut at = 0;
     while at < rendered.len() {
         let rest = &rendered[at..];
@@ -637,7 +695,7 @@ fn markers(rendered: &str) -> Option<(String, Vec<(usize, usize)>)> {
             let length = rest.bytes().take_while(|byte| *byte == b'*').count();
             let before = rendered[..at].chars().next_back();
             let after = rendered[at + length..].chars().next();
-            if flanks(before, after) == (false, false) {
+            if flanks(before, after) == (false, false) || tags {
                 plain.push_str(&rest[..length]);
             } else {
                 runs.push((at, length));
@@ -681,6 +739,7 @@ fn emphasis_around(before: &str, text: &str, after: &str, bold: bool, italic: bo
 fn emphasis_comes_out_as_its_own_text_with_markers_that_parse() {
     let texts: Vec<String> = generated()
         .into_iter()
+        .filter(|text| !text.contains('*'))
         .step_by(generated().len() / EMPHASIS_CASES)
         .collect();
     for text in &texts {
@@ -689,6 +748,15 @@ fn emphasis_comes_out_as_its_own_text_with_markers_that_parse() {
                 for (bold, italic) in [(true, false), (false, true), (true, true)] {
                     let rendered = emphasis_around(before, text, after, bold, italic);
                     assert_eq!(block_start(&rendered), None, "{rendered:?}");
+                    if !text.chars().any(char::is_alphanumeric) {
+                        let expected = format!("{before}{text}{after}");
+                        assert_eq!(
+                            literal(&rendered).as_deref(),
+                            Some(expected.trim_start_matches([' ', '\t'])),
+                            "{expected:?} gave {rendered:?}"
+                        );
+                        continue;
+                    }
                     let (plain, runs) = markers(&rendered).unwrap();
                     let expected = format!("{before}{text}{after}");
                     let expected = expected.trim_start_matches([' ', '\t']);
@@ -721,6 +789,9 @@ fn plain_prose_stays_readable() {
         "Prices rose 3.5% > last year; see [1] or www.example.com",
         "Version 1.2.3 of the tool, item 4) and a > b",
         "See [24] and [25], then js_Array_set for a < b and x<=y, 2 * 3",
+        "Notes: p < 0.05; (*) marks a note, and f(x)=y; a=b | c, <F@-<> and <1 2> stay",
+        "Fill in the blank ______ or the ____ and a_b, then 5 % of x_",
+        "Use =5 as a value, ~5 or ~6 here, and &amp-free text and AT&T",
     ] {
         let rendered = page_of(vec![text_block(text, 10.0)]);
         let expected = text
