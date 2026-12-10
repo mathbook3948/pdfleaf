@@ -64,7 +64,7 @@ pub fn with_objects(change: impl FnOnce(&mut Vec<Vec<u8>>)) -> Vec<u8> {
     assemble(&objects)
 }
 
-fn with_content(content: &str) -> Vec<u8> {
+pub fn with_content(content: &str) -> Vec<u8> {
     with_objects(|objects| objects[3] = stream_object("", content))
 }
 
@@ -576,6 +576,59 @@ pub fn many_overprinted_runs(runs: usize) -> Vec<u8> {
     }
     content.push_str("ET\n");
     with_objects(|objects| objects[3] = stream_object("", &content))
+}
+
+fn on_a_wide_page(content: &str) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[2] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20000 20000] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec();
+        objects[3] = stream_object("", content);
+    })
+}
+
+pub fn turned(degrees: f64, x: f64, y: f64) -> String {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    format!("{cos:.9} {sin:.9} {:.9} {cos:.9} {x} {y} Tm", -sin)
+}
+
+pub fn many_tilted_lines(lines: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for line in 0..lines {
+        let (x, y) = (
+            100.0 + (line % 100) as f64 * 150.0,
+            100.0 + (line / 100) as f64 * 150.0,
+        );
+        content.push_str(&format!("{} (tilted words) Tj\n", turned(30.0, x, y)));
+    }
+    content.push_str("ET\n");
+    on_a_wide_page(&content)
+}
+
+pub fn many_tilted_angles(pairs: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for pair in 0..pairs {
+        let (x, y) = (
+            100.0 + (pair % 100) as f64 * 150.0,
+            100.0 + (pair / 100) as f64 * 150.0,
+        );
+        let angle = 15.0 + (pair as f64 * 0.013) % 60.0;
+        content.push_str(&format!("{} (ab) Tj\n", turned(angle, x, y)));
+    }
+    content.push_str("ET\n");
+    on_a_wide_page(&content)
+}
+
+pub fn many_scattered_tilted_glyphs(glyphs: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for glyph in 0..glyphs {
+        let (x, y) = (
+            100.0 + (glyph % 100) as f64 * 150.0,
+            100.0 + (glyph / 100) as f64 * 150.0,
+        );
+        let angle = 15.0 + (glyph as f64 * 0.013) % 60.0;
+        content.push_str(&format!("{} (a) Tj\n", turned(angle, x, y)));
+    }
+    content.push_str("ET\n");
+    on_a_wide_page(&content)
 }
 
 pub fn repeated_contents(references: usize) -> Vec<u8> {

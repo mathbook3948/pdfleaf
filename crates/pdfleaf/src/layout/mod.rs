@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::text::Direction;
 use crate::text::Ruling;
 use crate::text::Shading;
@@ -16,6 +18,7 @@ mod order;
 mod overprint;
 mod ruled;
 mod tables;
+mod tilted;
 mod weave;
 
 pub(crate) use blocks::Block;
@@ -51,8 +54,10 @@ pub(crate) struct Scratch {
 /// right, and the largest such group comes first, so a sideways caption or a rotated page
 /// reads as its own text rather than breaking up the page. Glyphs shown in vertical writing
 /// mode, and upright glyphs stacked down a column, form groups of their own, so each column
-/// reads as a line top to bottom and the columns read right to left. Only upright glyphs that
-/// read left to right are put in tables.
+/// reads as a line top to bottom and the columns read right to left. Glyphs on a baseline that
+/// is no quarter turn form a group for each angle when at least two glyphs share it, and are
+/// left out when one glyph stands alone at its angle. Only upright glyphs that read left to
+/// right are put in tables.
 pub(crate) fn lay_out(
     chars: &mut Vec<TextChar>,
     rulings: &[Ruling],
@@ -62,41 +67,43 @@ pub(crate) fn lay_out(
     work::add(chars.len() + rulings.len() + shading.grids.len() + shading.bands.len());
     overprint::dedupe(chars, memo);
     columns::mark(chars);
+    tilted::settle(chars);
     let mut keys: Vec<((Direction, bool), usize)> = Vec::new();
+    let mut slots: HashMap<(Direction, bool), usize> = HashMap::new();
+    let mut slot_of: Vec<usize> = Vec::with_capacity(chars.len());
     for char in chars.iter_mut() {
         let direction = char.direction;
         let key = (direction, char.vertical);
-        (char.x0, char.y0) = direction.upright(char.x0, char.y0);
-        (char.x1, char.y1) = direction.upright(char.x1, char.y1);
-        if char.x1 < char.x0 {
-            std::mem::swap(&mut char.x0, &mut char.x1);
-        }
-        if char.y1 < char.y0 {
-            std::mem::swap(&mut char.y0, &mut char.y1);
-        }
-        (char.origin_x, char.origin_y) = direction.upright(char.origin_x, char.origin_y);
-        match keys.iter_mut().find(|(seen, _)| *seen == key) {
-            Some((_, count)) => *count += 1,
-            None => keys.push((key, 1)),
-        }
+        tilted::upright(char);
+        let slot = *slots.entry(key).or_insert_with(|| {
+            keys.push((key, 0));
+            keys.len() - 1
+        });
+        keys[slot].1 += 1;
+        slot_of.push(slot);
     }
-    keys.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    if let [((direction, vertical), _)] = keys[..] {
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    order.sort_by_key(|&slot| std::cmp::Reverse(keys[slot].1));
+    if let [slot] = order[..] {
+        let ((direction, vertical), _) = keys[slot];
         return lay_out_group(direction, vertical, chars, (rulings, shading));
     }
-    let mut groups: Vec<Vec<TextChar>> = keys
-        .iter()
-        .map(|(_, count)| Vec::with_capacity(*count))
-        .collect();
-    for char in chars.drain(..) {
-        let key = (char.direction, char.vertical);
-        if let Some(at) = keys.iter().position(|(seen, _)| *seen == key) {
-            groups[at].push(char);
-        }
+    let mut rank = vec![0; keys.len()];
+    for (at, &slot) in order.iter().enumerate() {
+        rank[slot] = at;
     }
-    keys.into_iter()
+    let mut groups: Vec<Vec<TextChar>> = order
+        .iter()
+        .map(|&slot| Vec::with_capacity(keys[slot].1))
+        .collect();
+    for (char, slot) in chars.drain(..).zip(slot_of) {
+        groups[rank[slot]].push(char);
+    }
+    order
+        .into_iter()
         .zip(groups)
-        .flat_map(|(((direction, vertical), _), mut group)| {
+        .flat_map(|(slot, mut group)| {
+            let ((direction, vertical), _) = keys[slot];
             lay_out_group(direction, vertical, &mut group, (rulings, shading))
         })
         .collect()
@@ -109,6 +116,7 @@ fn lay_out_group(
     (rulings, shading): (&[Ruling], &Shading),
 ) -> Vec<Block> {
     let horizontal = direction == Direction::Rightward && !vertical;
+    let tilted = direction.is_tilted();
     if vertical {
         *group = columns::in_columns(std::mem::take(group));
     }
@@ -116,12 +124,12 @@ fn lay_out_group(
         weave::weave(group);
     }
     if !horizontal || shading.grids.is_empty() {
-        return read_group(horizontal, group, rulings, &shading.bands);
+        return read_group(horizontal, tilted, group, rulings, &shading.bands);
     }
     let mut shaded = group.clone();
-    let plain = read_group(horizontal, group, rulings, &shading.bands);
+    let plain = read_group(horizontal, tilted, group, rulings, &shading.bands);
     let drawn: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
-    let richer = read_group(horizontal, &mut shaded, &drawn, &shading.bands);
+    let richer = read_group(horizontal, tilted, &mut shaded, &drawn, &shading.bands);
     match adds_only_tables(&plain, &richer) {
         true => richer,
         false => plain,
@@ -138,6 +146,7 @@ fn adds_only_tables(plain: &[Block], richer: &[Block]) -> bool {
 
 fn read_group(
     horizontal: bool,
+    tilted: bool,
     group: &mut Vec<TextChar>,
     rulings: &[Ruling],
     bands: &[Ruling],
@@ -174,7 +183,7 @@ fn read_group(
     let text = blocks::build(lines);
     let items = text
         .into_iter()
-        .map(Block::Text)
+        .map(|block| Block::Text(TextBlock { tilted, ..block }))
         .chain(tables.map(Block::Table));
     order::reading_order(items.collect(), horizontal)
 }

@@ -252,6 +252,42 @@ fn stacked_glyphs_are_read_down_each_column() {
 }
 
 #[test]
+fn many_tilted_lines_cost_in_step_with_their_number() {
+    assert_scales("tilted lines", 200, hostile::many_tilted_lines);
+}
+
+#[test]
+fn many_tilted_regions_of_their_own_angle_cost_in_step_with_their_number() {
+    assert_scales("tilted angles", 200, hostile::many_tilted_angles);
+}
+
+#[test]
+fn many_scattered_tilted_glyphs_cost_in_step_with_their_number() {
+    assert_scales(
+        "scattered glyphs",
+        400,
+        hostile::many_scattered_tilted_glyphs,
+    );
+}
+
+#[test]
+fn tilted_lines_are_read_for_their_text() {
+    let document = Document::from_bytes(hostile::many_tilted_lines(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("tilted words").count(), 3, "{text}");
+}
+
+#[test]
+fn glyphs_that_each_turn_their_own_way_are_left_out() {
+    let document = Document::from_bytes(hostile::many_scattered_tilted_glyphs(50)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert!(
+        text.replace("<!-- page 1 -->", "").trim().is_empty(),
+        "{text}"
+    );
+}
+
+#[test]
 fn many_overprinted_runs_cost_in_step_with_their_number() {
     assert_scales("overprinted runs", 200, hostile::many_overprinted_runs);
 }

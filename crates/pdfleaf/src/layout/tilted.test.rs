@@ -1,0 +1,165 @@
+use super::*;
+use crate::layout::Block;
+use std::sync::Arc;
+
+fn tilted_glyph(text: &str, degrees: f64, along: f64, across: f64) -> TextChar {
+    let tilt = Tilt::of(degrees.to_radians());
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (x, y) = (
+        200.0 + along * cos - across * sin,
+        300.0 + along * sin + across * cos,
+    );
+    TextChar {
+        text: text.into(),
+        x0: x - 6.0,
+        y0: y - 6.0,
+        x1: x + 12.0,
+        y1: y + 12.0,
+        origin_x: x,
+        origin_y: y,
+        size: 10.0,
+        direction: Direction::Tilted(tilt),
+        vertical: false,
+        font: Arc::new(crate::text::FontStyle::default()),
+        link: None,
+        run: 0,
+        apart: false,
+        cell: Some([0.0, -2.0, 6.0, 8.0]),
+        annotation: false,
+    }
+}
+
+fn flat_glyph(text: &str, x: f64, y: f64) -> TextChar {
+    TextChar {
+        direction: Direction::Rightward,
+        cell: None,
+        x0: x,
+        y0: y - 2.0,
+        x1: x + 6.0,
+        y1: y + 8.0,
+        origin_x: x,
+        origin_y: y,
+        ..tilted_glyph(text, 0.0, 0.0, 0.0)
+    }
+}
+
+fn line_at(word: &str, degrees: f64, across: f64) -> Vec<TextChar> {
+    word.chars()
+        .enumerate()
+        .map(|(at, letter)| tilted_glyph(&letter.to_string(), degrees, at as f64 * 6.0, across))
+        .collect()
+}
+
+fn lay_out(mut chars: Vec<TextChar>) -> Vec<String> {
+    super::super::lay_out(
+        &mut chars,
+        &[],
+        &Default::default(),
+        &mut Default::default(),
+    )
+    .iter()
+    .flat_map(|block| block.lines().into_iter().map(|line| line.text.clone()))
+    .collect()
+}
+
+#[test]
+fn glyphs_sharing_an_angle_are_one_line_in_their_own_frame() {
+    for degrees in [30.0, 45.0, -60.0, 100.0, 170.0, -135.0] {
+        assert_eq!(
+            lay_out(line_at("tilted", degrees, 0.0)),
+            vec!["tilted"],
+            "{degrees}"
+        );
+    }
+}
+
+#[test]
+fn lines_at_two_angles_are_two_regions_and_the_larger_comes_first() {
+    let mut chars = line_at("ab", 30.0, 0.0);
+    chars.extend(line_at("wide", -50.0, 0.0));
+    assert_eq!(lay_out(chars), vec!["wide", "ab"]);
+}
+
+#[test]
+fn a_glyph_whose_angle_no_other_glyph_shares_is_left_out() {
+    let mut chars = line_at("keep", 30.0, 0.0);
+    chars.push(tilted_glyph("x", 47.0, 0.0, 60.0));
+    assert_eq!(lay_out(chars), vec!["keep"]);
+}
+
+#[test]
+fn angles_that_differ_by_rounding_alone_are_one_direction() {
+    let mut chars = line_at("ab", 30.0, 0.0);
+    let nudged = tilted_glyph("c", 30.0, 12.0, 0.0);
+    let Direction::Tilted(tilt) = nudged.direction else {
+        unreachable!();
+    };
+    chars.push(TextChar {
+        direction: Direction::Tilted(Tilt::of(tilt.radians() + 1.0e-13)),
+        ..nudged
+    });
+    assert_eq!(lay_out(chars), vec!["abc"]);
+}
+
+#[test]
+fn glyphs_that_each_turn_their_own_way_are_all_left_out() {
+    let chars: Vec<TextChar> = "curved"
+        .chars()
+        .enumerate()
+        .map(|(at, letter)| {
+            tilted_glyph(
+                &letter.to_string(),
+                20.0 + 5.0 * at as f64,
+                at as f64 * 6.0,
+                0.0,
+            )
+        })
+        .collect();
+    assert!(lay_out(chars).is_empty());
+}
+
+#[test]
+fn a_tilted_line_leaves_the_upright_text_beside_it_alone() {
+    let mut chars = line_at("tilt", 40.0, 0.0);
+    chars.extend(
+        "flat"
+            .chars()
+            .enumerate()
+            .map(|(at, letter)| flat_glyph(&letter.to_string(), 400.0 + at as f64 * 6.0, 600.0)),
+    );
+    let texts = lay_out(chars);
+    assert!(
+        texts.contains(&"flat".to_string()) && texts.contains(&"tilt".to_string()),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn tilted_blocks_are_marked_and_upright_ones_are_not() {
+    let mut tilted = line_at("tilt", 40.0, 0.0);
+    let blocks = super::super::lay_out(
+        &mut tilted,
+        &[],
+        &Default::default(),
+        &mut Default::default(),
+    );
+    assert!(
+        blocks
+            .iter()
+            .filter_map(Block::as_text)
+            .all(|block| block.tilted)
+    );
+    let mut flat: Vec<TextChar> = "flat"
+        .chars()
+        .enumerate()
+        .map(|(at, letter)| flat_glyph(&letter.to_string(), 400.0 + at as f64 * 6.0, 600.0))
+        .collect();
+    let blocks =
+        super::super::lay_out(&mut flat, &[], &Default::default(), &mut Default::default());
+    assert!(
+        blocks
+            .iter()
+            .filter_map(Block::as_text)
+            .all(|block| !block.tilted)
+    );
+}
