@@ -304,7 +304,12 @@ impl Document {
         let mut chars = layout::insert_bullets(content.chars, &content.inks, &content.dots);
         let areas = links::read(&reader, page.get("Annots"), &geometry);
         links::assign(&mut chars, &areas);
-        let blocks = layout::lay_out(&mut chars, &content.rulings, &mut scratch.memo);
+        let blocks = layout::lay_out(
+            &mut chars,
+            &content.rulings,
+            &content.shading,
+            &mut scratch.memo,
+        );
         chars.clear();
         chars.shrink_to(KEPT_GLYPHS);
         scratch.glyphs = chars;

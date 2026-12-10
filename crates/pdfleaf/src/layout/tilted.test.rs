@@ -51,10 +51,15 @@ fn line_at(word: &str, degrees: f64, across: f64) -> Vec<TextChar> {
 }
 
 fn lay_out(mut chars: Vec<TextChar>) -> Vec<String> {
-    super::super::lay_out(&mut chars, &[], &mut Default::default())
-        .iter()
-        .flat_map(|block| block.lines().into_iter().map(|line| line.text.clone()))
-        .collect()
+    super::super::lay_out(
+        &mut chars,
+        &[],
+        &Default::default(),
+        &mut Default::default(),
+    )
+    .iter()
+    .flat_map(|block| block.lines().into_iter().map(|line| line.text.clone()))
+    .collect()
 }
 
 #[test]
@@ -132,7 +137,12 @@ fn a_tilted_line_leaves_the_upright_text_beside_it_alone() {
 #[test]
 fn tilted_blocks_are_marked_and_upright_ones_are_not() {
     let mut tilted = line_at("tilt", 40.0, 0.0);
-    let blocks = super::super::lay_out(&mut tilted, &[], &mut Default::default());
+    let blocks = super::super::lay_out(
+        &mut tilted,
+        &[],
+        &Default::default(),
+        &mut Default::default(),
+    );
     assert!(
         blocks
             .iter()
@@ -144,7 +154,8 @@ fn tilted_blocks_are_marked_and_upright_ones_are_not() {
         .enumerate()
         .map(|(at, letter)| flat_glyph(&letter.to_string(), 400.0 + at as f64 * 6.0, 600.0))
         .collect();
-    let blocks = super::super::lay_out(&mut flat, &[], &mut Default::default());
+    let blocks =
+        super::super::lay_out(&mut flat, &[], &Default::default(), &mut Default::default());
     assert!(
         blocks
             .iter()

@@ -1,6 +1,7 @@
 use crate::syntax::object::Object;
 
 const SAME_INK: f64 = 0.06;
+const ROUNDING: f64 = 1.0 / 255.0;
 
 /// The color glyphs or shapes are painted in, as red, green, and blue between 0 and 1. A color
 /// that no number names, such as a pattern, is unknown and matches nothing.
@@ -53,6 +54,12 @@ impl Ink {
     pub(crate) fn is_white(self) -> bool {
         self.0
             .is_some_and(|channels| channels.iter().all(|value| 1.0 - value <= SAME_INK))
+    }
+
+    /// Whether the color is known and white as far as the rounding of an eight bit channel.
+    pub(crate) fn is_paper(self) -> bool {
+        self.0
+            .is_some_and(|channels| channels.iter().all(|value| 1.0 - value <= ROUNDING))
     }
 
     /// Whether the two colors are known and differ by no more than a shade.

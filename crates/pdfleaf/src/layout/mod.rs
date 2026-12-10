@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use crate::text::Direction;
 use crate::text::Ruling;
+use crate::text::Shading;
 use crate::text::TextChar;
 use crate::work;
 
 mod aligned;
+mod banded;
 mod blocks;
 mod bullets;
 mod columns;
@@ -59,9 +61,10 @@ pub(crate) struct Scratch {
 pub(crate) fn lay_out(
     chars: &mut Vec<TextChar>,
     rulings: &[Ruling],
+    shading: &Shading,
     memo: &mut overprint::Memo,
 ) -> Vec<Block> {
-    work::add(chars.len() + rulings.len());
+    work::add(chars.len() + rulings.len() + shading.grids.len() + shading.bands.len());
     overprint::dedupe(chars, memo);
     columns::mark(chars);
     tilted::settle(chars);
@@ -83,7 +86,7 @@ pub(crate) fn lay_out(
     order.sort_by_key(|&slot| std::cmp::Reverse(keys[slot].1));
     if let [slot] = order[..] {
         let ((direction, vertical), _) = keys[slot];
-        return lay_out_group(direction, vertical, chars, rulings);
+        return lay_out_group(direction, vertical, chars, (rulings, shading));
     }
     let mut rank = vec![0; keys.len()];
     for (at, &slot) in order.iter().enumerate() {
@@ -101,7 +104,7 @@ pub(crate) fn lay_out(
         .zip(groups)
         .flat_map(|(slot, mut group)| {
             let ((direction, vertical), _) = keys[slot];
-            lay_out_group(direction, vertical, &mut group, rulings)
+            lay_out_group(direction, vertical, &mut group, (rulings, shading))
         })
         .collect()
 }
@@ -110,15 +113,44 @@ fn lay_out_group(
     direction: Direction,
     vertical: bool,
     group: &mut Vec<TextChar>,
-    rulings: &[Ruling],
+    (rulings, shading): (&[Ruling], &Shading),
 ) -> Vec<Block> {
     let horizontal = direction == Direction::Rightward && !vertical;
+    let tilted = direction.is_tilted();
     if vertical {
         *group = columns::in_columns(std::mem::take(group));
     }
     if horizontal {
         weave::weave(group);
     }
+    if !horizontal || shading.grids.is_empty() {
+        return read_group(horizontal, tilted, group, rulings, &shading.bands);
+    }
+    let mut shaded = group.clone();
+    let plain = read_group(horizontal, tilted, group, rulings, &shading.bands);
+    let drawn: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
+    let richer = read_group(horizontal, tilted, &mut shaded, &drawn, &shading.bands);
+    match adds_only_tables(&plain, &richer) {
+        true => richer,
+        false => plain,
+    }
+}
+
+fn adds_only_tables(plain: &[Block], richer: &[Block]) -> bool {
+    work::add_product(plain.len(), richer.len());
+    plain
+        .iter()
+        .filter(|block| matches!(block, Block::Table(_)))
+        .all(|block| richer.contains(block))
+}
+
+fn read_group(
+    horizontal: bool,
+    tilted: bool,
+    group: &mut Vec<TextChar>,
+    rulings: &[Ruling],
+    bands: &[Ruling],
+) -> Vec<Block> {
     let siblings = lines::Siblings::of(group);
     let tables = match horizontal {
         true => tables::detect(rulings, group, &siblings),
@@ -133,6 +165,7 @@ fn lay_out_group(
         true => aligned::detect(lines),
         false => (Vec::new(), lines),
     };
+    let aligned = banded::reband(aligned, bands);
     let (bare, lines) = match horizontal {
         true => ruled::detect(
             rulings,
@@ -147,7 +180,6 @@ fn lay_out_group(
         .chain(sectioned)
         .chain(aligned)
         .chain(bare);
-    let tilted = direction.is_tilted();
     let text = blocks::build(lines);
     let items = text
         .into_iter()

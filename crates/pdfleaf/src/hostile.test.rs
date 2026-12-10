@@ -116,6 +116,58 @@ pub fn empty_grids(count: usize) -> Vec<u8> {
     })
 }
 
+const SHADE_COLUMNS: usize = 20;
+
+fn shaded_page(content: &str, words: usize) -> Vec<u8> {
+    let mut drawing = String::from(CONTENT);
+    drawing.push('\n');
+    drawing.push_str(content);
+    drawing.push_str("BT /F1 4 Tf\n");
+    for index in 0..words {
+        drawing.push_str(&format!(
+            "1 0 0 1 {} {} Tm (ab) Tj\n",
+            2 + 10 * (index % SHADE_COLUMNS),
+            302 + 10 * (index / SHADE_COLUMNS % 100)
+        ));
+    }
+    drawing.push_str("ET\n");
+    with_content(&drawing)
+}
+
+pub fn shaded_cells(count: usize) -> Vec<u8> {
+    let mut drawing = String::new();
+    for index in 0..count {
+        let shade = 0.5 + 0.4 * ((index % 7) as f64 / 7.0);
+        drawing.push_str(&format!(
+            "{shade} g {} {} 10 10 re f\n",
+            10 * (index % SHADE_COLUMNS),
+            300 + 10 * (index / SHADE_COLUMNS)
+        ));
+    }
+    shaded_page(&drawing, count)
+}
+
+pub fn shaded_rows(count: usize) -> Vec<u8> {
+    let mut drawing = String::new();
+    for index in 0..count {
+        drawing.push_str(&format!("0.9 g 10 {} 200 12 re f\n", 20 * index));
+    }
+    shaded_page(&drawing, count)
+}
+
+pub fn shaded_clutter(count: usize) -> Vec<u8> {
+    let mut drawing = String::new();
+    for index in 0..count {
+        let shade = 0.5 + 0.4 * ((index % 11) as f64 / 11.0);
+        drawing.push_str(&format!(
+            "{shade} g {} 300 10 {} re f\n",
+            10 * (index % 2),
+            20 + index % 50
+        ));
+    }
+    shaded_page(&drawing, count)
+}
+
 const NESTED_GRIDS: usize = 8;
 
 pub fn crowd_under_nested_grids(glyphs: usize) -> Vec<u8> {
