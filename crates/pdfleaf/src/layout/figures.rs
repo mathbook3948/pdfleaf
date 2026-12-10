@@ -855,17 +855,21 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
             group_of[at] = Some(slot);
         }
     }
+    let extents: Vec<Option<Rect>> = groups
+        .iter()
+        .map(|group| extent_of(group, &lines))
+        .collect();
+    work::add(groups.len() + lines.len());
     let mut legends_in: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
     for (nth, legend) in legends.iter().enumerate() {
         let Some(host) = hosts[nth] else {
             continue;
         };
-        let nearest = slot_groups[host].clone().min_by(|&a, &b| {
-            let apart = |at: usize| {
-                extent_of(&groups[at], &lines).map_or(f64::MAX, |rect| gap(&legend.rect, &rect))
-            };
-            apart(a).total_cmp(&apart(b))
-        });
+        work::add(slot_groups[host].len());
+        let apart = |at: usize| extents[at].map_or(f64::MAX, |rect| gap(&legend.rect, &rect));
+        let nearest = slot_groups[host]
+            .clone()
+            .min_by(|&a, &b| apart(a).total_cmp(&apart(b)));
         if let Some(group) = nearest {
             legends_in[group].push(nth);
             for &at in &legend.lines {
@@ -887,8 +891,7 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
             let labels = labels + key.len();
             let mut members = own;
             members.extend(key.iter().copied());
-            let extent =
-                extent_of(group, &lines).map_or(0.0, |rect| rect.width().max(rect.height()));
+            let extent = extents[slot].map_or(0.0, |rect| rect.width().max(rect.height()));
             let wedges = found[slot_of[slot]].bent >= MIN_FIGURE_DRAWINGS;
             labels >= MIN_LABELS
                 && prose < labels

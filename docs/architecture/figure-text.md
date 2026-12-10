@@ -45,8 +45,10 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - The text of a figure is kept and never left out.
 - A legend is a run of at least two filled boxes, each between 0.4 and 1.6 line heights tall and between 0.4 and 3 wide, each with a short line that starts within two line heights right of it, that stack in one column at a steady pitch or sit in one row at a steady gap.
 - Only filled boxes make a legend, so a list with image bullets and a column of stroked check boxes are none.
+- A legend needs at least two distinct fills among its boxes, where two fills are distinct when some channel differs by more than the margin that tells shaded cells apart, so a run of filled check boxes in one color is none.
 - Up to three short lines that wrap under an entry of a legend at its left edge are part of the entry.
 - A legend joins the figure nearest to it within eight line heights, and a cluster that holds nothing but the legend is not that figure.
+- The reach of eight line heights is kept, since a reach of six or ten gives the same text on the corpus and the benchmark.
 - The lines of a legend are not labels of the figure, are never titles, and come out after the other lines of their figure, one legend after another, from top to bottom and from left to right.
 - A legend of a figure split into panels joins the panel whose box is nearest to it.
 - A figure with no labels but a legend of at least three entries is kept when its cluster has at least three bent drawings, as a pie with a legend beside it.

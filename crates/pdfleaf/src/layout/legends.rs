@@ -6,6 +6,7 @@ use crate::layout::figures::word_count;
 use crate::list::Marker;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
+use crate::text::ink::Ink;
 use crate::work;
 
 const MAX_SWATCHES: usize = 512;
@@ -24,7 +25,7 @@ const MIN_ENTRIES: usize = 2;
 const MAX_WRAP: usize = 3;
 const WRAP_EDGE: f64 = 0.5;
 
-/// A run of small filled boxes, each followed by a short line, that stack at a steady pitch in
+/// A run of small filled boxes of at least two fills, each followed by a short line, that stack at a steady pitch in
 /// one column or sit in one row at a steady gap, as the key of a chart does.
 #[derive(Clone, Debug)]
 pub(super) struct Legend {
@@ -36,6 +37,7 @@ pub(super) struct Legend {
 #[derive(Clone, Copy, Debug)]
 struct Entry {
     swatch: Rect,
+    ink: Ink,
     line: usize,
     gap: f64,
 }
@@ -66,13 +68,13 @@ fn is_entry(line: &Line) -> bool {
 }
 
 fn entries_of(
-    swatches: &[Rect],
+    swatches: &[(Rect, Ink)],
     lines: &[Line],
     by_height: &[(f64, usize)],
     unit: f64,
 ) -> Vec<Entry> {
     let mut found: Vec<Entry> = Vec::new();
-    for swatch in swatches {
+    for &(ref swatch, ink) in swatches {
         let height = middle(swatch).1;
         let from = by_height.partition_point(|&(at, _)| at < height - unit);
         let window = by_height[from..]
@@ -89,6 +91,7 @@ fn entries_of(
             if level && near && best.is_none_or(|held| gap < held.gap) {
                 best = Some(Entry {
                     swatch: *swatch,
+                    ink,
                     line: at,
                     gap,
                 });
@@ -181,8 +184,12 @@ fn runs_of<G: Fn(&Entry, &Entry) -> Option<f64>>(group: &[Entry], step: G) -> Ve
             }
         }
     }
-    runs.retain(|run| run.len() >= MIN_ENTRIES);
+    runs.retain(|run| run.len() >= MIN_ENTRIES && tells_apart(run));
     runs
+}
+
+fn tells_apart(run: &[Entry]) -> bool {
+    run.iter().any(|entry| !entry.ink.matches(run[0].ink))
 }
 
 fn legend_of(run: &[Entry], lines: &[Line]) -> Legend {
@@ -198,16 +205,16 @@ fn legend_of(run: &[Entry], lines: &[Line]) -> Legend {
     }
 }
 
-/// Finds the legends among `lines`: runs of at least two small filled boxes, about as tall as a
+/// Finds the legends among `lines`: runs of at least two small filled boxes of different fills, about as tall as a
 /// line of text, each with a short line that starts just right of it, that stack in one column at
 /// a steady pitch or sit in one row at a steady gap. `unit` is the line height of the page.
 pub(super) fn find(drawings: &[Drawing], lines: &[Line], unit: f64) -> Vec<Legend> {
     work::add(drawings.len());
-    let swatches: Vec<Rect> = drawings
+    let swatches: Vec<(Rect, Ink)> = drawings
         .iter()
         .filter(|drawing| drawing.kind == DrawingKind::Solid)
-        .map(rect_of)
-        .filter(|rect| is_swatch(rect, unit))
+        .map(|drawing| (rect_of(drawing), drawing.ink))
+        .filter(|(rect, _)| is_swatch(rect, unit))
         .take(MAX_SWATCHES)
         .collect();
     if swatches.len() < MIN_ENTRIES {
