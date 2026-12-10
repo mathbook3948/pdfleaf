@@ -4,8 +4,8 @@ use std::path::Path;
 
 const ROOT_README: &str = "README.md";
 const CRATE_README: &str = "crates/pdfleaf/README.md";
-const SHOWCASE_PDF: &str = ".github/assets/showcase.pdf";
-const SHOWCASE_MARKDOWN: &str = ".github/assets/showcase.md";
+const KOREAN_README: &str = "README.ko.md";
+const EXAMPLE_PDF: &str = ".github/assets/tidyverse.pdf";
 
 pub fn copy_problems(root: &[u8], copy: &[u8], copy_is_symlink: bool) -> Vec<String> {
     if copy_is_symlink {
@@ -21,14 +21,19 @@ pub fn copy_problems(root: &[u8], copy: &[u8], copy_is_symlink: bool) -> Vec<Str
     Vec::new()
 }
 
-/// The README pictures the showcase PDF beside its Markdown, so the saved
-/// Markdown must be what pdfleaf gives for the PDF now.
-pub fn showcase_problems(saved: &str, current: &str) -> Vec<String> {
-    if saved == current {
+/// The example cell of a README must hold the Markdown that pdfleaf gives
+/// for the first page of the example PDF now, so the example is never
+/// edited by hand and never goes stale.
+pub fn example_problems(readme_name: &str, readme: &str, markdown: &str) -> Vec<String> {
+    let cell = format!(
+        "<td width=\"420\" valign=\"top\">\n\n{}\n\n</td>",
+        markdown.trim_end()
+    );
+    if readme.contains(&cell) {
         return Vec::new();
     }
     vec![format!(
-        "{SHOWCASE_MARKDOWN} is not what pdfleaf gives for {SHOWCASE_PDF} now, run python3 .github/assets/showcase.py to remake it and the README pictures"
+        "{readme_name} does not hold the current Markdown of the first page of {EXAMPLE_PDF}, run python3 .github/assets/showcase.py and paste what it prints into the example cell"
     )]
 }
 
@@ -40,9 +45,11 @@ pub fn check(workspace_root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
         &fs::read(&copy)?,
         copy_is_symlink,
     );
-    let current = pdfleaf::Document::open(workspace_root.join(SHOWCASE_PDF))?.markdown(..)?;
-    let saved = fs::read_to_string(workspace_root.join(SHOWCASE_MARKDOWN))?;
-    problems.extend(showcase_problems(&saved, &current));
+    let markdown = pdfleaf::Document::open(workspace_root.join(EXAMPLE_PDF))?.markdown(0..1)?;
+    for name in [ROOT_README, KOREAN_README] {
+        let readme = fs::read_to_string(workspace_root.join(name))?;
+        problems.extend(example_problems(name, &readme, &markdown));
+    }
     Ok(problems)
 }
 
