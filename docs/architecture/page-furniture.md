@@ -30,6 +30,8 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A run of lines that hold only a number of up to four digits is a margin of line numbers when at least three of them, going down the page, rise by one fixed step, sit on one edge, and lie as many line pitches apart as the step.
 - The numbers of a margin must lie wholly left of the leftmost or right of the rightmost line that is no number, so a column of a table, a number inside a column, and the years that start a column of prose stay.
 - At least half of the numbers of a margin must share a baseline with a wide line of the body, and the line pitch is the median distance between the baselines of those lines.
+- The numbers of a margin must stand across a gutter from the body at least three word spaces wide, a quarter em each, so a list number set a word space from its text stays.
+- A margin whose numbers have a horizontal ruling between at least half of the pairs of neighbours, spanning the number and a wide stretch of the body beside it, is a column of a ruled table and stays.
 - A number that closes leader dots is never a line number, so the page numbers of a table of contents stay.
 - A margin of line numbers is left out before the lines of a page are built, so it takes no part in tables, columns, or reading order.
 - A constant step other than one counts, so the 5, 10, 15 of every fifth line is left out.
@@ -38,5 +40,6 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 
 - Horizontal notes beside the text.
 - Line numbers set inside the extent of the code beside them, as in a code listing, stay in the text.
-- A table numbered down a first column with no header over it and a wide text column beside it reads as a margin of line numbers.
+- A table with no rulings, numbered down a first column with no header over it and a wide text column beside it, reads as a margin of line numbers.
+- A list whose numbers stand across a gutter of more than three word spaces from its text reads as a margin of line numbers.
 - A page with fewer than two wide lines of body keeps its line numbers.

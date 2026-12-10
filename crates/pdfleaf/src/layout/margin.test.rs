@@ -1,6 +1,8 @@
 use crate::layout::lay_out;
 use crate::text::Direction;
 use crate::text::FontStyle;
+use crate::text::Orientation;
+use crate::text::Ruling;
 use crate::text::TextChar;
 use std::sync::Arc;
 
@@ -68,10 +70,14 @@ fn counting(from: i64, rows: usize) -> Vec<(usize, i64)> {
 }
 
 fn read(chars: Vec<TextChar>) -> Vec<String> {
+    read_ruled(chars, &[])
+}
+
+fn read_ruled(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<String> {
     let mut chars = chars;
     let blocks = lay_out(
         &mut chars,
-        &[],
+        rulings,
         &Default::default(),
         &Default::default(),
         &mut Default::default(),
@@ -260,7 +266,7 @@ fn leaving_the_numbers_out_costs_in_step_with_the_glyphs() {
         chars.extend(numbers(60.0, &counting(1, rows), 0));
         crate::work::measure(|| {
             let mut chars = chars;
-            super::drop_numbers(&mut chars);
+            super::drop_numbers(&mut chars, &[]);
         })
         .1
     };
@@ -274,4 +280,56 @@ fn a_run_of_a_great_many_digits_is_no_number_and_stays() {
     let mut chars = prose(BODY_X, 0..6);
     chars.push(glyph(&"9".repeat(40), 20.0, baseline(0)));
     assert_eq!(bare_numbers(&read(chars)).len(), 1);
+}
+
+#[test]
+fn a_dotless_numbered_list_of_one_line_items_keeps_its_numbers() {
+    let mut chars = prose(80.0, 0..8);
+    chars.extend(numbers(72.0, &counting(1, 8), 0));
+    let lines = read(chars);
+    for value in 1..=8 {
+        let start = format!("{value} ");
+        assert!(
+            lines.iter().any(|line| line.starts_with(&start)),
+            "{lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_gutter_of_three_word_spaces_still_makes_a_margin() {
+    let mut chars = prose(80.0, 0..8);
+    chars.extend(numbers(65.0, &counting(1, 8), 0));
+    let lines = read(chars);
+    assert_eq!(bare_numbers(&lines), Vec::<&str>::new(), "{lines:?}");
+}
+
+fn row_rules(rows: usize, from: f64, to: f64) -> Vec<Ruling> {
+    (0..=rows)
+        .map(|row| Ruling {
+            orientation: Orientation::Horizontal,
+            at: baseline(row) + PITCH / 2.0 - 2.0,
+            from,
+            to,
+        })
+        .collect()
+}
+
+#[test]
+fn a_ruled_table_numbered_down_its_first_column_keeps_its_numbers() {
+    let mut chars = prose(BODY_X, 0..8);
+    chars.extend(numbers(60.0, &counting(1, 8), 0));
+    let lines = read_ruled(chars, &row_rules(8, 50.0, 420.0));
+    let kept = (1..=8)
+        .filter(|value| lines.iter().any(|line| line.contains(&value.to_string())))
+        .count();
+    assert_eq!(kept, 8, "{lines:?}");
+}
+
+#[test]
+fn a_rule_that_stops_short_of_the_text_beside_the_numbers_does_not_keep_them() {
+    let mut chars = prose(BODY_X, 0..8);
+    chars.extend(numbers(60.0, &counting(1, 8), 0));
+    let lines = read_ruled(chars, &row_rules(8, 50.0, 90.0));
+    assert_eq!(bare_numbers(&lines), Vec::<&str>::new(), "{lines:?}");
 }

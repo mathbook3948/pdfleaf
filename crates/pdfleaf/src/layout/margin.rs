@@ -1,6 +1,8 @@
 use crate::layout::aligned::MIN_FLOW_WIDTH;
 use crate::layout::lines::continues;
 use crate::layout::median;
+use crate::text::Orientation;
+use crate::text::Ruling;
 use crate::text::TextChar;
 use crate::work;
 
@@ -9,6 +11,8 @@ const MAX_DIGITS: usize = 4;
 const SAME_BASELINE: f64 = 0.25;
 const COLUMN_TOLERANCE: f64 = 0.5;
 const LEADER_DOTS: usize = 4;
+const GUTTER: f64 = 0.75;
+const RULED_SHARE: (usize, usize) = (1, 2);
 
 struct Run {
     first: usize,
@@ -176,6 +180,41 @@ fn counts_the_lines(members: &[&Run], wide: &[(f64, f64)], pitch: f64) -> bool {
     aligned * 2 >= members.len() && (spacing - pitch).abs() <= SAME_BASELINE * first.size
 }
 
+fn gutter_between(members: &[&Run], left: f64, right: f64) -> f64 {
+    let on_left = members.iter().all(|run| run.x1 <= left);
+    if on_left {
+        left - members.iter().map(|run| run.x1).fold(f64::MIN, f64::max)
+    } else {
+        members.iter().map(|run| run.x0).fold(f64::MAX, f64::min) - right
+    }
+}
+
+fn rules_between(members: &[&Run], rules: &[Ruling], (left, right): (f64, f64)) -> bool {
+    let size = members[0].size;
+    let on_left = members.iter().all(|run| run.x1 <= left);
+    let crossed = |pair: &[&Run]| {
+        let (above, below) = (pair[0], pair[1]);
+        let from = rules.partition_point(|rule| rule.at <= below.baseline);
+        work::add(1);
+        rules[from..]
+            .iter()
+            .take_while(|rule| rule.at < above.baseline)
+            .inspect(|_| work::add(1))
+            .any(|rule| match on_left {
+                true => {
+                    rule.from <= above.x0.min(below.x0) + COLUMN_TOLERANCE * size
+                        && rule.to >= left + MIN_FLOW_WIDTH * size
+                }
+                false => {
+                    rule.to >= above.x1.max(below.x1) - COLUMN_TOLERANCE * size
+                        && rule.from <= right - MIN_FLOW_WIDTH * size
+                }
+            })
+    };
+    let ruled = members.windows(2).filter(|pair| crossed(pair)).count();
+    ruled * RULED_SHARE.1 >= (members.len() - 1) * RULED_SHARE.0
+}
+
 /// Leaves out the numbers set down a margin to count the lines beside them, such as the 1 to 28
 /// of a pleading or the 000 to 053 of a review copy.
 ///
@@ -183,10 +222,13 @@ fn counts_the_lines(members: &[&Run], wide: &[(f64, f64)], pitch: f64) -> bool {
 /// numbers when at least three of them, from the top of the page down, rise by one fixed step,
 /// are aligned on an edge, lie as many line pitches apart as the step, stand wholly left of the
 /// leftmost or right of the rightmost run that is not a number, and for at least half of them
-/// share a baseline with a wide run of the body. The line pitch is the median distance between
+/// share a baseline with a wide run of the body. They also stand across a gutter from the body, at
+/// least three word spaces wide, and are no column of a ruled table, which is so when a horizontal
+/// ruling between at least half of the pairs of neighbours spans the number and a wide stretch of
+/// the body beside it. The line pitch is the median distance between
 /// the baselines of the wide runs. Numbers inside the extent of the body, such as a column of a
 /// table or the years that start a column of prose, and numbers that close leader dots stay.
-pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>) {
+pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>, rulings: &[Ruling]) {
     work::add(chars.len());
     let runs = runs(chars);
     let mut body = runs.iter().filter(|run| run.number.is_none());
@@ -216,6 +258,13 @@ pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>) {
         return;
     }
     wide.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut rules: Vec<Ruling> = rulings
+        .iter()
+        .filter(|rule| rule.orientation == Orientation::Horizontal)
+        .copied()
+        .collect();
+    rules.sort_by(|a, b| a.at.total_cmp(&b.at));
+    work::add(rules.len());
     let Some(pitch) = line_pitch(&wide) else {
         return;
     };
@@ -229,7 +278,10 @@ pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>) {
         });
         for (from, to) in chains(side) {
             let members = &side[from..to];
-            if counts_the_lines(members, &wide, pitch) {
+            if counts_the_lines(members, &wide, pitch)
+                && gutter_between(members, left, right) >= GUTTER * members[0].size
+                && !rules_between(members, &rules, (left, right))
+            {
                 for run in members {
                     doomed[run.first..run.end].fill(true);
                 }

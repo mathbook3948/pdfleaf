@@ -131,7 +131,7 @@ fn lay_out_group(
         *group = columns::in_columns(std::mem::take(group));
     }
     if horizontal {
-        margin::drop_numbers(group);
+        margin::drop_numbers(group, rulings);
         weave::weave(group);
     }
     if !horizontal || shading.grids.is_empty() {
