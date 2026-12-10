@@ -109,6 +109,21 @@ impl Direction {
         }
     }
 
+    /// Turns a point of the frame where this direction reads left to right back onto the page,
+    /// the inverse of [`Direction::upright`].
+    pub(crate) fn onto_page(self, x: f64, y: f64) -> (f64, f64) {
+        match self {
+            Direction::Rightward => (x, y),
+            Direction::Upward => (-y, x),
+            Direction::Leftward => (-x, -y),
+            Direction::Downward => (y, -x),
+            Direction::Tilted(tilt) => {
+                let (sin, cos) = tilt.radians().sin_cos();
+                (x * cos - y * sin, x * sin + y * cos)
+            }
+        }
+    }
+
     /// Whether the baseline runs at an angle that is no quarter turn.
     pub(crate) fn is_tilted(self) -> bool {
         matches!(self, Direction::Tilted(_))

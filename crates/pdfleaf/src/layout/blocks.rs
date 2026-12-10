@@ -116,27 +116,17 @@ impl TextBlock {
     /// The box the block takes on the page. A block of a quarter-turned group is laid out in the
     /// frame where it reads left to right, so its box is turned back onto the page.
     pub(crate) fn page_rect(&self) -> Rect {
+        if !self.direction.is_turned() {
+            return self.rect;
+        }
         let Rect { x0, y0, x1, y1 } = self.rect;
-        match self.direction {
-            Direction::Upward => Rect {
-                x0: -y1,
-                y0: x0,
-                x1: -y0,
-                y1: x1,
-            },
-            Direction::Leftward => Rect {
-                x0: -x1,
-                y0: -y1,
-                x1: -x0,
-                y1: -y0,
-            },
-            Direction::Downward => Rect {
-                x0: y0,
-                y0: -x1,
-                x1: y1,
-                y1: -x0,
-            },
-            Direction::Rightward | Direction::Tilted(_) => self.rect,
+        let (ax, ay) = self.direction.onto_page(x0, y0);
+        let (bx, by) = self.direction.onto_page(x1, y1);
+        Rect {
+            x0: ax.min(bx),
+            y0: ay.min(by),
+            x1: ax.max(bx),
+            y1: ay.max(by),
         }
     }
 

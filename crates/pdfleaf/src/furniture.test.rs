@@ -855,3 +855,22 @@ fn a_stamp_at_the_side_and_the_same_text_at_the_foot_do_not_repeat() {
         .collect();
     assert!(running_of(&pages).iter().all(HashSet::is_empty));
 }
+
+#[test]
+fn turning_a_point_upright_and_back_onto_the_page_gives_the_point() {
+    let directions = [
+        Direction::Rightward,
+        Direction::Upward,
+        Direction::Leftward,
+        Direction::Downward,
+        Direction::along(3.0, 4.0).unwrap(),
+    ];
+    for direction in directions {
+        let (x, y) = direction.upright(12.5, -7.25);
+        let (x, y) = direction.onto_page(x, y);
+        assert!(
+            (x - 12.5).abs() < 1e-9 && (y + 7.25).abs() < 1e-9,
+            "{direction:?}"
+        );
+    }
+}
