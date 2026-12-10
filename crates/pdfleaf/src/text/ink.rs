@@ -50,6 +50,11 @@ impl Ink {
         }
     }
 
+    /// Whether a color is named by numbers.
+    pub(crate) fn is_known(self) -> bool {
+        self.0.is_some()
+    }
+
     /// Whether the color is known and white, up to a shade. A dot cut out of a bullet is painted
     /// white by hand, so a faint tint still counts as the hole it leaves.
     pub(crate) fn is_white(self) -> bool {

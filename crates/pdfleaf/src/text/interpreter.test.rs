@@ -5,6 +5,7 @@ use crate::syntax::object::Stream;
 use crate::text::Direction;
 use crate::text::Dot;
 use crate::text::Orientation;
+use crate::text::Pic;
 use crate::text::Ruling;
 use crate::text::Shading;
 use crate::text::ink::Ink;
@@ -1389,4 +1390,152 @@ fn the_cell_height_of_a_sheared_matrix_is_measured_across_the_baseline() {
     let sheared = height_of("22.4 -11.2 11.2 11.2");
     let expected = (22.4 * 11.2 + 11.2 * 11.2) / 22.4_f64.hypot(-11.2);
     assert!(close(sheared / turned, expected), "{}", sheared / turned);
+}
+
+fn image(entries: &[(&str, Object)]) -> Object {
+    let mut image_dict = dict(entries);
+    image_dict.insert(Name(b"Subtype".to_vec()), name("Image"));
+    Object::Stream(Stream {
+        dict: image_dict,
+        raw: Arc::from(&b"\0\0\0\0"[..]),
+    })
+}
+
+fn pics_with(objects: &[(&str, Object)], content: &str) -> Vec<Pic> {
+    let table: HashMap<u32, Object> = objects
+        .iter()
+        .enumerate()
+        .map(|(at, (_, object))| (at as u32 + 1, object.clone()))
+        .collect();
+    let named: Vec<(&str, Object)> = objects
+        .iter()
+        .enumerate()
+        .map(|(at, (key, _))| (*key, reference(at as u32 + 1)))
+        .collect();
+    page_with(table, content, &resources(&named), &page(200.0, 100.0)).pics
+}
+
+#[test]
+fn an_image_xobject_is_kept_as_the_box_it_covers() {
+    let pics = pics_with(&[("Im1", image(&[]))], "q 8 0 0 8 20 30 cm /Im1 Do Q");
+    assert_eq!(pics.len(), 1);
+    assert!(close(pics[0].x0, 20.0) && close(pics[0].x1, 28.0));
+    assert!(close(pics[0].y0, 30.0) && close(pics[0].y1, 38.0));
+    assert!(!pics[0].ink.is_known());
+}
+
+#[test]
+fn placements_of_one_image_object_share_an_id_and_two_objects_do_not() {
+    let pics = pics_with(
+        &[("A", image(&[])), ("B", image(&[]))],
+        "q 8 0 0 8 20 30 cm /A Do Q q 8 0 0 8 20 50 cm /A Do Q q 8 0 0 8 20 70 cm /B Do Q",
+    );
+    assert_eq!(pics.len(), 3);
+    assert_eq!(pics[0].id, pics[1].id);
+    assert_ne!(pics[0].id, pics[2].id);
+}
+
+#[test]
+fn placements_of_one_inline_image_share_an_id_and_two_images_do_not() {
+    let inline = |data: &str, y: u32| {
+        format!("q 6 0 0 6 20 {y} cm BI /W 2 /H 2 /CS /G /BPC 8 ID {data} EI Q ")
+    };
+    let content = inline("abcd", 10) + &inline("abcd", 30) + &inline("abce", 50);
+    let pics = pics_with(&[], &content);
+    assert_eq!(pics.len(), 3);
+    assert_eq!(pics[0].id, pics[1].id);
+    assert_ne!(pics[0].id, pics[2].id);
+}
+
+#[test]
+fn a_hidden_image_drawn_again_and_again_is_not_run_as_a_form() {
+    let mut content = String::new();
+    for _ in 0..MAX_FORM_CALLS + 10 {
+        content.push_str("q 8 0 0 8 20 30 cm /Im1 Do Q ");
+    }
+    let hidden = image(&[("OC", reference(7))]);
+    let found = extract_page(
+        &Objects([ocg(7), (1, hidden)].into_iter().collect()),
+        &[Arc::from(content.as_bytes().to_vec())],
+        &resources(&[("Im1", reference(1))]),
+        &page(200.0, 100.0),
+        &config(false, &[], &[7]),
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    assert!(found.pics.is_empty());
+}
+
+#[test]
+fn an_inline_image_is_kept_as_the_box_it_covers() {
+    let pics = pics_with(
+        &[],
+        "q 6 0 0 6 20 30 cm BI /W 2 /H 2 /CS /G /BPC 8 ID abcd EI Q",
+    );
+    assert_eq!(pics.len(), 1);
+    assert!(close(pics[0].x1 - pics[0].x0, 6.0));
+}
+
+#[test]
+fn a_stencil_mask_takes_the_fill_color_and_other_images_take_none() {
+    let stencil = image(&[("ImageMask", Object::Boolean(true))]);
+    let pics = pics_with(
+        &[("Im1", stencil)],
+        "1 0 0 rg q 8 0 0 8 20 30 cm /Im1 Do Q q 6 0 0 6 40 30 cm BI /W 2 /H 2 /IM true /BPC 1 ID abcd EI Q",
+    );
+    assert_eq!(pics.len(), 2);
+    assert!(pics.iter().all(|pic| pic.ink.is_known()));
+}
+
+#[test]
+fn a_large_image_or_a_thin_one_is_not_kept() {
+    let pics = pics_with(
+        &[("Im1", image(&[]))],
+        "q 200 0 0 90 0 0 cm /Im1 Do Q q 30 0 0 3 20 30 cm /Im1 Do Q q 0 0 0 0 20 30 cm /Im1 Do Q",
+    );
+    assert!(pics.is_empty());
+}
+
+#[test]
+fn a_rotated_image_is_kept_as_its_upright_box() {
+    let pics = pics_with(&[("Im1", image(&[]))], "q 0 8 -8 0 30 30 cm /Im1 Do Q");
+    assert_eq!(pics.len(), 1);
+    assert!(close(pics[0].x0, 22.0) && close(pics[0].x1, 30.0));
+}
+
+#[test]
+fn an_image_inside_a_form_follows_the_matrix_of_the_form() {
+    let drawn = form("q 4 0 0 4 1 1 cm /Im1 Do Q", &[]);
+    let pics = pics_with(
+        &[("Fm1", drawn), ("Im1", image(&[]))],
+        "q 2 0 0 2 10 10 cm /Fm1 Do Q",
+    );
+    assert_eq!(pics.len(), 1);
+    assert!(close(pics[0].x0, 12.0) && close(pics[0].x1, 20.0));
+}
+
+#[test]
+fn a_page_that_places_more_images_than_pdfleaf_keeps_still_returns_its_text() {
+    let mut content = String::from("BT /F1 10 Tf 20 30 Td (A) Tj ET ");
+    for _ in 0..MAX_PICS + 10 {
+        content.push_str("q 8 0 0 8 20 30 cm /Im1 Do Q ");
+    }
+    let found = page_with(
+        HashMap::from([(1, image(&[]))]),
+        &content,
+        &resources(&[("Im1", reference(1))]),
+        &page(200.0, 100.0),
+    );
+    assert_eq!(found.pics.len(), MAX_PICS);
+    assert_eq!(text_of(&found.chars), "A");
+}
+
+#[test]
+fn images_outside_the_page_are_dropped() {
+    let pics = pics_with(
+        &[("Im1", image(&[]))],
+        "q 8 0 0 8 20 30 cm /Im1 Do Q q 8 0 0 8 300 30 cm /Im1 Do Q",
+    );
+    assert_eq!(pics.len(), 1);
 }
