@@ -60,7 +60,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A column of stacked entries is one with at least two line breaks that are neither a flow nor a sentence end and that is not a column of figures, so a column of names, labels, or lower case phrases keeps its grid a table.
 - A column of figures is one whose characters are at least half digits, and a grid of prose has at most one, the margin of line numbers.
 - A grid of prose also needs a third of its rows to hold a line in every column that is not figures, so wrapped lines that sit beside a single row of labels stay a table.
-- Line numbers beside prose stay text, in a block of their own that reads before the lines they number.
+- Line numbers beside prose are left out before tables are detected, so a grid of prose never counts them.
 - A line that fits inside one column belongs to the cell above it when its first word would not have fit after that cell's last line within the column's reach, and the reach of a column comes from the rows around it.
 - A line under the widest cell of its column counts as a wrapped part only when it sits closer below that cell than the rows sit to each other.
 - Rows sit apart by the median pitch of rows that follow each other directly, and a line counts as closer when its pitch falls short of it by a clear fraction of the font size.
@@ -107,6 +107,6 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Shading drawn as an image, or as shapes of no opacity, shows no cells.
 - A frame whose rows each need two cells of text would drop forms with a column left blank to fill in, so a frame still needs only half of its cells held, and a column of free text beside labels that sit on every other row, answers alternating in two languages, still reads as a table.
 - A ruled grid whose cells make a sentence run across an edge, as a line of a form does across its check boxes, still reads as a table, with its words whole.
-- A two column index of short entries with page numbers, and a few lines of footnotes next to a margin of line numbers, still read as tables because their runs hold too few flowing lines or none.
+- A two column index of short entries with page numbers still reads as a table because its runs hold too few flowing lines or none.
 - Prose in a script written without spaces never flows, so columns of it still read as tables.
 - Choices marked with bare numbers still read as a table, since a bare number is as often a value as a marker.
