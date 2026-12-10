@@ -97,6 +97,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - The fixture `image-bullet-lists.pdf` is a Chrome print of the HTML beside it, with a list whose bullets are images, a lone icon before a line, and icons in the cells of a table.
 - The fixture `choice-grids.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `circled-choice-grids.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
+- The fixture `mixed-choice-lanes.pdf` is a Chrome print of the HTML beside it, made with `google-chrome --headless --print-to-pdf`, and `mixed-choice-lanes-writer.pdf` is the LibreOffice conversion of the `.fodt` beside it.
 - The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
 - A character of running text is escaped only where CommonMark could read it as syntax at that position, in a paragraph, heading, list item, table cell, link text, and emphasis alike, so a page renders as what it says and is not littered with backslashes.

@@ -663,15 +663,15 @@ impl Grid {
             }
         }
         let rows: Vec<&Vec<Vec<usize>>> = rows.collect();
-        let mut marked: Vec<Vec<(list::Lane, u32)>> = Vec::new();
         let mut counted: Vec<(u32, &str)> = Vec::new();
+        let mut marked = false;
         for cell in rows
             .iter()
             .flat_map(|row| row.iter().filter(|cell| !cell.is_empty()))
         {
             let text = lines[cell[0]].text.as_str();
             match list::Marker::parse(text) {
-                Some(marker) if !marker.is_bare() => marked.push(marker.lanes().collect()),
+                Some(marker) if !marker.is_bare() => marked = true,
                 Some(_) => return false,
                 None => match list::bare_number(text) {
                     Some(number) => counted.push(number),
@@ -680,17 +680,51 @@ impl Grid {
             }
         }
         if !counted.is_empty() {
-            return marked.is_empty() && is_bare_enumeration(&rows, &counted);
+            return !marked && is_bare_enumeration(&rows, &counted);
         }
-        marked.len() >= MIN_CHOICES
-            && marked[0].iter().any(|(lane, first)| {
-                marked.iter().enumerate().all(|(at, lanes)| {
-                    u32::try_from(at)
-                        .ok()
-                        .and_then(|at| first.checked_add(at))
-                        .is_some_and(|value| lanes.contains(&(*lane, value)))
-                })
-            })
+        let mut live: Vec<(list::Lane, u32)> = Vec::new();
+        let mut spent: Vec<list::Lane> = Vec::new();
+        let mut count = 0_u32;
+        for row in rows {
+            for (at, cell) in row.iter().filter(|cell| !cell.is_empty()).enumerate() {
+                let lanes: Vec<(list::Lane, u32)> = match list::Marker::parse(&lines[cell[0]].text)
+                {
+                    Some(marker) if !marker.is_bare() => marker.lanes().collect(),
+                    _ => return false,
+                };
+                if count == 0 {
+                    live = lanes;
+                } else {
+                    let next = count;
+                    let kept: Vec<(list::Lane, u32)> = live
+                        .iter()
+                        .copied()
+                        .filter(|&(lane, first)| {
+                            first
+                                .checked_add(next)
+                                .is_some_and(|value| lanes.contains(&(lane, value)))
+                        })
+                        .collect();
+                    if !kept.is_empty() {
+                        live = kept;
+                    } else if at == 0 && count as usize >= MIN_CHOICES {
+                        spent.extend(live.iter().map(|&(lane, _)| lane));
+                        live = lanes
+                            .into_iter()
+                            .filter(|(lane, _)| !spent.contains(lane))
+                            .collect();
+                        count = 0;
+                    } else {
+                        return false;
+                    }
+                }
+                if live.is_empty() {
+                    return false;
+                }
+                count += 1;
+            }
+        }
+        count as usize >= MIN_CHOICES
     }
 
     fn repeats_a_row_shape(&self) -> bool {

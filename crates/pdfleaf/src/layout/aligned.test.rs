@@ -1402,6 +1402,74 @@ fn choices_with_a_short_last_row_are_not_a_table() {
 }
 
 #[test]
+fn circled_choices_above_lettered_choices_in_one_grid_are_not_a_table() {
+    let lines = grid_of(
+        &[
+            "① Paris",
+            "② Rome",
+            "③ Berlin",
+            "④ Madrid",
+            "⑤ London",
+            "⑥ Vienna",
+            "(A) Oslo",
+            "(B) Lima",
+            "(C) Kyiv",
+            "(D) Cairo",
+            "(E) Quito",
+            "(F) Hanoi",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 12);
+}
+
+#[test]
+fn choices_of_three_lanes_in_one_grid_are_not_a_table() {
+    let lines = grid_of(
+        &[
+            "① Paris",
+            "② Rome",
+            "③ Berlin",
+            "(A) Oslo",
+            "(B) Lima",
+            "(C) Kyiv",
+            "1) Cairo",
+            "2) Quito",
+            "3) Hanoi",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 9);
+}
+
+#[test]
+fn a_change_of_lane_in_the_middle_of_a_row_stays_a_table() {
+    let lines = grid_of(
+        &[
+            "① Paris",
+            "② Rome",
+            "③ Berlin",
+            "④ Madrid",
+            "(A) Oslo",
+            "(B) Lima",
+            "(C) Kyiv",
+            "(D) Cairo",
+            "(E) Quito",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
 fn a_table_numbered_down_its_first_column_stays_a_table() {
     let lines = grid_of(
         &[
@@ -1626,6 +1694,17 @@ fn a_numbered_table_with_data_beside_its_numbers_stays_a_table() {
 fn rows_of_a_number_and_a_word_counting_down_the_columns_stay_a_table() {
     let lines = grid_of(
         &["1 apple", "4 fig", "2 pear", "5 kiwi", "3 plum", "6 lime"],
+        2,
+        &NEAR,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn bare_numbers_mixed_with_markers_in_one_grid_stay_a_table() {
+    let lines = grid_of(
+        &["1 apple", "2 pear", "(C) plum", "4 fig", "5 kiwi", "6 lime"],
         2,
         &NEAR,
     );

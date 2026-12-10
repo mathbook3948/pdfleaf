@@ -499,6 +499,135 @@ fn the_work_of_reading_grids_grows_in_step_with_the_choices() {
     let large = measure(1_600);
     assert!(large <= 6 * small + 2_000, "{small} then {large}");
 }
+fn questions(sets: &[(&str, [&str; 4])]) -> (Vec<Block>, Vec<String>) {
+    let mut blocks = Vec::new();
+    let mut want = Vec::new();
+    for (at, (stem, choices)) in sets.iter().enumerate() {
+        let top = 700.0 - 100.0 * at as f64;
+        blocks.push(block(stem, 0.0, 100.0, top));
+        want.push(stem.to_string());
+        for (cell, text) in choices.iter().enumerate() {
+            let left = 150.0 * (cell % 2) as f64;
+            blocks.push(block(
+                text,
+                left,
+                left + 100.0,
+                top - 30.0 - 20.0 * (cell / 2) as f64,
+            ));
+            want.push(text.to_string());
+        }
+    }
+    (blocks, want)
+}
+
+const CIRCLED: [&str; 4] = ["\u{2460} a", "\u{2461} b", "\u{2462} c", "\u{2463} d"];
+const LETTERED: [&str; 4] = ["(A) e", "(B) f", "(C) g", "(D) h"];
+const PARENS: [&str; 4] = ["1) i", "2) j", "3) k", "4) l"];
+
+#[test]
+fn a_grid_of_circled_choices_above_a_grid_of_lettered_choices_reads_row_by_row() {
+    let (blocks, want) = questions(&[("First stem", CIRCLED), ("Second stem", LETTERED)]);
+    assert_eq!(texts(blocks), want);
+}
+
+#[test]
+fn three_grids_in_three_lanes_each_under_a_stem_read_row_by_row() {
+    let (blocks, want) = questions(&[
+        ("First stem", CIRCLED),
+        ("Second stem", LETTERED),
+        ("Third stem", PARENS),
+    ]);
+    assert_eq!(texts(blocks), want);
+}
+
+#[test]
+fn a_grid_of_lettered_choices_under_a_numbered_stem_reads_row_by_row() {
+    let (blocks, want) = questions(&[("1. First stem", CIRCLED), ("2. Second stem", LETTERED)]);
+    assert_eq!(texts(blocks), want);
+}
+
+#[test]
+fn a_prose_block_among_the_faced_blocks_of_two_lanes_reads_by_columns() {
+    let blocks = vec![
+        block("First stem", 0.0, 100.0, 500.0),
+        block("\u{2460} a", 0.0, 100.0, 480.0),
+        block("\u{2461} b", 150.0, 250.0, 480.0),
+        block("\u{2462} c", 0.0, 100.0, 460.0),
+        block("\u{2463} d", 150.0, 250.0, 460.0),
+        block("Second stem", 0.0, 100.0, 440.0),
+        block("(A) e", 0.0, 100.0, 420.0),
+        block("(B) f", 150.0, 250.0, 420.0),
+        block("plain words here", 0.0, 100.0, 400.0),
+        block("(D) h", 150.0, 250.0, 400.0),
+    ];
+    assert_eq!(
+        texts(blocks),
+        vec![
+            "First stem",
+            "\u{2460} a",
+            "\u{2462} c",
+            "Second stem",
+            "(A) e",
+            "plain words here",
+            "\u{2461} b",
+            "\u{2463} d",
+            "(B) f",
+            "(D) h"
+        ]
+    );
+}
+
+#[test]
+fn rows_whose_two_sides_are_in_different_lanes_read_by_columns() {
+    let blocks = vec![
+        block("First stem", 0.0, 100.0, 500.0),
+        block("\u{2460} a", 0.0, 100.0, 480.0),
+        block("(A) x", 150.0, 250.0, 480.0),
+        block("\u{2461} b", 0.0, 100.0, 460.0),
+        block("(B) y", 150.0, 250.0, 460.0),
+        block("\u{2462} c", 0.0, 100.0, 440.0),
+        block("(C) z", 150.0, 250.0, 440.0),
+        block("Second stem", 0.0, 100.0, 420.0),
+    ];
+    assert_eq!(
+        texts(blocks),
+        vec![
+            "First stem",
+            "\u{2460} a",
+            "\u{2461} b",
+            "\u{2462} c",
+            "Second stem",
+            "(A) x",
+            "(B) y",
+            "(C) z"
+        ]
+    );
+}
+
+#[test]
+fn a_numbered_list_beside_a_lettered_list_in_the_other_column_reads_by_columns() {
+    let letters = ["a", "b", "c", "d"];
+    let mut blocks = Vec::new();
+    let mut want = Vec::new();
+    for (at, letter) in letters.iter().enumerate() {
+        let top = 700.0 - 40.0 * at as f64;
+        blocks.push(block(&format!("{}. left item", at + 1), 0.0, 250.0, top));
+        blocks.push(block(
+            &format!("({letter}) right item"),
+            300.0,
+            550.0,
+            top - 7.0,
+        ));
+        want.push(format!("{}. left item", at + 1));
+    }
+    want.extend(
+        letters
+            .iter()
+            .map(|letter| format!("({letter}) right item")),
+    );
+    assert_eq!(texts(blocks), want);
+}
+
 fn offset_paper(heads: &[(&str, f64, &str)]) -> (Vec<Block>, Vec<String>) {
     let mut blocks = Vec::new();
     let mut want = Vec::new();
