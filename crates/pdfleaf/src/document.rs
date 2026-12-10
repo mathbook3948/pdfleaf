@@ -314,6 +314,7 @@ impl Document {
             &mut chars,
             &content.rulings,
             &content.shading,
+            &content.drawings,
             &mut scratch.memo,
         );
         chars.clear();

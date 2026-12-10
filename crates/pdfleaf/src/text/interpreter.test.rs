@@ -4,6 +4,7 @@ use crate::syntax::object::Name;
 use crate::syntax::object::Stream;
 use crate::text::Direction;
 use crate::text::Dot;
+use crate::text::DrawingKind;
 use crate::text::Orientation;
 use crate::text::Pic;
 use crate::text::Ruling;
@@ -130,6 +131,24 @@ fn shading_of(content: &str) -> Shading {
         &page(200.0, 100.0),
     )
     .shading
+}
+
+fn drawings_of(content: &str) -> Vec<(DrawingKind, [f64; 4])> {
+    page_with(
+        HashMap::new(),
+        content,
+        &resources(&[]),
+        &page(200.0, 100.0),
+    )
+    .drawings
+    .iter()
+    .map(|drawing| {
+        (
+            drawing.kind,
+            [drawing.x0, drawing.y0, drawing.x1, drawing.y1],
+        )
+    })
+    .collect()
 }
 
 fn dots_of(content: &str) -> Vec<Dot> {
@@ -1538,4 +1557,82 @@ fn images_outside_the_page_are_dropped() {
         "q 8 0 0 8 20 30 cm /Im1 Do Q q 8 0 0 8 300 30 cm /Im1 Do Q",
     );
     assert_eq!(pics.len(), 1);
+}
+
+#[test]
+fn a_painted_path_gives_a_drawing_for_each_subpath() {
+    assert_eq!(
+        drawings_of("10 10 20 30 re 50 10 20 40 re f"),
+        vec![
+            (DrawingKind::Solid, [10.0, 10.0, 30.0, 40.0]),
+            (DrawingKind::Solid, [50.0, 10.0, 70.0, 50.0]),
+        ]
+    );
+}
+
+#[test]
+fn a_stroked_axis_parallel_path_is_straight() {
+    assert_eq!(
+        drawings_of("10 10 m 60 10 l S 10 20 30 30 re S"),
+        vec![
+            (DrawingKind::Straight, [10.0, 10.0, 60.0, 10.0]),
+            (DrawingKind::Straight, [10.0, 20.0, 40.0, 50.0]),
+        ]
+    );
+}
+
+#[test]
+fn a_filled_rectangle_as_thin_as_a_rule_is_straight() {
+    assert_eq!(
+        drawings_of("10 10 50 2 re f"),
+        vec![(DrawingKind::Straight, [10.0, 10.0, 60.0, 12.0])]
+    );
+}
+
+#[test]
+fn a_curve_or_a_slanted_segment_is_bent() {
+    assert_eq!(
+        drawings_of("10 10 m 20 40 l S"),
+        vec![(DrawingKind::Bent, [10.0, 10.0, 20.0, 40.0])]
+    );
+    assert_eq!(
+        drawings_of("10 10 m 10 40 40 40 40 10 c S"),
+        vec![(DrawingKind::Bent, [10.0, 10.0, 40.0, 40.0])]
+    );
+}
+
+#[test]
+fn a_slanted_segment_in_one_subpath_leaves_the_others_straight() {
+    assert_eq!(
+        drawings_of("10 10 m 50 10 l 70 10 m 90 40 l S"),
+        vec![
+            (DrawingKind::Straight, [10.0, 10.0, 50.0, 10.0]),
+            (DrawingKind::Bent, [70.0, 10.0, 90.0, 40.0]),
+        ]
+    );
+}
+
+#[test]
+fn a_white_fill_and_a_path_painted_with_no_ink_give_no_drawing() {
+    assert!(drawings_of("1 g 10 10 20 30 re f").is_empty());
+    assert!(drawings_of("10 10 20 30 re n").is_empty());
+}
+
+#[test]
+fn rectangles_that_shade_the_rows_of_a_table_are_no_drawings() {
+    let rows = "0.8 g 10 10 100 10 re f 10 30 100 10 re f 10 50 100 10 re f 10 70 40 10 re f";
+    assert_eq!(
+        drawings_of(rows),
+        vec![(DrawingKind::Solid, [10.0, 70.0, 50.0, 80.0])]
+    );
+}
+
+#[test]
+fn a_page_keeps_a_bounded_number_of_drawings() {
+    let mut content = String::new();
+    for index in 0..(crate::text::path::MAX_DRAWINGS + 50) {
+        content.push_str(&format!("0.5 g {} 10 4 4 re f\n", index % 190));
+    }
+    let drawings = drawings_of(&content);
+    assert!(drawings.len() <= crate::text::path::MAX_DRAWINGS);
 }

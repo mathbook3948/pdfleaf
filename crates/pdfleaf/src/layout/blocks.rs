@@ -20,11 +20,15 @@ const SAME_CENTER: f64 = 0.5;
 const OPEN_BLOCKS_SCANNED: usize = 32;
 
 /// Lines that read as one unit, such as a paragraph, a heading, or a list.
+///
+/// A `tilted` block is text set at an angle, and a `figure` block holds the labels of a chart or
+/// a diagram. Neither is a heading, page furniture, or a footnote.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
     pub(crate) rect: Rect,
     pub(crate) tilted: bool,
+    pub(crate) figure: bool,
 }
 
 /// One unit of reading order: a block of text or a table.
@@ -101,11 +105,18 @@ impl Block {
 }
 
 impl TextBlock {
+    /// Whether the block may be a heading, page furniture, or a footnote, which text set at an
+    /// angle and the labels of a figure are not.
+    pub(crate) fn is_structural(&self) -> bool {
+        !self.tilted && !self.figure
+    }
+
     fn new(line: Line) -> TextBlock {
         TextBlock {
             rect: line.rect,
             lines: vec![line],
             tilted: false,
+            figure: false,
         }
     }
 

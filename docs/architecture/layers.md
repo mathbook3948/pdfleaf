@@ -20,6 +20,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `text` drops the glyphs, rulings, and shapes that lie wholly outside the displayed crop box, which is the crop box intersected with the media box, measured after the page rotation and from the box's own corner, in one pass over what it found.
 - A string that one show operator draws is kept whole when any of its glyphs touches the page, and a page whose crop box has no area, or that leaves none of its glyphs inside, is kept whole with its rulings and dots.
 - `text` also returns the small closed shapes a page paints, with their boxes and colors, the boxes of the small images it places, found by the matrix at the placement and never by reading pixels, and the color each glyph is painted in, and `layout` turns the shapes and images that lead a line into bullet glyphs before it groups glyphs into lines.
+- `text` also returns the box of every painted subpath and every placed image, as `figure-text.md` decides, and `layout` takes the labels of a chart or a diagram out of the lines of a page before it looks for tables that aligned text implies.
 - A link annotation's box is mapped into the displayed page with the same transform as the glyphs, and a glyph in several boxes takes the smallest.
 - Link boxes are bucketed by horizontal band of the page, so a glyph only meets the boxes that reach its band.
 - Only http, https, mailto, and ftp addresses are kept, and a page keeps a bounded number of link annotations.

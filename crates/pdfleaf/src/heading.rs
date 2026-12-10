@@ -47,7 +47,7 @@ impl Mass {
         let mut mass = Mass::default();
         for line in blocks
             .iter()
-            .filter(|block| !matches!(block, Block::Text(text) if text.tilted))
+            .filter(|block| !matches!(block, Block::Text(text) if !text.is_structural()))
             .flat_map(Block::lines)
             .filter(|line| !line.annotation)
         {
@@ -397,7 +397,7 @@ fn text_of(block: &TextBlock) -> String {
 fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Option<Shape> {
     let block = blocks.get(index)?.as_text()?;
     if body <= 0.0
-        || block.tilted
+        || !block.is_structural()
         || block.lines.is_empty()
         || block.lines.len() > MAX_HEADING_LINES
         || block.lines.iter().all(|line| line.annotation)
@@ -442,7 +442,7 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
 }
 
 fn upright_text(block: &Block) -> Option<&TextBlock> {
-    block.as_text().filter(|text| !text.tilted)
+    block.as_text().filter(|text| text.is_structural())
 }
 
 fn in_row(blocks: &[Block]) -> Vec<bool> {
@@ -628,6 +628,7 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
         lines,
         rect: number.rect.union(title.rect),
         tilted: number.tilted,
+        figure: number.figure,
     })
 }
 

@@ -293,6 +293,33 @@ fn glyphs_that_each_turn_their_own_way_are_left_out() {
 }
 
 #[test]
+fn many_charts_cost_in_step_with_their_number() {
+    assert_scales("charts", 100, hostile::many_charts);
+}
+
+#[test]
+fn many_charts_past_the_figure_cap_cost_in_step_with_their_number() {
+    assert_scales("charts past the cap", 400, hostile::many_charts);
+}
+
+#[test]
+fn many_bars_of_one_chart_cost_in_step_with_their_number() {
+    assert_scales("bars of one chart", 500, hostile::one_chart_of_many_bars);
+}
+
+#[test]
+fn many_bars_past_the_drawing_cap_cost_in_step_with_their_number() {
+    assert_scales("bars past the cap", 3_000, hostile::one_chart_of_many_bars);
+}
+
+#[test]
+fn the_labels_of_charts_are_read_for_their_text() {
+    let document = Document::from_bytes(hostile::many_charts(3)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert_eq!(text.matches("v1 v2 v0 low").count(), 3, "{text}");
+}
+
+#[test]
 fn many_overprinted_runs_cost_in_step_with_their_number() {
     assert_scales("overprinted runs", 200, hostile::many_overprinted_runs);
 }

@@ -75,7 +75,7 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
     let body = markdown::body_size(blocks);
     let mut found = Vec::new();
     for (index, block) in blocks.iter().enumerate() {
-        let Some(text) = block.as_text().filter(|text| !text.tilted) else {
+        let Some(text) = block.as_text().filter(|text| text.is_structural()) else {
             continue;
         };
         let rect = text.rect;

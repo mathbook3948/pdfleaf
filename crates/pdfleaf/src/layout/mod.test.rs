@@ -27,6 +27,7 @@ fn lay_out(mut chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
         &mut chars,
         rulings,
         &Default::default(),
+        &[],
         &mut Default::default(),
     )
 }
@@ -247,9 +248,9 @@ fn the_median_agrees_with_sorting_for_equal_few_and_many_values() {
 fn shaded(mut chars: Vec<TextChar>, rulings: &[Ruling], grids: Vec<Ruling>) -> Vec<Block> {
     let shading = Shading {
         grids,
-        bands: Vec::new(),
+        ..Default::default()
     };
-    super::lay_out(&mut chars, rulings, &shading, &mut Default::default())
+    super::lay_out(&mut chars, rulings, &shading, &[], &mut Default::default())
 }
 
 fn four_cells() -> Vec<TextChar> {

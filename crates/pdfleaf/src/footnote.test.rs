@@ -53,6 +53,7 @@ fn block(lines: Vec<Line>) -> Block {
         lines,
         rect,
         tilted: false,
+        figure: false,
     })
 }
 

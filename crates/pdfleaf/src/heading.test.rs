@@ -44,6 +44,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         lines,
         rect,
         tilted: false,
+        figure: false,
     })
 }
 
@@ -564,6 +565,7 @@ fn a_tilted_block_is_never_a_heading() {
     let upright = Block::Text(title.clone());
     let tilted = Block::Text(TextBlock {
         tilted: true,
+        figure: false,
         ..title
     });
     assert_eq!(level_of_last(vec![page_of(vec![upright])]), Some(1));
@@ -582,6 +584,7 @@ fn a_larger_block_of_annotation_text_is_never_a_heading() {
         lines: vec![from_annotation(line("Abstract", 20.0, false, 50.0, 650.0))],
         rect: large().rect(),
         tilted: false,
+        figure: false,
     });
     assert_eq!(
         levels_of(vec![page_of(vec![large()])])[0].last(),
@@ -618,6 +621,7 @@ fn a_large_tilted_watermark_does_not_set_the_body_size() {
         };
         Block::Text(TextBlock {
             tilted: true,
+            figure: false,
             ..block
         })
     };
