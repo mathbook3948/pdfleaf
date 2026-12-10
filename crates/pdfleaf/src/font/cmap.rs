@@ -59,6 +59,31 @@ fn decode_units(units: &[u16]) -> String {
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum UnicodeForm {
+    #[default]
+    Ucs2,
+    Utf16,
+    Utf8,
+    Utf32,
+}
+
+const UTF8_CODESPACES: [(usize, u32, u32); 4] = [
+    (1, 0x00, 0x7F),
+    (2, 0xC080, 0xDFBF),
+    (3, 0x00E0_8080, 0x00EF_BFBF),
+    (4, 0xF080_8080, 0xF7BF_BFBF),
+];
+
+fn utf8_text(code: u32) -> Option<String> {
+    let bytes = code.to_be_bytes();
+    let start = bytes.iter().position(|byte| *byte != 0).unwrap_or(3);
+    let text = std::str::from_utf8(bytes.get(start..)?).ok()?;
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    chars.next().is_none().then(|| String::from(first))
+}
+
 /// A CMap stream or predefined CMap: its codespaces and what each code maps to.
 ///
 /// Mappings live in disjoint spans, so a range of a million codes is one entry, and a later
@@ -71,7 +96,7 @@ pub(crate) struct CMap {
     use_cmap: Option<Vec<u8>>,
     vertical: bool,
     unicode_coded: bool,
-    utf16: bool,
+    unicode_form: UnicodeForm,
     layers: Vec<&'static [u32]>,
     collection: Option<Collection>,
 }
@@ -197,7 +222,7 @@ impl CMap {
 
     fn utf16(vertical: bool) -> CMap {
         let mut cmap = CMap::ucs2(vertical);
-        cmap.cids.insert(0, u32::MAX, UNKNOWN_CID_BASE);
+        cmap.set_unknown_cids();
         cmap.codespaces = vec![
             Codespace {
                 length: 2,
@@ -215,8 +240,49 @@ impl CMap {
                 high: 0xFFFF,
             },
         ];
-        cmap.utf16 = true;
+        cmap.unicode_form = UnicodeForm::Utf16;
         cmap
+    }
+
+    fn utf8(vertical: bool) -> CMap {
+        let mut cmap = CMap {
+            codespaces: UTF8_CODESPACES
+                .iter()
+                .map(|(length, low, high)| Codespace {
+                    length: *length,
+                    low: *low,
+                    high: *high,
+                })
+                .collect(),
+            vertical,
+            unicode_coded: true,
+            unicode_form: UnicodeForm::Utf8,
+            ..CMap::default()
+        };
+        cmap.set_unknown_cids();
+        cmap
+    }
+
+    fn utf32(vertical: bool) -> CMap {
+        let mut cmap = CMap {
+            codespaces: vec![Codespace {
+                length: 4,
+                low: 0,
+                high: 0x0010_FFFF,
+            }],
+            vertical,
+            unicode_coded: true,
+            unicode_form: UnicodeForm::Utf32,
+            ..CMap::default()
+        };
+        cmap.set_unknown_cids();
+        cmap
+    }
+
+    fn set_unknown_cids(&mut self) {
+        self.cids = Spans::default();
+        self.cids.insert(0, 0x7FFF_FFFF, UNKNOWN_CID_BASE);
+        self.cids.insert(0x8000_0000, u32::MAX, UNKNOWN_CID_BASE);
     }
 
     fn legacy(chain: &LegacyChain) -> CMap {
@@ -268,8 +334,12 @@ impl CMap {
         }
         if text.contains("-UCS2-") {
             Some(CMap::ucs2(vertical))
+        } else if text.contains("-UTF16-") {
+            Some(CMap::utf16(vertical))
+        } else if text.contains("-UTF8-") {
+            Some(CMap::utf8(vertical))
         } else {
-            text.contains("-UTF16-").then(|| CMap::utf16(vertical))
+            text.contains("-UTF32-").then(|| CMap::utf32(vertical))
         }
     }
 
@@ -327,11 +397,15 @@ impl CMap {
         if !self.unicode_coded {
             return None;
         }
-        if self.utf16 && code > 0xFFFF {
-            let units = [(code >> 16) as u16, code as u16];
-            return Some(decode_units(&units)).filter(|text| !text.contains('\u{FFFD}'));
+        match self.unicode_form {
+            UnicodeForm::Utf16 if code > 0xFFFF => {
+                let units = [(code >> 16) as u16, code as u16];
+                Some(decode_units(&units)).filter(|text| !text.contains('\u{FFFD}'))
+            }
+            UnicodeForm::Utf8 => utf8_text(code),
+            UnicodeForm::Utf32 => char::from_u32(code).map(String::from),
+            UnicodeForm::Ucs2 | UnicodeForm::Utf16 => self.unicode(code),
         }
-        self.unicode(code)
     }
 
     /// The character collection the CMap's codes map into, for a legacy predefined CMap.
@@ -368,7 +442,9 @@ impl CMap {
         unicode.overlay(&self.unicode);
         self.unicode = unicode;
         self.unicode_coded |= parent.unicode_coded;
-        self.utf16 |= parent.utf16;
+        if parent.unicode_coded {
+            self.unicode_form = parent.unicode_form;
+        }
         self.layers.extend_from_slice(&parent.layers);
         self.collection = self.collection.or(parent.collection);
     }

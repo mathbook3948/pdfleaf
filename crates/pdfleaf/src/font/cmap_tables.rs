@@ -7,11 +7,12 @@ use crate::font::predefined::Collection;
 const CMAP_DATA: &[u8] = include_bytes!("cmap_data.bin");
 const CID_UNICODE_DATA: &[u8] = include_bytes!("cid_unicode_data.bin");
 const MAX_INFLATED_BYTES: usize = 4 << 20;
-const COLLECTIONS: [Collection; 4] = [
+const COLLECTIONS: [Collection; 5] = [
     Collection::Gb1,
     Collection::Cns1,
     Collection::Japan1,
     Collection::Korea1,
+    Collection::Kr,
 ];
 
 #[derive(Debug)]
