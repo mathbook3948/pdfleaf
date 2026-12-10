@@ -600,6 +600,13 @@ fn glyphs_drawn_one_by_one_right_to_left_or_on_many_baselines_are_survived() {
 }
 
 #[test]
+fn many_tilted_lines_and_angles_and_scattered_glyphs_are_survived() {
+    survives(hostile::many_tilted_lines(20_000));
+    survives(hostile::many_tilted_angles(20_000));
+    survives(hostile::many_scattered_tilted_glyphs(60_000));
+}
+
+#[test]
 fn many_links_and_many_emphasis_runs_are_survived() {
     survives(hostile::many_links(20_000));
     survives(hostile::alternating_emphasis(100_000));
