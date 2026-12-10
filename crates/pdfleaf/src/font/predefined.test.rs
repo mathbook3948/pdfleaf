@@ -12,6 +12,8 @@ fn an_ordering_names_its_collection() {
         Collection::from_ordering(b"Korea1"),
         Some(Collection::Korea1)
     );
+    assert_eq!(Collection::from_ordering(b"KR"), Some(Collection::Kr));
+    assert_eq!(Collection::Kr.ordering(), "KR");
     assert_eq!(Collection::from_ordering(b"Identity"), None);
 }
 
@@ -25,6 +27,9 @@ fn each_collection_turns_identifiers_into_text() {
         Some("\u{AC00}")
     );
     assert_eq!(Collection::Japan1.unicode(34).as_deref(), Some("A"));
+    assert_eq!(Collection::Kr.unicode(0x0B13).as_deref(), Some("\u{D55C}"));
+    assert_eq!(Collection::Kr.unicode(0x0161).as_deref(), Some("\u{AD6D}"));
+    assert_eq!(Collection::Kr.unicode(0x075F).as_deref(), Some("\u{C5B4}"));
 }
 
 #[test]
@@ -32,6 +37,7 @@ fn identifiers_outside_a_collection_have_no_text() {
     assert_eq!(Collection::Gb1.unicode(0), None);
     assert_eq!(Collection::Gb1.unicode(u32::MAX), None);
     assert_eq!(Collection::Korea1.unicode(1 << 31), None);
+    assert_eq!(Collection::Kr.unicode(u32::MAX), None);
 }
 
 #[test]

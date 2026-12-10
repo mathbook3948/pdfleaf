@@ -427,3 +427,68 @@ fn legacy_lookups_reject_codes_no_range_covers() {
     assert_eq!(cmap.cid(0xFFFF_FFFF), None);
     assert_eq!(cmap.cid(0x8000), None);
 }
+
+#[test]
+fn utf8_cmaps_read_one_to_four_byte_codes_and_give_their_own_text() {
+    let cmap = CMap::predefined(b"UniKS-UTF8-H").expect("UTF-8 map");
+    assert_eq!(cmap.read_code(b"A"), (0x41, 1));
+    assert_eq!(cmap.read_code("\u{E9}".as_bytes()), (0xC3A9, 2));
+    let hangul = "\u{D55C}".as_bytes();
+    assert_eq!(cmap.read_code(hangul), (0x00ED_959C, 3));
+    assert_eq!(cmap.coded_unicode(0x00ED_959C).as_deref(), Some("\u{D55C}"));
+    let supplementary = "\u{20087}".as_bytes();
+    assert_eq!(cmap.read_code(supplementary), (0xF0A0_8287, 4));
+    assert_eq!(
+        cmap.coded_unicode(0xF0A0_8287).as_deref(),
+        Some("\u{20087}")
+    );
+    assert_eq!(cmap.coded_unicode(0x41).as_deref(), Some("A"));
+    assert!(
+        CMap::predefined(b"UniJIS-UTF8-V")
+            .expect("map")
+            .is_vertical()
+    );
+}
+
+#[test]
+fn utf8_cmaps_refuse_malformed_sequences_without_stalling() {
+    let cmap = CMap::predefined(b"UniKS-UTF8-H").expect("UTF-8 map");
+    assert_eq!(cmap.read_code(&[0xE1, 0x41]), (0xE1, 1));
+    assert_eq!(cmap.read_code(&[0xE1]), (0xE1, 1));
+    assert_eq!(cmap.read_code(&[0xFF, 0x80]), (0xFF, 1));
+    assert_eq!(cmap.read_code(&[0x80]), (0x80, 1));
+    assert_eq!(cmap.coded_unicode(0xC080), None);
+    assert_eq!(cmap.coded_unicode(0x00ED_A080), None);
+    assert_eq!(cmap.coded_unicode(0xF080_8080), None);
+    assert_eq!(cmap.coded_unicode(0xF7BF_BFBF), None);
+    assert_eq!(cmap.coded_unicode(0x00E0_8080), None);
+    assert_eq!(cmap.coded_unicode(0xFFFF_FFFF), None);
+    assert_eq!(cmap.cid(0xF7BF_BFBF).map(|cid| cid >= 1 << 31), Some(true));
+}
+
+#[test]
+fn utf32_cmaps_read_four_byte_codes_and_give_their_own_text() {
+    let cmap = CMap::predefined(b"UniGB-UTF32-H").expect("UTF-32 map");
+    assert_eq!(
+        cmap.read_code(&[0, 0, 0xD5, 0x5C, 0, 0, 0, 0x41]),
+        (0xD55C, 4)
+    );
+    assert_eq!(cmap.coded_unicode(0xD55C).as_deref(), Some("\u{D55C}"));
+    assert_eq!(cmap.coded_unicode(0x2_0087).as_deref(), Some("\u{20087}"));
+    assert_eq!(cmap.read_code(&[0, 0x11, 0, 0]), (0, 1));
+    assert_eq!(cmap.read_code(&[0, 0, 0xD5]), (0, 1));
+    assert_eq!(cmap.coded_unicode(0xD800), None);
+    assert_eq!(cmap.coded_unicode(0x11_0000), None);
+    assert!(
+        CMap::predefined(b"UniJIS-UTF32-V")
+            .expect("map")
+            .is_vertical()
+    );
+}
+
+#[test]
+fn only_known_unicode_forms_are_predefined() {
+    assert_eq!(CMap::predefined(b"UniKS-UTF7-H"), None);
+    assert_eq!(CMap::predefined(b"UniKS-UTF8-X"), None);
+    assert_eq!(CMap::predefined(b"KS-UTF8-H"), None);
+}
