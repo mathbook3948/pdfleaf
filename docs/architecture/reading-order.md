@@ -99,3 +99,4 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 ## Open
 
 - A vertical column whose advance runs more than 10 degrees off the vertical, as a sheared vertical column does, is dropped whole instead of read as a leaning column.
+- Choices of a grid set with tight cell padding, such as `(A)` above `(C)` under a narrow stem, can join into one block and read as one line.
