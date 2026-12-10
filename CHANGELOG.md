@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- The legend of a chart or a pie, a column or a row of small filled boxes each followed by a short label, is kept with the figure it sits beside and comes out after the labels of the chart in one piece, where its entries were read between the ticks of the axis or, beside a pie, left in the text around it. A list with image bullets, a column of check boxes, and boxes far from any chart are not legends.
 - The text of a chart or a diagram stays together as one block in its place on the page, where its axis ticks, legend entries, and data labels were read between the lines of the paragraphs around it, as a broken table, or as one paragraph each. A cluster of painted shapes that are not rules, such as bars, wedges, curves, arrows, or the shapes of a diagram, with short lines of text scattered in and around it, makes a figure, and its lines come out top to bottom and left to right along a row, one row to a paragraph, so that a value stays on the row of its label. A large or bold line above the labels of a figure is its title, and is read as any other text, so it can be a heading. A ruled or shaded table, a strip of shaded cells such as a table header, a box around a paragraph, and a page laid out in boxes are not figures. The text of a figure is never a heading, a running header or footer, or a footnote.
 
 ## 0.1.1
