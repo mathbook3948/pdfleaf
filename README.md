@@ -72,8 +72,8 @@ The whole public API is `Document` with `open`, `from_bytes`, `page_count`, and 
 - Tables, as GitHub tables: ruled ones with spanning cells, and unruled ones found from text aligned in columns.
 - Headings ranked across the document, nested bullet and numbered lists (Latin, fullwidth, circled, and CJK numerals), bold and italic, web, mail, and FTP links, and footnotes as `[^n]` with definitions.
 - Raised and lowered text as `<sup>` and `<sub>`.
-- Page numbers and running headers and footers are left out, but only when several pages are read together, since one page alone cannot show what repeats.
-- Text and lines in optional content layers that are hidden by default are left out.
+- Page numbers and running headers and footers, which are dropped when several pages are read together (one page alone cannot show what repeats).
+- Optional content: text and lines in layers hidden by default are dropped.
 - Encrypted files that open with the empty user password: RC4 with 40 to 128 bit keys, AES-128, or AES-256.
 
 ## What it does not read
@@ -102,7 +102,7 @@ Every call returns `pdfleaf::Result`. `Error::kind` gives an `ErrorKind`:
 
 `ErrorKind` is `#[non_exhaustive]`, so keep a wildcard arm when you match on it.
 
-A damaged file yields what can be read. A page that cannot be read, including one past a limit, appears as its marker alone. `markdown` returns an error only when no page in the range could be read, and then it is the first page's error.
+A damaged file yields what can be read. A page that cannot be read, including one past a limit, appears as its marker alone. `markdown` returns an error only when no page in the range could be read, and then it is the first page's error, `ErrorKind::LimitExceeded` when that was a limit.
 
 pdfleaf is meant for files from strangers. Reading is built not to panic, which tests with hostile and damaged files check, though no fuzzer has run yet. Every allocation sized by the file's own numbers is bounded: among other limits, one decoded stream stays under 128 MiB, one page's streams under 512 MiB together, objects nest at most 64 levels, and the cross-reference index names at most 8 million objects. A file past a limit fails or loses the page instead of running out of memory.
 
