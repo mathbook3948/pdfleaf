@@ -93,12 +93,12 @@ fn the_labels_of_a_bar_chart_stay_together_beside_a_paragraph() {
 }
 
 #[test]
-fn a_large_label_among_the_bars_is_no_heading() {
+fn a_large_label_among_the_bars_is_the_title_of_the_labels_below_it() {
     let content = paragraph(72.0, 700.0, &FIRST)
         + &bar_chart(360.0, 560.0)
         + &text(380.0, 650.0, 18.0, "Yield");
     let markdown = read(&content);
-    assert!(!markdown.contains('#'), "{markdown}");
+    assert!(markdown.contains("\n\n# Yield\n\n60\n\n"), "{markdown}");
     assert!(markdown.ends_with("2019 2020 2021"), "{markdown}");
 }
 
@@ -279,8 +279,8 @@ fn diagram(left: f64, top: f64) -> String {
         left + 138.0,
         top - 85.0
     );
-    chart += &text(left + 20.0, top - 50.0, 8.0, "pull");
-    chart += &text(left + 150.0, top - 50.0, 8.0, "push");
+    chart += &text(left + 20.0, top - 50.0, 9.0, "pull");
+    chart += &text(left + 150.0, top - 50.0, 9.0, "push");
     chart
 }
 
@@ -658,14 +658,73 @@ fn a_column_as_tall_as_the_page_and_a_few_lines_wide_is_a_backdrop() {
 }
 
 #[test]
-fn two_titles_of_one_size_are_no_title() {
+fn two_titles_of_one_size_are_both_titles() {
     let content = paragraph(72.0, 700.0, &FIRST)
         + &bar_chart(360.0, 560.0)
         + &text(380.0, 735.0, 18.0, "Yield")
         + &text(380.0, 758.0, 18.0, "Sales");
     let markdown = read(&content);
-    assert!(!markdown.contains('#'), "{markdown}");
-    assert!(markdown.contains("Sales\n\nYield\n\n150"), "{markdown}");
+    assert!(markdown.contains("\n\n# Sales Yield\n\n150"), "{markdown}");
+}
+
+fn backdrop_over(left: f64, bottom: f64, top: f64) -> String {
+    format!(
+        "0.9 g {} {bottom} 260 {} re f\n0 g\n",
+        left - 30.0,
+        top - bottom
+    )
+}
+
+fn position(markdown: &str, needle: &str) -> usize {
+    markdown
+        .find(needle)
+        .unwrap_or_else(|| panic!("{needle} in {markdown}"))
+}
+
+#[test]
+fn a_title_under_a_backdrop_that_covers_it_is_read_before_its_figure() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &backdrop_over(360.0, 520.0, 770.0)
+        + &bar_chart(360.0, 560.0)
+        + &text(380.0, 745.0, 18.0, "Yield");
+    let markdown = read(&content);
+    assert!(
+        position(&markdown, "# Yield") < position(&markdown, "150 140"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn two_titles_split_a_figure_into_two_panels_each_after_its_title() {
+    let content = backdrop_over(360.0, 260.0, 770.0)
+        + &bar_chart(360.0, 560.0)
+        + &text(380.0, 745.0, 18.0, "Yield")
+        + &bar_chart(360.0, 300.0)
+        + &text(380.0, 485.0, 18.0, "Sales");
+    let markdown = read(&content);
+    let panel = "150 140\n\n100\n\n100\n\n60\n\n50\n\n0\n\n2019 2020 2021";
+    assert_eq!(
+        markdown.replace("\n\n## ", "\n\n# "),
+        format!("# Yield\n\n{panel}\n\n# Sales\n\n{panel}"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_panel_starts_below_its_title_whatever_the_backdrop_over_it() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.push(shape(DrawingKind::Solid, (330.0, 520.0, 590.0, 770.0)));
+    let title = label(380.0, 745.0, 18.0, "Yield");
+    let title_bottom = title.rect.y0;
+    lines.push(title);
+    let drawn = Drawn {
+        drawings: &drawings,
+        ..PORTRAIT
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    assert_eq!(texts(&rest), ["Yield"]);
+    assert_eq!(figures.len(), 1);
+    assert!(figures[0].rect.y1 <= title_bottom, "{:?}", figures[0].rect);
 }
 
 #[test]
@@ -688,6 +747,22 @@ fn a_longer_line_among_the_names_of_one_row_of_categories_is_read_in_its_place()
     assert!(
         markdown
             .ends_with("\n\nBrunei Cambodia Indonesia Lao Peoples Democratic Republic Malaysia"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn titles_in_one_row_split_a_figure_into_panels_side_by_side() {
+    let content = String::from("0.9 g 30 520 560 250 re f\n0 g\n")
+        + &bar_chart(60.0, 560.0)
+        + &text(80.0, 745.0, 18.0, "Yield")
+        + &bar_chart(360.0, 560.0)
+        + &text(380.0, 745.0, 18.0, "Sales");
+    let markdown = read(&content);
+    let panel = "150 140\n\n100\n\n100\n\n60\n\n50\n\n0\n\n2019 2020 2021";
+    assert_eq!(
+        markdown,
+        format!("# Yield\n\n{panel}\n\n# Sales\n\n{panel}"),
         "{markdown}"
     );
 }

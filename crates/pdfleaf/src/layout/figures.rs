@@ -287,29 +287,136 @@ fn is_between(line: &Line, bands: &[Band]) -> bool {
     })
 }
 
-fn stands_out(line: &Line, members: &[&Line]) -> bool {
-    let bold = members.iter().filter(|member| member.font.bold).count();
-    let larger = members
-        .iter()
-        .filter(|member| !std::ptr::eq(**member, line))
-        .all(|member| line.size > member.size + SIZE_EPSILON);
-    let bolder = line.font.bold && bold * 2 < members.len();
-    !line.text.split_whitespace().all(is_numeric) && (larger || bolder)
+fn is_number_only(line: &Line) -> bool {
+    line.text.split_whitespace().all(is_numeric)
 }
 
 fn titles(claimed: &[usize], lines: &[Line]) -> Vec<usize> {
-    let members: Vec<&Line> = claimed.iter().map(|&at| &lines[at]).collect();
-    let (marked, rest): (Vec<usize>, Vec<usize>) = claimed
+    let largest = claimed
         .iter()
-        .partition(|&&at| stands_out(&lines[at], &members));
-    let above = rest
-        .iter()
-        .map(|&at| center(&lines[at].rect).1)
+        .filter(|&&at| !is_number_only(&lines[at]))
+        .map(|&at| lines[at].size)
         .reduce(f64::max);
-    marked
-        .into_iter()
-        .filter(|&at| above.is_some_and(|above| center(&lines[at].rect).1 > above))
-        .collect()
+    let Some(largest) = largest else {
+        return Vec::new();
+    };
+    let (tier, rest): (Vec<usize>, Vec<usize>) = claimed
+        .iter()
+        .partition(|&&at| lines[at].size >= largest - SIZE_EPSILON && !is_number_only(&lines[at]));
+    let smallest = tier
+        .iter()
+        .map(|&at| lines[at].size)
+        .fold(largest, f64::min);
+    let set_apart = !rest.is_empty()
+        && rest
+            .iter()
+            .all(|&at| lines[at].size < smallest - SIZE_EPSILON);
+    if set_apart { tier } else { Vec::new() }
+}
+
+struct Heads<'a> {
+    lines: &'a [Line],
+    order: Vec<usize>,
+    starts: Vec<usize>,
+}
+
+impl<'a> Heads<'a> {
+    fn of(mut heads: Vec<usize>, lines: &'a [Line]) -> Heads<'a> {
+        heads.sort_by(|&a, &b| lines[b].baseline.total_cmp(&lines[a].baseline));
+        let mut order = Vec::with_capacity(heads.len());
+        let mut starts = Vec::new();
+        let mut row: Vec<usize> = Vec::new();
+        for at in heads {
+            if row
+                .last()
+                .is_some_and(|&last| !same_row(&lines[last], &lines[at]))
+            {
+                row.sort_by(|&a, &b| lines[a].rect.x0.total_cmp(&lines[b].rect.x0));
+                starts.push(order.len());
+                order.append(&mut row);
+            }
+            row.push(at);
+        }
+        row.sort_by(|&a, &b| lines[a].rect.x0.total_cmp(&lines[b].rect.x0));
+        starts.push(order.len());
+        order.append(&mut row);
+        Heads {
+            lines,
+            order,
+            starts,
+        }
+    }
+
+    fn owner(&self, (x, y): (f64, f64)) -> Option<usize> {
+        let row = self
+            .starts
+            .partition_point(|&start| self.lines[self.order[start]].baseline > y)
+            .checked_sub(1)?;
+        let from = self.starts[row];
+        let to = self
+            .starts
+            .get(row + 1)
+            .copied()
+            .unwrap_or(self.order.len());
+        let apart = |at: usize| (center(&self.lines[self.order[at]].rect).0 - x).abs();
+        let next =
+            from + self.order[from..to].partition_point(|&at| center(&self.lines[at].rect).0 < x);
+        let before = next.checked_sub(1).filter(|&at| at >= from);
+        let after = Some(next).filter(|&at| at < to);
+        match (before, after) {
+            (Some(a), Some(b)) => Some(if apart(a) <= apart(b) { a } else { b }),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn head(&self, at: usize) -> &Line {
+        &self.lines[self.order[at]]
+    }
+}
+
+#[derive(Debug, Default)]
+struct Group {
+    members: Vec<usize>,
+    base: Option<Rect>,
+}
+
+fn join_rect(a: Option<Rect>, b: Rect) -> Option<Rect> {
+    Some(a.map_or(b, |a| a.union(b)))
+}
+
+fn panels(
+    cluster: &Cluster,
+    drawings: &[Drawing],
+    members: &[usize],
+    heads: Vec<usize>,
+    lines: &[Line],
+) -> Vec<Group> {
+    work::add_product(1, drawings.len());
+    let heads = Heads::of(heads, lines);
+    let mut groups: Vec<Group> = (0..=heads.order.len()).map(|_| Group::default()).collect();
+    for &at in members {
+        let panel = heads
+            .owner(center(&lines[at].rect))
+            .map_or(0, |head| head + 1);
+        groups[panel].members.push(at);
+    }
+    for drawing in drawings {
+        let rect = Rect {
+            x0: drawing.x0,
+            y0: drawing.y0,
+            x1: drawing.x1,
+            y1: drawing.y1,
+        };
+        if !contains(&cluster.rect, center(&rect)) {
+            continue;
+        }
+        let owner = heads.owner(center(&rect));
+        if owner.is_none_or(|head| rect.y1 <= heads.head(head).rect.y0) {
+            let group = &mut groups[owner.map_or(0, |head| head + 1)];
+            group.base = join_rect(group.base, rect);
+        }
+    }
+    groups
 }
 
 fn same_row(a: &Line, b: &Line) -> bool {
@@ -406,8 +513,9 @@ fn reading_order(mut lines: Vec<Line>) -> Vec<Line> {
 ///
 /// A figure is a cluster of painted shapes that are not rules, or of images, with short lines of
 /// text inside and around it that sit scattered about it and fill no grid of rows and columns.
-/// A line of text above all the other labels that is larger than each of them or bolder than they
-/// are, and no number, is the title of the figure and stays outside it.
+/// The lines of the largest size of a figure, no numbers, that are larger than every other line of
+/// it, are its titles and stay outside it. Titles split the figure into
+/// panels, one for each, that take the labels and drawings below it up to the next title.
 pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>) {
     let page = &drawn.page;
     if lines.is_empty() {
@@ -453,45 +561,88 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
             owner[at] = Some(slot);
         }
     }
-    let mut labels: Vec<usize> = vec![0; found.len()];
-    for slot in 0..found.len() {
-        let heads = titles(&claimed[slot], &lines);
-        for at in heads {
-            owner[at] = None;
+    let mut heads: Vec<Vec<usize>> = claimed
+        .iter()
+        .map(|claimed| titles(claimed, &lines))
+        .collect();
+    let mut adopted: Vec<Vec<usize>> = vec![Vec::new(); found.len()];
+    for (slot, heads) in heads.iter().enumerate() {
+        for &at in heads {
+            let host = found.iter().enumerate().position(|(other, cluster)| {
+                other != slot && contains(&cluster.rect, center(&lines[at].rect))
+            });
+            if let Some(host) = host {
+                adopted[host].push(at);
+            }
         }
-        claimed[slot].retain(|&at| owner[at] == Some(slot));
-        labels[slot] = claimed[slot]
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    for (slot, mut heads) in heads.drain(..).enumerate() {
+        heads.append(&mut adopted[slot]);
+        if heads.is_empty() {
+            groups.push(Group {
+                members: std::mem::take(&mut claimed[slot]),
+                base: Some(found[slot].rect),
+            });
+            continue;
+        }
+        let mut titled = vec![false; lines.len()];
+        for &at in &heads {
+            titled[at] = true;
+        }
+        let members: Vec<usize> = claimed[slot]
             .iter()
-            .filter(|&&at| is_label(&lines[at]))
-            .count();
+            .copied()
+            .filter(|&at| !titled[at])
+            .collect();
+        groups.extend(panels(
+            &found[slot],
+            drawn.drawings,
+            &members,
+            heads,
+            &lines,
+        ));
     }
-    let mut kept = vec![false; found.len()];
-    for slot in 0..found.len() {
-        let members: Vec<&Line> = claimed[slot].iter().map(|&at| &lines[at]).collect();
-        let prose = members.len() - labels[slot];
-        let extent = found[slot].rect.width().max(found[slot].rect.height());
-        kept[slot] = labels[slot] >= MIN_LABELS
-            && prose < labels[slot]
-            && extent >= REACH * median_size(&members)
-            && scattered(&members);
+    let mut group_of: Vec<Option<usize>> = vec![None; lines.len()];
+    for (slot, group) in groups.iter().enumerate() {
+        for &at in &group.members {
+            group_of[at] = Some(slot);
+        }
     }
-    let mut parts: Vec<Vec<Line>> = vec![Vec::new(); found.len()];
+    let kept: Vec<bool> = groups
+        .iter()
+        .map(|group| {
+            let members: Vec<&Line> = group.members.iter().map(|&at| &lines[at]).collect();
+            let labels = members.iter().filter(|line| is_label(line)).count();
+            let prose = members.len() - labels;
+            let extent = group
+                .base
+                .or_else(|| members.iter().map(|line| line.rect).reduce(Rect::union))
+                .map_or(0.0, |rect| rect.width().max(rect.height()));
+            labels >= MIN_LABELS
+                && prose < labels
+                && extent >= REACH * median_size(&members)
+                && scattered(&members)
+        })
+        .collect();
+    let mut parts: Vec<Vec<Line>> = vec![Vec::new(); groups.len()];
     let mut rest = Vec::with_capacity(lines.len());
-    for (line, owner) in lines.into_iter().zip(owner) {
-        match owner {
+    for (line, group) in lines.into_iter().zip(group_of) {
+        match group {
             Some(slot) if kept[slot] => parts[slot].push(line),
             _ => rest.push(line),
         }
     }
-    let figures = found
+    let figures: Vec<Figure> = groups
         .iter()
         .zip(parts)
         .zip(kept)
         .filter(|(_, kept)| *kept)
-        .map(|((cluster, lines), _)| {
+        .map(|((group, lines), _)| {
             let rect = lines
                 .iter()
-                .fold(cluster.rect, |rect, line| rect.union(line.rect));
+                .fold(group.base, |rect, line| join_rect(rect, line.rect))
+                .unwrap_or_default();
             Figure {
                 rect,
                 lines: reading_order(lines),

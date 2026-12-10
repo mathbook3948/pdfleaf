@@ -24,11 +24,14 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - The reach of three line heights is a constant and not the line pitch of the labels, since a lone tick or a legend entry has no pitch to measure.
 - A line of more words that sits within reach of a cluster, on the row of a label the figure takes and between two of that row, is a run of labels set close and is taken with them.
 - A cluster whose box is smaller than three line heights each way is a form control or an icon and not a figure.
-- A line above every other label of a figure that is larger than each of them by more than a rounding epsilon, or bolder than they are, and no number, is the title of the figure, and it is left out of the block and read as any block, so heading detection applies to it.
+- The lines of the largest size of a figure, no numbers, that exceed every other line of it by more than a rounding epsilon are its titles, and each is left out of the block and read as any block, so heading detection applies to it.
+- A figure with titles is split into one panel for each title, and one for the labels above the first, where each panel takes the labels and drawings below its title up to the next title, by the titles' rows and, in one row, by the nearest title across.
+- A panel is a figure when it passes the tests of a figure by itself, and its box joins its labels with the drawings that lie wholly below its title, so it reads after its title even where a backdrop covers the title.
+- A title that lies inside the box of another cluster than the one that took it is the title of that cluster too.
 - A cluster is a figure when it takes at least three labels, fewer lines of more words than labels, and lines that are scattered, in at least two rows and two columns and filling no more than half the cells of the grid they span.
 - Rows are lines whose baselines agree, and a column is lines that share a left edge, a right edge, or a center, directly or through other lines.
 - Tables found from rulings and from shaded cells take their lines first, then figures, then tables found from aligned text and the ruled tables that need no frame, so a table inside a drawn box stays a table and the lines of a chart are not read as an aligned table.
-- The lines of a figure are put in one block, from top to bottom and from left to right along a row, which is flagged as a figure, with the box of the cluster joined to the boxes of its lines, and the block takes part in reading order as any block does.
+- The lines of a figure are put in one block, from top to bottom and from left to right along a row, which is flagged as a figure, with the box of the cluster, or of the panel, joined to the boxes of its lines, and the block takes part in reading order as any block does.
 - A figure block is written one row to a paragraph with a blank line between rows, which any Markdown reader reads as separate lines and which leaves the escaping of a paragraph as it is.
 - A figure block is never a heading, a running header or footer, or the body of a footnote, and it sets no body size.
 - A page with too little text of its own to tell a body size ranks its headings against the body size of the other pages when any has one, and otherwise against the median size of the labels of its figures.
