@@ -1298,3 +1298,189 @@ fn page_numbers_are_short_arabic_or_roman_numbers() {
     assert_eq!(page_number("n/a"), None);
     assert_eq!(page_number(""), None);
 }
+
+fn grid_of(texts: &[&str], columns: usize, xs: &[f64]) -> Vec<Line> {
+    texts
+        .chunks(columns)
+        .enumerate()
+        .flat_map(|(at, cells)| row(cells, xs, 700.0 - 20.0 * at as f64))
+        .collect()
+}
+
+const NEAR: [f64; 2] = [72.0, 200.0];
+
+#[test]
+fn circled_choices_set_in_a_grid_are_not_a_table() {
+    let lines = grid_of(
+        &[
+            "① Paris",
+            "② Rome",
+            "③ Berlin",
+            "④ Madrid",
+            "⑤ London",
+            "⑥ Vienna",
+        ],
+        2,
+        &NEAR,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 6);
+}
+
+#[test]
+fn lettered_choices_set_in_a_grid_are_not_a_table() {
+    let lines = grid_of(
+        &[
+            "(A) Paris",
+            "(B) Rome",
+            "(C) Berlin",
+            "(D) Madrid",
+            "(E) London",
+            "(F) Vienna",
+        ],
+        2,
+        &NEAR,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 6);
+}
+
+#[test]
+fn numbered_choices_set_in_three_columns_are_not_a_table() {
+    let lines = grid_of(
+        &[
+            "1) Paris",
+            "2) Rome",
+            "3) Berlin",
+            "4) Madrid",
+            "5) London",
+            "6) Vienna",
+            "7) Oslo",
+            "8) Lima",
+            "9) Kyiv",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 9);
+}
+
+#[test]
+fn a_stem_above_choices_is_not_taken_in_as_a_header() {
+    let mut lines = vec![line("Which city is the capital?", 72.0, 720.0)];
+    lines.extend(grid_of(
+        &[
+            "① Paris",
+            "② Rome",
+            "③ Berlin",
+            "④ Madrid",
+            "⑤ London",
+            "⑥ Vienna",
+        ],
+        2,
+        &NEAR,
+    ));
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 7);
+}
+
+#[test]
+fn choices_with_a_short_last_row_are_not_a_table() {
+    let lines = grid_of(
+        &["① Paris", "② Rome", "③ Berlin", "④ Madrid", "⑤ London"],
+        2,
+        &NEAR,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 5);
+}
+
+#[test]
+fn a_table_numbered_down_its_first_column_stays_a_table() {
+    let lines = grid_of(
+        &[
+            "1.",
+            "Widget",
+            "North",
+            "2.",
+            "Gadget",
+            "South",
+            "3.",
+            "Gizmo",
+            "East",
+            "4.",
+            "Doohickey",
+            "West",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_table_whose_cells_are_marked_but_not_in_one_sequence_stays_a_table() {
+    let lines = grid_of(
+        &[
+            "(A) Paris",
+            "(B) Rome",
+            "(A) Berlin",
+            "(B) Madrid",
+            "(A) London",
+            "(B) Vienna",
+        ],
+        2,
+        &NEAR,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_table_whose_columns_each_carry_their_own_labels_stays_a_table() {
+    let lines = grid_of(
+        &[
+            "(a) apple",
+            "(a) red",
+            "(b) pear",
+            "(b) green",
+            "(c) plum",
+            "(c) purple",
+        ],
+        2,
+        &NEAR,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn consecutive_bare_numbers_in_cells_stay_a_table() {
+    let lines = grid_of(
+        &[
+            "1 Paris", "2 Rome", "3 Berlin", "4 Madrid", "5 London", "6 Vienna", "7 Oslo",
+            "8 Lima", "9 Kyiv",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    let lines = grid_of(&["1", "2", "3", "4", "5", "6", "7", "8", "9"], 3, &XS);
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn two_columns_of_consecutive_bare_numbers_stay_a_table() {
+    let lines = grid_of(&["1", "2", "3", "4", "5", "6"], 2, &NEAR);
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}

@@ -20,6 +20,7 @@ const SAME_EDGE: f64 = 0.1;
 const TIGHT_PITCH: f64 = 0.15;
 const CHANNEL: f64 = 1.0;
 const MIN_ROWS: usize = 3;
+const MIN_CHOICES: usize = 3;
 const MAX_HEADER_WRAPS: usize = 3;
 const MIN_GROW_ROWS: usize = 2;
 const MAX_GROWN_ROWS: usize = 16;
@@ -626,6 +627,41 @@ impl Grid {
         })
     }
 
+    fn is_choices(&self, lines: &[Line]) -> bool {
+        work::add(self.cells.len() * self.cols);
+        let mut rows = self.cells.iter().peekable();
+        while let Some(row) = rows.peek() {
+            match row.iter().filter(|cell| !cell.is_empty()).count() {
+                1 if row
+                    .iter()
+                    .flatten()
+                    .next()
+                    .is_some_and(|index| list::Marker::parse(&lines[*index].text).is_none())
+                    && rows.len() > 1 =>
+                {
+                    rows.next();
+                }
+                _ => break,
+            }
+        }
+        let mut marked: Vec<Vec<(list::Lane, u32)>> = Vec::new();
+        for cell in rows.flat_map(|row| row.iter().filter(|cell| !cell.is_empty())) {
+            match list::Marker::parse(&lines[cell[0]].text) {
+                Some(marker) if !marker.is_bare() => marked.push(marker.lanes().collect()),
+                _ => return false,
+            }
+        }
+        marked.len() >= MIN_CHOICES
+            && marked[0].iter().any(|(lane, first)| {
+                marked.iter().enumerate().all(|(at, lanes)| {
+                    u32::try_from(at)
+                        .ok()
+                        .and_then(|at| first.checked_add(at))
+                        .is_some_and(|value| lanes.contains(&(*lane, value)))
+                })
+            })
+    }
+
     fn repeats_a_row_shape(&self) -> bool {
         work::add(self.cells.len() * self.cols);
         let mut shapes: HashMap<Vec<bool>, usize> = HashMap::new();
@@ -882,6 +918,9 @@ fn finish(mut run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usiz
     }
     run.consolidate(&page.lines);
     let grid = run.grid(&page.lines);
+    if grid.is_choices(&page.lines) {
+        return None;
+    }
     let table = grid.is_table(&page.lines);
     if !table && run.rows < MIN_GROW_ROWS {
         return None;
