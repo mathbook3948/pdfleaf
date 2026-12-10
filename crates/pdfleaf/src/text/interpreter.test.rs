@@ -72,6 +72,18 @@ fn font_dict() -> Object {
     ]))
 }
 
+fn measured_font_dict() -> Object {
+    let Object::Dictionary(mut font) = font_dict() else {
+        unreachable!()
+    };
+    font.insert(Name(b"FirstChar".to_vec()), Object::Integer(0));
+    font.insert(
+        Name(b"Widths".to_vec()),
+        Object::Array(vec![Object::Integer(500); 256]),
+    );
+    Object::Dictionary(font)
+}
+
 fn resources(xobjects: &[(&str, Object)]) -> Dictionary {
     dict(&[
         ("Font", Object::Dictionary(dict(&[("F1", font_dict())]))),
@@ -1706,4 +1718,103 @@ fn a_page_keeps_a_bounded_number_of_drawings() {
     }
     let drawings = drawings_of(&content);
     assert!(drawings.len() <= crate::text::path::MAX_DRAWINGS);
+}
+
+fn shown_in(font: &str, content: &str) -> String {
+    let fonts = dict(&[("F1", measured_font_dict()), ("F3", font_dict())]);
+    let resources = dict(&[("Font", Object::Dictionary(fonts))]);
+    let content = content.replace("/F1", font);
+    text_of(&run_with(
+        HashMap::new(),
+        &content,
+        &resources,
+        &page(200.0, 100.0),
+    ))
+}
+
+fn shown(content: &str) -> String {
+    shown_in("/F1", content)
+}
+
+#[test]
+fn text_a_rectangle_clip_hides_is_not_read() {
+    let content = "q 0 0 50 100 re W n BT /F1 10 Tf 10 30 Td (A) Tj 100 0 Td (B) Tj ET Q";
+    assert_eq!(shown(content), "A");
+}
+
+#[test]
+fn a_glyph_partly_inside_the_clip_is_kept() {
+    let content = "0 0 22 100 re W n BT /F1 10 Tf 20 30 Td (AB) Tj ET";
+    assert_eq!(shown(content), "A");
+}
+
+#[test]
+fn q_and_big_q_restore_the_clip() {
+    let content = "q 0 0 50 100 re W n Q BT /F1 10 Tf 100 30 Td (A) Tj ET \
+                   q 0 0 50 100 re W n BT /F1 10 Tf 100 60 Td (B) Tj ET Q \
+                   BT /F1 10 Tf 100 10 Td (C) Tj ET";
+    assert_eq!(shown(content), "AC");
+}
+
+#[test]
+fn a_clip_takes_effect_after_the_path_is_ended() {
+    let content = "0 0 50 100 re W BT /F1 10 Tf 100 30 Td (A) Tj ET n \
+                   BT /F1 10 Tf 100 60 Td (B) Tj ET";
+    assert_eq!(shown(content), "A");
+    let painted = "0 0 50 100 re W f BT /F1 10 Tf 100 60 Td (B) Tj ET";
+    assert_eq!(shown(painted), "");
+}
+
+#[test]
+fn nested_clips_intersect() {
+    let content = "q 0 0 100 100 re W n 50 0 150 100 re W n \
+                   BT /F1 10 Tf 20 30 Td (A) Tj 50 0 Td (B) Tj 50 0 Td (C) Tj ET Q";
+    assert_eq!(shown(content), "B");
+    let apart = "q 0 0 40 100 re W n 100 0 40 100 re W n \
+                 BT /F1 10 Tf 10 30 Td (A) Tj 100 0 Td (B) Tj ET Q";
+    assert_eq!(shown(apart), "");
+}
+
+#[test]
+fn a_clip_follows_the_matrix_it_was_built_under() {
+    let content = "q 0 1 -1 0 100 0 cm 0 0 50 100 re W n \
+                   BT /F1 10 Tf 10 20 Td (A) Tj 50 0 Td (B) Tj ET Q";
+    assert_eq!(shown(content), "A");
+}
+
+#[test]
+fn an_empty_clip_path_narrows_nothing() {
+    assert_eq!(shown("W n BT /F1 10 Tf 10 30 Td (A) Tj ET"), "A");
+}
+
+#[test]
+fn a_clip_leaves_out_the_drawings_it_hides() {
+    let content = "0 0 50 100 re W n 0.5 g 10 10 20 20 re f 100 10 20 20 re f";
+    assert_eq!(
+        drawings_of(content),
+        vec![(DrawingKind::Solid, [10.0, 10.0, 30.0, 30.0])]
+    );
+}
+
+#[test]
+fn a_clip_inside_a_form_ends_with_the_form() {
+    let mut objects = HashMap::new();
+    objects.insert(7, form("0 0 50 100 re W n", &[]));
+    let resources = dict(&[
+        (
+            "Font",
+            Object::Dictionary(dict(&[("F1", measured_font_dict())])),
+        ),
+        ("XObject", Object::Dictionary(dict(&[("X", reference(7))]))),
+    ]);
+    let content = "/X Do BT /F1 10 Tf 100 30 Td (A) Tj ET";
+    let chars = run_with(objects, content, &resources, &page(200.0, 100.0));
+    assert_eq!(text_of(&chars), "A");
+}
+
+#[test]
+fn text_in_a_font_with_no_widths_is_not_clipped_as_its_advances_are_guesses() {
+    let content = "0 0 50 100 re W n BT /F1 10 Tf 100 30 Td (A) Tj ET";
+    assert_eq!(shown_in("/F3", content), "A");
+    assert_eq!(shown_in("/F1", content), "");
 }

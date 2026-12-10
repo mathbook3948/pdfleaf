@@ -18,6 +18,8 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `text` also draws the appearances of widget, free text, and stamp annotations as forms and places the value of a field that has no appearance, as `form-fields.md` decides, and `document` reads the AcroForm defaults once, when it opens a file.
 - `layout` drops the glyphs that redraw an earlier one, marks the upright glyphs that stack down a column as vertical, leaves out the tilted glyphs whose angle no other glyph shares, groups glyphs into lines, lines into blocks, finds the tables the rulings draw and the tables that aligned text implies, and puts blocks and tables in reading order, in the frame where their direction reads left to right.
 - `text` drops the glyphs, rulings, and shapes that lie wholly outside the displayed crop box, which is the crop box intersected with the media box, measured after the page rotation and from the box's own corner, in one pass over what it found.
+- `text` keeps the clipping path set with `W` and `W*` as the intersection of the boxes of its paths in the graphics state, in device space, which is exact for a rectangle and a superset of any other clip, saved by `q` and restored by `Q`, and applied after the next painting operator or `n`.
+- `text` leaves out a glyph, a painted path, and an image whose box has no overlap with the clip, and judges a glyph only when its font gives its own widths.
 - A string that one show operator draws is kept whole when any of its glyphs touches the page, and a page whose crop box has no area, or that leaves none of its glyphs inside, is kept whole with its rulings and dots.
 - `text` also returns the small closed shapes a page paints, with their boxes and colors, the boxes of the small images it places, found by the matrix at the placement and never by reading pixels, and the color each glyph is painted in, and `layout` turns the shapes and images that lead a line into bullet glyphs before it groups glyphs into lines.
 - `text` also returns the box of every painted subpath and every placed image, as `figure-text.md` decides, and `layout` takes the labels of a chart or a diagram out of the lines of a page before it looks for tables that aligned text implies.
@@ -49,5 +51,5 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 
 ## Open
 
-- The clipping path set with `W` and `W*` hides nothing yet, so text a clip hides inside the page still shows.
+- A clip shaped by glyph outlines in text rendering modes 4 to 7 and the `BBox` of a form narrow nothing.
 - Images are not read, so none is clipped.
