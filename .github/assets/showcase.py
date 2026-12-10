@@ -32,7 +32,7 @@ ROOT = ASSETS.parent.parent
 PDF = ASSETS / "showcase.pdf"
 MARKDOWN = ASSETS / "showcase.md"
 
-WIDTH, HEIGHT = 612, 470
+WIDTH, HEIGHT = 500, 470
 MARGIN = 54
 GUTTER = 36
 COLUMN = (WIDTH - 2 * MARGIN - GUTTER) / 2
@@ -86,7 +86,7 @@ def page_content():
                 ops.append(text("F1", 10, column + hang, line_y, line))
             line_y -= 14
 
-    widths = [148, 89, 89, 89, 89]
+    widths = [120, 68, 68, 68, 68]
     xs = [MARGIN]
     for width in widths:
         xs.append(xs[-1] + width)
@@ -172,7 +172,7 @@ THEMES = {
 STYLE = """
 * { box-sizing: border-box; }
 body { margin: 0; background: transparent; }
-.card { width: 960px; display: grid; grid-template-columns: 9fr 11fr;
+.card { width: 1040px; display: grid; grid-template-columns: 1fr 1fr;
   border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
   background: var(--canvas); color: var(--text);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
@@ -201,7 +201,13 @@ body { margin: 0; background: transparent; }
 def page_picture(folder):
     stem = folder / "page"
     subprocess.run(["pdftoppm", "-png", "-r", "144", "-singlefile", str(PDF), str(stem)], check=True)
-    return base64.b64encode(stem.with_suffix(".png").read_bytes()).decode()
+    picture = stem.with_suffix(".png")
+    # Cut the page margins down so the text reads at the size of a column.
+    subprocess.run(
+        ["convert", str(picture), "-trim", "+repage", "-bordercolor", "white", "-border", "36", str(picture)],
+        check=True,
+    )
+    return base64.b64encode(picture.read_bytes()).decode()
 
 
 def render(folder, theme, page, markdown):
@@ -225,7 +231,7 @@ def render(folder, theme, page, markdown):
             "--hide-scrollbars",
             "--force-device-scale-factor=2",
             "--default-background-color=00000000",
-            "--window-size=962,2000",
+            "--window-size=1042,2000",
             f"--screenshot={shot}",
             source.as_uri(),
         ],
