@@ -55,3 +55,4 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A cluster that grows over a cluster that was already closed by the sweep does not take it in.
 - A page that is a screenshot of a web or app UI is read as a figure, since its input boxes and buttons are drawings that each hold one line.
 - On the page 9 of nlp2004slides, the annotation "1995年11月4日ラビン首相暗殺" inside a graph still becomes a heading, since no drawing holds that line alone. Page 10, of the same shape, comes out as labels.
+- Labels of a figure that share a row are written on one line however far apart they sit, so a tick of an axis and the value of a bar at the same height come out together, as "25 23" on 01030000000072 of the benchmark, where the two sit about six font sizes apart.
