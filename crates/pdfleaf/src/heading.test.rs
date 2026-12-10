@@ -46,6 +46,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         tilted: false,
         direction: crate::text::Direction::Rightward,
         figure: false,
+        vertical: false,
     })
 }
 
@@ -568,6 +569,7 @@ fn a_tilted_block_is_never_a_heading() {
         tilted: true,
         direction: crate::text::Direction::Rightward,
         figure: false,
+        vertical: false,
         ..title
     });
     assert_eq!(level_of_last(vec![page_of(vec![upright])]), Some(1));
@@ -588,6 +590,7 @@ fn a_larger_block_of_annotation_text_is_never_a_heading() {
         tilted: false,
         direction: crate::text::Direction::Rightward,
         figure: false,
+        vertical: false,
     });
     assert_eq!(
         levels_of(vec![page_of(vec![large()])])[0].last(),
@@ -626,6 +629,7 @@ fn a_large_tilted_watermark_does_not_set_the_body_size() {
             tilted: true,
             direction: crate::text::Direction::Rightward,
             figure: false,
+            vertical: false,
             ..block
         })
     };
@@ -667,6 +671,7 @@ fn figure_of(size: f64) -> Block {
     };
     Block::Text(TextBlock {
         figure: true,
+        vertical: false,
         ..block
     })
 }
@@ -683,4 +688,44 @@ fn a_page_of_a_title_and_a_figure_takes_the_body_of_the_other_pages_before_the_l
     let sparse = vec![at("Overview", 12.0, false, 700.0), figure_of(20.0)];
     let levels = levels_of(vec![page_of(Vec::new()), sparse]);
     assert_eq!(levels[1], [Some(1), None]);
+}
+
+fn turned(block: Block, direction: crate::text::Direction) -> Block {
+    let Block::Text(block) = block else {
+        unreachable!();
+    };
+    Block::Text(TextBlock { direction, ..block })
+}
+
+#[test]
+fn a_turned_stamp_beside_upright_text_is_never_a_heading() {
+    let stamp = || at("arXiv:2101.00001v1 [cs.CL] 1 Jan 2021", 20.0, false, 80.0);
+    let turned_stamp = turned(stamp(), crate::text::Direction::Upward);
+    assert_eq!(level_of_last(vec![page_of(vec![stamp()])]), Some(1));
+    assert_eq!(level_of_last(vec![page_of(vec![turned_stamp])]), None);
+}
+
+#[test]
+fn a_page_set_on_its_side_keeps_its_turned_headings() {
+    let direction = crate::text::Direction::Upward;
+    let mut page: Vec<Block> = (0..6)
+        .map(|n| turned(body_at(700.0 - 200.0 * n as f64), direction))
+        .collect();
+    page.push(turned(at("Findings", 14.0, false, 80.0), direction));
+    assert_eq!(level_of_last(vec![page]), Some(1));
+}
+
+#[test]
+fn a_title_in_vertical_writing_beside_upright_text_is_still_a_heading() {
+    let Block::Text(title) = turned(
+        at("Findings", 14.0, false, 80.0),
+        crate::text::Direction::Downward,
+    ) else {
+        unreachable!();
+    };
+    let vertical = Block::Text(TextBlock {
+        vertical: true,
+        ..title
+    });
+    assert_eq!(level_of_last(vec![page_of(vec![vertical])]), Some(1));
 }

@@ -33,6 +33,9 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A tilted group is ordered by its glyph count with the other groups, so a diagonal watermark over a body of text comes after the body, and a page set wholly at one angle reads as its own text.
 - A tilted block is never a heading, never a running header or footer, and never the body of a footnote.
 - A tilted block sets no body size and counts as no neighbor in the heading survey.
+- A block turned a quarter is never a heading on a page whose upright lines outnumber its turned lines, so the arXiv stamp down the side of a first page stays plain text.
+- On a page set on its side, where turned lines are the majority, its turned headings still count.
+- Text in vertical writing mode is not turned in this sense and keeps its headings.
 - Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.
 - Two stretches of glyphs on one baseline, at about one size, whose glyphs fit between each other with no gap wider than a third of the size where one stops and the other starts, are one line, and their glyphs go in order from left to right, as when a producer shows every glyph of one font and then every glyph of a fallback font.
 - A stretch of white space only is never put in order this way, and glyphs that overlap each other by more than a tenth of the size are not.

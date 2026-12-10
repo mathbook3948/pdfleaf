@@ -23,7 +23,8 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 /// Lines that read as one unit, such as a paragraph, a heading, or a list.
 ///
 /// A `tilted` block is text set at an angle, and a `figure` block holds the labels of a chart or
-/// a diagram. Neither is a heading, page furniture, or a footnote.
+/// a diagram. Neither is a heading, page furniture, or a footnote. A `vertical` block is set in
+/// vertical writing mode, its glyphs upright in columns that advance down the page.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
@@ -31,6 +32,7 @@ pub(crate) struct TextBlock {
     pub(crate) tilted: bool,
     pub(crate) direction: Direction,
     pub(crate) figure: bool,
+    pub(crate) vertical: bool,
 }
 
 /// One unit of reading order: a block of text or a table.
@@ -113,6 +115,12 @@ impl TextBlock {
         !self.tilted && !self.figure
     }
 
+    /// Whether the glyphs of the block are turned a quarter, as the stamp down the side of a
+    /// preprint is, which text in vertical writing mode is not.
+    pub(crate) fn is_turned(&self) -> bool {
+        self.direction.is_turned() && !self.vertical
+    }
+
     /// The box the block takes on the page. A block of a quarter-turned group is laid out in the
     /// frame where it reads left to right, so its box is turned back onto the page.
     pub(crate) fn page_rect(&self) -> Rect {
@@ -142,6 +150,7 @@ impl TextBlock {
             tilted: false,
             direction: Direction::Rightward,
             figure: false,
+            vertical: false,
         }
     }
 

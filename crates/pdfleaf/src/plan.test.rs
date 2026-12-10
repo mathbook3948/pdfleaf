@@ -107,6 +107,7 @@ fn text(word: &str) -> crate::layout::TextBlock {
         tilted: false,
         direction: crate::text::Direction::Rightward,
         figure: false,
+        vertical: false,
     }
 }
 
