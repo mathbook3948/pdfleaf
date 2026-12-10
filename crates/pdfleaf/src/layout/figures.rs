@@ -350,23 +350,26 @@ fn tile_images(images: &[Rect]) -> Vec<Rect> {
             }
             let group = &mut edges[start..end];
             group.sort_by(|a, b| a.lo.total_cmp(&b.lo));
-            let mut lows: Vec<(f64, usize)> = Vec::new();
-            let mut highs: Vec<(f64, usize)> = Vec::new();
+            let mut lows: Vec<(f64, usize, f64)> = Vec::new();
+            let mut highs: Vec<(f64, usize, f64)> = Vec::new();
             for edge in group.iter() {
                 work::add(lows.len() + highs.len());
-                lows.retain(|&(hi, _)| hi > edge.lo + EDGE_EPSILON);
-                highs.retain(|&(hi, _)| hi > edge.lo + EDGE_EPSILON);
+                lows.retain(|&(hi, _, _)| hi > edge.lo + EDGE_EPSILON);
+                highs.retain(|&(hi, _, _)| hi > edge.lo + EDGE_EPSILON);
                 let (mine, other) = if edge.high {
                     (&mut highs, &lows)
                 } else {
                     (&mut lows, &highs)
                 };
-                for &(_, image) in other.iter() {
+                for &(_, image, at) in other.iter() {
+                    if (edge.at - at).abs() > SEAM {
+                        continue;
+                    }
                     let a = find(&mut parents, edge.image);
                     let b = find(&mut parents, image);
                     parents[a] = b;
                 }
-                mine.push((edge.hi, edge.image));
+                mine.push((edge.hi, edge.image, edge.at));
             }
             start = end;
         }
@@ -414,18 +417,24 @@ fn stacks(above: &Line, below: &Line) -> bool {
 }
 
 fn runs_of(tier: &[usize], lines: &[Line]) -> Vec<usize> {
-    work::add(tier.len());
-    let mut order: Vec<usize> = (0..tier.len()).collect();
-    order.sort_by(|&a, &b| lines[tier[b]].baseline.total_cmp(&lines[tier[a]].baseline));
-    let mut run_of = vec![0; tier.len()];
-    let mut run = 0;
-    for (at, &nth) in order.iter().enumerate() {
-        if at > 0 && !stacks(&lines[tier[order[at - 1]]], &lines[tier[nth]]) {
-            run = at;
+    let capped = tier.len().min(MAX_TIER);
+    work::add_product(capped, capped);
+    let mut parents: Vec<usize> = (0..tier.len()).collect();
+    for first in 0..capped {
+        for second in first + 1..capped {
+            let (a, b) = (&lines[tier[first]], &lines[tier[second]]);
+            let (above, below) = if a.baseline >= b.baseline {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            if stacks(above, below) {
+                let (x, y) = (find(&mut parents, first), find(&mut parents, second));
+                parents[x] = y;
+            }
         }
-        run_of[nth] = run;
     }
-    run_of
+    (0..tier.len()).map(|at| find(&mut parents, at)).collect()
 }
 
 fn titles(claimed: &[usize], lines: &[Line], boxes: &[Rect]) -> Vec<usize> {

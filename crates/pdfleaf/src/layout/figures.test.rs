@@ -896,6 +896,38 @@ fn two_wrapped_lines_of_the_largest_size_are_labels_when_one_sits_in_a_box() {
 }
 
 #[test]
+fn two_side_by_side_wrapped_titles_are_each_a_run_of_labels_when_one_line_sits_in_a_box() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.push(shape(DrawingKind::Solid, (480.0, 692.0, 580.0, 740.0)));
+    drawings.push(shape(DrawingKind::Solid, (385.0, 692.0, 440.0, 740.0)));
+    lines.push(label(500.0, 700.0, 14.0, "Peak"));
+    lines.push(label(390.0, 699.5, 14.0, "Alpha"));
+    lines.push(label(500.0, 683.2, 14.0, "Season"));
+    lines.push(label(390.0, 682.7, 14.0, "Beta"));
+    let drawn = Drawn {
+        drawings: &drawings,
+        ..PORTRAIT
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    assert!(rest.is_empty(), "{:?}", texts(&rest));
+    let kept = figure_texts(&figures);
+    for word in ["Peak", "Season", "Alpha", "Beta"] {
+        assert!(kept.contains(&word), "{kept:?}");
+    }
+}
+
+#[test]
+fn images_whose_facing_edges_are_chained_by_a_third_edge_are_not_merged() {
+    let image = |x0: f64, y0: f64, x1: f64, y1: f64| Rect { x0, y0, x1, y1 };
+    let images = [
+        image(0.0, 0.0, 10.0, 10.0),
+        image(11.8, 0.0, 20.0, 10.0),
+        image(10.9, 100.0, 30.0, 110.0),
+    ];
+    assert_eq!(super::tile_images(&images).len(), 3);
+}
+
+#[test]
 fn two_large_lines_that_do_not_stack_are_judged_one_by_one() {
     let (mut drawings, mut lines) = bars_with_ticks();
     drawings.push(shape(DrawingKind::Solid, (480.0, 692.0, 580.0, 740.0)));
