@@ -34,6 +34,7 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - A UTF-8 or UTF-32 predefined CMap reads its text from the code itself, as a UTF-16 one does, and gives every code the default width.
 - A UTF-8 predefined CMap has the codespace ranges Adobe's resources give, and a code that is not well-formed UTF-8, such as an overlong form or a surrogate, shows no text.
 - A UTF-32 predefined CMap has the single four byte codespace up to U+10FFFF, and a surrogate code shows no text.
+- A Unicode-coded predefined CMap gives a code no collection maps an unknown CID that is not unique to the code, as codes that differ by 2^31 share one, so nothing reads text or width from an unknown CID.
 - A code no codespace range matches is one byte, so reading a string is linear in its length.
 - The collection of a composite font is the one its `/CIDSystemInfo` names when the registry is Adobe, and otherwise the one its predefined encoding CMap belongs to.
 - The collections are Adobe-GB1, CNS1, Japan1, Korea1, and KR, where KR is the newer Korean collection that `/Ordering (KR)` names and no predefined legacy CMap belongs to.
