@@ -11,6 +11,45 @@ A PDF to Markdown converter in pure Rust that keeps the reading order.
 
 pdfleaf is for programs that feed PDFs to a search index or a language model. It gives you each page as Markdown, with headings, lists, and tables intact, in the order a person would read it rather than the order the file happens to draw it. `Document` has just four methods, long files can be read a page range at a time, and there is no other PDF library underneath.
 
+Here is a page of a sample PDF next to the Markdown pdfleaf gives for it, unedited, as GitHub shows it. The PDF and the script that makes it are in [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets).
+
+<table>
+<tr>
+<th>Input PDF</th>
+<th>pdfleaf output</th>
+</tr>
+<tr>
+<td valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/showcase.png" alt="A PDF page with a title, two columns of text, and a ruled table whose header cells span two columns" width="400"></td>
+<td valign="top">
+
+<!-- page 1 -->
+
+# Coastal Survey 2026
+
+## Findings
+
+The spring survey counted birds at four sites along the coast. Every site gained species over last year, and the dunes gained the most after the fences went up in March.
+
+Plant cover recovered more slowly. Salt damage from the winter storms still shows on the north headland.
+
+## Next steps
+
+1. Repeat the bird count at dawn.
+2. Map the salt damage with drones.
+3. Share the counts with the parks office before the June meeting.
+
+| Site | Birds (species) | | Plants (% cover) | |
+| --- | --- | --- | --- | --- |
+| | 2025 | 2026 | 2025 | 2026 |
+| Dunes | 41 | 58 | 12 | 19 |
+| Estuary | 63 | 70 | 22 | 24 |
+| Headland | 27 | 31 | 9 | 8 |
+| Salt marsh | 52 | 66 | 30 | 37 |
+
+</td>
+</tr>
+</table>
+
 ## Install
 
 ```bash
