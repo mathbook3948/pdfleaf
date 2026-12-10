@@ -411,3 +411,35 @@ fn a_crowd_of_leaning_columns_costs_in_step_with_its_size() {
     assert!(small > 0);
     assert!(large <= 5 * small + 2_000, "{small} then {large}");
 }
+
+fn sized_glyph(text: &str, x: f64, top: f64, size: f64) -> TextChar {
+    TextChar {
+        x1: x + size,
+        y0: top - size,
+        size,
+        ..mark_of(text, x, top)
+    }
+}
+
+#[test]
+fn a_title_column_set_large_stays_apart_from_body_columns_at_its_top() {
+    let title = "大見出し"
+        .chars()
+        .enumerate()
+        .map(|(row, text)| sized_glyph(&text.to_string(), 100.0, 200.0 - 25.0 * row as f64, 25.0));
+    let body = |texts: &str, x: f64| -> Vec<TextChar> {
+        texts
+            .chars()
+            .enumerate()
+            .map(|(row, text)| sized_glyph(&text.to_string(), x, 200.0 - 10.0 * row as f64, 10.0))
+            .collect()
+    };
+    let mut chars: Vec<TextChar> = title.collect();
+    chars.extend(body("古池や蛙飛びこむ", 118.0));
+    chars.extend(body("春の海ひねもすの", 130.0));
+
+    assert_eq!(
+        lines(chars),
+        vec!["春の海ひねもすの", "古池や蛙飛びこむ", "大見出し"]
+    );
+}

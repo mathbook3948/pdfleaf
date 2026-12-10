@@ -15,6 +15,8 @@ const NEIGHBOUR_REACH: f64 = 1.0;
 const SEAM: f64 = 0.25;
 const COLUMN_SPREAD: f64 = 0.4;
 const SHARED_EXTENT: f64 = 0.6;
+const ABREAST_SIZE_RATIO: f64 = 1.25;
+const CELL_REACH: f64 = 2.0;
 
 fn log_steps(len: usize) -> usize {
     (usize::BITS - len.leading_zeros()) as usize + 1
@@ -290,9 +292,11 @@ pub(super) fn mark(chars: &mut [TextChar]) {
 /// follows the other down the same column.
 ///
 /// Their centre lines are within a share of the size of each other, or the cross-axis extents
-/// of their cells overlap by most of the narrower one, so a glyph narrower than its neighbours
-/// stays in the column it sits inside of and a column whose glyphs step sideways one after
-/// another still holds together.
+/// of their cells overlap by most of the narrower one while their sizes are within a quarter of
+/// each other, so a glyph narrower than its neighbours stays in the column it sits inside of and
+/// a column whose glyphs step sideways one after another still holds together, and a large cell
+/// never takes in a small glyph that merely sits inside it, nor does a cell reaching far past
+/// its glyph's size.
 pub(super) fn abreast(last: &TextChar, next: &TextChar) -> bool {
     if !last.vertical || !next.vertical {
         return false;
@@ -301,7 +305,15 @@ pub(super) fn abreast(last: &TextChar, next: &TextChar) -> bool {
     if (next.origin_y - last.origin_y).abs() <= COLUMN_SPREAD * size {
         return true;
     }
-    let narrower = (last.y1 - last.y0).min(next.y1 - next.y0);
+    let (small, large) = (last.size.min(next.size), last.size.max(next.size));
+    if small <= 0.0 || large > ABREAST_SIZE_RATIO * small {
+        return false;
+    }
+    let (last_extent, next_extent) = (last.y1 - last.y0, next.y1 - next.y0);
+    if last_extent > CELL_REACH * last.size || next_extent > CELL_REACH * next.size {
+        return false;
+    }
+    let narrower = last_extent.min(next_extent);
     let shared = last.y1.min(next.y1) - last.y0.max(next.y0);
     narrower > 0.0 && shared >= SHARED_EXTENT * narrower
 }

@@ -10,7 +10,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- Two neighbouring columns of vertical text stay two lines when their glyphs step sideways down the column, as a slightly sheared vertical column does, and a glyph narrower than the rest of its column stays in that column. Columns are followed glyph by glyph along their length and glyphs sit side by side by the overlap of their cross-axis extents, where columns that leaned into each other's place were chained into one and read out of order, one glyph to a line.
+- Two neighbouring columns of vertical text stay two lines when their glyphs step sideways down the column, as a slightly sheared vertical column does, and a glyph narrower than the rest of its column stays in that column. Columns are followed glyph by glyph along their length and glyphs sit side by side by the overlap of their cross-axis extents when their sizes are close and neither cell is much wider than its glyph, so a large title column or an oversized cell does not take in the small glyphs beside it, where columns that leaned into each other's place were chained into one and read out of order, one glyph to a line.
 
 ## 0.1.1
 
