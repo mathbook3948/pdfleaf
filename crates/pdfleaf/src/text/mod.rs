@@ -114,6 +114,14 @@ impl Direction {
         matches!(self, Direction::Tilted(_))
     }
 
+    /// Whether the baseline runs along one of the three quarter turns from rightward.
+    pub(crate) fn is_turned(self) -> bool {
+        matches!(
+            self,
+            Direction::Upward | Direction::Leftward | Direction::Downward
+        )
+    }
+
     /// A number that tells directions apart: the quarter turn in the low bits, and for a tilt
     /// the bits of its angle mixed in.
     pub(crate) fn code(self) -> u64 {

@@ -6,6 +6,7 @@ use crate::layout::aligned::MAX_LINE_PITCH;
 use crate::layout::legends;
 use crate::layout::legends::Legend;
 use crate::list::Marker;
+use crate::text::Direction;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
 use crate::work;
@@ -104,6 +105,7 @@ impl Figure {
             rect: self.rect,
             lines: self.lines,
             tilted: false,
+            direction: Direction::Rightward,
             figure: true,
         })
     }

@@ -44,6 +44,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         lines,
         rect,
         tilted: false,
+        direction: crate::text::Direction::Rightward,
         figure: false,
     })
 }
@@ -565,6 +566,7 @@ fn a_tilted_block_is_never_a_heading() {
     let upright = Block::Text(title.clone());
     let tilted = Block::Text(TextBlock {
         tilted: true,
+        direction: crate::text::Direction::Rightward,
         figure: false,
         ..title
     });
@@ -584,6 +586,7 @@ fn a_larger_block_of_annotation_text_is_never_a_heading() {
         lines: vec![from_annotation(line("Abstract", 20.0, false, 50.0, 650.0))],
         rect: large().rect(),
         tilted: false,
+        direction: crate::text::Direction::Rightward,
         figure: false,
     });
     assert_eq!(
@@ -621,6 +624,7 @@ fn a_large_tilted_watermark_does_not_set_the_body_size() {
         };
         Block::Text(TextBlock {
             tilted: true,
+            direction: crate::text::Direction::Rightward,
             figure: false,
             ..block
         })

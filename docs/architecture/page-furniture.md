@@ -17,7 +17,15 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A block set larger than its page's body size, as a heading is, is never a running header or footer, so a chapter title that sits at the same height on every page stays.
 - `Document::markdown` decides running headers and footers over the pages of its range, so one call sees the repetition across them.
 - `Document::markdown` drops page numbers and the later copies of running headers and footers, and there is no per-page API.
+- A block turned a quarter lies at the side when it is wholly within the left or right tenth of the displayed page and wholly outside every upright block.
+- A page whose turned lines are not fewer than its upright lines has no block at the side.
+- A block at the side is a running stamp when the same text, with every run of digits read as one placeholder, lies at the same gap from its nearer side, within a few points, on at least half of the pages read together and on at least three of them.
+- The gap is measured from the nearer side of the page.
+- The first copy of a stamp stays and every later copy is dropped, as for running headers and footers.
+- A page number turned at the side follows the page number rules.
+- A stamp that appears on one page stays.
+- A turned block takes part in furniture by its box on the page.
 
 ## Open
 
-- Furniture placed beside the text, such as a running title down the outer margin.
+- Line numbers and horizontal notes beside the text.

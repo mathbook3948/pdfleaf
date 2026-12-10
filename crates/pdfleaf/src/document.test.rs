@@ -1193,3 +1193,144 @@ fn footnotes_number_across_pages_as_they_do_with_every_page_held() {
         "{text}"
     );
 }
+
+fn turned_up(x: f64, y: f64, text: &str) -> Put {
+    raw(&format!("BT /F1 10 Tf 0 1 -1 0 {x} {y} Tm ({text}) Tj ET"))
+}
+
+fn turned_down(x: f64, y: f64, text: &str) -> Put {
+    raw(&format!("BT /F1 10 Tf 0 -1 1 0 {x} {y} Tm ({text}) Tj ET"))
+}
+
+fn sheets_with(count: usize, extra: impl Fn(usize) -> Vec<Put>) -> Vec<Sheet> {
+    (0..count)
+        .map(|page| {
+            let mut puts = extra(page);
+            puts.extend(lines(page, 20, 700.0));
+            sheet(puts)
+        })
+        .collect()
+}
+
+fn occurrences(sheets: &[Sheet], needle: &str) -> usize {
+    document_of(sheets)
+        .markdown(..)
+        .unwrap()
+        .matches(needle)
+        .count()
+}
+
+#[test]
+fn a_rotated_stamp_in_the_margin_of_three_pages_is_left_out_after_the_first() {
+    let sheets = sheets_with(3, |_| vec![turned_up(30.0, 200.0, "Confidential draft")]);
+    assert_eq!(occurrences(&sheets, "Confidential draft"), 1);
+}
+
+#[test]
+fn a_running_title_down_the_outer_margin_is_left_out_on_left_and_right_pages() {
+    let sheets = sheets_with(6, |page| match page % 2 {
+        0 => vec![turned_up(
+            30.0,
+            200.0,
+            &format!("Journal of Examples {page}"),
+        )],
+        _ => vec![turned_down(
+            582.0,
+            600.0,
+            &format!("Journal of Examples {page}"),
+        )],
+    });
+    assert_eq!(occurrences(&sheets, "Journal of Examples"), 1);
+}
+
+#[test]
+fn a_margin_stamp_reads_the_same_whatever_range_is_read() {
+    let sheets = sheets_with(12, |page| match page % 2 {
+        0 => vec![turned_up(
+            30.0,
+            200.0,
+            &format!("Journal of Examples {page}"),
+        )],
+        _ => vec![turned_down(
+            582.0,
+            600.0,
+            &format!("Journal of Examples {page}"),
+        )],
+    });
+    same_as_reference(&sheets);
+}
+
+#[test]
+fn a_stamp_on_one_page_stays() {
+    let sheets = sheets_with(4, |page| {
+        if page == 0 {
+            vec![turned_up(
+                30.0,
+                200.0,
+                "arXiv:2401.00001v1 [cs.CL] 1 Jan 2024",
+            )]
+        } else {
+            Vec::new()
+        }
+    });
+    assert_eq!(occurrences(&sheets, "arXiv:2401.00001v1"), 1);
+}
+
+#[test]
+fn a_marginal_note_that_differs_on_every_page_stays() {
+    let sheets = sheets_with(4, |page| {
+        vec![turned_up(
+            30.0,
+            200.0,
+            &format!("Note {}", ["alpha", "beta", "gamma", "delta"][page]),
+        )]
+    });
+    for word in ["alpha", "beta", "gamma", "delta"] {
+        assert_eq!(occurrences(&sheets, &format!("Note {word}")), 1, "{word}");
+    }
+}
+
+#[test]
+fn a_rotated_caption_inside_the_body_stays_on_every_page() {
+    let sheets = sheets_with(4, |_| {
+        vec![turned_up(300.0, 300.0, "Table 1 rotated caption")]
+    });
+    assert_eq!(occurrences(&sheets, "Table 1 rotated caption"), 4);
+}
+
+#[test]
+fn the_columns_of_a_two_column_page_stay() {
+    let sheets: Vec<Sheet> = (0..4)
+        .map(|_| {
+            let mut puts = Vec::new();
+            for line in 0..6 {
+                let y = 500.0 - line as f64 * 16.0;
+                puts.push(put(
+                    11.0,
+                    false,
+                    72.0,
+                    y,
+                    format!("Left column line {line} is here."),
+                ));
+                puts.push(put(
+                    11.0,
+                    false,
+                    330.0,
+                    y,
+                    format!("Right column line {line} is here."),
+                ));
+            }
+            sheet(puts)
+        })
+        .collect();
+    for line in 0..6 {
+        assert_eq!(
+            occurrences(&sheets, &format!("Left column line {line} is")),
+            4
+        );
+        assert_eq!(
+            occurrences(&sheets, &format!("Right column line {line} is")),
+            4
+        );
+    }
+}

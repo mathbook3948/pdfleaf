@@ -28,6 +28,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
         }],
         rect,
         tilted: false,
+        direction: crate::text::Direction::Rightward,
         figure: false,
     })
 }
@@ -184,6 +185,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
         lines,
         rect,
         tilted: false,
+        direction: crate::text::Direction::Rightward,
         figure: false,
     })
 }
