@@ -271,6 +271,7 @@ pub(crate) struct Font {
     ascent: f64,
     descent: f64,
     vertical: bool,
+    measured: bool,
     retained_bytes: usize,
 }
 
@@ -801,6 +802,9 @@ impl Font {
             program: program.as_deref(),
         };
         let glyphs = simple_glyphs(&source, scale);
+        let measured = entry(resolver, dict, "Widths")
+            .and_then(|object| object.as_array().map(|items| !items.is_empty()))
+            .unwrap_or(false);
         let (ascent, descent) = if subtype == b"Type3" {
             type3_extents(resolver, dict, scale_y)
         } else {
@@ -812,6 +816,7 @@ impl Font {
             ascent,
             descent,
             vertical: false,
+            measured,
             retained_bytes: FONT_OVERHEAD_BYTES,
         }
     }
@@ -879,6 +884,7 @@ impl Font {
             ascent,
             descent,
             vertical,
+            measured: true,
             retained_bytes,
         }
     }
@@ -916,6 +922,16 @@ impl Font {
     /// The depth below the baseline, for a 1 pt font; negative.
     pub(crate) fn descent(&self) -> f64 {
         self.descent
+    }
+
+    /// Whether the advance of each glyph comes from the font's own widths, so that a glyph
+    /// lands where the page draws it.
+    ///
+    /// A font with `/Widths` still guesses the width of a code outside `FirstChar` to `LastChar`,
+    /// and the layout leaves out a clipped word only when all its glyphs are clipped, which makes
+    /// such a guess harmless.
+    pub(crate) fn is_measured(&self) -> bool {
+        self.measured
     }
 
     /// Whether the font writes top to bottom.

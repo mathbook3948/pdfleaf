@@ -289,7 +289,7 @@ impl Document {
             .take()
             .unwrap_or_default();
         let held = std::mem::take(&mut scratch.glyphs);
-        let content = extract_page(
+        let mut content = extract_page(
             &reader,
             &contents,
             resources,
@@ -301,6 +301,7 @@ impl Document {
             }),
             held,
         )?;
+        layout::drop_hidden(&mut content.chars, &mut content.inks);
         let mut chars = layout::insert_bullets(
             content.chars,
             &content.inks,

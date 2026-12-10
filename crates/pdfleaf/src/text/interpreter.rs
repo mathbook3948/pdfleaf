@@ -21,6 +21,7 @@ use crate::text::PageContent;
 use crate::text::Pic;
 use crate::text::PicId;
 use crate::text::TextChar;
+use crate::text::clip::Clip;
 use crate::text::ink::Ink;
 use crate::text::interpreter::annotations::PageForms;
 use crate::text::optional::OptionalContent;
@@ -251,6 +252,7 @@ struct GraphicsState {
     rise: f64,
     fill: Ink,
     stroke: Ink,
+    clip: Clip,
 }
 
 impl GraphicsState {
@@ -266,6 +268,7 @@ impl GraphicsState {
             rise: 0.0,
             fill: Ink::BLACK,
             stroke: Ink::BLACK,
+            clip: Clip::Open,
         }
     }
 }
@@ -302,6 +305,7 @@ struct Interpreter<'a> {
     inks: Vec<Ink>,
     run: usize,
     path: Path,
+    clip_next: Option<[f64; 4]>,
     rulings: Rulings,
     dots: Dots,
     pics: Vec<Pic>,
@@ -358,6 +362,7 @@ impl<'a> Interpreter<'a> {
             inks: Vec::new(),
             run: 0,
             path: Path::default(),
+            clip_next: None,
             rulings: Rulings::default(),
             dots: Dots::default(),
             pics: Vec::new(),
@@ -605,7 +610,21 @@ impl<'a> Interpreter<'a> {
     }
 
     fn path_operator(&mut self, operator: &[u8], values: &[f64]) {
-        if self.hidden > 0 && is_painting(operator) {
+        if matches!(operator, b"W" | b"W*") {
+            self.clip_next = self.path.bounds();
+            return;
+        }
+        let ends_path = is_painting(operator) || operator == b"n";
+        let clip = self.state.clip;
+        if let Some(bounds) = self.clip_next.take_if(|_| ends_path) {
+            self.state.clip = clip.narrowed(bounds);
+        }
+        let unseen = is_painting(operator)
+            && self
+                .path
+                .bounds()
+                .is_some_and(|[x0, y0, x1, y1]| !clip.touches(x0, y0, x1, y1));
+        if (self.hidden > 0 || unseen) && is_painting(operator) {
             self.path.discard();
             return;
         }
@@ -798,6 +817,14 @@ impl<'a> Interpreter<'a> {
                     apart: false,
                     cell: placed.cell,
                     annotation: self.annotating,
+                    clipped: font.is_measured()
+                        && !state
+                            .clip
+                            .touches(placed.x0, placed.y0, placed.x1, placed.y1),
+                    clip: state
+                        .clip
+                        .edges_cutting(placed.x0, placed.y0, placed.x1, placed.y1)
+                        .filter(|_| font.is_measured()),
                 });
                 self.inks.push(state.fill);
             }
@@ -902,6 +929,9 @@ impl<'a> Interpreter<'a> {
         let (x0, y0, x1, y1) = (low(|c| c.0), low(|c| c.1), high(|c| c.0), high(|c| c.1));
         let (width, height) = (x1 - x0, y1 - y0);
         let finite = [x0, y0, x1, y1].iter().all(|value| value.is_finite());
+        if !self.state.clip.touches(x0, y0, x1, y1) {
+            return;
+        }
         if finite && width > 0.0 && height > 0.0 {
             self.dots.add_drawing(Drawing {
                 x0,
@@ -987,6 +1017,7 @@ impl<'a> Interpreter<'a> {
         let saved_state = self.state.clone();
         let saved_text = (self.text_matrix, self.line_matrix);
         let saved_path = std::mem::take(&mut self.path);
+        let saved_clip = self.clip_next.take();
         self.state.ctm = matrix.then(self.state.ctm);
         self.forms_open.extend(reference);
         self.run(&content, form_resources, depth + 1);
@@ -995,6 +1026,7 @@ impl<'a> Interpreter<'a> {
         }
         self.state = saved_state;
         self.path = saved_path;
+        self.clip_next = saved_clip;
         (self.text_matrix, self.line_matrix) = saved_text;
     }
 
