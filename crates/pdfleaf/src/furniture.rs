@@ -78,7 +78,7 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
             .filter_map(Block::as_text)
             .map(TextBlock::page_rect)
     };
-    let columns = body_columns(blocks);
+    let columns = upright_span(blocks);
     let band_width = (displayed.x1 - displayed.x0) * EDGE_FRACTION;
     let highest_bottom = texts().map(|rect| rect.y0).fold(f64::MIN, f64::max);
     let lowest_top = texts().map(|rect| rect.y1).fold(f64::MAX, f64::min);
@@ -93,7 +93,7 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
             if let Some(side) =
                 columns.and_then(|columns| side_gap(rect, displayed, band_width, columns))
             {
-                found.push(candidate(index, text, Edge::Side, side, body));
+                found.push(candidate(index, text, Edge::Side, side.0, body));
             }
             continue;
         }
@@ -133,7 +133,10 @@ fn candidate(index: usize, text: &TextBlock, edge: Edge, y: f64, body: f64) -> C
     }
 }
 
-fn body_columns(blocks: &[Block]) -> Option<(f64, f64)> {
+/// The columns of the upright text of a page, as the span from its leftmost to its rightmost
+/// edge, or `None` when the page has no upright text or turned lines outnumber upright ones, as
+/// on a page set down its side.
+pub(crate) fn upright_span(blocks: &[Block]) -> Option<(f64, f64)> {
     let mut upright = 0usize;
     let mut turned = 0usize;
     let mut span: Option<(f64, f64)> = None;
@@ -155,13 +158,42 @@ fn body_columns(blocks: &[Block]) -> Option<(f64, f64)> {
     span.filter(|_| upright > turned)
 }
 
-fn side_gap(rect: Rect, displayed: Rect, band: f64, (left, right): (f64, f64)) -> Option<f64> {
+/// Moves the turned blocks that stand in the left margin of a page to its front, where a reader
+/// meets them first: the stamp set down the side of a preprint is read before the title.
+pub(crate) fn lead_with_left_margin(blocks: &mut Vec<Block>, displayed: Rect) {
+    let Some(columns) = upright_span(blocks) else {
+        return;
+    };
+    let band = (displayed.x1 - displayed.x0) * EDGE_FRACTION;
+    let in_left_margin = |block: &Block| {
+        block.as_text().is_some_and(|text| {
+            text.is_structural()
+                && text.is_turned()
+                && matches!(
+                    side_gap(text.page_rect(), displayed, band, columns),
+                    Some((_, true))
+                )
+        })
+    };
+    let (mut margin, rest): (Vec<Block>, Vec<Block>) = std::mem::take(blocks)
+        .into_iter()
+        .partition(|block| in_left_margin(block));
+    margin.extend(rest);
+    *blocks = margin;
+}
+
+fn side_gap(
+    rect: Rect,
+    displayed: Rect,
+    band: f64,
+    (left, right): (f64, f64),
+) -> Option<(f64, bool)> {
     let finite = rect.x0 < rect.x1 && rect.y0 < rect.y1;
     let near_left = rect.x0 >= displayed.x0 && rect.x1 <= displayed.x0 + band && rect.x1 <= left;
     let near_right = rect.x1 <= displayed.x1 && rect.x0 >= displayed.x1 - band && rect.x0 >= right;
     match (finite, near_left, near_right) {
-        (true, true, false) => Some(rect.x0 - displayed.x0),
-        (true, false, true) => Some(displayed.x1 - rect.x1),
+        (true, true, false) => Some((rect.x0 - displayed.x0, true)),
+        (true, false, true) => Some((displayed.x1 - rect.x1, false)),
         _ => None,
     }
 }

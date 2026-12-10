@@ -43,6 +43,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         tilted: false,
         direction: crate::text::Direction::Rightward,
         figure: false,
+        vertical: false,
     })
 }
 
@@ -645,6 +646,7 @@ fn a_tilted_block_is_never_a_candidate() {
         tilted: true,
         direction: crate::text::Direction::Rightward,
         figure: false,
+        vertical: false,
         ..block
     });
     assert!(candidates_of(&[body(), tilted]).is_empty());
@@ -873,4 +875,40 @@ fn turning_a_point_upright_and_back_onto_the_page_gives_the_point() {
             "{direction:?}"
         );
     }
+}
+
+fn left_first(blocks: Vec<Block>) -> Vec<Rect> {
+    let mut blocks = blocks;
+    lead_with_left_margin(&mut blocks, PAGE);
+    blocks.iter().map(Block::rect).collect()
+}
+
+#[test]
+fn a_turned_block_in_the_left_margin_leads_the_page() {
+    let (body, left) = (text_body(), stamp(20.0, 32.0, Direction::Upward));
+    let expected = vec![left.rect(), body.rect()];
+    assert_eq!(left_first(vec![body, left]), expected);
+}
+
+#[test]
+fn a_turned_block_in_the_right_margin_or_inside_the_body_keeps_its_place() {
+    for stamp in [
+        stamp(580.0, 592.0, Direction::Downward),
+        stamp(100.0, 112.0, Direction::Upward),
+    ] {
+        let blocks = vec![text_body(), stamp];
+        let expected: Vec<Rect> = blocks.iter().map(Block::rect).collect();
+        assert_eq!(left_first(blocks), expected);
+    }
+}
+
+#[test]
+fn a_page_of_mostly_turned_lines_keeps_its_order() {
+    let blocks = vec![
+        body(),
+        stamp(20.0, 32.0, Direction::Upward),
+        stamp(40.0, 52.0, Direction::Upward),
+    ];
+    let expected: Vec<Rect> = blocks.iter().map(Block::rect).collect();
+    assert_eq!(left_first(blocks), expected);
 }
