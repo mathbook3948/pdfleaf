@@ -71,6 +71,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A cut or a join that no table keeps is undone, so text that is not a table reads as it was set.
 - A grid of two columns is a table only when its rows are uneven and its columns are set apart or one is short, and a column of list markers never makes one.
 - A grid whose every cell starts with a list marker of one lane that is not a bare number, with values that count on by one in row-major order across at least three cells, is an enumeration and not a table, so choices set in rows stay lines.
+- Such a grid may hold a run of three or more cells in one lane after a run in another, each run beginning at the start of a row and in a lane the runs before it did not use, so the choices of several questions set one under the other stay lines.
 - A leading row of one unmarked cell above such a grid is a stem and stays out of it.
 - A grid with data in the cells beside its markers, or with markers that do not count on across the rows, stays a table.
 - A run of lines that reads as columns and is not a table comes out row by row where its entries line up, and column by column where they do not.

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:automatic-styles>
+<style:style style:name="P" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.25cm" fo:margin-bottom="0.25cm"><style:tab-stops><style:tab-stop style:position="8cm"/></style:tab-stops></style:paragraph-properties></style:style>
+<style:style style:name="S" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.5cm" fo:margin-right="9cm"/></style:style>
+</office:automatic-styles>
+<office:body><office:text><text:p text:style-name="S">Which is the best answer to question one?</text:p><text:p text:style-name="P">① alpha one<text:tab/>② bravo two</text:p><text:p text:style-name="P">③ charlie three<text:tab/>④ delta four</text:p><text:p text:style-name="S">Which is the best answer to question two?</text:p><text:p text:style-name="P">(A) echo five<text:tab/>(B) foxtrot six</text:p><text:p text:style-name="P">(C) golf seven<text:tab/>(D) hotel eight</text:p><text:p text:style-name="S">다음 중 옳은 것은 무엇입니까?</text:p><text:p text:style-name="P">1) 나무 하나<text:tab/>2) 바다 둘</text:p><text:p text:style-name="P">3) 하늘 셋<text:tab/>4) 구름 넷</text:p></office:text></office:body></office:document>

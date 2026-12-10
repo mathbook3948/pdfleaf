@@ -1282,3 +1282,61 @@ fn circled_choices_set_in_a_grid_are_a_list_not_a_table() {
     ];
     assert_eq!(page_markdown(&document, 0), expected.join("\n"));
 }
+
+#[test]
+fn choices_of_different_lanes_in_two_columns_read_row_by_row() {
+    let document = pdfleaf::Document::open(fixture("mixed-choice-lanes.pdf")).unwrap();
+    let expected = [
+        "1. 프랑스의 수도는 어디인가?",
+        "",
+        "- ① 파리",
+        "- ② 로마",
+        "- ③ 베를린",
+        "- ④ 마드리드",
+        "",
+        "2. Which city is the capital of Peru?",
+        "",
+        "- (A) Lima is in Peru",
+        "- (B) Quito is in Peru",
+        "- (C) Bogota is in Peru",
+        "- (D) La Paz is in Peru",
+        "",
+        "3. 이탈리아의 수도는 어디인가?",
+        "",
+        "1) 밀라노",
+        "2) 로마",
+        "3) 나폴리",
+        "4) 토리노",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}
+
+#[test]
+fn choices_of_different_lanes_set_with_tab_stops_read_row_by_row() {
+    let document = pdfleaf::Document::open(fixture("mixed-choice-lanes-writer.pdf")).unwrap();
+    let expected = [
+        "Which is the best answer to question one?",
+        "",
+        "- ① alpha one",
+        "- ② bravo two",
+        "- ③ charlie three",
+        "- ④ delta four",
+        "",
+        "Which is the best answer to question two?",
+        "",
+        "- (A) echo five",
+        "- (B) foxtrot six",
+        "- (C) golf seven",
+        "- (D) hotel eight",
+        "",
+        "다음 중 옳은 것은 무엇입니까?",
+        "",
+        "1. 나무 하나",
+        "2. 바다 둘",
+        "3. 하늘 셋",
+        "4. 구름 넷",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}
