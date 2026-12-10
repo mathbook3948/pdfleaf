@@ -50,6 +50,7 @@ fn lines(mut chars: Vec<TextChar>) -> Vec<String> {
         &mut chars,
         &[],
         &Default::default(),
+        &Default::default(),
         &mut Default::default(),
     )
     .iter()
@@ -300,6 +301,7 @@ fn paragraphs(mut chars: Vec<TextChar>) -> Vec<String> {
     lay_out(
         &mut chars,
         &[],
+        &Default::default(),
         &Default::default(),
         &mut Default::default(),
     )

@@ -1,4 +1,6 @@
 use crate::text::Dot;
+use crate::text::Drawing;
+use crate::text::DrawingKind;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::Shading;
@@ -9,6 +11,7 @@ use crate::text::shade::Shade;
 pub(super) const MAX_RAW_RULINGS: usize = 4_000;
 pub(super) const MAX_SHADES: usize = 2_000;
 const MAX_DOTS: usize = 4_000;
+pub(super) const MAX_DRAWINGS: usize = 4_000;
 const MAX_DOT_SIDE: f64 = 40.0;
 const AXIS_TOLERANCE: f64 = 1.0;
 const MIN_LENGTH: f64 = 2.0;
@@ -160,11 +163,18 @@ impl Rulings {
 #[derive(Debug, Default)]
 pub(super) struct Dots {
     found: Vec<Dot>,
+    drawings: Vec<Drawing>,
 }
 
 impl Dots {
-    pub(super) fn into_found(self) -> Vec<Dot> {
-        self.found
+    pub(super) fn into_found(self) -> (Vec<Dot>, Vec<Drawing>) {
+        (self.found, self.drawings)
+    }
+
+    pub(super) fn add_drawing(&mut self, drawing: Drawing) {
+        if self.drawings.len() < MAX_DRAWINGS {
+            self.drawings.push(drawing);
+        }
     }
 
     fn add(&mut self, dot: Dot) {
@@ -196,6 +206,9 @@ pub(super) struct Path {
     bounds: Option<[f64; 4]>,
     subpaths: usize,
     round: bool,
+    diagonal: bool,
+    reach: Option<[f64; 4]>,
+    parts: Vec<([f64; 4], bool)>,
 }
 
 impl Path {
@@ -212,10 +225,12 @@ impl Path {
 
     fn extend(&mut self, point: Point) {
         let (x, y) = point;
-        self.bounds = Some(match self.bounds {
+        let grow = |bounds: Option<[f64; 4]>| match bounds {
             Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
             None => [x, y, x, y],
-        });
+        };
+        self.bounds = Some(grow(self.bounds));
+        self.reach = Some(grow(self.reach));
     }
 
     pub(super) fn move_to(&mut self, point: Point) {
@@ -233,8 +248,16 @@ impl Path {
         if self.room() {
             self.open.push((current, point));
         }
+        self.note_edge(current, point);
         self.extend(point);
         self.current = Some(point);
+    }
+
+    fn note_edge(&mut self, from: Point, to: Point) {
+        let (dx, dy) = ((to.0 - from.0).abs(), (to.1 - from.1).abs());
+        if dx > AXIS_TOLERANCE && dy > AXIS_TOLERANCE {
+            self.diagonal = true;
+        }
     }
 
     pub(super) fn curve_to(&mut self, controls: &[Point], point: Point) {
@@ -254,6 +277,7 @@ impl Path {
             if self.room() {
                 self.open.push((current, start));
             }
+            self.note_edge(current, start);
             self.current = Some(start);
         }
     }
@@ -272,6 +296,13 @@ impl Path {
     }
 
     fn end_subpath(&mut self) {
+        if let Some(reach) = self.reach.take()
+            && (reach[2] > reach[0] || reach[3] > reach[1])
+            && self.parts.len() < MAX_DRAWINGS
+        {
+            self.parts.push((reach, self.curved || self.diagonal));
+        }
+        self.diagonal = false;
         if self.curved {
             self.open.clear();
         } else {
@@ -328,6 +359,29 @@ impl Path {
         })
     }
 
+    fn drawings(
+        &self,
+        fill: bool,
+        stroke: bool,
+        fill_ink: Ink,
+    ) -> impl Iterator<Item = Drawing> + '_ {
+        let blank = fill && !stroke && fill_ink.is_paper();
+        self.parts
+            .iter()
+            .filter(move |(bounds, _)| !blank && bounds.iter().all(|value| value.is_finite()))
+            .map(move |&([x0, y0, x1, y1], bent)| Drawing {
+                x0,
+                y0,
+                x1,
+                y1,
+                kind: match (bent, fill && (x1 - x0).min(y1 - y0) > MAX_THIN_SIDE) {
+                    (true, _) => DrawingKind::Bent,
+                    (false, true) => DrawingKind::Solid,
+                    (false, false) => DrawingKind::Straight,
+                },
+            })
+    }
+
     pub(super) fn paint(
         &mut self,
         stroke: bool,
@@ -339,6 +393,9 @@ impl Path {
         self.end_subpath();
         if let Some(dot) = self.dot(stroke, fill, if fill { inks.0 } else { inks.1 }) {
             dots.add(dot);
+        }
+        for drawing in self.drawings(fill, stroke, inks.0) {
+            dots.add_drawing(drawing);
         }
         if self.full {
             out.overflow();

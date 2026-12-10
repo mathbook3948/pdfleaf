@@ -134,7 +134,7 @@ fn find(blocks: &[Block], page: Rect) -> Vec<Note> {
     let limit = page.y0 + LOWER_PART * (page.y1 - page.y0);
     let small = |block: &TextBlock| {
         let size = crate::layout::median(block.lines.iter().map(|line| line.size));
-        !block.tilted && block.rect.y1 <= limit && size <= SMALLER_THAN_BODY * body
+        block.is_structural() && block.rect.y1 <= limit && size <= SMALLER_THAN_BODY * body
     };
     let starts: HashSet<usize> = blocks
         .iter()

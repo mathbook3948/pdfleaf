@@ -205,6 +205,29 @@ pub(crate) struct Dot {
     pub(crate) ink: Ink,
 }
 
+/// What a painted path or a placed image looks like, which tells a figure from a rule.
+///
+/// `Straight` is stroked with axis-parallel segments only, as a rule, a frame, or a gridline is.
+/// `Solid` is filled with axis-parallel segments only, as a bar or a swatch is. `Bent` has a
+/// curve or a slanted segment. `Image` is a placed image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DrawingKind {
+    Straight,
+    Solid,
+    Bent,
+    Image,
+}
+
+/// The box of one painted path or one placed image on the upright page, y growing up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Drawing {
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) x1: f64,
+    pub(crate) y1: f64,
+    pub(crate) kind: DrawingKind,
+}
+
 const MIN_SQUARENESS: f64 = 0.6;
 
 impl Dot {
@@ -219,11 +242,13 @@ impl Dot {
 /// What the shaded rectangles of a page show of tables, as rulings.
 ///
 /// `grids` holds the edges of rectangles that tile a region in a grid of cells, and `bands` the
-/// top and bottom edges of rectangles that stack as the shaded rows of a zebra table do.
+/// top and bottom edges of rectangles that stack as the shaded rows of a zebra table do. `tiles`
+/// holds the boxes of those rectangles, as left, bottom, right, and top.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Shading {
     pub(crate) grids: Vec<Ruling>,
     pub(crate) bands: Vec<Ruling>,
+    pub(crate) tiles: Vec<[f64; 4]>,
 }
 
 /// Which image a page places, told without reading its pixels: an image object by its number, an
@@ -265,4 +290,5 @@ pub(crate) struct PageContent {
     pub(crate) shading: Shading,
     pub(crate) dots: Vec<Dot>,
     pub(crate) pics: Vec<Pic>,
+    pub(crate) drawings: Vec<Drawing>,
 }

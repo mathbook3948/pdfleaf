@@ -74,11 +74,13 @@ pub(super) fn shading(shades: &[Shade]) -> Shading {
         for at in group {
             gridded[at] = true;
             out.grids.extend(edges_of(&cells[at]));
+            out.tiles.push(box_of(&cells[at]));
         }
     }
     for chain in stacks(&cells, shades, &gridded) {
         for at in chain {
             let [(left, right), (bottom, top)] = cells[at].span;
+            out.tiles.push(box_of(&cells[at]));
             for y in [bottom, top] {
                 out.bands.push(Ruling {
                     orientation: Orientation::Horizontal,
@@ -128,6 +130,11 @@ fn cells_of(shades: &[Shade]) -> Vec<Cell> {
             edge: [(xs[2 * at], xs[2 * at + 1]), (ys[2 * at], ys[2 * at + 1])],
         })
         .collect()
+}
+
+fn box_of(cell: &Cell) -> [f64; 4] {
+    let [(left, right), (bottom, top)] = cell.span;
+    [left, bottom, right, top]
 }
 
 fn edges_of(cell: &Cell) -> [Ruling; 4] {
