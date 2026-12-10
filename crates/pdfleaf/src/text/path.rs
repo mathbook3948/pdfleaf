@@ -207,8 +207,9 @@ pub(super) struct Path {
     subpaths: usize,
     round: bool,
     diagonal: bool,
+    slants: usize,
     reach: Option<[f64; 4]>,
-    parts: Vec<([f64; 4], bool)>,
+    parts: Vec<([f64; 4], bool, usize)>,
 }
 
 impl Path {
@@ -257,6 +258,7 @@ impl Path {
         let (dx, dy) = ((to.0 - from.0).abs(), (to.1 - from.1).abs());
         if dx > AXIS_TOLERANCE && dy > AXIS_TOLERANCE {
             self.diagonal = true;
+            self.slants += 1;
         }
     }
 
@@ -300,9 +302,11 @@ impl Path {
             && (reach[2] > reach[0] || reach[3] > reach[1])
             && self.parts.len() < MAX_DRAWINGS
         {
-            self.parts.push((reach, self.curved || self.diagonal));
+            self.parts
+                .push((reach, self.curved || self.diagonal, self.slants));
         }
         self.diagonal = false;
+        self.slants = 0;
         if self.curved {
             self.open.clear();
         } else {
@@ -363,13 +367,18 @@ impl Path {
         &self,
         fill: bool,
         stroke: bool,
-        fill_ink: Ink,
+        (fill_ink, stroke_ink): (Ink, Ink),
     ) -> impl Iterator<Item = Drawing> + '_ {
+        let ink = if stroke && !fill {
+            stroke_ink
+        } else {
+            fill_ink
+        };
         let blank = fill && !stroke && fill_ink.is_paper();
         self.parts
             .iter()
-            .filter(move |(bounds, _)| !blank && bounds.iter().all(|value| value.is_finite()))
-            .map(move |&([x0, y0, x1, y1], bent)| Drawing {
+            .filter(move |(bounds, ..)| !blank && bounds.iter().all(|value| value.is_finite()))
+            .map(move |&([x0, y0, x1, y1], bent, slants)| Drawing {
                 x0,
                 y0,
                 x1,
@@ -379,7 +388,8 @@ impl Path {
                     (false, true) => DrawingKind::Solid,
                     (false, false) => DrawingKind::Straight,
                 },
-                ink: fill_ink,
+                slants,
+                ink,
             })
     }
 
@@ -395,7 +405,7 @@ impl Path {
         if let Some(dot) = self.dot(stroke, fill, if fill { inks.0 } else { inks.1 }) {
             dots.add(dot);
         }
-        for drawing in self.drawings(fill, stroke, inks.0) {
+        for drawing in self.drawings(fill, stroke, inks) {
             dots.add_drawing(drawing);
         }
         if self.full {

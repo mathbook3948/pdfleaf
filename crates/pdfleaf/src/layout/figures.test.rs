@@ -493,6 +493,7 @@ fn shape(kind: DrawingKind, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
         x1,
         y1,
         kind,
+        slants: 0,
         ink: Ink::BLACK,
     }
 }
@@ -1287,4 +1288,148 @@ fn finding_keys_counts_work_in_proportion_to_the_boxes() {
         count(20),
         count(40)
     );
+}
+
+fn curve(kind: DrawingKind, slants: usize, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
+    Drawing {
+        slants,
+        ..shape(kind, (x0, y0, x1, y1))
+    }
+}
+
+fn chart_frame() -> (Vec<Drawing>, Vec<Line>) {
+    let mut drawings = vec![
+        shape(DrawingKind::Straight, (100.0, 400.0, 400.0, 400.5)),
+        shape(DrawingKind::Straight, (100.0, 400.0, 100.5, 600.0)),
+    ];
+    let mut lines = Vec::new();
+    for at in 0..5 {
+        let x = 100.0 + 60.0 * at as f64;
+        drawings.push(shape(DrawingKind::Straight, (x, 396.0, x + 0.5, 400.0)));
+        lines.push(label(x - 3.0, 385.0, 8.0, &format!("{at}")));
+        let y = 400.0 + 50.0 * at as f64;
+        drawings.push(shape(DrawingKind::Straight, (96.0, y, 100.0, y + 0.5)));
+        lines.push(label(80.0, y - 3.0, 8.0, &format!("{}", 5 * at)));
+    }
+    (drawings, lines)
+}
+
+fn series_spans() -> [(f64, f64, f64, f64); 3] {
+    [
+        (110.0, 410.0, 390.0, 470.0),
+        (110.0, 450.0, 390.0, 540.0),
+        (110.0, 500.0, 390.0, 590.0),
+    ]
+}
+
+#[test]
+fn several_curves_over_one_span_are_a_chart_and_not_a_strip() {
+    let (mut drawings, lines) = chart_frame();
+    for span in series_spans() {
+        drawings.push(curve(DrawingKind::Bent, 5, span));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.contains(&"20".to_string()), "{figure:?}");
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[test]
+fn several_areas_over_one_span_are_a_chart_and_not_a_strip() {
+    let (mut drawings, lines) = chart_frame();
+    for span in series_spans() {
+        drawings.push(curve(DrawingKind::Bent, 4, span));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.contains(&"20".to_string()), "{figure:?}");
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[test]
+fn bent_boxes_over_one_span_with_no_run_of_slants_stay_a_strip() {
+    let (mut drawings, lines) = chart_frame();
+    for span in series_spans() {
+        drawings.push(curve(DrawingKind::Bent, 2, span));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.is_empty(), "{figure:?}");
+    assert_eq!(rest.len(), 10, "{rest:?}");
+}
+
+#[test]
+fn a_table_with_rulings_across_its_width_is_no_figure() {
+    let mut drawings = Vec::new();
+    let mut lines = Vec::new();
+    for row in 0..4 {
+        let y = 600.0 - 20.0 * row as f64;
+        drawings.push(shape(DrawingKind::Straight, (100.0, y, 400.0, y + 0.5)));
+        drawings.push(shape(DrawingKind::Solid, (100.0, y - 18.0, 400.0, y - 1.0)));
+        for (at, word) in ["Name", "Qty", "Cost"].into_iter().enumerate() {
+            lines.push(label(110.0 + 100.0 * at as f64, y - 14.0, 8.0, word));
+        }
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.is_empty(), "{figure:?}");
+    assert_eq!(rest.len(), 12, "{rest:?}");
+}
+
+#[test]
+fn stacked_underlines_are_no_figure() {
+    let mut drawings = Vec::new();
+    let mut lines = Vec::new();
+    for row in 0..4 {
+        let y = 600.0 - 20.0 * row as f64;
+        drawings.push(shape(
+            DrawingKind::Straight,
+            (100.0, y - 2.0, 400.0, y - 1.5),
+        ));
+        lines.push(label(100.0, y, 8.0, "Sign"));
+        lines.push(label(250.0, y, 8.0, "Date"));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(figure.is_empty(), "{figure:?}");
+    assert_eq!(rest.len(), 8, "{rest:?}");
+}
+
+fn line_key(inks: [Ink; 3]) -> (Vec<Drawing>, Vec<Line>) {
+    let mut drawings = Vec::new();
+    let mut lines = Vec::new();
+    for (at, name) in ["Alpha", "Beta", "Gamma"].into_iter().enumerate() {
+        let baseline = 560.0 - 12.0 * at as f64;
+        drawings.push(Drawing {
+            ink: inks[at],
+            ..shape(
+                DrawingKind::Straight,
+                (300.0, baseline + 3.0, 320.0, baseline + 3.0),
+            )
+        });
+        lines.push(label(326.0, baseline, 8.0, name));
+    }
+    (drawings, lines)
+}
+
+fn curves_with_key(inks: [Ink; 3]) -> (Vec<String>, Vec<String>) {
+    let (mut drawings, mut lines) = chart_frame();
+    for span in series_spans() {
+        drawings.push(curve(DrawingKind::Bent, 5, span));
+    }
+    let (marks, names) = line_key(inks);
+    drawings.extend(marks);
+    lines.extend(names);
+    detect_all(&drawings, lines)
+}
+
+#[test]
+fn a_key_of_short_lines_comes_after_the_labels_of_its_chart() {
+    let (figure, rest) = curves_with_key([series_ink(0), series_ink(1), series_ink(2)]);
+    assert!(rest.is_empty(), "{rest:?}");
+    let tail = figure.len() - 3;
+    assert_eq!(figure[tail..], ["Alpha", "Beta", "Gamma"], "{figure:?}");
+}
+
+#[test]
+fn dashes_of_one_color_beside_text_are_no_key() {
+    let (figure, rest) = curves_with_key([series_ink(0); 3]);
+    assert!(rest.is_empty(), "{rest:?}");
+    let tail = figure.len() - 3;
+    assert_ne!(figure[tail..], ["Alpha", "Beta", "Gamma"], "{figure:?}");
 }

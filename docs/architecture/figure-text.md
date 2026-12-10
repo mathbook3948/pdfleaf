@@ -18,6 +18,7 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A line height is the median size of the lines of the page.
 - A cluster counts as a figure only with at least three solid, bent, or image drawings, or with a bent drawing and one more drawing that is not straight, or with a bent drawing and at least two straight ones, as a curve between two axes.
 - The solid, bent, and image drawings of a cluster must not all share one row or all share one column, since a strip of boxes is the header of a table and not a chart.
+- A bent drawing with at least three slanted segments is a curve, and a cluster with a curve is not a strip, so a chart of several lines or areas over one x range is a figure.
 - A line is a label when it is at most four words, or when every word is a number, and a line that starts with a list marker is never a label.
 - Words are counted by whitespace, and a run of characters of a script written with no spaces counts one word for every two characters.
 - A label is taken when the gap between its box and the box of the cluster is at most three of its line heights, and a line of more words is taken only when its center lies inside the box of the cluster.
@@ -45,6 +46,7 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - The text of a figure is kept and never left out.
 - A legend is a run of at least two filled boxes, each between 0.4 and 1.6 line heights tall and between 0.4 and 3 wide, each with a short line that starts within two line heights right of it, that stack in one column at a steady pitch or sit in one row at a steady gap.
 - Only filled boxes make a legend, so a list with image bullets and a column of stroked check boxes are none.
+- A short stroked horizontal line of the width of a box, in the color it is stroked in, is a legend entry like a box, so the key of a line chart is a legend.
 - A legend needs at least two distinct fills among its boxes, where two fills are distinct when some channel differs by more than the margin that tells shaded cells apart, so a run of filled check boxes in one color is none.
 - Up to three short lines that wrap under an entry of a legend at its left edge are part of the entry.
 - A legend joins the figure nearest to it within eight line heights, and a cluster that holds nothing but the legend is not that figure.
@@ -59,8 +61,8 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A label beside a figure that sits farther than three line heights from its drawings, such as the names of the bars of a horizontal chart, stays in the text around it.
 - A chart drawn as one image with no text of its own has no labels to keep.
 - A page keeps at most 4000 drawings and drops the rest, so a figure drawn after the cap has fewer shapes than it has, and a chart that falls wholly past the cap has none, so its labels stay in the text around it.
-- A legend drawn as short lines or markers and not as boxes is not found.
-- A chart of several curves that all span the same x range is a strip and not a figure, so its legend stays text.
+- A legend drawn as markers, such as dots, and not as boxes or short lines is not found.
+- A chart of curves drawn with curve segments only and no slanted line segment is still a strip when they all span the same x range.
 - A cluster that grows over a cluster that was already closed by the sweep does not take it in.
 - A page that is a screenshot of a web or app UI is read as a figure, since its input boxes and buttons are drawings that each hold one line.
 - On the page 9 of nlp2004slides, the annotation "1995年11月4日ラビン首相暗殺" inside a graph still becomes a heading, since no drawing holds that line alone. Page 10, of the same shape, comes out as labels.

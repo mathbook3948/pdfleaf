@@ -14,6 +14,7 @@ const OPEN_CLUSTERS: usize = 32;
 const MAX_FIGURES: usize = 32;
 const MIN_FIGURE_DRAWINGS: usize = 3;
 const MIN_AXES: usize = 2;
+const MIN_CURVE_SLANTS: usize = 3;
 const MIN_LABELS: usize = 3;
 const MAX_LABEL_WORDS: usize = 4;
 const REACH: f64 = 3.0;
@@ -35,6 +36,7 @@ const FILL_SHARE: (usize, usize) = (1, 2);
 struct Cluster {
     rect: Rect,
     bent: usize,
+    curves: usize,
     figural: usize,
     straight: usize,
     spread: Option<Spread>,
@@ -117,6 +119,9 @@ impl Cluster {
                 y1: drawing.y1,
             },
             bent: usize::from(drawing.kind == DrawingKind::Bent),
+            curves: usize::from(
+                drawing.kind == DrawingKind::Bent && drawing.slants >= MIN_CURVE_SLANTS,
+            ),
             figural: usize::from(drawing.kind != DrawingKind::Straight),
             straight: usize::from(drawing.kind == DrawingKind::Straight),
             spread: (drawing.kind != DrawingKind::Straight).then(|| Spread::of(drawing)),
@@ -127,6 +132,7 @@ impl Cluster {
         Cluster {
             rect: self.rect.union(other.rect),
             bent: self.bent + other.bent,
+            curves: self.curves + other.curves,
             figural: self.figural + other.figural,
             straight: self.straight + other.straight,
             spread: join_spread(self.spread, other.spread),
@@ -141,7 +147,9 @@ impl Cluster {
     }
 
     fn is_figural(&self) -> bool {
-        let loose = self.figural < 2 || self.spread.is_some_and(|spread| !spread.is_strip());
+        let loose = self.figural < 2
+            || self.curves > 0
+            || self.spread.is_some_and(|spread| !spread.is_strip());
         let curved = self.bent >= 1 && (self.figural >= 2 || self.straight >= MIN_AXES);
         (self.figural >= MIN_FIGURE_DRAWINGS || curved) && loose
     }
@@ -676,7 +684,7 @@ fn scattered(lines: &[&Line]) -> bool {
 }
 
 fn holds_only(cluster: &Cluster, legend: &Legend) -> bool {
-    contains(&cluster.rect, center(&legend.swatch)) && cluster.figural <= legend.lines.len() + 1
+    contains(&cluster.rect, center(&legend.swatch)) && cluster.figural <= legend.boxes + 1
 }
 
 fn host_of(legend: &Legend, found: &[Cluster], holders: &[bool], unit: f64) -> Option<usize> {
