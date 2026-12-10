@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- Two neighbouring columns of vertical text stay two lines when their glyphs step sideways down the column, as a slightly sheared vertical column does, and a glyph narrower than the rest of its column stays in that column. Columns are followed glyph by glyph along their length and glyphs sit side by side by the overlap of their cross-axis extents, where columns that leaned into each other's place were chained into one and read out of order, one glyph to a line.
+
 ## 0.1.1
 
 ### Added

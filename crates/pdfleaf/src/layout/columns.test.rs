@@ -316,3 +316,96 @@ fn a_sentence_running_into_the_next_column_joins_without_a_space() {
 
     assert_eq!(paragraphs(chars), vec!["古池や蛙飛び込む水の音"]);
 }
+
+fn slanted_column(texts: &str, x: f64, lean: f64) -> Vec<TextChar> {
+    texts
+        .chars()
+        .enumerate()
+        .map(|(row, text)| {
+            let drift = lean * 10.0 * row as f64;
+            mark_of(&text.to_string(), x + drift, 200.0 - 10.0 * row as f64)
+        })
+        .collect()
+}
+
+fn narrow_glyph(text: &str, x: f64, top: f64, width: f64) -> TextChar {
+    TextChar {
+        x1: x + width,
+        origin_x: x + width / 2.0,
+        ..mark_of(text, x, top)
+    }
+}
+
+#[test]
+fn two_adjacent_columns_that_lean_into_each_other_stay_two_lines() {
+    let mut chars = slanted_column("古池や蛙飛びこむ水の音", 100.0, 0.1);
+    chars.extend(slanted_column("春の海ひねもすのたりのたり", 112.0, 0.1));
+
+    assert_eq!(
+        lines(chars),
+        vec!["春の海ひねもすのたりのたり", "古池や蛙飛びこむ水の音"]
+    );
+}
+
+#[test]
+fn a_column_whose_glyphs_differ_in_width_stays_one_line() {
+    let widths = [10.0, 2.0, 10.0, 1.0, 10.0, 3.0];
+    let chars: Vec<TextChar> = "古池や蛙飛び"
+        .chars()
+        .enumerate()
+        .map(|(row, text)| {
+            narrow_glyph(
+                &text.to_string(),
+                100.0,
+                200.0 - 10.0 * row as f64,
+                widths[row],
+            )
+        })
+        .collect();
+
+    assert_eq!(lines(chars), vec!["古池や蛙飛び"]);
+}
+
+#[test]
+fn columns_with_narrow_glyphs_stay_apart() {
+    let mut chars: Vec<TextChar> = "古池や蛙"
+        .chars()
+        .enumerate()
+        .map(|(row, text)| narrow_glyph(&text.to_string(), 100.0, 200.0 - 10.0 * row as f64, 4.0))
+        .collect();
+    chars.extend(
+        "春の海日".chars().enumerate().map(|(row, text)| {
+            narrow_glyph(&text.to_string(), 106.0, 200.0 - 10.0 * row as f64, 4.0)
+        }),
+    );
+
+    assert_eq!(lines(chars), vec!["春の海日", "古池や蛙"]);
+}
+
+fn leaning_crowd(scale: usize) -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    for column in 0..40 * scale {
+        chars.extend(slanted_column(
+            &"古".repeat(100),
+            100.0 + 12.0 * column as f64,
+            0.1,
+        ));
+    }
+    chars
+}
+
+fn work_to_order_leaning(scale: usize) -> u64 {
+    let chars = leaning_crowd(scale);
+    let count = chars.len();
+    let (ordered, counted) = crate::work::measure(|| in_columns(chars));
+    assert_eq!(ordered.len(), count);
+    counted
+}
+
+#[test]
+fn a_crowd_of_leaning_columns_costs_in_step_with_its_size() {
+    let small = work_to_order_leaning(1);
+    let large = work_to_order_leaning(4);
+    assert!(small > 0);
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
+}
