@@ -6,6 +6,7 @@ use crate::layout::plain_runs;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
 use crate::text::FontStyle;
+use crate::text::ink::Ink;
 use std::sync::Arc;
 
 use super::Drawn;
@@ -492,6 +493,7 @@ fn shape(kind: DrawingKind, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
         x1,
         y1,
         kind,
+        ink: Ink::BLACK,
     }
 }
 
@@ -986,5 +988,303 @@ fn tiling_images_counts_work_in_proportion_to_the_images() {
         "{} {}",
         tiles(100),
         tiles(200)
+    );
+}
+
+fn rgb(red: f64, green: f64, blue: f64) -> Ink {
+    Ink::from_operator(b"rg", &[], &[red, green, blue]).unwrap()
+}
+
+fn series_ink(at: usize) -> Ink {
+    let palette = [
+        (0.1, 0.3, 0.8),
+        (0.9, 0.4, 0.1),
+        (0.2, 0.6, 0.3),
+        (0.7, 0.2, 0.6),
+    ];
+    let (red, green, blue) = palette[at % 4];
+    rgb(red, green, blue)
+}
+
+fn key(swatches: &[(f64, f64)], x: f64, size: f64, kind: DrawingKind) -> (Vec<Drawing>, Vec<Line>) {
+    key_of(
+        swatches,
+        x,
+        (0.8 * size, 0.8 * size),
+        size,
+        kind,
+        series_ink,
+    )
+}
+
+fn key_of(
+    swatches: &[(f64, f64)],
+    x: f64,
+    (width, height): (f64, f64),
+    size: f64,
+    kind: DrawingKind,
+    ink: impl Fn(usize) -> Ink,
+) -> (Vec<Drawing>, Vec<Line>) {
+    let names = ["Sales", "Costs", "Profit", "Taxes"];
+    let drawings = swatches
+        .iter()
+        .enumerate()
+        .map(|(at, &(_, baseline))| {
+            let bottom = baseline - 0.1 * size;
+            Drawing {
+                ink: ink(at),
+                ..shape(kind, (x, bottom, x + width, bottom + height))
+            }
+        })
+        .collect();
+    let lines = swatches
+        .iter()
+        .enumerate()
+        .map(|(at, &(_, baseline))| label(x + 1.2 * size, baseline, size, names[at % 4]))
+        .collect();
+    (drawings, lines)
+}
+
+fn detect_all(drawings: &[Drawing], lines: Vec<Line>) -> (Vec<String>, Vec<String>) {
+    let drawn = Drawn {
+        drawings,
+        ..PORTRAIT
+    };
+    let (figures, rest) = detect(&drawn, lines);
+    (
+        figure_texts(&figures)
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        texts(&rest).into_iter().map(str::to_string).collect(),
+    )
+}
+
+fn wedges() -> Vec<Drawing> {
+    vec![
+        shape(DrawingKind::Bent, (100.0, 100.0, 180.0, 180.0)),
+        shape(DrawingKind::Bent, (140.0, 120.0, 200.0, 190.0)),
+        shape(DrawingKind::Bent, (120.0, 90.0, 190.0, 150.0)),
+        shape(DrawingKind::Bent, (110.0, 140.0, 170.0, 200.0)),
+    ]
+}
+
+#[test]
+fn a_key_beside_a_pie_with_no_other_label_is_the_text_of_the_pie() {
+    let mut drawings = wedges();
+    let (swatches, names) = key(
+        &[(0.0, 170.0), (0.0, 155.0), (0.0, 140.0), (0.0, 125.0)],
+        250.0,
+        8.0,
+        DrawingKind::Solid,
+    );
+    drawings.extend(swatches);
+    let (figure, rest) = detect_all(&drawings, names);
+    assert_eq!(figure, ["Sales", "Costs", "Profit", "Taxes"]);
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[test]
+fn a_key_beside_a_chart_comes_after_its_ticks_and_not_between_them() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (swatches, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        565.0,
+        8.0,
+        DrawingKind::Solid,
+    );
+    drawings.extend(swatches);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    let tail = figure.len() - 3;
+    assert_eq!(figure[tail..], ["Sales", "Costs", "Profit"], "{figure:?}");
+    assert!(figure[..tail].contains(&"100".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_key_in_one_row_comes_after_the_labels_of_the_chart() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    for (at, name) in ["Sales", "Costs"].into_iter().enumerate() {
+        let x = 380.0 + 70.0 * at as f64;
+        drawings.push(Drawing {
+            ink: series_ink(at),
+            ..shape(DrawingKind::Solid, (x, 731.0, x + 6.0, 737.0))
+        });
+        lines.push(label(x + 10.0, 731.0, 8.0, name));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(figure[figure.len() - 2..], ["Sales", "Costs"], "{figure:?}");
+}
+
+#[test]
+fn an_entry_of_a_key_that_wraps_keeps_its_second_line() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (swatches, mut names) = key(
+        &[(0.0, 650.0), (0.0, 630.0), (0.0, 610.0)],
+        565.0,
+        8.0,
+        DrawingKind::Solid,
+    );
+    drawings.extend(swatches);
+    lines.append(&mut names);
+    lines.push(label(577.0, 620.0, 8.0, "and more"));
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    let tail = figure.len() - 4;
+    assert_eq!(
+        figure[tail..],
+        ["Sales", "Costs", "and more", "Profit"],
+        "{figure:?}"
+    );
+}
+
+#[test]
+fn a_column_of_boxes_far_from_any_chart_is_no_key() {
+    let (swatches, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        100.0,
+        8.0,
+        DrawingKind::Solid,
+    );
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.extend(swatches);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert_eq!(rest, ["Sales", "Costs", "Profit"]);
+    assert!(!figure.contains(&"Sales".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_list_with_small_images_as_bullets_beside_a_chart_is_no_key() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (swatches, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        8.0,
+        DrawingKind::Image,
+    );
+    drawings.extend(swatches);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert_eq!(rest, ["Sales", "Costs", "Profit"]);
+    assert!(!figure.contains(&"Sales".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_column_of_check_boxes_beside_a_chart_is_no_key() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (swatches, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        8.0,
+        DrawingKind::Straight,
+    );
+    drawings.extend(swatches);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert_eq!(rest, ["Sales", "Costs", "Profit"]);
+    assert!(!figure.contains(&"Sales".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_column_of_filled_check_boxes_of_one_color_beside_a_chart_is_no_key() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (swatches, names) = key_of(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        (6.4, 6.4),
+        8.0,
+        DrawingKind::Solid,
+        |_| rgb(0.2, 0.2, 0.2),
+    );
+    drawings.extend(swatches);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert_eq!(rest, ["Sales", "Costs", "Profit"]);
+    assert!(!figure.contains(&"Sales".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_column_of_square_bullets_beside_a_chart_is_no_key_for_their_size_alone() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (swatches, names) = key_of(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        (2.64, 2.64),
+        8.0,
+        DrawingKind::Solid,
+        series_ink,
+    );
+    drawings.extend(swatches);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert_eq!(rest, ["Sales", "Costs", "Profit"]);
+    assert!(!figure.contains(&"Sales".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_column_of_square_bullets_of_one_color_beside_a_chart_is_no_key() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (swatches, names) = key_of(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        (2.64, 2.64),
+        8.0,
+        DrawingKind::Solid,
+        |_| Ink::BLACK,
+    );
+    drawings.extend(swatches);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert_eq!(rest, ["Sales", "Costs", "Profit"]);
+    assert!(!figure.contains(&"Sales".to_string()), "{figure:?}");
+}
+
+#[test]
+fn boxes_that_do_not_stack_at_a_steady_pitch_are_no_key() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (swatches, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 590.0), (0.0, 560.0)],
+        600.0,
+        8.0,
+        DrawingKind::Solid,
+    );
+    drawings.extend(swatches);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert_eq!(rest, ["Profit", "Taxes"]);
+    assert!(figure.contains(&"Costs".to_string()), "{figure:?}");
+}
+
+#[test]
+fn finding_keys_counts_work_in_proportion_to_the_boxes() {
+    let count = |rows: usize| -> u64 {
+        let baselines: Vec<(f64, f64)> = (0..rows)
+            .map(|at| (0.0, 700.0 - 15.0 * at as f64))
+            .collect();
+        let mut drawings = Vec::new();
+        let mut lines = Vec::new();
+        for column in 0..4 {
+            let (boxes, mut names) = key(
+                &baselines,
+                50.0 + 120.0 * column as f64,
+                8.0,
+                DrawingKind::Solid,
+            );
+            drawings.extend(boxes);
+            lines.append(&mut names);
+        }
+        let (found, counted) =
+            crate::work::measure(|| super::legends::find(&drawings, &lines, 8.0));
+        assert_eq!(found.len(), 4);
+        counted
+    };
+    assert!(
+        count(40) <= 2 * count(20) + 64,
+        "{} {}",
+        count(20),
+        count(40)
     );
 }

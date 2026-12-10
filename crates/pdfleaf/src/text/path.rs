@@ -379,6 +379,7 @@ impl Path {
                     (false, true) => DrawingKind::Solid,
                     (false, false) => DrawingKind::Straight,
                 },
+                ink: fill_ink,
             })
     }
 

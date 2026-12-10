@@ -43,15 +43,24 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A page with too little text of its own to tell a body size ranks its headings against the body size of the other pages when any has one, and otherwise against the median size of the labels of its figures.
 - Only upright text that reads left to right is read for figures.
 - The text of a figure is kept and never left out.
+- A legend is a run of at least two filled boxes, each between 0.4 and 1.6 line heights tall and between 0.4 and 3 wide, each with a short line that starts within two line heights right of it, that stack in one column at a steady pitch or sit in one row at a steady gap.
+- Only filled boxes make a legend, so a list with image bullets and a column of stroked check boxes are none.
+- A legend needs at least two distinct fills among its boxes, where two fills are distinct when some channel differs by more than the margin that tells shaded cells apart, so a run of filled check boxes in one color is none.
+- Up to three short lines that wrap under an entry of a legend at its left edge are part of the entry.
+- A legend joins the figure nearest to it within eight line heights, and a cluster that holds nothing but the legend is not that figure.
+- The reach of eight line heights is kept, since a reach of six or ten gives the same text on the corpus and the benchmark.
+- The lines of a legend are not labels of the figure, are never titles, and come out after the other lines of their figure, one legend after another, from top to bottom and from left to right.
+- A legend of a figure split into panels joins the panel whose box is nearest to it.
+- A figure with no labels but a legend of at least three entries is kept when its cluster has at least three bent drawings, as a pie with a legend beside it.
 - A page tries at most a fixed number of clusters, the ones with the most drawings first, so the cost of finding the lines of each stays near linear.
 
 ## Open
 
 - A label beside a figure that sits farther than three line heights from its drawings, such as the names of the bars of a horizontal chart, stays in the text around it.
 - A chart drawn as one image with no text of its own has no labels to keep.
-- A pie chart with a legend beside it is not found: the swatches of the legend are boxes in one column, which is a strip and not a figure, and the legend sits apart from the wedges, so the wedges take none of its entries.
 - A page keeps at most 4000 drawings and drops the rest, so a figure drawn after the cap has fewer shapes than it has, and a chart that falls wholly past the cap has none, so its labels stay in the text around it.
-- A legend to the right of a chart is read in row-major order with the ticks of the y axis, so its entries come out threaded between them.
+- A legend drawn as short lines or markers and not as boxes is not found.
+- A chart of several curves that all span the same x range is a strip and not a figure, so its legend stays text.
 - A cluster that grows over a cluster that was already closed by the sweep does not take it in.
 - A page that is a screenshot of a web or app UI is read as a figure, since its input boxes and buttons are drawings that each hold one line.
 - On the page 9 of nlp2004slides, the annotation "1995年11月4日ラビン首相暗殺" inside a graph still becomes a heading, since no drawing holds that line alone. Page 10, of the same shape, comes out as labels.
