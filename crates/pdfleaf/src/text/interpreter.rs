@@ -22,6 +22,7 @@ use crate::text::Pic;
 use crate::text::PicId;
 use crate::text::TextChar;
 use crate::text::clip::Clip;
+use crate::text::clip::GlyphClip;
 use crate::text::ink::Ink;
 use crate::text::interpreter::annotations::PageForms;
 use crate::text::optional::OptionalContent;
@@ -253,6 +254,7 @@ struct GraphicsState {
     fill: Ink,
     stroke: Ink,
     clip: Clip,
+    clips_text: bool,
 }
 
 impl GraphicsState {
@@ -269,6 +271,7 @@ impl GraphicsState {
             fill: Ink::BLACK,
             stroke: Ink::BLACK,
             clip: Clip::Open,
+            clips_text: false,
         }
     }
 }
@@ -306,6 +309,7 @@ struct Interpreter<'a> {
     run: usize,
     path: Path,
     clip_next: Option<[f64; 4]>,
+    text_clip: GlyphClip,
     rulings: Rulings,
     dots: Dots,
     pics: Vec<Pic>,
@@ -363,6 +367,7 @@ impl<'a> Interpreter<'a> {
             run: 0,
             path: Path::default(),
             clip_next: None,
+            text_clip: GlyphClip::default(),
             rulings: Rulings::default(),
             dots: Dots::default(),
             pics: Vec::new(),
@@ -506,6 +511,21 @@ impl<'a> Interpreter<'a> {
             b"BT" => {
                 self.text_matrix = Matrix::IDENTITY;
                 self.line_matrix = Matrix::IDENTITY;
+                self.text_clip = GlyphClip::default();
+            }
+            b"ET" => {
+                let glyphs = std::mem::take(&mut self.text_clip);
+                if let Some(bounds) = glyphs.bounds() {
+                    self.state.clip = self.state.clip.narrowed(bounds);
+                }
+            }
+            b"Tr" => {
+                if let [mode] = values.as_slice()
+                    && (0.0..=7.0).contains(mode)
+                    && mode.fract() == 0.0
+                {
+                    self.state.clips_text = *mode >= 4.0;
+                }
             }
             b"Tf" => self.select_font(operands, resources, scope),
             b"Tc" => set_number(&mut self.state.char_space, &values),
@@ -796,6 +816,12 @@ impl<'a> Interpreter<'a> {
                     )
                 }
             };
+            if self.hidden == 0 && state.clips_text {
+                self.text_clip.add(
+                    [placed.x0, placed.y0, placed.x1, placed.y1],
+                    font.is_measured(),
+                );
+            }
             if self.hidden == 0
                 && !glyph.text.is_empty()
                 && let Some(direction) = placed.direction
@@ -1018,6 +1044,7 @@ impl<'a> Interpreter<'a> {
         let saved_text = (self.text_matrix, self.line_matrix);
         let saved_path = std::mem::take(&mut self.path);
         let saved_clip = self.clip_next.take();
+        let saved_glyph_clip = std::mem::take(&mut self.text_clip);
         self.state.ctm = matrix.then(self.state.ctm);
         if let Some(bounds) = self.form_bounds(&stream.dict) {
             self.state.clip = self.state.clip.narrowed(bounds);
@@ -1030,6 +1057,7 @@ impl<'a> Interpreter<'a> {
         self.state = saved_state;
         self.path = saved_path;
         self.clip_next = saved_clip;
+        self.text_clip = saved_glyph_clip;
         (self.text_matrix, self.line_matrix) = saved_text;
     }
 
