@@ -676,7 +676,7 @@ fn render_inline(inline: &Inline, emphasis: bool) -> Rendered {
         push_group(&mut tokens, &merged.text, &merged.runs[start..end]);
         start = end;
     }
-    write_tokens(tokens)
+    write_tokens(tokens, emphasis)
 }
 
 fn push_group(tokens: &mut Vec<Token>, text: &str, runs: &[Run]) {
@@ -747,7 +747,7 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
     push_text(tokens, &piece[lead + core.len()..]);
 }
 
-fn write_tokens(tokens: Vec<Token>) -> Rendered {
+fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
     let tokens = move_edges(tokens);
     let html = html_marks(&tokens);
     let mut pieces: Vec<(String, bool)> = Vec::with_capacity(tokens.len() * 2);
@@ -787,8 +787,10 @@ fn write_tokens(tokens: Vec<Token>) -> Rendered {
             }
         }
     }
-    let (text, ends) =
-        escape_with_ends(pieces.iter().map(|(text, syntax)| (text.as_str(), *syntax)));
+    let (text, ends) = escape_with_ends(
+        pieces.iter().map(|(text, syntax)| (text.as_str(), *syntax)),
+        flowing,
+    );
     let slots = slots
         .into_iter()
         .map(|(after, slot)| (after.checked_sub(1).map_or(0, |last| ends[last]), slot))
@@ -986,7 +988,7 @@ fn structure_at_start(text: &str, thematic_dashes: usize) -> Option<usize> {
             let hashes = text.bytes().take_while(|byte| *byte == b'#').count();
             (hashes <= 6 && blank_after(&text[hashes..])).then_some(0)
         }
-        '>' | '|' | '=' => Some(0),
+        '>' => Some(0),
         '+' => blank_after(&text[1..]).then_some(0),
         '-' => {
             let thematic = text.chars().all(|char| matches!(char, '-' | ' ' | '\t'))

@@ -277,6 +277,29 @@ fn a_numbered_list_nested_in_bullets_indents_by_the_bullet_width() {
 }
 
 #[test]
+fn a_nested_numbered_list_that_does_not_start_at_one_is_set_off_by_a_blank_line() {
+    let mut nesting = Nesting::default();
+    numbered_at(&mut nesting, "7. a", 10.0);
+    assert_eq!(
+        shape(&numbered_at(&mut nesting, "8. b", 30.0)),
+        (3, "8. ", false)
+    );
+    assert_eq!(
+        shape(&numbered_at(&mut nesting, "9. c", 30.0)),
+        (3, "9. ", true)
+    );
+    let mut nesting = Nesting::default();
+    numbered_at(&mut nesting, "7. a", 10.0);
+    assert_eq!(
+        shape(&numbered_at(&mut nesting, "1. b", 30.0)),
+        (3, "1. ", true)
+    );
+    let mut nesting = Nesting::default();
+    numbered_at(&mut nesting, "7. a", 10.0);
+    assert_eq!(shape(&bullet_at(&mut nesting, 30.0)), (3, "- ", true));
+}
+
+#[test]
 fn a_bullet_list_nested_in_numbers_indents_by_the_number_width() {
     let mut nesting = Nesting::default();
     numbered_at(&mut nesting, "9. a", 10.0);

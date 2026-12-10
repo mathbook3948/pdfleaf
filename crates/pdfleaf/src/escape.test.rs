@@ -21,16 +21,72 @@ fn text_with_no_markup_is_left_alone() {
 }
 
 #[test]
-fn a_delimiter_run_is_escaped_where_it_could_open_or_close_emphasis() {
+fn a_delimiter_run_is_escaped_where_it_could_pair_with_another() {
     assert_eq!(text("*a*"), "\\*a\\*");
-    assert_eq!(text("a*b"), "a\\*b");
-    assert_eq!(text("(*)"), "(\\*)");
+    assert_eq!(text("a*b*"), "a\\*b\\*");
+    assert_eq!(text("a*b c*d"), "a\\*b c\\*d");
     assert_eq!(text("_a_"), "\\_a\\_");
-    assert_eq!(text("a_b"), "a_b");
-    assert_eq!(text("a _"), "a _");
-    assert_eq!(text("a_ b"), "a\\_ b");
-    assert_eq!(text("(_a"), "(\\_a");
-    assert_eq!(text("a__b"), "a__b");
+    assert_eq!(text("_a b_"), "\\_a b\\_");
+    assert_eq!(text("a_b_c"), "a_b_c");
+    assert_eq!(text("(*a) (b*)"), "(\\*a) (b\\*)");
+}
+
+#[test]
+fn a_delimiter_run_with_no_partner_is_left_alone() {
+    for input in [
+        "*",
+        "a*b",
+        "(*)",
+        "*a",
+        "a*",
+        "_a",
+        "a_",
+        "a_ b",
+        "(_a",
+        "a _",
+        "a__b",
+        "2 * 3",
+        "a* b *c",
+        "_a *b",
+        "a_ and *b",
+        "__",
+        "(*",
+    ] {
+        assert_eq!(text(input), input, "{input}");
+    }
+}
+
+#[test]
+fn a_delimiter_run_pairs_only_with_the_same_character() {
+    assert_eq!(text("*a_ _b*"), "\\*a_ _b\\*");
+    assert_eq!(text("*a b_"), "*a b_");
+    assert_eq!(text("_a b*"), "_a b*");
+}
+
+#[test]
+fn a_run_pairs_with_our_own_markers_only_when_they_stay_open() {
+    assert_eq!(
+        escape([("**", true), ("bold", false), ("**", true), (" a*b", false)]),
+        "**bold** a*b"
+    );
+    assert_eq!(
+        escape([("**", true), ("a*b", false), ("**", true)]),
+        "**a\\*b**"
+    );
+    assert_eq!(
+        escape([("**", true), ("a ", false), ("*b", false), ("**", true)]),
+        "**a \\*b**"
+    );
+    assert_eq!(
+        escape([
+            ("a*", false),
+            ("b", false),
+            ("**", true),
+            ("c", false),
+            ("**", true)
+        ]),
+        "a\\*b**c**"
+    );
 }
 
 #[test]
@@ -40,19 +96,26 @@ fn a_run_touching_markup_of_the_same_character_is_escaped() {
 }
 
 #[test]
-fn a_thematic_break_of_stars_or_underscores_is_escaped_whole() {
-    assert_eq!(text("* * *"), "\\* \\* \\*");
-    assert_eq!(text("___"), "\\_\\_\\_");
+fn a_thematic_break_of_stars_or_underscores_is_escaped_at_its_first_mark() {
+    assert_eq!(text("* * *"), "\\* * *");
+    assert_eq!(text("___"), "\\___");
+    assert_eq!(text("_______________"), "\\_______________");
+    assert_eq!(text("  ***  "), "  \\***  ");
     assert_eq!(text("* *"), "* *");
 }
 
 #[test]
-fn a_backslash_is_escaped_only_before_punctuation() {
+fn a_backslash_is_escaped_before_punctuation_and_at_the_end() {
     assert_eq!(text("a\\b"), "a\\b");
-    assert_eq!(text("a\\"), "a\\");
-    assert_eq!(text("a\\*"), "a\\\\\\*");
-    assert_eq!(text("\\\\"), "\\\\\\");
+    assert_eq!(text("a\\"), "a\\\\");
+    assert_eq!(text("\\"), "\\\\");
+    assert_eq!(text("a\\ b"), "a\\ b");
+    assert_eq!(text("a\\*"), "a\\\\*");
+    assert_eq!(text("\\\\"), "\\\\\\\\");
     assert_eq!(escape([("\\", false), ("[", true)]), "\\\\[");
+    assert_eq!(escape([("a\\", false), ("**", true)]), "a\\\\**");
+    assert_eq!(escape_with_ends([("a\\", false)], false).0, "a\\");
+    assert_eq!(escape_with_ends([("a\\*", false)], false).0, "a\\\\*");
 }
 
 #[test]
@@ -79,6 +142,30 @@ fn an_angle_bracket_is_escaped_only_where_markup_could_start() {
 }
 
 #[test]
+fn an_angle_bracket_before_a_tag_that_cannot_be_one_is_left_alone() {
+    assert_eq!(text("x<F@-<>y"), "x<F@-<>y");
+    assert_eq!(text("a <b @c> d"), "a <b @c> d");
+    assert_eq!(text("a <b c=> d"), "a <b c=> d");
+    assert_eq!(text("a <!-- b"), "a <!-- b");
+    assert_eq!(text("a <http://x y>"), "a <http://x y>");
+    assert_eq!(text("a <b@c> d"), "a \\<b@c> d");
+    assert_eq!(text("a <b c=\"d\"> e"), "a \\<b c=\"d\"> e");
+    assert_eq!(text("a <http://x.y/z> e"), "a \\<http://x.y/z> e");
+    assert_eq!(text("a </b> e"), "a \\</b> e");
+}
+
+#[test]
+fn an_angle_bracket_that_starts_a_line_is_escaped_for_an_html_block() {
+    assert_eq!(text("<table is wide"), "\\<table is wide");
+    assert_eq!(text("</div"), "\\</div");
+    assert_eq!(text("<script"), "\\<script");
+    assert_eq!(text("<!DOCTYPE"), "\\<!DOCTYPE");
+    assert_eq!(text("<span"), "<span");
+    assert_eq!(text("<divx a"), "<divx a");
+    assert_eq!(text("a <div"), "a <div");
+}
+
+#[test]
 fn an_ampersand_is_escaped_only_before_an_entity() {
     assert_eq!(
         text("a & b &amp; &#35; &#x41; &x"),
@@ -96,11 +183,12 @@ fn a_tilde_run_is_escaped_only_where_another_could_pair_with_it() {
     assert_eq!(text("~a b~ and ~ c ~"), "\\~a b\\~ and ~ c ~");
     assert_eq!(text("a ~ b ~ c"), "a ~ b ~ c");
     assert_eq!(text("~~~"), "~~~");
-    assert_eq!(text("*a ~*"), "\\*a \\~\\*");
-    assert_eq!(text("*~ a*"), "\\*\\~ a\\*");
+    assert_eq!(text("*a ~*"), "\\*a ~\\*");
+    assert_eq!(text("*~ a*"), "\\*~ a\\*");
+    assert_eq!(text("*~a b~*"), "\\*\\~a b\\~\\*");
     assert_eq!(
         escape([("***", true), ("a ~~~", false), ("***", true)]),
-        "***a \\~\\~\\~***"
+        "***a ~~~***"
     );
     assert_eq!(
         escape([("~a", false), ("*", true), ("b~", false)]),
