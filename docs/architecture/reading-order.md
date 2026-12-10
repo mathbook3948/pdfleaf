@@ -81,6 +81,10 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Bands that make no such slice are cut from the top as before, so the text below a spanning block still splits into columns when it has a gap of its own.
 - A table is one unit of the cut, with the box of its grid, so the text around it is cut as it would be around any other block.
 - Blocks that share baselines across most of a horizontal group read row by row, so the entries of a list set in columns keep the pairs they sit in.
+- Blocks on the two sides of a column gap read row by row when the markers of their numbered items count on along the rows, within a row and from the end of one row to the start of the next, more often than down each side, so a grid of choices keeps its order.
+- A row of the grid needs two consecutive markers on one baseline before the rows count, and the markers that count together share one wrapping, case, and kind.
+- Blocks on the two sides of a column gap read column by column when the markers of their numbered items count on down each side more often than along the rows, whatever baselines the blocks share.
+- The markers are counted in one pass over the lines of the region, so the cost grows with the number of lines.
 - A region that cannot be cut comes out top to bottom, then left to right.
 - Running headers, footers, and page numbers stay in reading order here, and page furniture decides which of them to drop.
 

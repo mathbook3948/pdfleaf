@@ -1,7 +1,11 @@
 use crate::layout::Block;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
+use crate::list::Lane;
+use crate::list::Marker;
 use crate::work;
+use std::cmp::Ordering;
+use std::collections::HashMap;
 
 const MIN_COLUMN_GAP: f64 = 0.8;
 const NARROW_GAP: f64 = 0.3;
@@ -47,7 +51,10 @@ impl Item {
 /// narrower and lines of prose wrap at its left edge and start at its right edge. When `rows`
 /// is set, a region whose blocks on the two sides of a gap start on shared baselines, as the
 /// terms and descriptions of a list do, or whose bands hold a cell on each side that start and
-/// end together, is read row by row.
+/// end together, is read row by row. Where the markers of the numbered items on the two sides
+/// of a gap count on from one to the next along the rows more often than down each side, the
+/// blocks are a grid of choices and read row by row, and where they count on down each side
+/// more often, they read by columns whatever the baselines say.
 pub(crate) fn reading_order(blocks: Vec<Item>, rows: bool) -> Vec<Item> {
     let mut ordered = Vec::with_capacity(blocks.len());
     cut(blocks, rows, 0, &mut ordered);
@@ -74,7 +81,12 @@ fn cut(blocks: Vec<Item>, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
         0.0,
     )
     .map(|edge| -edge);
-    let by_rows = rows && bands.is_some() && columns.is_some_and(|x| shares_rows(&blocks, x, size));
+    let by_rows = rows
+        && bands.is_some()
+        && columns.is_some_and(|x| match numbering(&blocks, x, size) {
+            Ordering::Equal => shares_rows(&blocks, x, size),
+            counted => counted.is_gt(),
+        });
     if let (Some(x), false) = (columns, by_rows) {
         cut_at(blocks, x, rows, depth, ordered);
         return;
@@ -171,7 +183,13 @@ fn flush(run: Vec<Vec<Item>>, common: &[(f64, f64)], rows: bool, out: &mut Vec<S
     let size = typical_size(&all);
     let shared = intersect(common, &gaps(&all, NARROW_GAP * size), NARROW_GAP * size);
     let x = prose_gutter(&all, &shared, size).filter(|&x| {
-        !(rows && (shares_rows(&all, x, size) || cells_in_rows(&all, &lengths, x, size)))
+        !(rows
+            && match numbering(&all, x, size) {
+                Ordering::Equal => {
+                    shares_rows(&all, x, size) || cells_in_rows(&all, &lengths, x, size)
+                }
+                counted => counted.is_gt(),
+            })
     });
     match (x, out.last_mut()) {
         (Some(x), _) => out.push(Slice::Columns(all, x)),
@@ -337,6 +355,81 @@ fn shares_rows(blocks: &[Item], x: f64, size: f64) -> bool {
     let most = left.len().max(right.len());
     (shared >= MIN_SHARED_ROWS || uneven >= MIN_UNEVEN_ROWS)
         && shared * SHARED_ROWS_SHARE.1 >= most * SHARED_ROWS_SHARE.0
+}
+
+struct Numbered {
+    value: u32,
+    baseline: f64,
+    x: f64,
+    right: bool,
+}
+
+fn numbering(blocks: &[Item], x: f64, size: f64) -> Ordering {
+    let mut lanes: HashMap<Lane, Vec<Numbered>> = HashMap::new();
+    for block in blocks {
+        let Some(text) = block.as_text() else {
+            continue;
+        };
+        work::add(text.lines.len());
+        let right = text.rect.x1 > x;
+        for line in &text.lines {
+            let Some(marker) = Marker::parse(&line.text) else {
+                continue;
+            };
+            for (lane, value) in marker.lanes() {
+                lanes.entry(lane).or_default().push(Numbered {
+                    value,
+                    baseline: line.baseline,
+                    x: line.rect.x0,
+                    right,
+                });
+            }
+        }
+    }
+    let tolerance = SAME_BASELINE * size;
+    let (mut across, mut down) = (0, 0);
+    for mut marks in lanes.into_values() {
+        work::add(marks.len());
+        marks.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+        let mut rows = Vec::with_capacity(marks.len());
+        let mut top = f64::INFINITY;
+        let mut row = 0_usize;
+        for mark in &marks {
+            if top - mark.baseline > tolerance {
+                top = mark.baseline;
+                row += 1;
+            }
+            rows.push(row);
+        }
+        let mut order: Vec<usize> = (0..marks.len()).collect();
+        order.sort_by(|&a, &b| {
+            rows[a]
+                .cmp(&rows[b])
+                .then(marks[a].x.total_cmp(&marks[b].x))
+        });
+        let (mut within, mut between) = (0, 0);
+        for pair in order.windows(2) {
+            if marks[pair[0]].value.checked_add(1) == Some(marks[pair[1]].value) {
+                if rows[pair[0]] == rows[pair[1]] {
+                    within += 1;
+                } else {
+                    between += 1;
+                }
+            }
+        }
+        if within > 0 {
+            across += within + between;
+        }
+        order.sort_by_key(|&at| marks[at].right);
+        down += order
+            .windows(2)
+            .filter(|pair| {
+                marks[pair[0]].right == marks[pair[1]].right
+                    && marks[pair[0]].value.checked_add(1) == Some(marks[pair[1]].value)
+            })
+            .count();
+    }
+    across.cmp(&down)
 }
 
 fn sorted(mut blocks: Vec<Item>) -> Vec<Item> {

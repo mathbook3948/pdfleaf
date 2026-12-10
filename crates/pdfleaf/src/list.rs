@@ -202,7 +202,26 @@ impl Marker {
     fn is_weak(&self) -> bool {
         matches!(self.kind, Kind::Ordered(ordinal) if ordinal.is_weak())
     }
+
+    /// The numbered sequences the marker could belong to, each as the lane it counts in and its
+    /// value there. A letter that is also a roman numeral sits in two lanes.
+    pub(crate) fn lanes(&self) -> impl Iterator<Item = (Lane, u32)> + use<> {
+        let ordinal = match self.kind {
+            Kind::Ordered(ordinal) => Some(ordinal),
+            Kind::Bullet => None,
+        };
+        ordinal.into_iter().flat_map(|ordinal| {
+            let style = ordinal.style();
+            ordinal
+                .keys()
+                .map(move |(axis, value)| (Lane((style, axis)), value))
+        })
+    }
 }
+
+/// A run of markers that count together: one wrapping, case, and kind of number or letter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Lane(((Delimiter, Face), Axis));
 
 fn bullet(text: &str) -> Option<(Option<char>, &str)> {
     let first = text.chars().next()?;
