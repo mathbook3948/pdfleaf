@@ -11,12 +11,70 @@ A PDF to Markdown converter in pure Rust that keeps the reading order.
 
 pdfleaf is for programs that feed PDFs to a search index or a language model. It gives you each page as Markdown, with headings, lists, and tables intact, in the order a person would read it rather than the order the file happens to draw it. `Document` has just four methods, long files can be read a page range at a time, and there is no other PDF library underneath.
 
-A sample page, and the Markdown pdfleaf gives for it, unedited, rendered in GitHub's style. The PDF, the Markdown, and the script that makes them are in [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets).
+The first page of a published paper and the Markdown pdfleaf gives for it, unedited:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/showcase-dark.png">
-  <img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/showcase-light.png" alt="A PDF page with a title, two columns of text, and a ruled table whose header cells span two columns, beside its Markdown: the same title and headings, each column as its own section, and the table as a GitHub table">
-</picture>
+<table>
+<tr>
+<th>Input PDF</th>
+<th>pdfleaf output</th>
+</tr>
+<tr>
+<td width="400" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/tidyverse-page-1.png" alt="First page of the paper Welcome to the Tidyverse: a sidebar with the DOI, links, editor, and license on the left, and the title, authors, affiliations, and Summary section on the right" width="380"></td>
+<td width="460" valign="top">
+
+<!-- page 1 -->
+
+**DOI:** [10.21105/joss.01686][1]
+
+Software
+
+- [Review][2]
+- [Repository][3]
+- [Archive][4]
+
+**Editor:** [Karthik Ram][5] **Reviewers:**
+
+- [@ldecicco-USGS][6]
+- [@jeffreyhanson][7]
+
+**Submitted:** 09 August 2019 **Published:** 21 November 2019
+
+License
+
+Authors of papers retain copyright and release the work under a Creative Commons Attribution 4.0 International License ([CC-BY][8]).
+
+# Welcome to the Tidyverse
+
+**Hadley Wickham**<sup>1</sup>**, Mara Averick**<sup>1</sup>**, Jennifer Bryan**<sup>1</sup>**, Winston Chang**<sup>1</sup>**, Lucy D’Agostino McGowan**<sup>8</sup>**, Romain François**<sup>1</sup>**, Garrett Grolemund**<sup>1</sup>**, Alex Hayes**<sup>12</sup>**, Lionel Henry**<sup>1</sup>**, Jim Hester**<sup>1</sup>**, Max Kuhn**<sup>1</sup>**, Thomas Lin Pedersen**<sup>1</sup>**, Evan Miller**<sup>13</sup>**, Stephan Milton Bache**<sup>3</sup>**, Kirill Müller**<sup>2</sup>**, Jeroen Ooms**<sup>14</sup>**, David Robinson**<sup>5</sup>**, Dana Paige Seidel**<sup>10</sup>**, Vitalie Spinu**<sup>4</sup>**, Kohske Takahashi**<sup>9</sup>**, Davis Vaughan**<sup>1</sup>**, Claus Wilke**<sup>6</sup>**, Kara Woo**<sup>7</sup>**, and Hiroaki Yutani**<sup>11</sup>
+
+**1** RStudio **2** cynkra **3** Redbubble **4** Erasmus University Rotterdam **5** Flatiron Health **6** Department of Integrative Biology, The University of Texas at Austin **7** Sage Bionetworks **8** Department of Biostatistics, Johns Hopkins Bloomberg School of Public Health **9** Chukyo University, Japan **10** Department of Environmental Science, Policy, & Management, University of California, Berkeley **11** LINE Corporation **12** University of Wisconsin, Madison **13** None **14** University of California, Berkeley
+
+## Summary
+
+At a high level, the tidyverse is a language for solving data science challenges with R code. Its primary goal is to facilitate a conversation between a human and a computer about data. Less abstractly, the tidyverse is a collection of R packages that share a high-level design philosophy and low-level grammar and data structures, so that learning one package makes it easier to learn the next.
+
+The tidyverse encompasses the repeated tasks at the heart of every data science project: data import, tidying, manipulation, visualisation, and programming. We expect that almost every project will use multiple domain-specific packages outside of the tidyverse: our goal is to provide tooling for the most common challenges; not to solve every possible problem. Notably, the tidyverse doesn’t include tools for statistical modelling or communication. These toolkits are critical for data science, but are so large that they merit separate treatment. The tidyverse package allows users to install all tidyverse packages with a single command.
+
+There are a number of projects that are similar in scope to the tidyverse. The closest is perhaps Bioconductor (Gentleman et al., 2004; Huber et al., 2015), which provides an ecosystem of packages that support the analysis of high-throughput genomic data. The tidyverse has similar goals to R itself, but any comparison to the R Project (R Core Team, 2019) is fundamentally challenging as the tidyverse is written in R, and relies on R for its infrastructure; there is no tidyverse without R! That said, the biggest difference is in priorities: base R is highly focussed on stability, whereas the tidyverse will make breaking changes in the search for better interfaces. Another closely related project is data.table (Dowle & Srinivasan, 2019), which provides tools roughly equivalent to the combination of dplyr, tidyr, tibble, and readr. data.table prioritises
+
+Wickham et al., (2019). Welcome to the Tidyverse. *Journal of Open Source Software*, 4(43), 1686. [https://doi.org/10.21105/joss.01686][1]
+
+1
+
+[1]: https://doi.org/10.21105/joss.01686
+[2]: https://github.com/openjournals/joss-reviews/issues/1686
+[3]: http://github.com/tidyverse/tidyverse
+[4]: https://doi.org/10.5281/zenodo.3547813
+[5]: http://karthik.io/
+[6]: https://github.com/ldecicco-USGS
+[7]: https://github.com/jeffreyhanson
+[8]: http://creativecommons.org/licenses/by/4.0/
+
+</td>
+</tr>
+</table>
+
+The paper is "Welcome to the Tidyverse" by Wickham et al., Journal of Open Source Software, 2019 ([doi:10.21105/joss.01686](https://doi.org/10.21105/joss.01686)), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file and the script that remakes this example are in [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets).
 
 ## Install
 

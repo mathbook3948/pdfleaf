@@ -11,12 +11,70 @@ PDF를 사람이 읽는 순서대로 Markdown으로 바꿔 주는 순수 Rust �
 
 검색 인덱스나 언어 모델에 PDF를 넣어야 하는 프로그램을 위해 만들었습니다. 제목, 목록, 표 같은 구조를 살린 Markdown을 페이지마다 돌려주고, 텍스트는 파일에 그려진 순서가 아니라 사람이 읽는 순서로 나옵니다. `Document`의 메서드 네 개만 알면 되고, 긴 파일은 필요한 페이지만 골라 읽을 수 있으며, 다른 PDF 라이브러리에 의존하지 않습니다.
 
-아래는 예시 PDF 한 페이지와, pdfleaf가 변환한 Markdown을 손대지 않고 GitHub 스타일로 렌더링한 모습입니다. PDF와 Markdown, 이를 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets)에 있습니다.
+실제로 출판된 논문의 첫 페이지와, pdfleaf가 이를 변환한 Markdown을 손대지 않고 그대로 보여 드립니다.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/showcase-dark.png">
-  <img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/showcase-light.png" alt="제목, 두 단으로 된 본문, 헤더 셀이 두 열에 걸친 표가 있는 PDF 페이지와 그 Markdown. 제목과 소제목은 그대로, 각 단은 별도 섹션으로, 표는 GitHub 표로 나옵니다">
-</picture>
+<table>
+<tr>
+<th>입력 PDF</th>
+<th>pdfleaf 출력</th>
+</tr>
+<tr>
+<td width="400" valign="top"><img src="https://raw.githubusercontent.com/mathbook3948/pdfleaf/main/.github/assets/tidyverse-page-1.png" alt="논문 Welcome to the Tidyverse의 첫 페이지. 왼쪽 사이드바에는 DOI, 링크, 편집자, 라이선스가 있고, 오른쪽에는 제목, 저자, 소속, Summary 섹션이 있습니다" width="380"></td>
+<td width="460" valign="top">
+
+<!-- page 1 -->
+
+**DOI:** [10.21105/joss.01686][1]
+
+Software
+
+- [Review][2]
+- [Repository][3]
+- [Archive][4]
+
+**Editor:** [Karthik Ram][5] **Reviewers:**
+
+- [@ldecicco-USGS][6]
+- [@jeffreyhanson][7]
+
+**Submitted:** 09 August 2019 **Published:** 21 November 2019
+
+License
+
+Authors of papers retain copyright and release the work under a Creative Commons Attribution 4.0 International License ([CC-BY][8]).
+
+# Welcome to the Tidyverse
+
+**Hadley Wickham**<sup>1</sup>**, Mara Averick**<sup>1</sup>**, Jennifer Bryan**<sup>1</sup>**, Winston Chang**<sup>1</sup>**, Lucy D’Agostino McGowan**<sup>8</sup>**, Romain François**<sup>1</sup>**, Garrett Grolemund**<sup>1</sup>**, Alex Hayes**<sup>12</sup>**, Lionel Henry**<sup>1</sup>**, Jim Hester**<sup>1</sup>**, Max Kuhn**<sup>1</sup>**, Thomas Lin Pedersen**<sup>1</sup>**, Evan Miller**<sup>13</sup>**, Stephan Milton Bache**<sup>3</sup>**, Kirill Müller**<sup>2</sup>**, Jeroen Ooms**<sup>14</sup>**, David Robinson**<sup>5</sup>**, Dana Paige Seidel**<sup>10</sup>**, Vitalie Spinu**<sup>4</sup>**, Kohske Takahashi**<sup>9</sup>**, Davis Vaughan**<sup>1</sup>**, Claus Wilke**<sup>6</sup>**, Kara Woo**<sup>7</sup>**, and Hiroaki Yutani**<sup>11</sup>
+
+**1** RStudio **2** cynkra **3** Redbubble **4** Erasmus University Rotterdam **5** Flatiron Health **6** Department of Integrative Biology, The University of Texas at Austin **7** Sage Bionetworks **8** Department of Biostatistics, Johns Hopkins Bloomberg School of Public Health **9** Chukyo University, Japan **10** Department of Environmental Science, Policy, & Management, University of California, Berkeley **11** LINE Corporation **12** University of Wisconsin, Madison **13** None **14** University of California, Berkeley
+
+## Summary
+
+At a high level, the tidyverse is a language for solving data science challenges with R code. Its primary goal is to facilitate a conversation between a human and a computer about data. Less abstractly, the tidyverse is a collection of R packages that share a high-level design philosophy and low-level grammar and data structures, so that learning one package makes it easier to learn the next.
+
+The tidyverse encompasses the repeated tasks at the heart of every data science project: data import, tidying, manipulation, visualisation, and programming. We expect that almost every project will use multiple domain-specific packages outside of the tidyverse: our goal is to provide tooling for the most common challenges; not to solve every possible problem. Notably, the tidyverse doesn’t include tools for statistical modelling or communication. These toolkits are critical for data science, but are so large that they merit separate treatment. The tidyverse package allows users to install all tidyverse packages with a single command.
+
+There are a number of projects that are similar in scope to the tidyverse. The closest is perhaps Bioconductor (Gentleman et al., 2004; Huber et al., 2015), which provides an ecosystem of packages that support the analysis of high-throughput genomic data. The tidyverse has similar goals to R itself, but any comparison to the R Project (R Core Team, 2019) is fundamentally challenging as the tidyverse is written in R, and relies on R for its infrastructure; there is no tidyverse without R! That said, the biggest difference is in priorities: base R is highly focussed on stability, whereas the tidyverse will make breaking changes in the search for better interfaces. Another closely related project is data.table (Dowle & Srinivasan, 2019), which provides tools roughly equivalent to the combination of dplyr, tidyr, tibble, and readr. data.table prioritises
+
+Wickham et al., (2019). Welcome to the Tidyverse. *Journal of Open Source Software*, 4(43), 1686. [https://doi.org/10.21105/joss.01686][1]
+
+1
+
+[1]: https://doi.org/10.21105/joss.01686
+[2]: https://github.com/openjournals/joss-reviews/issues/1686
+[3]: http://github.com/tidyverse/tidyverse
+[4]: https://doi.org/10.5281/zenodo.3547813
+[5]: http://karthik.io/
+[6]: https://github.com/ldecicco-USGS
+[7]: https://github.com/jeffreyhanson
+[8]: http://creativecommons.org/licenses/by/4.0/
+
+</td>
+</tr>
+</table>
+
+논문은 Wickham 외, "Welcome to the Tidyverse", Journal of Open Source Software, 2019([doi:10.21105/joss.01686](https://doi.org/10.21105/joss.01686))이고, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 라이선스를 따릅니다. 파일과 이 예시를 다시 만드는 스크립트는 [.github/assets](https://github.com/mathbook3948/pdfleaf/tree/main/.github/assets)에 있습니다.
 
 ## 설치
 
