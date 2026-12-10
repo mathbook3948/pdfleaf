@@ -1019,6 +1019,9 @@ impl<'a> Interpreter<'a> {
         let saved_path = std::mem::take(&mut self.path);
         let saved_clip = self.clip_next.take();
         self.state.ctm = matrix.then(self.state.ctm);
+        if let Some(bounds) = self.form_bounds(&stream.dict) {
+            self.state.clip = self.state.clip.narrowed(bounds);
+        }
         self.forms_open.extend(reference);
         self.run(&content, form_resources, depth + 1);
         if reference.is_some() {
@@ -1028,6 +1031,23 @@ impl<'a> Interpreter<'a> {
         self.path = saved_path;
         self.clip_next = saved_clip;
         (self.text_matrix, self.line_matrix) = saved_text;
+    }
+
+    fn form_bounds(&self, dict: &Dictionary) -> Option<[f64; 4]> {
+        let [x0, y0, x1, y1] = annotations::rectangle(self.resolver, dict, "BBox")?;
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        let ctm = self.state.ctm;
+        let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| ctm.apply(x, y));
+        let low = |at: fn(&(f64, f64)) -> f64| corners.iter().map(at).fold(f64::INFINITY, f64::min);
+        let high =
+            |at: fn(&(f64, f64)) -> f64| corners.iter().map(at).fold(f64::NEG_INFINITY, f64::max);
+        let bounds = [low(|c| c.0), low(|c| c.1), high(|c| c.0), high(|c| c.1)];
+        bounds
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(bounds)
     }
 
     fn form_matrix(&self, dict: &Dictionary) -> Matrix {
