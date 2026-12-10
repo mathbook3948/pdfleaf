@@ -27,7 +27,7 @@ fn lay_out(mut chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
         &mut chars,
         rulings,
         &Default::default(),
-        &[],
+        &Default::default(),
         &mut Default::default(),
     )
 }
@@ -250,7 +250,13 @@ fn shaded(mut chars: Vec<TextChar>, rulings: &[Ruling], grids: Vec<Ruling>) -> V
         grids,
         ..Default::default()
     };
-    super::lay_out(&mut chars, rulings, &shading, &[], &mut Default::default())
+    super::lay_out(
+        &mut chars,
+        rulings,
+        &shading,
+        &Default::default(),
+        &mut Default::default(),
+    )
 }
 
 fn four_cells() -> Vec<TextChar> {

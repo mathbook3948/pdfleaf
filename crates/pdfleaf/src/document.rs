@@ -310,18 +310,22 @@ impl Document {
         );
         let areas = links::read(&reader, page.get("Annots"), &geometry);
         links::assign(&mut chars, &areas);
+        let displayed = furniture::displayed_box(crop_box, rotate);
+        let drawn = layout::Drawn {
+            drawings: &content.drawings,
+            page: displayed,
+        };
         let blocks = layout::lay_out(
             &mut chars,
             &content.rulings,
             &content.shading,
-            &content.drawings,
+            &drawn,
             &mut scratch.memo,
         );
         chars.clear();
         chars.shrink_to(KEPT_GLYPHS);
         scratch.glyphs = chars;
         *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = Some(scratch);
-        let displayed = furniture::displayed_box(crop_box, rotate);
         Ok(Page::new(blocks, displayed))
     }
 

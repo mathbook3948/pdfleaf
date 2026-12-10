@@ -1,5 +1,10 @@
 use crate::Document;
 use crate::hostile::with_content;
+use crate::layout::Rect;
+use crate::text::Drawing;
+use crate::text::DrawingKind;
+
+use super::clusters;
 
 fn read(content: &str) -> String {
     let markdown = Document::from_bytes(with_content(content))
@@ -39,6 +44,10 @@ const SECOND: [&str; 4] = [
 ];
 
 fn bar_chart(left: f64, bottom: f64) -> String {
+    bar_chart_with(left, bottom, (20.0, 8.0))
+}
+
+fn bar_chart_with(left: f64, bottom: f64, (tick_gap, tick_size): (f64, f64)) -> String {
     let mut chart = String::from("0 G 0.5 w\n");
     chart += &format!("{left} {bottom} m {} {bottom} l S\n", left + 200.0);
     chart += &format!("{left} {bottom} m {left} {} l S\n", bottom + 160.0);
@@ -56,7 +65,12 @@ fn bar_chart(left: f64, bottom: f64) -> String {
         chart += &text(x + 8.0, bottom + height + 4.0, 8.0, value);
     }
     for (at, tick) in ["0", "50", "100", "150"].into_iter().enumerate() {
-        chart += &text(left - 20.0, bottom + 50.0 * at as f64 - 3.0, 8.0, tick);
+        chart += &text(
+            left - tick_gap,
+            bottom + 50.0 * at as f64 - 3.0,
+            tick_size,
+            tick,
+        );
     }
     chart
 }
@@ -68,17 +82,40 @@ fn the_labels_of_a_bar_chart_stay_together_beside_a_paragraph() {
         read(&content),
         "The harvest of the coastal farms grew over the three seasons that the survey followed, \
          and the growers report that the yield rose in every district they were asked about.\n\n\
-         150 140 100 100 60 50 0 2019 2020 2021"
+         150 140\n\n100\n\n100\n\n60\n\n50\n\n0\n\n2019 2020 2021"
     );
 }
 
 #[test]
-fn the_labels_of_a_chart_are_no_heading_even_in_a_large_size() {
+fn a_large_label_among_the_bars_is_no_heading() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &text(380.0, 650.0, 18.0, "Yield");
+    let markdown = read(&content);
+    assert!(!markdown.contains('#'), "{markdown}");
+    assert!(markdown.ends_with("2019 2020 2021"), "{markdown}");
+}
+
+#[test]
+fn a_large_line_over_a_chart_is_its_title_and_not_a_label() {
     let content = paragraph(72.0, 700.0, &FIRST)
         + &bar_chart(360.0, 560.0)
         + &text(380.0, 735.0, 18.0, "Yield");
     let markdown = read(&content);
-    assert!(!markdown.contains('#'), "{markdown}");
+    assert!(markdown.contains("\n\n# Yield\n\n"), "{markdown}");
+    assert!(
+        markdown.ends_with("0\n\n2019 2020 2021") && !markdown.ends_with("Yield"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_title_of_the_size_of_the_labels_stays_with_them() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &text(380.0, 735.0, 8.0, "Yield");
+    let markdown = read(&content);
+    assert!(markdown.contains("\n\nYield\n\n150"), "{markdown}");
 }
 
 fn line_chart(left: f64, bottom: f64) -> String {
@@ -114,7 +151,7 @@ fn a_line_chart_in_the_second_column_is_not_read_into_either_column() {
         + &paragraph(330.0, 700.0, &SECOND)
         + &line_chart(350.0, 480.0);
     let markdown = read(&content);
-    let chart = "40 20 0 Mon Tue Wed Thu Fri";
+    let chart = "40\n\n20\n\n0\n\nMon Tue Wed Thu Fri";
     assert!(markdown.ends_with(chart), "{markdown}");
     let before = markdown.strip_suffix(chart).unwrap();
     assert!(
@@ -248,7 +285,7 @@ fn the_labels_of_a_diagram_of_boxes_and_arrows_stay_together() {
         read(&content),
         "The harvest of the coastal farms grew over the three seasons that the survey followed, \
          and the growers report that the yield rose in every district they were asked about.\n\n\
-         Source Cache pull push Reader"
+         Source Cache\n\npull push\n\nReader"
     );
 }
 
@@ -261,4 +298,191 @@ fn a_row_of_boxes_with_labels_and_no_scatter_is_left_as_it_was() {
         content += &text(x + 8.0, 608.0, 9.0, label);
     }
     assert_eq!(read(&content), "Alpha\n\nBeta\n\nGamma");
+}
+
+fn bars_across(top: f64) -> String {
+    let rows = [
+        ("Safe and easy ways to travel", None, "42%", 200.0),
+        (
+            "Fewer trips by car in a week",
+            Some("and in a month"),
+            "0%",
+            4.0,
+        ),
+        ("Better health", None, "13%", 80.0),
+    ];
+    let mut chart = format!("0 G 0.5 w\n72 {} m 72 {} l S\n", top - 120.0, top + 20.0);
+    for (at, (label, wrapped, value, length)) in rows.into_iter().enumerate() {
+        let y = top - 40.0 * at as f64;
+        chart += &format!(
+            "0.9 g 72 {} 330 30 re f\n0.3 g 72 {} {length} 8 re f\n0 g\n",
+            y - 14.0,
+            y - 3.0
+        );
+        chart += &text(76.0, y, 8.0, label);
+        if let Some(wrapped) = wrapped {
+            chart += &text(76.0, y - 10.0, 8.0, wrapped);
+        }
+        chart += &text(80.0 + length, y, 8.0, value);
+    }
+    for (at, tick) in ["0%", "20%", "40%"].into_iter().enumerate() {
+        chart += &text(72.0 + 100.0 * at as f64, top - 130.0, 8.0, tick);
+    }
+    chart
+}
+
+#[test]
+fn a_value_beside_a_wrapped_label_stays_on_its_own_row() {
+    let content = paragraph(72.0, 700.0, &FIRST) + &bars_across(600.0);
+    let markdown = read(&content);
+    let figure = markdown.split_once("\n\n").unwrap().1;
+    assert_eq!(
+        figure,
+        "Safe and easy ways to travel 42%\n\nFewer trips by car in a week 0%\n\n\
+         and in a month\n\nBetter health 13%\n\n0% 20% 40%"
+    );
+}
+
+#[test]
+fn a_chart_alone_on_a_page_is_read_as_a_figure() {
+    let markdown = read(&bar_chart(200.0, 400.0));
+    assert!(markdown.contains("150 140\n\n"), "{markdown}");
+    assert_eq!(markdown.matches("\n\n").count(), 6, "{markdown}");
+}
+
+#[test]
+fn a_tick_set_far_from_the_axis_is_taken_by_the_gap_to_the_box() {
+    let content = paragraph(72.0, 700.0, &FIRST) + &bar_chart_with(360.0, 560.0, (27.0, 8.0));
+    let markdown = read(&content);
+    let body = markdown.split("\n\n").skip(1).collect::<Vec<_>>();
+    assert_eq!(body.len(), 7, "{markdown}");
+    assert!(body.contains(&"0"), "{markdown}");
+}
+
+fn page_frame_with_prose() -> String {
+    let mut content = String::from("0 G 2 w\n40 40 532 712 re S\n");
+    for at in 0..6 {
+        content += &paragraph(72.0, 700.0 - 60.0 * at as f64, &FIRST);
+    }
+    content
+}
+
+#[test]
+fn a_frame_around_the_page_is_no_figure() {
+    let markdown = read(&page_frame_with_prose());
+    assert_eq!(markdown.matches("\n\n").count(), 5, "{markdown}");
+}
+
+#[test]
+fn a_row_of_shaded_cards_with_short_labels_is_no_figure() {
+    let mut content = paragraph(72.0, 700.0, &FIRST);
+    for (at, label) in ["Fast", "Safe", "Free", "Open"].into_iter().enumerate() {
+        let x = 72.0 + 100.0 * at as f64;
+        content += &format!("0.9 g {x} 500 80 60 re f\n0 g\n");
+        content += &text(x + 8.0, 540.0, 10.0, label);
+        content += &text(x + 8.0, 520.0, 10.0, "Under five");
+    }
+    let markdown = read(&content);
+    assert!(!markdown.contains("Fast Safe"), "{markdown}");
+}
+
+#[test]
+fn a_diagram_alone_on_a_page_is_read_as_a_figure() {
+    assert_eq!(
+        read(&diagram(200.0, 500.0)),
+        "Source Cache\n\npull push\n\nReader"
+    );
+}
+
+#[test]
+fn a_chart_of_many_bars_is_one_figure() {
+    let mut content = String::from("0 G 0.5 w\n60 400 m 560 400 l S\n60 400 m 60 560 l S\n");
+    for at in 0..40 {
+        let x = 66.0 + 12.0 * at as f64;
+        let height = 20.0 + 3.0 * (at % 7) as f64;
+        content += &format!("0.3 g {x} 400 8 {height} re f\n0 g\n");
+    }
+    for (at, tick) in ["0", "20", "40", "60"].into_iter().enumerate() {
+        content += &text(40.0, 397.0 + 20.0 * at as f64, 8.0, tick);
+    }
+    content += &text(300.0, 380.0, 8.0, "Week");
+    assert_eq!(read(&content), "60\n\n40\n\n20\n\n0\n\nWeek");
+}
+
+fn shape(kind: DrawingKind, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
+    Drawing {
+        x0,
+        y0,
+        x1,
+        y1,
+        kind,
+    }
+}
+
+const LETTER: Rect = Rect {
+    x0: 0.0,
+    y0: 0.0,
+    x1: 612.0,
+    y1: 792.0,
+};
+
+#[test]
+fn strips_as_wide_as_the_page_are_backdrops_even_when_each_pair_leaves_a_hairline() {
+    let strips: Vec<Drawing> = (0..12)
+        .map(|at| {
+            let y = 792.0 - 66.0 * (at + 1) as f64;
+            shape(DrawingKind::Image, (0.0, y, 612.0, y + 65.9))
+        })
+        .collect();
+    assert!(clusters(&strips, &LETTER).is_empty());
+}
+
+#[test]
+fn a_drawing_that_bridges_two_open_clusters_joins_them_whatever_their_order() {
+    let drawings = [
+        shape(DrawingKind::Solid, (10.0, 0.0, 100.0, 10.0)),
+        shape(DrawingKind::Solid, (20.0, 30.0, 110.0, 40.0)),
+        shape(DrawingKind::Solid, (30.0, 5.0, 50.0, 35.0)),
+    ];
+    let found = clusters(&drawings, &LETTER);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].figural, 3);
+}
+
+#[test]
+fn only_a_bounded_number_of_clusters_stay_open_and_the_sweep_keeps_their_order() {
+    let drawings: Vec<Drawing> = (0..200)
+        .map(|at| {
+            let y = 3.0 * at as f64;
+            shape(DrawingKind::Solid, (100.0, y, 130.0, y + 2.0))
+        })
+        .collect();
+    let found = clusters(&drawings, &LETTER);
+    assert_eq!(found.len(), 200);
+    assert!(found.iter().all(|cluster| cluster.figural == 1));
+}
+
+#[test]
+fn a_long_line_between_two_labels_of_one_row_is_part_of_that_row() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &text(330.0, 538.0, 8.0, "Alpha")
+        + &text(400.0, 538.0, 8.0, "Beta Gamma Delta Epsilon Zeta")
+        + &text(565.0, 538.0, 8.0, "Omega");
+    let markdown = read(&content);
+    assert!(
+        markdown.ends_with("\n\nAlpha Beta Gamma Delta Epsilon Zeta Omega"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_long_line_beside_the_labels_of_a_row_and_not_between_them_stays_text() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &text(330.0, 538.0, 8.0, "Alpha")
+        + &text(565.0, 538.0, 8.0, "Omega")
+        + &text(400.0, 526.0, 8.0, "Beta Gamma Delta Epsilon Zeta");
+    let markdown = read(&content);
+    assert!(!markdown.contains("Alpha Beta"), "{markdown}");
 }

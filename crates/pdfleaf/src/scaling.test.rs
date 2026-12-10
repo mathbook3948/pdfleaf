@@ -316,7 +316,7 @@ fn many_bars_past_the_drawing_cap_cost_in_step_with_their_number() {
 fn the_labels_of_charts_are_read_for_their_text() {
     let document = Document::from_bytes(hostile::many_charts(3)).unwrap();
     let text = document.markdown(..).unwrap();
-    assert_eq!(text.matches("v1 v2 v0 low").count(), 3, "{text}");
+    assert_eq!(text.matches("v1\n\nv2\n\nv0\n\nlow").count(), 3, "{text}");
 }
 
 #[test]

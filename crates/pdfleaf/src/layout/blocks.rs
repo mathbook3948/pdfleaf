@@ -111,6 +111,11 @@ impl TextBlock {
         !self.tilted && !self.figure
     }
 
+    /// The lines of a figure block cut into the rows they were set in.
+    pub(crate) fn rows(&self) -> Vec<&[Line]> {
+        super::figures::rows(&self.lines)
+    }
+
     fn new(line: Line) -> TextBlock {
         TextBlock {
             rect: line.rect,

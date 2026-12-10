@@ -11,15 +11,23 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - `text` keeps the box of every path it paints, one for each subpath, and of every image it places, with a kind: straight when the segments are axis parallel and the path is stroked or thin, solid when it is filled and not thin, bent when it has a curve or a slanted segment, and image.
 - A fill in the paper color, and a filled box that a shaded grid or a stack of shaded rows takes as a cell, is no drawing, and a page keeps a bounded number of drawings.
 - A figure is a cluster of drawings that overlap, with short lines of text inside or beside it, that sit scattered about it.
-- Drawings are clustered by overlap in one sweep, and a drawing is compared with a bounded number of clusters that are still open, so the cost stays near linear.
-- A drawing that covers more than half of the box of the text of the page is a backdrop and joins no cluster, and a cluster that covers more than half of it is a layout of the page and not a figure.
+- Drawings are clustered by overlap in one sweep along x, taken in order of their left edge, where a cluster whose right edge lies left of the next drawing is closed and a drawing is compared only with the clusters still open.
+- At most a fixed number of clusters stay open and the oldest is closed when one more opens, which only a page built to be hostile reaches.
+- The page is its displayed crop box, and backdrops and layouts are judged against it and not against the box of the text of the page, which a chart on a page of little text covers.
+- A filled or image drawing that covers more than half of the page, or is as wide or as tall as the page, is a backdrop and joins no cluster, and a cluster that covers more than half of the page is a layout of the page and not a figure.
 - A cluster counts as a figure only with at least three solid, bent, or image drawings, or with a bent drawing and one more drawing that is not straight, or with a bent drawing and at least two straight ones, as a curve between two axes.
 - The solid, bent, and image drawings of a cluster must not all share one row or all share one column, since a strip of boxes is the header of a table and not a chart.
-- A line is a label when it is at most four words, or when every word is a number, and a label is taken when its center lies within three line heights of the box of the cluster, and a line of more words is taken only when its center lies inside the box.
+- A line is a label when it is at most four words, or when every word is a number.
+- A label is taken when the gap between its box and the box of the cluster is at most three of its line heights, and a line of more words is taken only when its center lies inside the box of the cluster.
+- The reach of three line heights is a constant and not the line pitch of the labels, since a lone tick or a legend entry has no pitch to measure.
+- A line of more words that sits within reach of a cluster, on the row of a label the figure takes and between two of that row, is a run of labels set close and is taken with them.
+- A cluster whose box is smaller than three line heights each way is a form control or an icon and not a figure.
+- A line above every other label of a figure that is larger or bolder than they are, and no number, is the title of the figure, and it is left out of the block and read as any block, so heading detection applies to it.
 - A cluster is a figure when it takes at least three labels, fewer lines of more words than labels, and lines that are scattered, in at least two rows and two columns and filling no more than half the cells of the grid they span.
 - Rows are lines whose baselines agree, and a column is lines that share a left edge, a right edge, or a center, directly or through other lines.
-- Tables found from rulings, from shaded cells, and from aligned text take their lines first, so a table inside a drawn box stays a table.
+- Tables found from rulings and from shaded cells take their lines first, then figures, then tables found from aligned text and the ruled tables that need no frame, so a table inside a drawn box stays a table and the lines of a chart are not read as an aligned table.
 - The lines of a figure are put in one block, from top to bottom and from left to right along a row, which is flagged as a figure, with the box of the cluster joined to the boxes of its lines, and the block takes part in reading order as any block does.
+- A figure block is written one row to a paragraph with a blank line between rows, which any Markdown reader reads as separate lines and which leaves the escaping of a paragraph as it is.
 - A figure block is never a heading, a running header or footer, or the body of a footnote, and it sets no body size.
 - Only upright text that reads left to right is read for figures.
 - The text of a figure is kept and never left out.
@@ -29,3 +37,7 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 
 - A label beside a figure that sits farther than three line heights from its drawings, such as the names of the bars of a horizontal chart, stays in the text around it.
 - A chart drawn as one image with no text of its own has no labels to keep.
+- A pie chart with a legend beside it is not found: the swatches of the legend are boxes in one column, which is a strip and not a figure, and the legend sits apart from the wedges, so the wedges take none of its entries.
+- A page keeps at most 4000 drawings and drops the rest, so a figure drawn after the cap has fewer shapes than it has, and a chart that falls wholly past the cap has none, so its labels stay in the text around it.
+- A page with nothing but a chart and its title has no body size to rank the title against, so the title is no heading.
+- A cluster that grows over a cluster that was already closed by the sweep does not take it in.

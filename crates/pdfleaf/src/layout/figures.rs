@@ -6,7 +6,7 @@ use crate::text::Drawing;
 use crate::text::DrawingKind;
 use crate::work;
 
-const SCAN: usize = 32;
+const OPEN_CLUSTERS: usize = 32;
 const MAX_FIGURES: usize = 32;
 const MIN_FIGURE_DRAWINGS: usize = 3;
 const MIN_AXES: usize = 2;
@@ -16,6 +16,8 @@ const REACH: f64 = 3.0;
 const SAME_ROW: f64 = 0.4;
 const SAME_COLUMN: f64 = 0.5;
 const SAME_EDGE: f64 = 2.0;
+const SPAN: f64 = 0.9;
+const TITLE_SIZE: f64 = 1.1;
 const FILL_SHARE: (usize, usize) = (1, 2);
 
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +71,13 @@ fn join_spread(a: Option<Spread>, b: Option<Spread>) -> Option<Spread> {
     }
 }
 
+/// The painted shapes of a page and the box the page is displayed in.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Drawn<'a> {
+    pub(crate) drawings: &'a [Drawing],
+    pub(crate) page: Rect,
+}
+
 /// The text of one chart or diagram, in the order it reads, with the box it sits in.
 #[derive(Debug)]
 pub(crate) struct Figure {
@@ -88,24 +97,8 @@ impl Figure {
 }
 
 impl Cluster {
-    fn is_figural(&self) -> bool {
-        let loose = self.figural < 2 || self.spread.is_some_and(|spread| !spread.is_strip());
-        let curved = self.bent >= 1 && (self.figural >= 2 || self.straight >= MIN_AXES);
-        (self.figural >= MIN_FIGURE_DRAWINGS || curved) && loose
-    }
-}
-
-fn clusters(drawings: &[Drawing], page: &Rect) -> Vec<Cluster> {
-    work::add(drawings.len());
-    let backdrop = |drawing: &Drawing| {
-        let area = (drawing.x1 - drawing.x0) * (drawing.y1 - drawing.y0);
-        area * 2.0 > page.width() * page.height()
-    };
-    let mut order: Vec<&Drawing> = drawings.iter().filter(|d| !backdrop(d)).collect();
-    order.sort_by(|a, b| a.x0.total_cmp(&b.x0));
-    let mut live: Vec<Cluster> = Vec::new();
-    for drawing in order {
-        let mut mine = Cluster {
+    fn of(drawing: &Drawing) -> Cluster {
+        Cluster {
             rect: Rect {
                 x0: drawing.x0,
                 y0: drawing.y0,
@@ -116,30 +109,77 @@ fn clusters(drawings: &[Drawing], page: &Rect) -> Vec<Cluster> {
             figural: usize::from(drawing.kind != DrawingKind::Straight),
             straight: usize::from(drawing.kind == DrawingKind::Straight),
             spread: (drawing.kind != DrawingKind::Straight).then(|| Spread::of(drawing)),
-        };
-        let floor = live.len().saturating_sub(SCAN);
-        work::add(live.len() - floor);
-        let mut at = live.len();
-        while at > floor {
-            at -= 1;
-            let other = live[at];
-            let touches = other.rect.x1 >= drawing.x0
-                && other.rect.y0 <= mine.rect.y1
-                && mine.rect.y0 <= other.rect.y1;
-            if touches {
-                mine = Cluster {
-                    rect: mine.rect.union(other.rect),
-                    bent: mine.bent + other.bent,
-                    figural: mine.figural + other.figural,
-                    straight: mine.straight + other.straight,
-                    spread: join_spread(mine.spread, other.spread),
-                };
-                live.swap_remove(at);
-            }
         }
-        live.push(mine);
     }
-    live
+
+    fn join(self, other: Cluster) -> Cluster {
+        Cluster {
+            rect: self.rect.union(other.rect),
+            bent: self.bent + other.bent,
+            figural: self.figural + other.figural,
+            straight: self.straight + other.straight,
+            spread: join_spread(self.spread, other.spread),
+        }
+    }
+
+    fn touches(&self, other: &Cluster) -> bool {
+        other.rect.x1 >= self.rect.x0
+            && other.rect.x0 <= self.rect.x1
+            && other.rect.y0 <= self.rect.y1
+            && self.rect.y0 <= other.rect.y1
+    }
+
+    fn is_figural(&self) -> bool {
+        let loose = self.figural < 2 || self.spread.is_some_and(|spread| !spread.is_strip());
+        let curved = self.bent >= 1 && (self.figural >= 2 || self.straight >= MIN_AXES);
+        (self.figural >= MIN_FIGURE_DRAWINGS || curved) && loose
+    }
+}
+
+fn covers_half(rect: &Rect, page: &Rect) -> bool {
+    rect.width() * rect.height() * 2.0 > page.width() * page.height()
+}
+
+fn is_backdrop(cluster: &Cluster, page: &Rect) -> bool {
+    let band = cluster.figural > 0
+        && (cluster.rect.width() >= SPAN * page.width()
+            || cluster.rect.height() >= SPAN * page.height());
+    band || covers_half(&cluster.rect, page)
+}
+
+fn clusters(drawings: &[Drawing], page: &Rect) -> Vec<Cluster> {
+    work::add(drawings.len());
+    let mut order: Vec<Cluster> = drawings
+        .iter()
+        .map(Cluster::of)
+        .filter(|cluster| !is_backdrop(cluster, page))
+        .collect();
+    order.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
+    let mut open: Vec<Cluster> = Vec::new();
+    let mut closed: Vec<Cluster> = Vec::new();
+    for mut mine in order {
+        work::add(open.len());
+        open.retain(|other| {
+            let behind = other.rect.x1 < mine.rect.x0;
+            if behind {
+                closed.push(*other);
+            }
+            !behind
+        });
+        open.retain(|other| {
+            let touches = mine.touches(other);
+            if touches {
+                mine = mine.join(*other);
+            }
+            !touches
+        });
+        open.push(mine);
+        if open.len() > OPEN_CLUSTERS {
+            closed.push(open.remove(0));
+        }
+    }
+    closed.extend(open);
+    closed
 }
 
 fn is_numeric(word: &str) -> bool {
@@ -159,8 +199,103 @@ fn center(rect: &Rect) -> (f64, f64) {
     ((rect.x0 + rect.x1) / 2.0, (rect.y0 + rect.y1) / 2.0)
 }
 
-fn contains(rect: &Rect, (x, y): (f64, f64), reach: f64) -> bool {
-    x >= rect.x0 - reach && x <= rect.x1 + reach && y >= rect.y0 - reach && y <= rect.y1 + reach
+fn contains(rect: &Rect, (x, y): (f64, f64)) -> bool {
+    x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1
+}
+
+fn gap(a: &Rect, b: &Rect) -> f64 {
+    let across = (a.x0 - b.x1).max(b.x0 - a.x1).max(0.0);
+    let down = (a.y0 - b.y1).max(b.y0 - a.y1).max(0.0);
+    across.max(down)
+}
+
+fn median_size(lines: &[&Line]) -> f64 {
+    let mut sizes: Vec<f64> = lines.iter().map(|line| line.size).collect();
+    sizes.sort_by(f64::total_cmp);
+    sizes.get(sizes.len() / 2).copied().unwrap_or(0.0)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Band {
+    baseline: f64,
+    size: f64,
+    left: f64,
+    right: f64,
+}
+
+fn bands_of(claimed: &[usize], lines: &[Line]) -> Vec<Band> {
+    let mut labels: Vec<&Line> = claimed
+        .iter()
+        .map(|&at| &lines[at])
+        .filter(|line| is_label(line))
+        .collect();
+    labels.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+    let mut bands: Vec<Band> = Vec::new();
+    for line in labels {
+        match bands.last_mut() {
+            Some(band) if band.baseline - line.baseline <= SAME_ROW * band.size.min(line.size) => {
+                band.left = band.left.min(line.rect.x1);
+                band.right = band.right.max(line.rect.x0);
+            }
+            _ => bands.push(Band {
+                baseline: line.baseline,
+                size: line.size,
+                left: line.rect.x1,
+                right: line.rect.x0,
+            }),
+        }
+    }
+    bands
+}
+
+fn is_between(line: &Line, bands: &[Band]) -> bool {
+    let from = bands.partition_point(|band| band.baseline - line.baseline > SAME_ROW * band.size);
+    bands.get(from).is_some_and(|band| {
+        (band.baseline - line.baseline).abs() <= SAME_ROW * band.size.min(line.size)
+            && band.left <= line.rect.x0
+            && band.right >= line.rect.x1
+    })
+}
+
+fn stands_out(line: &Line, members: &[&Line]) -> bool {
+    let bold = members.iter().filter(|member| member.font.bold).count();
+    let larger = line.size > TITLE_SIZE * median_size(members);
+    let bolder = line.font.bold && bold * 2 < members.len();
+    !line.text.split_whitespace().all(is_numeric) && (larger || bolder)
+}
+
+fn titles(claimed: &[usize], lines: &[Line]) -> Vec<usize> {
+    let members: Vec<&Line> = claimed.iter().map(|&at| &lines[at]).collect();
+    let (marked, rest): (Vec<usize>, Vec<usize>) = claimed
+        .iter()
+        .partition(|&&at| stands_out(&lines[at], &members));
+    let above = rest
+        .iter()
+        .map(|&at| center(&lines[at].rect).1)
+        .reduce(f64::max);
+    marked
+        .into_iter()
+        .filter(|&at| above.is_some_and(|above| center(&lines[at].rect).1 > above))
+        .collect()
+}
+
+fn same_row(a: &Line, b: &Line) -> bool {
+    (a.baseline - b.baseline).abs() <= SAME_ROW * a.size.min(b.size)
+}
+
+pub(super) fn rows(lines: &[Line]) -> Vec<&[Line]> {
+    let mut rows = Vec::new();
+    let mut from = 0;
+    for at in 1..lines.len() {
+        if !same_row(&lines[at - 1], &lines[at]) {
+            rows.push(&lines[from..at]);
+            from = at;
+        }
+    }
+    if from < lines.len() {
+        rows.push(&lines[from..]);
+    }
+    rows
 }
 
 fn rows_of(lines: &[&Line]) -> usize {
@@ -222,9 +357,7 @@ fn reading_order(mut lines: Vec<Line>) -> Vec<Line> {
     let mut ordered = Vec::with_capacity(lines.len());
     let mut row: Vec<Line> = Vec::new();
     for line in lines {
-        let same = row.last().is_some_and(|last| {
-            last.baseline - line.baseline <= SAME_ROW * last.size.min(line.size)
-        });
+        let same = row.last().is_some_and(|last| same_row(last, &line));
         if !same {
             row.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
             ordered.append(&mut row);
@@ -240,16 +373,14 @@ fn reading_order(mut lines: Vec<Line>) -> Vec<Line> {
 ///
 /// A figure is a cluster of painted shapes that are not rules, or of images, with short lines of
 /// text inside and around it that sit scattered about it and fill no grid of rows and columns.
-pub(crate) fn detect(drawings: &[Drawing], lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>) {
-    let Some(page) = lines.iter().map(|line| line.rect).reduce(Rect::union) else {
-        return (Vec::new(), lines);
-    };
-    let mut found: Vec<Cluster> = clusters(drawings, &page)
+/// A line of text above all the other labels that is larger or bolder than they are, and no
+/// number, is the title of the figure and stays outside it.
+pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>) {
+    let page = &drawn.page;
+    let mut found: Vec<Cluster> = clusters(drawn.drawings, page)
         .into_iter()
         .filter(Cluster::is_figural)
-        .filter(|cluster| {
-            cluster.rect.width() * cluster.rect.height() * 2.0 <= page.width() * page.height()
-        })
+        .filter(|cluster| !covers_half(&cluster.rect, page))
         .collect();
     if found.is_empty() || lines.is_empty() {
         return (Vec::new(), lines);
@@ -258,24 +389,54 @@ pub(crate) fn detect(drawings: &[Drawing], lines: Vec<Line>) -> (Vec<Figure>, Ve
     found.truncate(MAX_FIGURES);
     work::add_product(found.len(), lines.len());
     let mut claimed: Vec<Vec<usize>> = vec![Vec::new(); found.len()];
-    let mut labels: Vec<usize> = vec![0; found.len()];
     let mut owner: Vec<Option<usize>> = vec![None; lines.len()];
     for (at, line) in lines.iter().enumerate() {
-        let middle = center(&line.rect);
-        let label = is_label(line);
-        let reach = if label { REACH * line.size } else { 0.0 };
-        let Some(slot) = found.iter().position(|c| contains(&c.rect, middle, reach)) else {
+        let taken = found.iter().position(|cluster| {
+            contains(&cluster.rect, center(&line.rect))
+                || (is_label(line) && gap(&line.rect, &cluster.rect) <= REACH * line.size)
+        });
+        if let Some(slot) = taken {
+            claimed[slot].push(at);
+            owner[at] = Some(slot);
+        }
+    }
+    let bands: Vec<Vec<Band>> = claimed
+        .iter()
+        .map(|claimed| bands_of(claimed, &lines))
+        .collect();
+    for (at, line) in lines.iter().enumerate() {
+        if owner[at].is_some() {
             continue;
-        };
-        claimed[slot].push(at);
-        owner[at] = Some(slot);
-        labels[slot] += usize::from(label);
+        }
+        let between = found.iter().enumerate().position(|(slot, cluster)| {
+            gap(&line.rect, &cluster.rect) <= REACH * line.size && is_between(line, &bands[slot])
+        });
+        if let Some(slot) = between {
+            claimed[slot].push(at);
+            owner[at] = Some(slot);
+        }
+    }
+    let mut labels: Vec<usize> = vec![0; found.len()];
+    for slot in 0..found.len() {
+        let heads = titles(&claimed[slot], &lines);
+        for at in heads {
+            owner[at] = None;
+        }
+        claimed[slot].retain(|&at| owner[at] == Some(slot));
+        labels[slot] = claimed[slot]
+            .iter()
+            .filter(|&&at| is_label(&lines[at]))
+            .count();
     }
     let mut kept = vec![false; found.len()];
     for slot in 0..found.len() {
         let members: Vec<&Line> = claimed[slot].iter().map(|&at| &lines[at]).collect();
         let prose = members.len() - labels[slot];
-        kept[slot] = labels[slot] >= MIN_LABELS && prose < labels[slot] && scattered(&members);
+        let extent = found[slot].rect.width().max(found[slot].rect.height());
+        kept[slot] = labels[slot] >= MIN_LABELS
+            && prose < labels[slot]
+            && extent >= REACH * median_size(&members)
+            && scattered(&members);
     }
     let mut parts: Vec<Vec<Line>> = vec![Vec::new(); found.len()];
     let mut rest = Vec::with_capacity(lines.len());

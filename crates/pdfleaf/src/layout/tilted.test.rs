@@ -55,7 +55,7 @@ fn lay_out(mut chars: Vec<TextChar>) -> Vec<String> {
         &mut chars,
         &[],
         &Default::default(),
-        &[],
+        &Default::default(),
         &mut Default::default(),
     )
     .iter()
@@ -142,7 +142,7 @@ fn tilted_blocks_are_marked_and_upright_ones_are_not() {
         &mut tilted,
         &[],
         &Default::default(),
-        &[],
+        &Default::default(),
         &mut Default::default(),
     );
     assert!(
@@ -160,7 +160,7 @@ fn tilted_blocks_are_marked_and_upright_ones_are_not() {
         &mut flat,
         &[],
         &Default::default(),
-        &[],
+        &Default::default(),
         &mut Default::default(),
     );
     assert!(

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use crate::text::Direction;
-use crate::text::Drawing;
 use crate::text::Ruling;
 use crate::text::Shading;
 use crate::text::TextChar;
@@ -14,6 +13,7 @@ mod blocks;
 mod bullets;
 mod columns;
 mod figures;
+pub(crate) use figures::Drawn;
 mod inline;
 mod kinsoku;
 mod lines;
@@ -66,7 +66,7 @@ pub(crate) fn lay_out(
     chars: &mut Vec<TextChar>,
     rulings: &[Ruling],
     shading: &Shading,
-    drawings: &[Drawing],
+    drawn: &Drawn,
     memo: &mut overprint::Memo,
 ) -> Vec<Block> {
     work::add(chars.len() + rulings.len() + shading.grids.len() + shading.bands.len());
@@ -91,7 +91,7 @@ pub(crate) fn lay_out(
     order.sort_by_key(|&slot| std::cmp::Reverse(keys[slot].1));
     if let [slot] = order[..] {
         let ((direction, vertical), _) = keys[slot];
-        return lay_out_group(direction, vertical, chars, (rulings, shading, drawings));
+        return lay_out_group(direction, vertical, chars, (rulings, shading, drawn));
     }
     let mut rank = vec![0; keys.len()];
     for (at, &slot) in order.iter().enumerate() {
@@ -109,12 +109,7 @@ pub(crate) fn lay_out(
         .zip(groups)
         .flat_map(|(slot, mut group)| {
             let ((direction, vertical), _) = keys[slot];
-            lay_out_group(
-                direction,
-                vertical,
-                &mut group,
-                (rulings, shading, drawings),
-            )
+            lay_out_group(direction, vertical, &mut group, (rulings, shading, drawn))
         })
         .collect()
 }
@@ -123,7 +118,7 @@ fn lay_out_group(
     direction: Direction,
     vertical: bool,
     group: &mut Vec<TextChar>,
-    (rulings, shading, drawings): (&[Ruling], &Shading, &[Drawing]),
+    (rulings, shading, drawn): (&[Ruling], &Shading, &Drawn),
 ) -> Vec<Block> {
     let horizontal = direction == Direction::Rightward && !vertical;
     let tilted = direction.is_tilted();
@@ -134,18 +129,18 @@ fn lay_out_group(
         weave::weave(group);
     }
     if !horizontal || shading.grids.is_empty() {
-        return read_group(horizontal, tilted, group, rulings, &shading.bands, drawings);
+        return read_group(horizontal, tilted, group, rulings, &shading.bands, drawn);
     }
     let mut shaded = group.clone();
-    let plain = read_group(horizontal, tilted, group, rulings, &shading.bands, drawings);
-    let drawn: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
+    let plain = read_group(horizontal, tilted, group, rulings, &shading.bands, drawn);
+    let with_grids: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
     let richer = read_group(
         horizontal,
         tilted,
         &mut shaded,
-        &drawn,
+        &with_grids,
         &shading.bands,
-        drawings,
+        drawn,
     );
     match adds_only_tables(&plain, &richer) {
         true => richer,
@@ -167,7 +162,7 @@ fn read_group(
     group: &mut Vec<TextChar>,
     rulings: &[Ruling],
     bands: &[Ruling],
-    drawings: &[Drawing],
+    drawn: &Drawn,
 ) -> Vec<Block> {
     let siblings = lines::Siblings::of(group);
     let found = match horizontal {
@@ -181,7 +176,7 @@ fn read_group(
         false => (Vec::new(), lines),
     };
     let (figures, lines) = match horizontal {
-        true => figures::detect(drawings, lines),
+        true => figures::detect(drawn, lines),
         false => (Vec::new(), lines),
     };
     let (aligned, lines) = match horizontal {
