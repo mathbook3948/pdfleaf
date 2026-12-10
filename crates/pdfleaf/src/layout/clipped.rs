@@ -68,8 +68,8 @@ pub(super) fn clamp(chars: &mut [TextChar]) {
 }
 
 fn pulled(low: f64, high: f64, edge_low: f64, edge_high: f64) -> (f64, f64) {
-    let visible = high.min(edge_high) - low.max(edge_low);
-    if visible * 2.0 < high - low {
+    let center = (low + high) / 2.0;
+    if !(edge_low..=edge_high).contains(&center) {
         (
             low.clamp(edge_low, edge_high),
             high.clamp(edge_low, edge_high),
