@@ -6,6 +6,7 @@ use crate::work;
 const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
 const MAX_DEPTH: usize = 8;
 const INDENT_STEP: f64 = 0.5;
+const MAX_POSITIONS: usize = 16;
 const MAX_ROMAN: u32 = 39;
 const MAX_BRIDGE_BLOCKS: usize = 6;
 const MIN_BODY_LINES: usize = 2;
@@ -584,7 +585,7 @@ enum Shape {
 
 #[derive(Debug)]
 struct Level {
-    x: f64,
+    xs: Vec<f64>,
     indent: usize,
     label_width: usize,
     shape: Option<Shape>,
@@ -607,42 +608,70 @@ pub(crate) struct Placed {
 #[derive(Debug, Default)]
 pub(crate) struct Nesting {
     levels: Vec<Level>,
+    last: Option<(f64, f64)>,
 }
 
 impl Nesting {
     /// Closes every level, as when a paragraph or a heading ends the list.
     pub(crate) fn end(&mut self) {
         self.levels.clear();
+        self.last = None;
     }
 
-    /// Puts the next item of the run, whose marker sits at `x` in text of size `size`, at the
-    /// level that its position names.
-    pub(crate) fn place(&mut self, kind: Kind, x: f64, size: f64) -> Placed {
+    /// Puts the next item of the run, whose marker sits at `x` on the baseline `y` in text of
+    /// size `size`, at the level that its position names. An item to the right of the item
+    /// before it on the same baseline is its sibling, whatever its `x`, since items set side by
+    /// side in a row are not nested in each other, and its `x` becomes another marker position
+    /// of that level, so a later item at any of them is a sibling too. Any other item nests when it
+    /// sits right of the first position of the level and pops when it sits left of the leftmost.
+    /// An item above the one before it, on the page,
+    /// starts a new column and closes the levels.
+    pub(crate) fn place(&mut self, kind: Kind, x: f64, y: f64, size: f64) -> Placed {
         work::add(1);
         let margin = INDENT_STEP * size;
+        let beside = self
+            .last
+            .is_some_and(|(last_x, last_y)| x > last_x && (y - last_y).abs() <= margin);
+        if self.last.is_some_and(|(_, last_y)| y - last_y > margin) {
+            self.end();
+        }
+        self.last = Some((x, y));
         let first = self.levels.is_empty();
         if first {
             self.levels.push(Level::at(x, 0));
         }
         let mut opened = first;
-        if let Some(top) = self.levels.last()
-            && !first
-            && x > top.x + margin
-        {
-            if self.levels.len() < MAX_DEPTH {
-                let indent = top.indent + top.label_width;
-                self.levels.push(Level::at(x, indent));
-                opened = true;
+        if beside {
+            if let Some(top) = self.levels.last_mut() {
+                top.record(x, margin);
             }
         } else if !first {
-            while self.levels.len() > 1 && self.levels.last().is_some_and(|top| x < top.x - margin)
-            {
-                self.levels.pop();
-                work::add(1);
+            let Some(top) = self.levels.last() else {
+                unreachable!("a list that is not new has a level");
+            };
+            if !top.matches(x, margin) {
+                if x > top.xs[0] + margin {
+                    if self.levels.len() < MAX_DEPTH {
+                        let indent = top.indent + top.label_width;
+                        self.levels.push(Level::at(x, indent));
+                        opened = true;
+                    }
+                } else {
+                    while self.levels.len() > 1
+                        && self
+                            .levels
+                            .last()
+                            .is_some_and(|top| x < top.left() - margin)
+                    {
+                        self.levels.pop();
+                        work::add(1);
+                    }
+                }
             }
         }
-        let depth = self.levels.len() - 1;
-        let level = &mut self.levels[depth];
+        let Some(level) = self.levels.last_mut() else {
+            unreachable!("a placed item has a level");
+        };
         let number = match kind {
             Kind::Ordered(ordinal) => ordinal.arabic(),
             Kind::Bullet => None,
@@ -692,7 +721,7 @@ impl Nesting {
 impl Level {
     fn at(x: f64, indent: usize) -> Level {
         Level {
-            x,
+            xs: vec![x],
             indent,
             label_width: 0,
             shape: None,
@@ -700,6 +729,20 @@ impl Level {
             star: false,
             next: 1,
             expected: None,
+        }
+    }
+
+    fn left(&self) -> f64 {
+        self.xs.iter().copied().fold(f64::INFINITY, f64::min)
+    }
+
+    fn matches(&self, x: f64, margin: f64) -> bool {
+        self.xs.iter().any(|level_x| (x - level_x).abs() <= margin)
+    }
+
+    fn record(&mut self, x: f64, margin: f64) {
+        if self.xs.len() < MAX_POSITIONS && !self.matches(x, margin) {
+            self.xs.push(x);
         }
     }
 }

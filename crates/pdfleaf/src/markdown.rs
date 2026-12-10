@@ -200,19 +200,11 @@ pub(crate) fn render_marked(
     let mut out = Rendered::default();
     let mut spans = Vec::with_capacity(items.len());
     let mut nesting = Nesting::default();
-    let mut above: Option<f64> = None;
     for (index, item) in items.iter().enumerate() {
         let placed = match item {
-            Markup::Item(item) => {
-                if above.is_some_and(|y| item.y > y) {
-                    nesting.end();
-                }
-                above = Some(item.y);
-                Some(nesting.place(item.kind, item.x, item.size))
-            }
+            Markup::Item(item) => Some(nesting.place(item.kind, item.x, item.y, item.size)),
             _ => {
                 nesting.end();
-                above = None;
                 None
             }
         };
