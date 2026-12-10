@@ -19,6 +19,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `layout` drops the glyphs that redraw an earlier one, marks the upright glyphs that stack down a column as vertical, leaves out the tilted glyphs whose angle no other glyph shares, groups glyphs into lines, lines into blocks, finds the tables the rulings draw and the tables that aligned text implies, and puts blocks and tables in reading order, in the frame where their direction reads left to right.
 - `text` drops the glyphs, rulings, and shapes that lie wholly outside the displayed crop box, which is the crop box intersected with the media box, measured after the page rotation and from the box's own corner, in one pass over what it found.
 - `text` keeps the clipping path set with `W` and `W*` as the intersection of the boxes of its paths in the graphics state, in device space, which is exact for a rectangle and a superset of any other clip, saved by `q` and restored by `Q`, and applied after the next painting operator or `n`.
+- `text` narrows the clip for the length of a form, an annotation appearance included, by the box of its `BBox` carried through the form `Matrix` and the current matrix, and restores it when the form ends, where a `BBox` that is missing, not four finite numbers, or has no area narrows nothing.
 - `text` leaves out a painted path and an image whose box has no overlap with the clip, and marks a glyph whose box has none as clipped and carries the clip edges on a glyph whose box reaches past them, judging a glyph only when its font gives its own widths.
 - `layout` leaves out a word only when every glyph of it is clipped, right after `text` returns the glyphs and before bullets, links, or any line, column, or block, where a word is the glyphs that the lines would join with no space between them, and, once it has left out the glyphs drawn again, it clamps the box of each glyph whose center the clip leaves out onto the clip edge along the way the word runs, so a kept word takes only the room its visible ink takes.
 - A string that one show operator draws is kept whole when any of its glyphs touches the page, and a page whose crop box has no area, or that leaves none of its glyphs inside, is kept whole with its rulings and dots.
@@ -52,5 +53,5 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 
 ## Open
 
-- A clip shaped by glyph outlines in text rendering modes 4 to 7 and the `BBox` of a form narrow nothing.
+- A clip shaped by glyph outlines in text rendering modes 4 to 7 narrows nothing.
 - Images are not read, so none is clipped.
