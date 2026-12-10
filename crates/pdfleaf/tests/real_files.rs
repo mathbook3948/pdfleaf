@@ -1237,3 +1237,20 @@ fn a_borderless_table_of_two_wrapped_columns_is_not_read_column_by_column() {
         "{markdown}"
     );
 }
+
+#[test]
+fn lettered_choices_set_in_two_columns_read_row_by_row() {
+    let document = pdfleaf::Document::open(fixture("choice-grids.pdf")).unwrap();
+    let expected = [
+        "Which sentence is right about the animals of the farm?",
+        "",
+        "- (A) Paris is in France",
+        "- (B) Rome is in Spain",
+        "- (C) Berlin is in Italy",
+        "- (D) Madrid is in Peru",
+        "",
+        "The end of the page.",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+}

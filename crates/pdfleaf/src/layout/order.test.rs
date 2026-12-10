@@ -326,3 +326,256 @@ fn a_block_reaching_infinity_opens_the_first_band_without_panicking() {
     blocks.push(block("Huge", 0.0, 420.0, f64::INFINITY));
     assert_eq!(labels(blocks).len(), 7);
 }
+
+fn grid(cells: &[&str], columns: usize) -> Vec<Block> {
+    cells
+        .iter()
+        .enumerate()
+        .map(|(at, text)| {
+            let left = 150.0 * (at % columns) as f64;
+            block(
+                text,
+                left,
+                left + 100.0,
+                500.0 - 20.0 * (at / columns) as f64,
+            )
+        })
+        .collect()
+}
+
+fn texts(blocks: Vec<Block>) -> Vec<String> {
+    order(blocks)
+}
+
+#[test]
+fn a_two_by_two_grid_of_circled_choices_reads_row_by_row() {
+    let blocks = grid(
+        &[
+            "\u{2460} aaa",
+            "\u{2461} bbb",
+            "\u{2462} ccc",
+            "\u{2463} ddd",
+        ],
+        2,
+    );
+    assert_eq!(
+        texts(blocks),
+        vec![
+            "\u{2460} aaa",
+            "\u{2461} bbb",
+            "\u{2462} ccc",
+            "\u{2463} ddd"
+        ]
+    );
+}
+
+#[test]
+fn a_two_by_two_grid_of_lettered_choices_reads_row_by_row() {
+    let blocks = grid(&["(A) aaa", "(B) bbb", "(C) ccc", "(D) ddd"], 2);
+    assert_eq!(
+        texts(blocks),
+        vec!["(A) aaa", "(B) bbb", "(C) ccc", "(D) ddd"]
+    );
+}
+
+#[test]
+fn a_three_row_grid_with_a_short_last_row_reads_row_by_row() {
+    let blocks = grid(
+        &[
+            "\u{2460} a",
+            "\u{2461} b",
+            "\u{2462} c",
+            "\u{2463} d",
+            "\u{2464} e",
+        ],
+        2,
+    );
+    assert_eq!(
+        texts(blocks),
+        vec![
+            "\u{2460} a",
+            "\u{2461} b",
+            "\u{2462} c",
+            "\u{2463} d",
+            "\u{2464} e"
+        ]
+    );
+}
+
+#[test]
+fn a_three_row_grid_under_a_full_width_stem_reads_row_by_row() {
+    let mut blocks = grid(&["1) a", "2) b", "3) c", "4) d", "5) e", "6) f"], 2);
+    blocks.push(block(
+        "Which one is right of all of these?",
+        0.0,
+        250.0,
+        540.0,
+    ));
+    assert_eq!(
+        texts(blocks),
+        vec![
+            "Which one is right of all of these?",
+            "1) a",
+            "2) b",
+            "3) c",
+            "4) d",
+            "5) e",
+            "6) f"
+        ]
+    );
+}
+
+#[test]
+fn a_line_under_the_last_row_of_a_grid_stays_after_it() {
+    let mut blocks = grid(&["(A) a", "(B) b", "(C) c", "(D) d"], 2);
+    blocks.push(block("The end of the page.", 0.0, 100.0, 440.0));
+    assert_eq!(
+        texts(blocks),
+        vec!["(A) a", "(B) b", "(C) c", "(D) d", "The end of the page."]
+    );
+}
+
+#[test]
+fn two_columns_each_with_its_own_numbered_list_read_column_by_column() {
+    let blocks = grid(&["1. a", "1. x", "2. b", "2. y", "3. c", "3. z"], 2);
+    assert_eq!(
+        texts(blocks),
+        vec!["1. a", "2. b", "3. c", "1. x", "2. y", "3. z"]
+    );
+}
+
+#[test]
+fn a_page_with_one_to_three_on_the_left_and_four_to_six_on_the_right_reads_by_column() {
+    let blocks = grid(&["1. a", "4. d", "2. b", "5. e", "3. c", "6. f"], 2);
+    assert_eq!(
+        texts(blocks),
+        vec!["1. a", "2. b", "3. c", "4. d", "5. e", "6. f"]
+    );
+}
+
+#[test]
+fn numbered_terms_with_unnumbered_descriptions_keep_the_order_of_main() {
+    let blocks = grid(
+        &[
+            "1. alpha",
+            "the first thing",
+            "2. beta",
+            "the second thing",
+            "3. gamma",
+            "the third thing",
+            "4. delta",
+            "the fourth thing",
+        ],
+        2,
+    );
+    assert_eq!(
+        texts(blocks),
+        vec![
+            "1. alpha",
+            "the first thing",
+            "2. beta",
+            "the second thing",
+            "3. gamma",
+            "4. delta",
+            "the third thing",
+            "the fourth thing"
+        ]
+    );
+}
+
+#[test]
+fn the_work_of_reading_grids_grows_in_step_with_the_choices() {
+    let measure = |rows: usize| {
+        let cells: Vec<String> = (0..rows * 2).map(|n| format!("{}. c", n + 1)).collect();
+        let refs: Vec<&str> = cells.iter().map(String::as_str).collect();
+        let blocks = grid(&refs, 2);
+        crate::work::measure(|| ordered(blocks)).1
+    };
+    let small = measure(400);
+    let large = measure(1_600);
+    assert!(large <= 6 * small + 2_000, "{small} then {large}");
+}
+fn offset_paper(heads: &[(&str, f64, &str)]) -> (Vec<Block>, Vec<String>) {
+    let mut blocks = Vec::new();
+    let mut want = Vec::new();
+    for (x0, x1, start, tag) in [(0.0, 250.0, 700.0, "L"), (300.0, 550.0, 693.0, "R")] {
+        let mut top: f64 = start;
+        let mut n = 0;
+        while top > 100.0 {
+            let head = heads
+                .iter()
+                .find(|(t, at, _)| *t == tag && (*at - top).abs() < 10.0);
+            let (text, at) = match head {
+                Some((_, at, h)) => (h.to_string(), *at),
+                None => {
+                    n += 1;
+                    (format!("{tag} prose line {n} of the column text here"), top)
+                }
+            };
+            blocks.push(block(&text, x0, x1, at));
+            want.push(text);
+            top -= 20.0;
+        }
+    }
+    (blocks, want)
+}
+
+#[test]
+fn two_offset_prose_columns_read_column_by_column() {
+    let (blocks, want) = offset_paper(&[]);
+    assert_eq!(texts(blocks), want);
+}
+
+#[test]
+fn four_numbered_heads_across_offset_columns_read_column_by_column() {
+    let (blocks, want) = offset_paper(&[
+        ("L", 700.0, "1. Introduction"),
+        ("L", 386.0, "2. Related work"),
+        ("R", 386.0, "3. Method"),
+        ("R", 193.0, "4. Results"),
+    ]);
+    assert_eq!(texts(blocks), want);
+}
+
+#[test]
+fn two_numbered_heads_on_one_baseline_across_offset_columns_read_column_by_column() {
+    let (blocks, want) = offset_paper(&[
+        ("L", 386.0, "1. Introduction"),
+        ("R", 386.0, "2. Background"),
+    ]);
+    assert_eq!(texts(blocks), want);
+}
+
+#[test]
+fn one_aligned_pair_of_numbers_above_an_unfaced_trailer_reads_by_columns() {
+    let blocks = vec![
+        block("(1) aaa", 0.0, 100.0, 500.0),
+        block("(2) bbb", 150.0, 250.0, 500.0),
+        block("trailer text", 0.0, 100.0, 480.0),
+    ];
+    assert_eq!(texts(blocks), vec!["(1) aaa", "trailer text", "(2) bbb"]);
+}
+
+#[test]
+fn a_grid_of_two_full_rows_above_a_trailer_reads_by_rows() {
+    let mut blocks = grid(&["(A) a", "(B) b", "(C) c", "(D) d"], 2);
+    blocks.push(block("trailer text", 0.0, 100.0, 440.0));
+    assert_eq!(
+        texts(blocks),
+        vec!["(A) a", "(B) b", "(C) c", "(D) d", "trailer text"]
+    );
+}
+
+#[test]
+fn a_lone_row_of_three_numbers_does_not_count_as_two_rows() {
+    let blocks = vec![
+        block("(1) aaa", 0.0, 100.0, 500.0),
+        block("(2) bbb", 150.0, 250.0, 500.0),
+        block("(3) ccc", 300.0, 400.0, 500.0),
+        block("trailer text", 0.0, 100.0, 480.0),
+    ];
+    assert_eq!(
+        texts(blocks),
+        vec!["(1) aaa", "trailer text", "(2) bbb", "(3) ccc"]
+    );
+}
