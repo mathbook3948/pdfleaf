@@ -1309,6 +1309,53 @@ fn a_page_box_with_no_area_keeps_everything() {
     assert_eq!(text_of(&content.chars), "AB");
 }
 
+#[test]
+fn a_baseline_off_every_quarter_turn_is_tilted_and_keeps_the_box_it_fills_upright() {
+    let chars = run("BT /F1 10 Tf 0.866025404 0.5 -0.5 0.866025404 50 20 Tm (AB) Tj ET");
+    assert_eq!(chars.len(), 2);
+    let Direction::Tilted(first) = chars[0].direction else {
+        panic!("{:?}", chars[0].direction);
+    };
+    assert!(close(first.radians(), 30.0_f64.to_radians()));
+    assert_eq!(chars[0].direction, chars[1].direction);
+    let [left, low, right, high] = chars[0].cell.unwrap();
+    assert!(close(left, 0.0) && right > 5.0 && low < 0.0 && high > 5.0);
+    assert!(chars[0].x1 - chars[0].x0 > right - left);
+}
+
+#[test]
+fn a_baseline_within_ten_degrees_of_a_quarter_turn_keeps_its_quarter_turn() {
+    let chars = run("BT /F1 10 Tf 0.9998477 0.0174524 -0.0174524 0.9998477 0 0 Tm (A) Tj ET");
+    assert_eq!(chars[0].direction, Direction::Rightward);
+    assert_eq!(chars[0].cell, None);
+}
+
+#[test]
+fn every_glyph_of_one_matrix_gets_the_same_quarter_turn_decision_far_from_the_origin() {
+    let chars = run(
+        "BT /F1 12 Tf 10 Tc 0.984807753012208 0.1736481776669304 -0.1736481776669304 0.984807753012208 100 206.2 Tm (Lorem ipsum dolor sit amet) Tj ET",
+    );
+    assert_eq!(chars.len(), 26);
+    assert!(
+        chars
+            .iter()
+            .all(|char| char.direction == chars[0].direction)
+    );
+}
+
+#[test]
+fn the_cell_height_of_a_sheared_matrix_is_measured_across_the_baseline() {
+    let height_of = |matrix: &str| {
+        let chars = run(&format!("BT /F1 1 Tf {matrix} 100 50 Tm (A) Tj ET"));
+        let [_, low, _, high] = chars[0].cell.unwrap();
+        high - low
+    };
+    let turned = height_of("0.866025404 0.5 -0.5 0.866025404");
+    let sheared = height_of("22.4 -11.2 11.2 11.2");
+    let expected = (22.4 * 11.2 + 11.2 * 11.2) / 22.4_f64.hypot(-11.2);
+    assert!(close(sheared / turned, expected), "{}", sheared / turned);
+}
+
 fn image(entries: &[(&str, Object)]) -> Object {
     let mut image_dict = dict(entries);
     image_dict.insert(Name(b"Subtype".to_vec()), name("Image"));

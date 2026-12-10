@@ -171,6 +171,7 @@ struct Placed {
     origin_x: f64,
     origin_y: f64,
     direction: Option<Direction>,
+    cell: Option<[f64; 4]>,
     vertical: bool,
 }
 
@@ -192,8 +193,10 @@ impl Placed {
         let xs = points.map(|point| point.0);
         let ys = points.map(|point| point.1);
         let (origin_x, origin_y) = matrix.apply(origin.0, origin.1);
-        let (run_x, run_y) = matrix.apply(origin.0 + run.0, origin.1 + run.1);
-        let (rise, reach) = (run_y - origin_y, run_x - origin_x);
+        let (reach, rise) = (
+            run.0 * matrix.a + run.1 * matrix.c,
+            run.0 * matrix.b + run.1 * matrix.d,
+        );
         let angle = match (rise == 0.0 && rise.is_sign_positive(), reach) {
             (true, reach) if reach > 0.0 => 0.0,
             (true, reach) if reach < 0.0 => 180.0,
@@ -202,6 +205,23 @@ impl Placed {
         let finite = xs.iter().chain(ys.iter()).all(|value| value.is_finite())
             && origin_x.is_finite()
             && origin_y.is_finite();
+        let quarter = finite
+            .then(|| Direction::nearest(angle, QUARTER_TURN_TOLERANCE_DEGREES))
+            .flatten();
+        let tilted = match (finite, quarter, vertical) {
+            (true, None, false) => Direction::along(matrix.a, matrix.b),
+            _ => None,
+        };
+        let cell = tilted.map(|_| {
+            let across = matrix.a.hypot(matrix.b);
+            let up = (matrix.a * matrix.d - matrix.b * matrix.c).abs() / across;
+            [
+                (left - origin.0) * across,
+                (low - origin.1) * up,
+                (right - origin.0) * across,
+                (high - origin.1) * up,
+            ]
+        });
         Placed {
             x0: xs.iter().copied().fold(f64::INFINITY, f64::min),
             y0: ys.iter().copied().fold(f64::INFINITY, f64::min),
@@ -209,7 +229,8 @@ impl Placed {
             y1: ys.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             origin_x,
             origin_y,
-            direction: Direction::nearest(angle, QUARTER_TURN_TOLERANCE_DEGREES).filter(|_| finite),
+            direction: quarter.or(tilted),
+            cell,
             vertical,
         }
     }
@@ -772,6 +793,7 @@ impl<'a> Interpreter<'a> {
                     link: None,
                     run: self.run,
                     apart: false,
+                    cell: placed.cell,
                     annotation: self.annotating,
                 });
                 self.inks.push(state.fill);

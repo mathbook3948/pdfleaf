@@ -466,6 +466,7 @@ pub(crate) fn insert(
                 link: None,
                 run: char.run,
                 apart: false,
+                cell: None,
                 annotation: char.annotation,
             });
         }

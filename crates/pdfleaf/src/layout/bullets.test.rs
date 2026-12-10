@@ -19,6 +19,7 @@ fn glyph(text: &str, x: f64, baseline: f64) -> TextChar {
         link: None,
         run: 0,
         apart: false,
+        cell: None,
         annotation: false,
     }
 }

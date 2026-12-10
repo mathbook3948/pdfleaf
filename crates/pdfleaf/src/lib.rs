@@ -58,6 +58,9 @@ mod work;
 mod xref;
 
 #[cfg(test)]
+#[path = "angled.test.rs"]
+mod angled;
+#[cfg(test)]
 #[path = "hostile.test.rs"]
 mod hostile;
 #[cfg(test)]
