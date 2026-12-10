@@ -219,7 +219,10 @@ pub(crate) enum DrawingKind {
 }
 
 /// The box of one painted path or one placed image on the upright page, y growing up, with the
-/// fill color of the path, or an unknown color for an image.
+/// number of its segments that are neither along an axis nor curves, counted on an open
+/// subpath or on a closed one that is not convex and has more sides than a marker, and the
+/// color the path is painted in, the stroke color of a path that is only stroked, or an
+/// unknown color for an image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Drawing {
     pub(crate) x0: f64,
@@ -227,6 +230,7 @@ pub(crate) struct Drawing {
     pub(crate) x1: f64,
     pub(crate) y1: f64,
     pub(crate) kind: DrawingKind,
+    pub(crate) slants: usize,
     pub(crate) ink: Ink,
 }
 

@@ -14,6 +14,7 @@ const OPEN_CLUSTERS: usize = 32;
 const MAX_FIGURES: usize = 32;
 const MIN_FIGURE_DRAWINGS: usize = 3;
 const MIN_AXES: usize = 2;
+const MIN_CURVE_SLANTS: usize = 3;
 const MIN_LABELS: usize = 3;
 const MAX_LABEL_WORDS: usize = 4;
 const REACH: f64 = 3.0;
@@ -35,6 +36,7 @@ const FILL_SHARE: (usize, usize) = (1, 2);
 struct Cluster {
     rect: Rect,
     bent: usize,
+    curves: usize,
     figural: usize,
     straight: usize,
     spread: Option<Spread>,
@@ -108,7 +110,7 @@ impl Figure {
 }
 
 impl Cluster {
-    fn of(drawing: &Drawing) -> Cluster {
+    fn of(drawing: &Drawing, lines: &[Line]) -> Cluster {
         Cluster {
             rect: Rect {
                 x0: drawing.x0,
@@ -117,6 +119,7 @@ impl Cluster {
                 y1: drawing.y1,
             },
             bent: usize::from(drawing.kind == DrawingKind::Bent),
+            curves: usize::from(is_curve(drawing, lines)),
             figural: usize::from(drawing.kind != DrawingKind::Straight),
             straight: usize::from(drawing.kind == DrawingKind::Straight),
             spread: (drawing.kind != DrawingKind::Straight).then(|| Spread::of(drawing)),
@@ -127,6 +130,7 @@ impl Cluster {
         Cluster {
             rect: self.rect.union(other.rect),
             bent: self.bent + other.bent,
+            curves: self.curves + other.curves,
             figural: self.figural + other.figural,
             straight: self.straight + other.straight,
             spread: join_spread(self.spread, other.spread),
@@ -141,10 +145,29 @@ impl Cluster {
     }
 
     fn is_figural(&self) -> bool {
-        let loose = self.figural < 2 || self.spread.is_some_and(|spread| !spread.is_strip());
+        let loose = self.figural < 2
+            || self.curves > 0
+            || self.spread.is_some_and(|spread| !spread.is_strip());
         let curved = self.bent >= 1 && (self.figural >= 2 || self.straight >= MIN_AXES);
         (self.figural >= MIN_FIGURE_DRAWINGS || curved) && loose
     }
+}
+
+fn on_text(drawing: &Drawing, line: &Line) -> bool {
+    let rect = &line.rect;
+    let room = line.size / 2.0;
+    drawing.x1 >= rect.x0
+        && drawing.x0 <= rect.x1
+        && drawing.y0 >= rect.y0 - room
+        && drawing.y1 <= rect.y1 + room
+}
+
+fn is_curve(drawing: &Drawing, lines: &[Line]) -> bool {
+    let slanted = drawing.kind == DrawingKind::Bent && drawing.slants >= MIN_CURVE_SLANTS;
+    if slanted {
+        work::add(lines.len());
+    }
+    slanted && !lines.iter().any(|line| on_text(drawing, line))
 }
 
 fn covers_half(rect: &Rect, page: &Rect) -> bool {
@@ -158,11 +181,11 @@ fn is_backdrop(cluster: &Cluster, page: &Rect, unit: f64) -> bool {
     (cluster.figural > 0 && (wide || tall)) || covers_half(rect, page)
 }
 
-fn clusters(drawings: &[Drawing], page: &Rect, unit: f64) -> Vec<Cluster> {
+fn clusters(drawings: &[Drawing], page: &Rect, unit: f64, lines: &[Line]) -> Vec<Cluster> {
     work::add(drawings.len());
     let mut order: Vec<Cluster> = drawings
         .iter()
-        .map(Cluster::of)
+        .map(|drawing| Cluster::of(drawing, lines))
         .filter(|cluster| !is_backdrop(cluster, page, unit))
         .collect();
     order.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
@@ -389,7 +412,7 @@ fn figural_boxes(cluster: &Cluster, drawings: &[Drawing], page: &Rect, unit: f64
     work::add(drawings.len());
     let held: Vec<&Drawing> = drawings
         .iter()
-        .filter(|drawing| !is_backdrop(&Cluster::of(drawing), page, unit))
+        .filter(|drawing| !is_backdrop(&Cluster::of(drawing, &[]), page, unit))
         .filter(|drawing| contains(&cluster.rect, center(&box_of(drawing))))
         .take(MAX_BOXES)
         .collect();
@@ -676,7 +699,7 @@ fn scattered(lines: &[&Line]) -> bool {
 }
 
 fn holds_only(cluster: &Cluster, legend: &Legend) -> bool {
-    contains(&cluster.rect, center(&legend.swatch)) && cluster.figural <= legend.lines.len() + 1
+    contains(&cluster.rect, center(&legend.swatch)) && cluster.figural <= legend.boxes + 1
 }
 
 fn host_of(legend: &Legend, found: &[Cluster], holders: &[bool], unit: f64) -> Option<usize> {
@@ -733,7 +756,7 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
         return (Vec::new(), lines);
     }
     let unit = median_size(&lines.iter().collect::<Vec<_>>());
-    let mut found: Vec<Cluster> = clusters(drawn.drawings, page, unit)
+    let mut found: Vec<Cluster> = clusters(drawn.drawings, page, unit, &lines)
         .into_iter()
         .filter(Cluster::is_figural)
         .filter(|cluster| !covers_half(&cluster.rect, page))
