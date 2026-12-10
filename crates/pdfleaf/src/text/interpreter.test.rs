@@ -1852,6 +1852,153 @@ fn a_word_wholly_outside_the_clip_is_dropped() {
     assert_eq!(read(content), "in");
 }
 
+fn numbers(values: &[f64]) -> Object {
+    Object::Array(values.iter().map(|value| Object::Real(*value)).collect())
+}
+
+fn formed(objects: HashMap<u32, Object>, content: &str) -> Vec<TextChar> {
+    let fonts = dict(&[("F1", measured_font_dict())]);
+    let resources = dict(&[
+        ("Font", Object::Dictionary(fonts)),
+        ("XObject", Object::Dictionary(dict(&[("X", reference(7))]))),
+    ]);
+    run_with(objects, content, &resources, &page(200.0, 100.0))
+}
+
+fn in_form(entries: &[(&str, Object)], body: &str, outside: &str) -> String {
+    let mut objects = HashMap::new();
+    objects.insert(7, form(body, entries));
+    let chars = formed(objects, &format!("/X Do {outside}"));
+    text_of(
+        &chars
+            .into_iter()
+            .filter(|char| !char.clipped)
+            .collect::<Vec<_>>(),
+    )
+}
+
+const TWO: &str = "BT /F1 10 Tf 10 30 Td (A) Tj 100 0 Td (B) Tj ET";
+
+#[test]
+fn text_in_a_form_outside_its_bbox_is_hidden() {
+    let bbox = ("BBox", numbers(&[0.0, 0.0, 50.0, 100.0]));
+    assert_eq!(in_form(&[bbox], TWO, ""), "A");
+}
+
+#[test]
+fn a_form_without_a_clip_shows_all_its_text() {
+    assert_eq!(in_form(&[], TWO, ""), "AB");
+}
+
+#[test]
+fn a_word_the_bbox_edge_cuts_is_kept_whole() {
+    let bbox = ("BBox", numbers(&[0.0, 0.0, 22.0, 100.0]));
+    let body = "BT /F1 10 Tf 20 30 Td (airport) Tj ET";
+    assert_eq!(in_form(std::slice::from_ref(&bbox), body, ""), "a");
+    let mut objects = HashMap::new();
+    objects.insert(7, form(body, &[bbox]));
+    let mut chars = formed(objects, "/X Do");
+    crate::layout::drop_hidden(&mut chars, &mut Vec::new());
+    assert_eq!(text_of(&chars), "airport");
+}
+
+#[test]
+fn a_bbox_follows_a_scaled_matrix() {
+    let entries = [
+        ("BBox", numbers(&[0.0, 0.0, 25.0, 50.0])),
+        ("Matrix", numbers(&[2.0, 0.0, 0.0, 2.0, 0.0, 0.0])),
+    ];
+    let body = "BT /F1 5 Tf 5 10 Td (A) Tj 45 0 Td (B) Tj ET";
+    assert_eq!(in_form(&entries, body, ""), "A");
+}
+
+#[test]
+fn a_bbox_follows_a_rotated_matrix_and_the_ctm() {
+    let entries = [
+        ("BBox", numbers(&[0.0, 0.0, 100.0, 50.0])),
+        ("Matrix", numbers(&[0.0, 1.0, -1.0, 0.0, 100.0, 0.0])),
+    ];
+    let body = "BT /F1 10 Tf 10 20 Td (A) Tj 0 60 Td (B) Tj ET";
+    assert_eq!(in_form(&entries, body, ""), "A");
+    let shifted = "q 1 0 0 1 50 0 cm /X Do Q";
+    let mut objects = HashMap::new();
+    objects.insert(7, form(body, &entries));
+    let chars = formed(objects, shifted);
+    let kept: Vec<_> = chars.iter().filter(|char| !char.clipped).collect();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].x0.min(kept[0].x1) > 100.0 && kept[0].x0.max(kept[0].x1) < 150.0);
+}
+
+#[test]
+fn nested_forms_intersect_their_bboxes() {
+    let mut objects = HashMap::new();
+    let outer = ("BBox", numbers(&[0.0, 0.0, 100.0, 100.0]));
+    let inner = ("BBox", numbers(&[50.0, 0.0, 150.0, 100.0]));
+    let fonts = Object::Dictionary(dict(&[("F1", measured_font_dict())]));
+    let resources = Object::Dictionary(dict(&[
+        ("Font", fonts),
+        ("XObject", Object::Dictionary(dict(&[("Y", reference(8))]))),
+    ]));
+    objects.insert(7, form("/Y Do", &[outer, ("Resources", resources)]));
+    objects.insert(
+        8,
+        form(
+            "BT /F1 10 Tf 20 30 Td (A) Tj 50 0 Td (B) Tj 50 0 Td (C) Tj ET",
+            &[inner],
+        ),
+    );
+    let chars = formed(objects, "/X Do");
+    let kept: String = chars
+        .iter()
+        .filter(|char| !char.clipped)
+        .map(|char| &*char.text)
+        .collect();
+    assert_eq!(kept, "B");
+}
+
+#[test]
+fn the_clip_is_restored_after_the_form() {
+    let bbox = ("BBox", numbers(&[0.0, 0.0, 50.0, 100.0]));
+    let outside = "BT /F1 10 Tf 100 60 Td (C) Tj ET";
+    assert_eq!(
+        in_form(&[bbox], "BT /F1 10 Tf 10 30 Td (A) Tj ET", outside),
+        "AC"
+    );
+}
+
+#[test]
+fn a_bbox_inside_a_clip_keeps_the_narrower_of_the_two() {
+    let bbox = ("BBox", numbers(&[0.0, 0.0, 150.0, 100.0]));
+    let outside = "q 0 0 50 100 re W n /X Do Q";
+    let mut objects = HashMap::new();
+    objects.insert(
+        7,
+        form("BT /F1 10 Tf 10 30 Td (A) Tj 60 0 Td (B) Tj ET", &[bbox]),
+    );
+    let chars = formed(objects, outside);
+    let kept: String = chars
+        .iter()
+        .filter(|char| !char.clipped)
+        .map(|char| &*char.text)
+        .collect();
+    assert_eq!(kept, "A");
+}
+
+#[test]
+fn a_malformed_bbox_narrows_nothing() {
+    let cases = [
+        numbers(&[0.0, 0.0, 50.0]),
+        numbers(&[0.0, 0.0, 0.0, 100.0]),
+        numbers(&[0.0, 0.0, 50.0, 0.0]),
+        numbers(&[0.0, 0.0, f64::INFINITY, 100.0]),
+        numbers(&[0.0, 0.0, f64::NAN, 100.0]),
+        Object::Integer(5),
+    ];
+    for bbox in cases {
+        assert_eq!(in_form(&[("BBox", bbox)], TWO, ""), "AB");
+    }
+}
+
 #[test]
 fn a_word_set_with_kerning_that_the_clip_cuts_is_kept_whole() {
     let content = "0 0 22 100 re W n BT /F1 10 Tf 20 30 Td [(ai) -20 (r) 30 (port)] TJ ET";
