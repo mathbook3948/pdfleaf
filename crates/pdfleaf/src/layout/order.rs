@@ -53,11 +53,11 @@ impl Item {
 /// is set, a region whose blocks on the two sides of a gap start on shared baselines, as the
 /// terms and descriptions of a list do, or whose bands hold a cell on each side that start and
 /// end together, is read row by row. Where every block that faces another across a gap starts
-/// with a marker of one numbered lane, and those markers count on along a baseline more often
-/// than down each side in at least two rows, the blocks are a grid of choices and read row by
-/// row, and the parts cut above and below its rows keep that reading while the blocks that face
-/// each other in them still start with a marker. Where the markers count on down each side more
-/// often, they read by columns whatever the baselines say.
+/// with a numbered marker, and pairs of blocks whose markers are of one lane count on along a
+/// baseline more often than down each side in at least two rows, the blocks are a grid of
+/// choices and read row by row, and the parts cut above and below its rows keep that reading
+/// while the blocks that face each other in them still start with a marker. Where the markers
+/// count on down each side more often, they read by columns whatever the baselines say.
 pub(crate) fn reading_order(blocks: Vec<Item>, rows: bool) -> Vec<Item> {
     let mut ordered = Vec::with_capacity(blocks.len());
     cut(blocks, rows, false, 0, &mut ordered);
@@ -370,7 +370,6 @@ struct Numbered {
     baseline: f64,
     x: f64,
     right: bool,
-    faced: bool,
 }
 
 fn facing(blocks: &[Item], x: f64) -> Vec<bool> {
@@ -414,6 +413,7 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
     let faced = facing(blocks, x);
     let mut lanes: HashMap<Lane, Vec<Numbered>> = HashMap::new();
     let mut sides = 0;
+    let mut marked = [0, 0];
     for (block, faced) in blocks.iter().zip(faced) {
         let rect = block.rect();
         let faced = faced && !(rect.x0 < x && rect.x1 > x);
@@ -425,26 +425,22 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
         let Some(marker) = Marker::parse(&line.text) else {
             continue;
         };
+        marked[usize::from(rect.x1 > x)] += usize::from(faced && marker.lanes().next().is_some());
         for (lane, value) in marker.lanes() {
             lanes.entry(lane).or_default().push(Numbered {
                 value,
                 baseline: line.baseline,
                 x: line.rect.x0,
                 right: rect.x1 > x,
-                faced,
             });
         }
     }
     let tolerance = SAME_BASELINE * size;
     let (mut across, mut down) = (0, 0);
-    let (mut grid, mut led) = (false, false);
+    let mut paired = 0;
     let mut each_side = false;
     for mut marks in lanes.into_values() {
         work::add(marks.len());
-        let faced = || marks.iter().filter(|mark| mark.faced);
-        let covers = faced().count() == sides
-            && faced().any(|mark| mark.right)
-            && faced().any(|mark| !mark.right);
         marks.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
         let mut rows = Vec::with_capacity(marks.len());
         let mut top = f64::INFINITY;
@@ -477,8 +473,7 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
             }
         }
         across += within;
-        led |= covers;
-        grid |= covers && paired_rows >= MIN_GRID_ROWS;
+        paired += paired_rows;
         order.sort_by_key(|&at| marks[at].right);
         let mut sides_down = [0, 0];
         for pair in order.windows(2) {
@@ -491,6 +486,8 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
         down += sides_down[0] + sides_down[1];
         each_side |= sides_down[0] > 0 && sides_down[1] > 0;
     }
+    let led = marked[0] > 0 && marked[1] > 0 && marked[0] + marked[1] == sides;
+    let grid = led && paired >= MIN_GRID_ROWS;
     let order = match across.cmp(&down) {
         Ordering::Greater if !grid => Ordering::Equal,
         Ordering::Less if !each_side => Ordering::Equal,
