@@ -78,7 +78,13 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A run of lines that reads as columns and is not a table comes out row by row where its entries line up, and column by column where they do not.
 - A list of short labels with values becomes a table, since its entries line up as cells.
 - A table of contents is not a table: rows whose last column holds a page number in each row that has one, at least three of them, never run back among arabic or among roman numbers, and rise by more than a page between at least half of the entries, with a title in each row, are read as one line per row, the title and its page number joined, so each entry reads and numbers as the list item or the line it is.
-- A grid whose every column is mostly lines of a term and its page numbers, at least three in each, is an index and not a table, read as paragraphs down each column from the left, with an entry's wrapped lines kept in it and the lines that follow a column past the grid kept in that column.
+- A grid whose every column is mostly lines of a term and its page numbers, at least three in each, is an index and not a table, read down each column from the left, with an entry's wrapped lines kept in it and the lines that follow a column past the grid kept in that column.
+- The entries of an index are the items of one nested Markdown list, so a main entry and its subentries share one form.
+- The level of an index line is the rank of its left edge among the distinct left edges of its column, so the indent step comes from the column.
+- A line that sits right of the head of the entry above it continues that entry when the line above does not end in a page reference and the line is a page reference alone or the line above is full before its first word, and otherwise starts an entry at its level.
+- The first line of a column continues the last entry of the column before it by the same rule.
+- A subentry nests one level under the entry above it, and never more than one level deeper than that entry.
+- A main entry with no page numbers, such as a term that only its subentries give pages for, is an entry like any other.
 - A grid is an index only when its first row is not a header of non-reference cells in every column and at least four in five consecutive entry heads, read down each column from the left, do not fall back in the alphabet.
 - A page number takes n, f or ff only as its last letters.
 - A line that ends in a page number set apart by leader dots or by a gap at least twice the widest other gap between words of its line is not a heading.
@@ -122,6 +128,6 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Shading drawn as an image, or as shapes of no opacity, shows no cells.
 - A frame whose rows each need two cells of text would drop forms with a column left blank to fill in, so a frame still needs only half of its cells held, and a column of free text beside labels that sit on every other row, answers alternating in two languages, still reads as a table.
 - A ruled grid whose cells make a sentence run across an edge, as a line of a form does across its check boxes, still reads as a table, with its words whole.
-- A subentry of an index reads as an entry of its own, without its indent.
+- An index set in one column of a page, with no grid beside it, reads as paragraphs without its levels.
 - Prose in a script written without spaces never flows, so columns of it still read as tables.
 - Choices marked with bare numbers that do not start at one, that repeat a text, or that leave a cell empty still read as a table.

@@ -108,6 +108,7 @@ impl Figure {
             direction: Direction::Rightward,
             figure: true,
             code: false,
+            entry: None,
             vertical: false,
         })
     }
