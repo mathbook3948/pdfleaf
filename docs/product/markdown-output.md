@@ -150,6 +150,18 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - `Document::markdown` joins a range of pages, each after a `<!-- page N -->` marker that counts from 1.
 - Markdown leaves out page numbers, running headers, and running footers, as page furniture decides.
 - A page whose text could not be read appears as its marker alone.
+- A run of lines whose glyphs that show ink are all in a monospace font at one advance, laid one under the other, is a code block, and renders in a fence of backticks with each line on its own line.
+- A font is monospace when its descriptor or its name says so, and a line is set in one only when its glyphs also share one advance, so a proportional font that claims fixed pitch makes no code.
+- A code block keeps the indentation of each line, and a gap inside a line, as spaces counted in the advance of its font from the left edge of the block.
+- A gap of a line pitch or more between two lines of a code block is a blank line, up to three.
+- A code block is never escaped, and its fence is longer than the longest run of backticks in it, and at least three.
+- A code block holds a letter and a bracket, semicolon, equals sign, angle bracket, backslash, dollar sign, bar, or backtick in at least a third of its lines, and is no larger than the body of the page.
+- A code block of one line is neither bold nor the tail of the paragraph above it that sits within a line pitch and at the size of it.
+- A run of monospace lines that start with list markers in half of its lines is a list, not a code block.
+- A page whose other text is less than two lines or sixty characters has no code block, so a page typed in one fixed font is read as prose.
+- A table found from rulings, shading, or aligned text keeps its monospace cells, and a code block is looked for only in the lines no table took.
+- A code block is never a heading, a running header or footer, a footnote, or a list item, and it takes no part in the body size of a page.
+- A monospace line that has a link in it is no code.
 
 ## Open
 
@@ -159,3 +171,8 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - An inline image repeated at the start of lines inside a flowing paragraph can still read as a bullet list, because it is geometrically the same as a flush-wrapped list.
 - A bracketed number such as `[24]` is escaped even when the document has fewer links than that number, because the link count is known only when the pages are joined.
 - A short label set larger or bold inside a drawn diagram can still read as a heading, because the text layer does not say which text lies in a drawn shape.
+- A monospace word inside a proportional paragraph is not marked as inline code.
+- A code block that runs on to the next page is two code blocks.
+- A code block names no language, and a listing set in a proportional font is no code.
+- A page set in one fixed font and a page of code with a title and no other text have no code block, and neither has a code block with no bracket or operator in it, as a plain-text dump has none.
+- A listing whose lines hold aligned gaps wide enough to pass for columns can read as a table, since tables are looked for first.

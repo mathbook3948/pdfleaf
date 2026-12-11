@@ -15,6 +15,7 @@ const COLUMN_EDGE: f64 = 400.0;
 
 fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
+        mono: None,
         annotation: false,
         text: text.to_string(),
         runs: uniform_runs(text, bold),
@@ -87,6 +88,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         .unwrap_or_default();
     rect.x1 = rect.x1.max(COLUMN_EDGE);
     Block::Text(TextBlock {
+        code: false,
         lines,
         rect,
         tilted: false,
@@ -1834,4 +1836,91 @@ fn a_bold_block_apart_from_a_mixed_one_renders_plain() {
         stacked(&[bold(QUOTE[2]), plain(" .")], 300.0),
     ]);
     assert_eq!(rendered, format!("{}\n\n**{}** .\n", QUOTE[0], QUOTE[2]));
+}
+
+fn code_block(rows: &[(&str, f64, f64)], size: f64) -> Block {
+    let lines = rows
+        .iter()
+        .map(|&(text, x0, baseline)| {
+            let mut line = styled(text, size, false);
+            line.baseline = baseline;
+            line.rect.x0 = x0;
+            line.rect.x1 = x0 + 6.0 * text.len() as f64;
+            line.mono = Some(Box::new(crate::layout::Mono {
+                x0,
+                pitch: 6.0,
+                cells: text.len(),
+                text: text.to_string(),
+            }));
+            line
+        })
+        .collect();
+    let Block::Text(block) = block_of(lines) else {
+        unreachable!()
+    };
+    Block::Text(TextBlock {
+        code: true,
+        ..block
+    })
+}
+
+#[test]
+fn a_code_block_is_fenced_with_each_line_on_its_own_line_and_its_indentation() {
+    let block = code_block(
+        &[
+            ("fn main() {", 50.0, 100.0),
+            ("let x = 1;", 74.0, 88.0),
+            ("}", 50.0, 76.0),
+        ],
+        10.0,
+    );
+
+    assert_eq!(
+        page(vec![block]),
+        "```\nfn main() {\n    let x = 1;\n}\n```\n"
+    );
+}
+
+#[test]
+fn a_code_block_keeps_a_gap_of_a_line_pitch_as_a_blank_line() {
+    let block = code_block(&[("a();", 50.0, 100.0), ("b();", 50.0, 76.0)], 10.0);
+
+    assert_eq!(page(vec![block]), "```\na();\n\nb();\n```\n");
+}
+
+#[test]
+fn a_code_block_is_not_escaped() {
+    let block = code_block(&[("# not *a* _head_ [x](y) 1. <b>", 50.0, 100.0)], 10.0);
+
+    assert_eq!(
+        page(vec![block]),
+        "```\n# not *a* _head_ [x](y) 1. <b>\n```\n"
+    );
+}
+
+#[test]
+fn the_fence_is_longer_than_any_run_of_backticks_in_the_block() {
+    let block = code_block(&[("echo ```x``` `y`", 50.0, 100.0)], 10.0);
+
+    assert_eq!(page(vec![block]), "````\necho ```x``` `y`\n````\n");
+}
+
+#[test]
+fn a_code_block_is_never_a_heading_or_a_list_item() {
+    let block = code_block(
+        &[("- item (a);", 50.0, 100.0), ("- more (b);", 50.0, 88.0)],
+        24.0,
+    );
+
+    assert_eq!(page(vec![block]), "```\n- item (a);\n- more (b);\n```\n");
+}
+
+#[test]
+fn prose_after_a_code_block_is_not_joined_to_it() {
+    let block = code_block(&[("go();", 50.0, 100.0)], 10.0);
+
+    assert_eq!(
+        page(vec![block, text_block("After it.", 10.0)]),
+        "```\ngo();\n```\n\nAfter it.\n"
+    );
 }

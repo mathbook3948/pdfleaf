@@ -570,6 +570,7 @@ fn a_long_line_beside_the_labels_of_a_row_and_not_between_them_stays_text() {
 
 fn label(x: f64, baseline: f64, size: f64, words: &str) -> Line {
     Line {
+        mono: None,
         annotation: false,
         text: words.to_string(),
         runs: plain_runs(words),

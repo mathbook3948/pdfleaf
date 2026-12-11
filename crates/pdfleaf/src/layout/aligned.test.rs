@@ -19,6 +19,7 @@ fn words_of(text: &str, x: f64) -> Vec<(f64, f64)> {
 fn line(text: &str, x: f64, baseline: f64) -> Line {
     let width = 5.0 * text.chars().count() as f64;
     Line {
+        mono: None,
         annotation: false,
         text: text.into(),
         runs: plain_runs(text),

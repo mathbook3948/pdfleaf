@@ -1467,3 +1467,79 @@ fn choices_of_different_lanes_set_with_tab_stops_read_row_by_row() {
     ];
     assert_eq!(page_markdown(&document, 0), expected.join("\n"));
 }
+
+fn first_page(name: &str) -> String {
+    let document = pdfleaf::Document::open(fixture(name)).unwrap();
+    page_markdown(&document, 0)
+}
+
+#[test]
+fn a_listing_is_fenced_with_its_lines_indentation_and_blank_line() {
+    let markdown = first_page("code-listings.pdf");
+    let listing = "```\nfn main() {\n    let doc = open(\"a.pdf\");\n    // keep *stars* and _under_ \
+and # hashes as they are\n    for page in doc.pages() {\n        println!(\"{}\", page.markdown());\n    \
+}\n\n    let x = 1;   // a trailing comment\n}\n```\n";
+    assert!(markdown.contains(listing), "{markdown}");
+}
+
+#[test]
+fn a_fence_is_longer_than_the_backticks_inside_the_listing() {
+    let markdown = first_page("code-listings.pdf");
+    assert!(
+        markdown.contains("````\n$ echo ```fenced```\n$ cargo run\n````\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn prose_around_a_listing_stays_prose() {
+    let markdown = first_page("code-listings.pdf");
+    assert!(
+        markdown.starts_with("# Reading a page\n\nThe parser reads"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.ends_with("\nThat is all there is to it.\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_listing_set_in_a_word_processor_style_is_fenced() {
+    let markdown = first_page("code-listing-writer.pdf");
+    assert!(
+        markdown.contains(
+            "```\n#!/bin/sh\nset -e\nfor crate in core text; do\n    cargo build -p \"$crate\" --release\n\
+done\n\nif [ -n \"$CI\" ]; then\n    cargo test --workspace\nfi\n```\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_table_set_in_a_monospace_font_stays_a_table() {
+    let markdown = first_page("code-in-a-table.pdf");
+    assert!(!markdown.contains("```"), "{markdown}");
+    assert!(
+        markdown.contains("| --format | md | choose the output |"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_page_typed_wholly_in_one_fixed_font_is_not_a_code_block() {
+    let markdown = first_page("typewritten-page.pdf");
+    assert!(!markdown.contains("```"), "{markdown}");
+}
+
+#[test]
+fn a_monospace_word_in_prose_is_not_a_code_block() {
+    let markdown = first_page("code-face-word-in-prose.pdf");
+    assert!(!markdown.contains("```"), "{markdown}");
+    assert!(markdown.contains("page_text(x);"), "{markdown}");
+}
+
+#[test]
+fn a_page_of_proportional_text_has_no_code_block() {
+    assert!(!first_page("report.pdf").contains("```"));
+}

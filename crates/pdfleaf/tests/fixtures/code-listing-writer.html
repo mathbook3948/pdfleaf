@@ -1,0 +1,14 @@
+<html><body>
+<h1>Notes on the build</h1>
+<p>The build script below compiles the library and runs the tests. It needs a recent toolchain installed on the machine and some patience while it runs.</p>
+<pre>#!/bin/sh
+set -e
+for crate in core text; do
+    cargo build -p "$crate" --release
+done
+
+if [ -n "$CI" ]; then
+    cargo test --workspace
+fi</pre>
+<p>After the script ends, the binaries sit in the target directory, ready to be copied wherever you need them to go.</p>
+</body></html>

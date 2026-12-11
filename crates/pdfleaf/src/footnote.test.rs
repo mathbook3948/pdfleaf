@@ -25,6 +25,7 @@ fn line(parts: &[(&str, Script)], size: f64, y: f64) -> Line {
         );
     }
     Line {
+        mono: None,
         annotation: false,
         rect: Rect {
             x0: 72.0,
@@ -50,6 +51,7 @@ fn block(lines: Vec<Line>) -> Block {
         .reduce(Rect::union)
         .unwrap();
     Block::Text(TextBlock {
+        code: false,
         lines,
         rect,
         tilted: false,

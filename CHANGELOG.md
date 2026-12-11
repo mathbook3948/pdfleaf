@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- A code listing is read as a fenced code block, where each line came out in the prose around it, joined into a paragraph, stripped of its indentation, and with `*`, `_`, and `#` escaped. A run of lines under one another whose glyphs are all in a monospace font of one advance, so an Arial that claims fixed pitch is not one, keeps each line on its own line inside a fence longer than any run of backticks in it, with its indentation counted in columns of the font from the left edge of the block, a gap of a line pitch or more as a blank line, and nothing escaped. A block needs a letter and a bracket, semicolon, equals sign, or like symbol, a page with other text beside it, and a size no larger than the body, and a list of monospace items, a monospace table, a page typed wholly in one fixed font, a single monospace word of a sentence, and a bold monospace title stay as they were. A code block is never a heading, a running header, or a footnote.
+
 ### Fixed
 
 - The legend of a scatter chart, a column or a row of dots, triangles, diamonds, or crosses of different colors each followed by a name, is kept with its figure and comes out after the labels of the chart, where its names stayed between the ticks or in the text around it. A marker is a bent drawing with a square box about as tall as a line of text. Where several handles sit left of one label, the one painted last is its handle and a handle inside another, as the dot of a radio button, is not, so data points under a key are not taken for its dots. Bullet dots of one color, dots too small for a marker, and data points with no name beside them are still no legend.

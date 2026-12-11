@@ -7,6 +7,7 @@ use std::sync::Arc;
 fn line(text: &str, x: f64, baseline: f64, size: f64, bold: bool) -> Line {
     let width = 0.5 * size * text.chars().count() as f64;
     Line {
+        mono: None,
         annotation: false,
         text: text.into(),
         runs: plain_runs(text),

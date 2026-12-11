@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+body { font-family: Arial, sans-serif; font-size: 12pt; }
+pre { font-family: Courier New, monospace; font-size: 10pt; }
+</style></head><body>
+<h1>Reading a page</h1>
+<p>The parser reads one page at a time and returns Markdown. Call the function once for each page of the document that you want to read, and it returns the text.</p>
+<pre>fn main() {
+    let doc = open("a.pdf");
+    // keep *stars* and _under_ and # hashes as they are
+    for page in doc.pages() {
+        println!("{}", page.markdown());
+    }
+
+    let x = 1;   // a trailing comment
+}</pre>
+<p>A second listing holds a run of backticks, so its fence has to be longer than three.</p>
+<pre>$ echo ```fenced```
+$ cargo run</pre>
+<p>That is all there is to it.</p>
+</body></html>

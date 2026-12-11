@@ -31,6 +31,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - Only http, https, mailto, and ftp addresses are kept, and a page keeps a bounded number of link annotations.
 - A line carries runs that cover its text, each with its bold, italic, raised or lowered place, and link, and a space inserted between words belongs to the run before it and sits on the baseline.
 - A line is built so that a smaller glyph shifted off the baseline by a fraction of the body size joins the line, and the line's baseline and size come from the body glyphs.
+- `layout` also keeps for each line a grid of its columns, the text with a space for each column no glyph fills, when every glyph of it that shows ink is in a monospace font of one advance and carries no link, and takes the runs of such lines that lie one under the other out of the lines of a page, after tables, figures, and aligned text are found and before the lines are stacked into blocks, as a code block.
 - `footnote` runs on the blocks of one page, finds the footnote bodies and the references that cite them, and hands `markdown` the blocks without the bodies, each matched reference marked with its label, and the definitions.
 - `page` hides footnote bodies from the furniture candidates, so furniture and footnotes never claim the same block.
 - `markdown` turns laid-out blocks into Markdown.

@@ -643,6 +643,9 @@ fn joined(blocks: &[Block], body: f64) -> Cow<'_, [Block]> {
 
 fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
     let (number, title) = (number.as_text()?, title.as_text()?);
+    if number.code || title.code {
+        return None;
+    }
     let [only] = number.lines.as_slice() else {
         return None;
     };
@@ -662,6 +665,7 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
         tilted: number.tilted,
         direction: number.direction,
         figure: number.figure,
+        code: false,
         vertical: number.vertical,
     })
 }

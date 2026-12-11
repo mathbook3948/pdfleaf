@@ -12,6 +12,7 @@ mod banded;
 mod blocks;
 mod bullets;
 mod clipped;
+mod code;
 mod columns;
 mod figures;
 pub(crate) use figures::Drawn;
@@ -42,6 +43,7 @@ pub(crate) use inline::plain_runs;
 #[cfg(test)]
 pub(crate) use inline::uniform_runs;
 pub(crate) use lines::Line;
+pub(crate) use lines::Mono;
 pub(crate) use lines::join_inline;
 #[cfg(test)]
 pub(crate) use tables::Cell;
@@ -218,7 +220,11 @@ fn read_group(
         .chain(sectioned)
         .chain(aligned)
         .chain(bare);
-    let text = blocks::build(lines);
+    let (listings, lines) = match horizontal {
+        true => code::detect(lines),
+        false => (Vec::new(), lines),
+    };
+    let text = blocks::build(lines).into_iter().chain(listings);
     let marks = found
         .panels
         .iter()

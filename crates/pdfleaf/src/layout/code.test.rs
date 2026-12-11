@@ -1,0 +1,230 @@
+use super::*;
+use crate::layout::plain_runs;
+use crate::text::FontStyle;
+use std::sync::Arc;
+
+const PITCH: f64 = 6.0;
+
+fn line(text: &str, x0: f64, baseline: f64, mono: Option<Mono>) -> Line {
+    let width = mono.as_ref().map_or(text.len() as f64 * 5.0, |mono| {
+        mono.cells as f64 * mono.pitch
+    });
+    Line {
+        mono: mono.map(Box::new),
+        annotation: false,
+        text: text.into(),
+        runs: plain_runs(text),
+        rect: Rect {
+            x0,
+            y0: baseline - 2.0,
+            x1: x0 + width,
+            y1: baseline + 8.0,
+        },
+        baseline,
+        size: 10.0,
+        font: Arc::new(FontStyle::default()),
+        first_word: 10.0,
+        bullet: 0,
+        words: Vec::new(),
+    }
+}
+
+fn mono_at(text: &str, x0: f64) -> Mono {
+    Mono {
+        x0,
+        pitch: PITCH,
+        cells: text.chars().count(),
+        text: text.into(),
+    }
+}
+
+fn code(text: &str, x0: f64, baseline: f64) -> Line {
+    line(text, x0, baseline, Some(mono_at(text, x0)))
+}
+
+fn prose(text: &str, baseline: f64) -> Line {
+    line(text, 50.0, baseline, None)
+}
+
+fn body(top: f64) -> Vec<Line> {
+    vec![
+        prose("The function below reads a page and returns its text.", top),
+        prose(
+            "It is called once for every page of the document.",
+            top - 12.0,
+        ),
+    ]
+}
+
+fn texts(blocks: &[TextBlock]) -> Vec<Vec<String>> {
+    blocks
+        .iter()
+        .map(|block| {
+            block
+                .lines
+                .iter()
+                .filter_map(|line| line.mono.as_ref().map(|mono| mono.text.clone()))
+                .collect()
+        })
+        .collect()
+}
+
+fn listing() -> Vec<Line> {
+    vec![
+        code("fn main() {", 50.0, 600.0),
+        code("let x = 1;", 50.0 + 4.0 * PITCH, 588.0),
+        code("}", 50.0, 576.0),
+    ]
+}
+
+#[test]
+fn consecutive_monospace_lines_among_prose_make_one_code_block() {
+    let mut lines = body(700.0);
+    lines.extend(listing());
+
+    let (blocks, rest) = detect(lines);
+
+    assert_eq!(texts(&blocks), vec![vec!["fn main() {", "let x = 1;", "}"]]);
+    assert!(blocks[0].code);
+    assert_eq!(rest.len(), 2);
+}
+
+#[test]
+fn a_line_a_gap_cut_in_two_is_whole_again_when_the_gap_fills_columns() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("fn main() {", 50.0, 600.0),
+        code("let x = 1;", 50.0 + 4.0 * PITCH, 588.0),
+        code("// note", 50.0 + 20.0 * PITCH, 588.0),
+        code("}", 50.0, 576.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(
+        texts(&blocks),
+        vec![vec!["fn main() {", "let x = 1;      // note", "}"]]
+    );
+}
+
+#[test]
+fn a_page_with_no_monospace_line_is_left_as_it_is() {
+    let lines = body(700.0);
+
+    let (blocks, rest) = detect(lines.clone());
+
+    assert!(blocks.is_empty());
+    assert_eq!(rest, lines);
+}
+
+#[test]
+fn a_page_set_wholly_in_a_fixed_font_has_no_code_block() {
+    let (blocks, rest) = detect(listing());
+
+    assert!(blocks.is_empty());
+    assert_eq!(rest.len(), 3);
+}
+
+#[test]
+fn a_page_with_a_few_words_of_other_text_has_no_code_block() {
+    let mut lines = vec![prose("Page 1", 700.0), prose("Draft", 688.0)];
+    lines.extend(listing());
+
+    let (blocks, _) = detect(lines);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn monospace_lines_with_no_code_symbol_are_not_code() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("MEMORANDUM", 50.0, 600.0),
+        code("to the staff", 50.0, 588.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn a_line_of_other_text_between_two_listings_keeps_them_apart() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("a = 1;", 50.0, 600.0),
+        code("b = 2;", 50.0, 588.0),
+        prose("And then the next one.", 574.0),
+        code("c = 3;", 50.0, 560.0),
+        code("d = 4;", 50.0, 548.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(
+        texts(&blocks),
+        vec![vec!["a = 1;", "b = 2;"], vec!["c = 3;", "d = 4;"]]
+    );
+}
+
+#[test]
+fn one_monospace_line_under_a_paragraph_of_its_size_is_its_tail_not_code() {
+    let mut lines = body(700.0);
+    lines.push(code("page_text(x);", 50.0, 676.0));
+
+    let (blocks, _) = detect(lines);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn one_monospace_line_set_apart_from_the_paragraph_is_code() {
+    let mut lines = body(700.0);
+    lines.push(code("$ cargo run", 50.0, 650.0));
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(texts(&blocks), vec![vec!["$ cargo run"]]);
+}
+
+#[test]
+fn monospace_items_of_a_list_are_not_code() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("- first (a);", 50.0, 600.0),
+        code("- second (b);", 50.0, 588.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn a_listing_set_larger_than_the_body_is_not_code() {
+    let mut lines = body(700.0);
+    let mut big = code("main() {", 50.0, 600.0);
+    big.size = 20.0;
+    lines.push(big);
+
+    let (blocks, _) = detect(lines);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn a_monospace_line_beside_a_column_of_prose_does_not_join_its_block() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("a = 1;", 50.0, 600.0),
+        code("b = 2;", 50.0, 588.0),
+        code("c = 3;", 300.0, 576.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(
+        texts(&blocks),
+        vec![vec!["a = 1;", "b = 2;"], vec!["c = 3;"]]
+    );
+}

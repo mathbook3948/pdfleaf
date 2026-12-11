@@ -35,6 +35,7 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A number that closes leader dots is never a line number, so the page numbers of a table of contents stay.
 - A margin of line numbers is left out before the lines of a page are built, so it takes no part in tables, columns, or reading order.
 - A constant step other than one counts, so the 5, 10, 15 of every fifth line is left out.
+- A code block is never a running header, a running footer, or a page number.
 
 ## Open
 
