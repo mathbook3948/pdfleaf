@@ -139,9 +139,9 @@ fn collapsing_white_space_split_over_runs_keeps_the_style_of_the_first_blank() {
 #[test]
 fn pushing_the_parts_of_a_style_joins_a_run_of_the_same_style() {
     let mut inline = Inline::default();
-    inline.push_as("a", true, false, Script::Normal, None);
-    inline.push_as("b", true, false, Script::Normal, None);
-    inline.push_as("c", true, false, Script::Superscript, None);
+    inline.push_as("a", (true, false, false), Script::Normal, None);
+    inline.push_as("b", (true, false, false), Script::Normal, None);
+    inline.push_as("c", (true, false, false), Script::Superscript, None);
     assert_eq!(inline.text, "abc");
     assert_eq!(ranges(&inline), vec![(0, 2, true), (2, 3, true)]);
     assert_eq!(inline.runs[1].style.script, Script::Superscript);

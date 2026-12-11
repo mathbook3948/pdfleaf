@@ -13,7 +13,7 @@ const BODY: &str =
 
 const COLUMN_EDGE: f64 = 400.0;
 
-fn styled(text: &str, size: f64, bold: bool) -> Line {
+pub(super) fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
         mono: None,
         annotation: false,
@@ -80,7 +80,7 @@ fn rich_page(lines: &[&[Part]]) -> String {
     )])
 }
 
-fn block_of(lines: Vec<Line>) -> Block {
+pub(super) fn block_of(lines: Vec<Line>) -> Block {
     let mut rect = lines
         .iter()
         .map(|line| line.rect)
@@ -129,7 +129,7 @@ pub(super) fn lines_block(texts: &[&str]) -> Block {
     block_of(texts.iter().map(|text| styled(text, 10.0, false)).collect())
 }
 
-fn page(blocks: Vec<Block>) -> String {
+pub(super) fn page(blocks: Vec<Block>) -> String {
     let mut all = vec![body(), body()];
     all.extend(blocks);
     let rendered = render(&all);

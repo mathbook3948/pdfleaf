@@ -630,13 +630,39 @@ fn settle_emphasis(items: Vec<Markup>, chains: &[usize]) -> Vec<Markup> {
         .collect()
 }
 
+fn has_prose(inline: &Inline) -> bool {
+    inline.runs.iter().any(|run| {
+        !run.style.code
+            && run.style.script == Script::Normal
+            && inline.text[run.range.clone()]
+                .chars()
+                .any(char::is_alphanumeric)
+    })
+}
+
+fn is_lead_in(text: &str) -> bool {
+    text.split_whitespace().nth(1).is_some()
+        && text.chars().next().is_some_and(char::is_uppercase)
+        && text.chars().all(|char| {
+            char.is_alphanumeric() || char.is_whitespace() || ",.;:'\u{2019}-".contains(char)
+        })
+}
+
 fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
     let mut runs: Vec<Run> = inline.runs.clone();
-    for run in &mut runs {
+    let code = has_prose(inline);
+    let lead = runs
+        .iter()
+        .position(|run| !inline.text[run.range.clone()].trim().is_empty())
+        .filter(|&at| {
+            runs[at].style.code && is_lead_in(inline.text[runs[at].range.clone()].trim())
+        });
+    for (at, run) in runs.iter_mut().enumerate() {
         if !emphasis {
             run.style.bold = false;
             run.style.italic = false;
         }
+        run.style.code &= code && lead != Some(at);
     }
     for index in 1..runs.len().saturating_sub(1) {
         if !inline.text[runs[index].range.clone()].trim().is_empty() {
@@ -650,6 +676,7 @@ fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
         if before.italic == after.italic {
             style.italic = before.italic;
         }
+        style.code = before.code && after.code;
         if before.script == after.script
             && matches!(before.script, Script::Superscript | Script::Subscript)
         {
@@ -670,6 +697,7 @@ enum Token {
         bold: bool,
         italic: bool,
     },
+    Code(String),
     Open,
     Close(Arc<str>),
     Script {
@@ -798,6 +826,16 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
         push_text(tokens, &piece[lead + core.len()..]);
         return;
     }
+    if run.style.code && core.chars().any(char::is_alphabetic) {
+        let lead = piece.len() - piece.trim_start().len();
+        push_text(tokens, &piece[..lead]);
+        match tokens.last_mut() {
+            Some(Token::Code(last)) if lead == 0 => last.push_str(core),
+            _ => tokens.push(Token::Code(core.to_string())),
+        }
+        push_text(tokens, &piece[lead + core.len()..]);
+        return;
+    }
     let (bold, italic) = (run.style.bold, run.style.italic);
     if !(bold || italic) || !core.chars().any(char::is_alphanumeric) {
         push_text(tokens, piece);
@@ -818,9 +856,15 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
     let html = html_marks(&tokens);
     let mut pieces: Vec<(String, bool)> = Vec::with_capacity(tokens.len() * 2);
     let mut slots: Vec<(usize, Slot)> = Vec::new();
+    let mut spans: Vec<(usize, String)> = Vec::new();
     for (token, html) in tokens.into_iter().zip(html) {
         match token {
             Token::Text(text) => pieces.push((text, false)),
+            Token::Code(text) => {
+                let (stand_in, span) = code_span(&text);
+                spans.push((pieces.len(), span));
+                pieces.push((stand_in, true));
+            }
             Token::Open => pieces.push(("[".to_string(), true)),
             Token::Close(url) => {
                 pieces.push(("][".to_string(), true));
@@ -857,11 +901,65 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
         pieces.iter().map(|(text, syntax)| (text.as_str(), *syntax)),
         flowing,
     );
+    let (text, ends) = fill_spans(text, ends, &spans);
     let slots = slots
         .into_iter()
         .map(|(after, slot)| (after.checked_sub(1).map_or(0, |last| ends[last]), slot))
         .collect();
     Rendered { text, slots }
+}
+
+fn code_span(text: &str) -> (String, String) {
+    let mut lengths: Vec<usize> = Vec::new();
+    let mut run = 0;
+    for char in text.chars().chain(std::iter::once(' ')) {
+        match char == '`' {
+            true => run += 1,
+            false => {
+                if run > 0 && !lengths.contains(&run) {
+                    lengths.push(run);
+                }
+                run = 0;
+            }
+        }
+    }
+    let fence = "`".repeat(lengths.iter().max().map_or(1, |longest| longest + 1));
+    let content = match text.starts_with('`') || text.ends_with('`') {
+        true => format!(" {text} "),
+        false => text.to_string(),
+    };
+    let mut stand_in = fence.clone();
+    for length in lengths {
+        stand_in.push(' ');
+        stand_in.push_str(&"`".repeat(length));
+    }
+    stand_in.push(' ');
+    stand_in.push_str(&fence);
+    (stand_in, format!("{fence}{content}{fence}"))
+}
+
+fn fill_spans(text: String, ends: Vec<usize>, spans: &[(usize, String)]) -> (String, Vec<usize>) {
+    if spans.is_empty() {
+        return (text, ends);
+    }
+    let mut out =
+        String::with_capacity(text.len() + spans.iter().map(|span| span.1.len()).sum::<usize>());
+    let mut shifted = Vec::with_capacity(ends.len());
+    let mut copied = 0;
+    let mut added: isize = 0;
+    let mut next = spans.iter().peekable();
+    for (index, end) in ends.iter().enumerate() {
+        if let Some((_, span)) = next.next_if(|span| span.0 == index) {
+            let start = index.checked_sub(1).map_or(0, |before| ends[before]);
+            out.push_str(&text[copied..start]);
+            out.push_str(span);
+            copied = *end;
+            added += span.len() as isize - (*end - start) as isize;
+        }
+        shifted.push(end.saturating_add_signed(added));
+    }
+    out.push_str(&text[copied..]);
+    (out, shifted)
 }
 
 fn opens(before: Option<char>, inside: Option<char>) -> bool {
@@ -978,6 +1076,7 @@ fn html_marks(tokens: &[Token]) -> Vec<bool> {
 fn first_char(token: &Token) -> Option<char> {
     match token {
         Token::Text(text) => text.chars().next(),
+        Token::Code(_) => Some('`'),
         Token::Open | Token::Note(_) => Some('['),
         Token::Close(_) => Some(']'),
         Token::Script { .. } => Some('<'),
@@ -988,6 +1087,7 @@ fn first_char(token: &Token) -> Option<char> {
 fn last_char(token: &Token) -> Option<char> {
     match token {
         Token::Text(text) => text.chars().next_back(),
+        Token::Code(_) => Some('`'),
         Token::Open => Some('['),
         Token::Close(_) | Token::Note(_) => Some(']'),
         Token::Script { .. } => Some('>'),
@@ -1100,3 +1200,7 @@ mod tests;
 #[cfg(test)]
 #[path = "markdown.literal.test.rs"]
 mod literal;
+
+#[cfg(test)]
+#[path = "markdown.code.test.rs"]
+mod inline_code;

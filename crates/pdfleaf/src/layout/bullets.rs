@@ -470,6 +470,7 @@ pub(crate) fn insert(
                 annotation: char.annotation,
                 clipped: false,
                 clip: None,
+                fixed: false,
             });
         }
         out.push(char);

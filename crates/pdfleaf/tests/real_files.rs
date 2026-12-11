@@ -1543,3 +1543,99 @@ fn a_monospace_word_in_prose_is_not_a_code_block() {
 fn a_page_of_proportional_text_has_no_code_block() {
     assert!(!first_page("report.pdf").contains("```"));
 }
+
+#[test]
+fn a_monospace_word_in_a_sentence_is_an_inline_code_span() {
+    let markdown = first_page("inline-code-in-prose.pdf");
+    assert!(
+        markdown.contains(
+            "Call `read_document()` to open a file, then pass `--release` to the build. The \
+configuration lives in `/etc/hosts` on most systems, and a long name such as \
+`some_long_identifier_name` wraps"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn an_inline_code_span_sits_in_a_heading_beside_bold_text_and_inside_a_link() {
+    let markdown = first_page("inline-code-in-prose.pdf");
+    assert!(
+        markdown.starts_with("# Reading with `open_page()`\n\n"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("**Use** `cargo build` **now** for a bold sentence"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("[the `docs.rs` page][1] or [`https://example.com/x`][2]"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn an_inline_code_span_keeps_its_text_as_typed_and_its_fence_clear_of_the_backticks_in_it() {
+    let markdown = first_page("inline-code-in-prose.pdf");
+    assert!(
+        markdown.contains(
+            "such as ``a`b`` keeps its backtick, a pipe as in `a|b` and stars as in `*ptr * 2` stay"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn an_inline_code_span_sits_in_a_list_item_and_a_table_cell() {
+    let markdown = first_page("inline-code-in-prose.pdf");
+    assert!(markdown.contains("- Run `make test` first\n"), "{markdown}");
+    assert!(
+        markdown.contains("| Use `--fast` | quick build |"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("| Use `a\\|b` | pipe |"), "{markdown}");
+}
+
+#[test]
+fn a_word_processor_source_text_style_is_an_inline_code_span() {
+    let markdown = first_page("inline-code-writer.pdf");
+    assert!(
+        markdown.starts_with("# Notes on `read_page()`\n\nCall `read_document()` to open"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("pass `--release` to the build")
+            && markdown.contains("in `/etc/hosts` on"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_line_that_is_all_monospace_stays_plain_while_a_word_in_a_sentence_is_code() {
+    let markdown = first_page("code-face-word-in-prose.pdf");
+    assert!(markdown.contains("\n\npage_text(x);\n\n"), "{markdown}");
+    assert!(
+        markdown.contains("Use `read_all()` in a sentence"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_page_typed_wholly_in_one_fixed_font_has_no_inline_code() {
+    assert!(!first_page("typewritten-page.pdf").contains('`'));
+}
+
+#[test]
+fn values_in_a_fixed_font_beside_proportional_labels_are_not_inline_code() {
+    let markdown = first_page("inline-code-form-values.pdf");
+    assert!(!markdown.contains('`'), "{markdown}");
+    assert!(
+        markdown.contains("Name of payee JOHN Q SMITH"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn tabular_figures_in_a_proportional_font_are_not_inline_code() {
+    assert!(!first_page("inline-code-tabular-figures.pdf").contains('`'));
+}
