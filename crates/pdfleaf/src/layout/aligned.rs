@@ -1138,34 +1138,65 @@ fn read_as_columns(
     }
     let mut rect: Option<Rect> = None;
     let mut entries: Vec<Vec<Line>> = Vec::new();
+    let mut depths: Vec<usize> = Vec::new();
+    let mut head = 0;
     for column in columns {
         let edge = column
             .iter()
             .map(|line| line.rect.x1)
             .fold(f64::NEG_INFINITY, f64::max);
-        let mut entry: Vec<Line> = Vec::new();
+        let starts = edge_starts(&column);
         for line in column {
             rect = Some(rect.map_or(line.rect, |held| held.union(line.rect)));
-            let continues = entry
-                .first()
-                .zip(entry.last())
-                .is_some_and(|(head, above)| {
-                    line.rect.x0 > head.rect.x0 + SAME_EDGE * line.size
+            let rank = rank_of(&starts, &line);
+            let continues = entries
+                .last()
+                .and_then(|entry| entry.last())
+                .is_some_and(|above| {
+                    rank > head
                         && !is_closed(&above.text)
                         && (reference_kind(&line.text) == Reference::Only
                             || above.is_full_before(&line, edge))
                 });
-            if !continues && !entry.is_empty() {
-                entries.push(std::mem::take(&mut entry));
+            match (continues, entries.last_mut()) {
+                (true, Some(entry)) => entry.push(line),
+                _ => {
+                    head = rank;
+                    depths.push(rank);
+                    entries.push(vec![line]);
+                }
             }
-            entry.push(line);
         }
-        entries.extend((!entry.is_empty()).then_some(entry));
     }
+    work::add(entries.len());
     rect.map(|rect| Panels {
         rect,
         lines: entries,
+        depths: Some(depths),
     })
+}
+
+fn edge_starts(column: &[Line]) -> Vec<f64> {
+    work::add(column.len());
+    let mut edges: Vec<(f64, f64)> = column
+        .iter()
+        .map(|line| (line.rect.x0, SAME_EDGE * line.size))
+        .collect();
+    edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut starts: Vec<(f64, f64)> = Vec::new();
+    for (x, slack) in edges {
+        if starts.last().is_none_or(|(start, slack)| x > start + slack) {
+            starts.push((x, slack));
+        }
+    }
+    starts.into_iter().map(|(start, _)| start).collect()
+}
+
+fn rank_of(starts: &[f64], line: &Line) -> usize {
+    starts
+        .iter()
+        .filter(|start| line.rect.x0 > **start + SAME_EDGE * line.size)
+        .count()
 }
 
 fn read_as_lines(grid: &Grid, slots: &mut [Option<Line>]) -> Vec<Line> {

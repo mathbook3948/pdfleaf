@@ -95,6 +95,7 @@ pub(super) fn block_of(lines: Vec<Line>) -> Block {
         direction: crate::text::Direction::Rightward,
         figure: false,
         vertical: false,
+        entry: None,
     })
 }
 

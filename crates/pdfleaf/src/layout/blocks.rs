@@ -24,7 +24,9 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 ///
 /// A `tilted` block is text set at an angle, and a `figure` block holds the labels of a chart or
 /// a diagram. Neither is a heading, page furniture, or a footnote. A `vertical` block is set in
-/// vertical writing mode, its glyphs upright in columns that advance down the page.
+/// vertical writing mode, its glyphs upright in columns that advance down the page. A block with
+/// an `entry` is one entry of a back-of-book index, at that depth under the main entries, which
+/// are at depth 0, and no heading, page furniture, or footnote either.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
@@ -34,6 +36,7 @@ pub(crate) struct TextBlock {
     pub(crate) figure: bool,
     pub(crate) code: bool,
     pub(crate) vertical: bool,
+    pub(crate) entry: Option<usize>,
 }
 
 /// One unit of reading order: a block of text or a table.
@@ -111,9 +114,9 @@ impl Block {
 
 impl TextBlock {
     /// Whether the block may be a heading, page furniture, or a footnote, which text set at an
-    /// angle, the labels of a figure, and the lines of a listing are not.
+    /// angle, the labels of a figure, the lines of a listing, and the entries of an index are not.
     pub(crate) fn is_structural(&self) -> bool {
-        !self.tilted && !self.figure && !self.code
+        !self.tilted && !self.figure && !self.code && self.entry.is_none()
     }
 
     /// Whether the glyphs of the block are turned a quarter, as the stamp down the side of a
@@ -153,6 +156,7 @@ impl TextBlock {
             figure: false,
             code: false,
             vertical: false,
+            entry: None,
         }
     }
 
@@ -494,6 +498,18 @@ impl Leading {
             .find(|kind| kind.is(line))
             .map_or(MAX_LINE_PITCH, |kind| kind.limit)
     }
+}
+
+/// The lines of one index entry as a block of its own, in the order given, at `depth`.
+pub(crate) fn entry(lines: Vec<Line>, depth: usize) -> Option<TextBlock> {
+    work::add(lines.len());
+    let mut lines = lines.into_iter();
+    let mut block = TextBlock::new(lines.next()?);
+    for line in lines {
+        block.push(line);
+    }
+    block.entry = Some(depth);
+    Some(block)
 }
 
 /// Stacks lines into blocks, each line joining the nearest block it continues directly below.

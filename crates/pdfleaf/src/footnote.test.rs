@@ -58,6 +58,7 @@ fn block(lines: Vec<Line>) -> Block {
         direction: crate::text::Direction::Rightward,
         figure: false,
         vertical: false,
+        entry: None,
     })
 }
 

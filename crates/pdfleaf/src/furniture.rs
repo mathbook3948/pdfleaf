@@ -188,6 +188,7 @@ fn split_edges(mut listing: TextBlock, top: bool, bottom: bool) -> Vec<Block> {
             figure: false,
             code: false,
             vertical: listing.vertical,
+            entry: None,
         })
     };
     let before = first.map(alone);

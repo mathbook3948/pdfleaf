@@ -259,20 +259,27 @@ fn read_group(
             Item::Block(block) => spread.push(block),
             Item::Panels { at, .. } => {
                 if let Some(panels) = held[at].take() {
-                    spread.extend(
-                        panels
-                            .lines
-                            .into_iter()
-                            .flat_map(blocks::build)
-                            .map(|block| {
-                                Block::Text(TextBlock {
-                                    tilted: direction.is_tilted(),
-                                    direction,
-                                    vertical,
-                                    ..block
-                                })
-                            }),
-                    );
+                    let tilted = direction.is_tilted();
+                    let place = |block: TextBlock| {
+                        Block::Text(TextBlock {
+                            tilted,
+                            direction,
+                            vertical,
+                            ..block
+                        })
+                    };
+                    match panels.depths {
+                        Some(depths) => spread.extend(
+                            panels
+                                .lines
+                                .into_iter()
+                                .zip(depths)
+                                .filter_map(|(lines, depth)| blocks::entry(lines, depth))
+                                .map(place),
+                        ),
+                        None => spread
+                            .extend(panels.lines.into_iter().flat_map(blocks::build).map(place)),
+                    }
                 }
             }
         }

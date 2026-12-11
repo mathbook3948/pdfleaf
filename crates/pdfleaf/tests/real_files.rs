@@ -1977,7 +1977,7 @@ fn a_two_column_index_reads_down_the_left_column_then_the_right_one_entry_by_ent
     assert!(!markdown.contains('|'), "{markdown}");
     let at = |entry: &str| {
         markdown
-            .find(&format!("\n\n{entry}\n"))
+            .find(&format!("\n- {entry}\n"))
             .unwrap_or_else(|| panic!("{entry} is not an entry of its own in {markdown}"))
     };
     let order = [
@@ -1991,6 +1991,61 @@ fn a_two_column_index_reads_down_the_left_column_then_the_right_one_entry_by_ent
     ];
     let places: Vec<usize> = order.iter().map(|entry| at(entry)).collect();
     assert!(places.is_sorted(), "{markdown}");
+}
+
+#[test]
+fn the_subentries_of_an_index_nest_under_their_main_entry() {
+    let markdown = first_page("book-index-writer.pdf");
+    assert!(
+        markdown.contains("\n- Adobe, 12, 45\u{2013}47\n  - Reader, 14\n- Algorithms, 101\n"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains(
+            "\n- Binary trees, 88\u{2013}90\n  - balancing, 91\u{2013}95\n  - traversal, 96\n- Bits"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_main_entry_of_an_index_with_no_page_numbers_heads_its_subentries() {
+    let markdown = first_page("book-index-levels-writer.pdf");
+    assert!(
+        markdown.contains("\n- Arrays\n  - dynamic, 7, 9\n  - fixed size, 12\n- Atlas"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("\n- Binary trees\n  - balancing, 91\u{2013}95\n  - traversal, 96\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn the_turnover_lines_of_an_index_entry_stay_in_it_at_every_level() {
+    let markdown = first_page("book-index-levels-writer.pdf");
+    let sorting = "\n  - sorting, 102\u{2013}110, 118, 121, 130, 134, 140, 152, 160, 171, \
+183, 190, 200, 211\n";
+    assert!(markdown.contains(sorting), "{markdown}");
+    let atlas =
+        "\n- Atlas of early printing, 33, 35, 40, 41, 52, 58, 59, 66, 71, 80, 82, 90, 91, 93, 99\n";
+    assert!(markdown.contains(atlas), "{markdown}");
+    let documents = "\n- Documents, portable, 12, 19, 25\u{2013}29, 34, 41, 47, 55, 60, 61, \
+70, 71, 80, 81\n  - fonts in, 26\n";
+    assert!(markdown.contains(documents), "{markdown}");
+}
+
+#[test]
+fn the_subentries_that_open_the_right_column_of_an_index_stay_under_the_entry_that_ends_the_left() {
+    let markdown = first_page("book-index-levels-writer.pdf");
+    assert!(
+        markdown.contains("\n- Compilers\n  - lexing, 141\n  - parsing, 143"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("\n- Cycles, 17\u{2013}19\n"),
+        "{markdown}"
+    );
 }
 
 #[test]

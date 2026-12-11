@@ -49,6 +49,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         direction: crate::text::Direction::Rightward,
         figure: false,
         vertical: false,
+        entry: None,
     })
 }
 
@@ -593,6 +594,7 @@ fn a_larger_block_of_annotation_text_is_never_a_heading() {
         tilted: false,
         direction: crate::text::Direction::Rightward,
         figure: false,
+        entry: None,
         vertical: false,
     });
     assert_eq!(

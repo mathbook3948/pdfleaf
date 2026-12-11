@@ -46,6 +46,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         direction: crate::text::Direction::Rightward,
         figure: false,
         vertical: false,
+        entry: None,
     })
 }
 
