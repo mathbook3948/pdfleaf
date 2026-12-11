@@ -32,6 +32,7 @@ pub(crate) struct TextBlock {
     pub(crate) tilted: bool,
     pub(crate) direction: Direction,
     pub(crate) figure: bool,
+    pub(crate) code: bool,
     pub(crate) vertical: bool,
 }
 
@@ -110,9 +111,9 @@ impl Block {
 
 impl TextBlock {
     /// Whether the block may be a heading, page furniture, or a footnote, which text set at an
-    /// angle and the labels of a figure are not.
+    /// angle, the labels of a figure, and the lines of a listing are not.
     pub(crate) fn is_structural(&self) -> bool {
-        !self.tilted && !self.figure
+        !self.tilted && !self.figure && !self.code
     }
 
     /// Whether the glyphs of the block are turned a quarter, as the stamp down the side of a
@@ -150,6 +151,7 @@ impl TextBlock {
             tilted: false,
             direction: Direction::Rightward,
             figure: false,
+            code: false,
             vertical: false,
         }
     }

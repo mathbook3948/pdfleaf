@@ -13,6 +13,7 @@ const BODY: &str =
 
 fn line(text: &str, size: f64, bold: bool, x0: f64, baseline: f64) -> Line {
     Line {
+        mono: None,
         annotation: false,
         text: text.to_string(),
         runs: uniform_runs(text, bold),
@@ -41,6 +42,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         .reduce(Rect::union)
         .unwrap();
     Block::Text(TextBlock {
+        code: false,
         lines,
         rect,
         tilted: false,
@@ -585,6 +587,7 @@ fn from_annotation(mut line: Line) -> Line {
 fn a_larger_block_of_annotation_text_is_never_a_heading() {
     let large = || at("Abstract", 20.0, false, 650.0);
     let marked = Block::Text(TextBlock {
+        code: false,
         lines: vec![from_annotation(line("Abstract", 20.0, false, 50.0, 650.0))],
         rect: large().rect(),
         tilted: false,

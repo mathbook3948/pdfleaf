@@ -96,6 +96,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - The markers are counted in one pass over the blocks, so the cost grows with the number of blocks.
 - A region that cannot be cut comes out top to bottom, then left to right.
 - Running headers, footers, and page numbers stay in reading order here, and page furniture decides which of them to drop.
+- A code block is one block, ordered by its box as any text block is.
 
 ## Open
 

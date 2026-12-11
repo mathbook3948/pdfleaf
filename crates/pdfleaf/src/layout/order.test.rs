@@ -14,7 +14,9 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
         y1: top,
     };
     Block::Text(TextBlock {
+        code: false,
         lines: vec![Line {
+            mono: None,
             annotation: false,
             text: text.into(),
             runs: plain_runs(text),
@@ -163,6 +165,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
             };
             let text = format!("{label} line {n}");
             Line {
+                mono: None,
                 annotation: false,
                 runs: plain_runs(&text),
                 text,
@@ -183,6 +186,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
         y1: top,
     };
     Block::Text(TextBlock {
+        code: false,
         lines,
         rect,
         tilted: false,

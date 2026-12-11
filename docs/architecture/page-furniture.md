@@ -35,6 +35,7 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A number that closes leader dots is never a line number, so the page numbers of a table of contents stay.
 - A margin of line numbers is left out before the lines of a page are built, so it takes no part in tables, columns, or reading order.
 - A constant step other than one counts, so the 5, 10, 15 of every fifth line is left out.
+- A code block is never a running header, a running footer, or a page number.
 - A run of lines that start with a number of up to four digits with no leading zero is the line numbers of a code listing when at least three of them rise by one fixed step on lines a fixed pitch apart and share an edge.
 - The text after such a number must be in a fixed pitch font with an even glyph width, hold letters in at least half of the lines, and start across a gutter wider than a word space or in another font or size than the number.
 - A listing must sit on a page with a wide line in a proportional font, or its numbers must differ in font or size from its code, so a page set wholly in one fixed pitch font keeps its numbered steps.

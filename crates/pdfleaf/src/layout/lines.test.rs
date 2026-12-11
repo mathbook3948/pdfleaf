@@ -649,6 +649,7 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
     inline.push("one two ", &Style::default());
     inline.push("three four", &Style::default());
     let line = Line {
+        mono: None,
         annotation: false,
         text: inline.text.clone(),
         runs: inline.runs.clone(),
@@ -677,6 +678,7 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
 
 fn spaced(text: &str, words: &[(f64, f64)]) -> Line {
     Line {
+        mono: None,
         annotation: false,
         text: text.into(),
         runs: plain_runs(text),
@@ -786,4 +788,71 @@ fn a_short_token_after_leader_dots_or_a_wide_gap_is_a_set_apart_cell() {
         &[(0.0, 30.0), (35.0, 60.0), (63.0, 71.0)],
     );
     assert!(!close.ends_in_set_apart_cell());
+}
+
+fn courier() -> Arc<FontStyle> {
+    Arc::new(FontStyle {
+        name: "Courier".to_string(),
+        monospace: true,
+        ..FontStyle::default()
+    })
+}
+
+fn typed(text: &str, column: usize, baseline: f64) -> TextChar {
+    let at = 20.0 + 6.0 * column as f64;
+    TextChar {
+        font: courier(),
+        x1: at + 6.0,
+        ..glyph(text, at, baseline, 10.0)
+    }
+}
+
+fn typed_row(text: &str, baseline: f64) -> Vec<TextChar> {
+    text.chars()
+        .enumerate()
+        .filter(|(_, char)| *char != ' ')
+        .map(|(column, char)| typed(&char.to_string(), column, baseline))
+        .collect()
+}
+
+#[test]
+fn a_line_of_glyphs_at_one_advance_in_a_monospace_font_lays_out_on_its_grid() {
+    let lines = build(typed_row("    if x {", 100.0));
+
+    let mono = lines[0].mono.as_deref().unwrap();
+    assert_eq!(mono.text, "if x {");
+    assert_eq!((mono.x0, mono.pitch, mono.cells), (44.0, 6.0, 6));
+}
+
+#[test]
+fn a_gap_of_whole_columns_inside_a_monospace_line_is_kept_as_spaces() {
+    let lines = build(typed_row("a =  b", 100.0));
+
+    assert_eq!(lines[0].mono.as_deref().unwrap().text, "a =  b");
+}
+
+#[test]
+fn a_monospace_flag_on_proportional_glyphs_makes_no_grid() {
+    let mut chars = typed_row("mill", 100.0);
+    chars[1] = TextChar {
+        x1: chars[1].x0 + 3.0,
+        ..chars[1].clone()
+    };
+
+    assert!(build(chars)[0].mono.is_none());
+}
+
+#[test]
+fn a_line_in_a_proportional_font_makes_no_grid() {
+    let chars = vec![glyph("a", 0.0, 100.0, 10.0), glyph("b", 5.0, 100.0, 10.0)];
+
+    assert!(build(chars)[0].mono.is_none());
+}
+
+#[test]
+fn a_linked_monospace_line_makes_no_grid() {
+    let mut chars = typed_row("go()", 100.0);
+    chars[0].link = Some("https://example.com".into());
+
+    assert!(build(chars)[0].mono.is_none());
 }

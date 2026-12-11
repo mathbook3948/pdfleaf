@@ -29,13 +29,29 @@ const MAX_PAGE_NUMBER_CHARS: usize = 4;
 const LEADER_DOTS: usize = 4;
 const SET_APART: f64 = 2.0;
 const WORD_SPACE: f64 = 0.5;
+const EVEN_PITCH: f64 = 0.05;
+const MAX_COLUMNS: usize = 512;
+
+/// The text of a line set in a monospace font at one advance, laid on the grid of its columns.
+///
+/// `x0` is where the first glyph that shows ink starts, `pitch` is the advance of every glyph,
+/// and `text` holds the line from that glyph to the last that shows ink with one space for each
+/// column that no glyph fills. `cells` is how many columns the text spans.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Mono {
+    pub(crate) x0: f64,
+    pub(crate) pitch: f64,
+    pub(crate) cells: usize,
+    pub(crate) text: String,
+}
 
 /// A run of glyphs on one baseline, read left to right.
 ///
 /// `runs` cover `text` from end to end and say which stretches are bold, italic, raised,
 /// lowered, or a link. `baseline` and `size` are those of the body glyphs, so raised and lowered
 /// glyphs of a smaller size do not move them. `annotation` is set on a line of glyphs drawn from
-/// annotation appearances, which a heading is never made of.
+/// annotation appearances, which a heading is never made of. `mono` is set when every glyph that
+/// shows ink is in a monospace font and all have the same advance.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Line {
     pub(crate) text: String,
@@ -48,6 +64,7 @@ pub(crate) struct Line {
     pub(crate) bullet: usize,
     pub(crate) words: Vec<(f64, f64)>,
     pub(crate) annotation: bool,
+    pub(crate) mono: Option<Box<Mono>>,
 }
 
 impl Line {
@@ -57,6 +74,10 @@ impl Line {
             + self.text.capacity()
             + self.runs.capacity() * std::mem::size_of::<Run>()
             + self.words.capacity() * std::mem::size_of::<(f64, f64)>()
+            + self
+                .mono
+                .as_ref()
+                .map_or(0, |mono| std::mem::size_of::<Mono>() + mono.text.capacity())
     }
 
     /// Lets go of the position of each word, which only lays the line out and is of no use to a
@@ -65,6 +86,9 @@ impl Line {
         self.words = Vec::new();
         self.text.shrink_to_fit();
         self.runs.shrink_to_fit();
+        if let Some(mono) = self.mono.as_mut() {
+            mono.text.shrink_to_fit();
+        }
     }
 
     /// The line without the bullet the layout put in front of it, or the line itself when it
@@ -90,6 +114,7 @@ impl Line {
         }
         self.text = rest.text;
         self.runs = rest.runs;
+        self.mono = None;
         self
     }
 
@@ -147,6 +172,7 @@ impl Line {
                 bullet: if first == 0 { self.bullet } else { 0 },
                 words: self.words[first..end].to_vec(),
                 annotation: self.annotation,
+                mono: None,
             });
             first = end;
         }
@@ -167,6 +193,7 @@ impl Line {
             rect: self.rect.union(next.rect),
             words: self.words.iter().chain(&next.words).copied().collect(),
             annotation: self.annotation && next.annotation,
+            mono: None,
             ..self.clone()
         }
     }
@@ -519,8 +546,57 @@ impl Builder<'_> {
             bullet,
             words,
             annotation: first.annotation,
+            mono: mono_of(self.chars),
         })
     }
+}
+
+fn mono_of(chars: &[TextChar]) -> Option<Box<Mono>> {
+    let start = chars.iter().position(has_text)?;
+    let first = &chars[start];
+    let pitch = first.x1 - first.x0;
+    if !pitch.is_finite() || pitch <= 0.0 {
+        return None;
+    }
+    let even = |char: &TextChar| {
+        char.font.monospace
+            && !char.vertical
+            && char.link.is_none()
+            && (char.x1 - char.x0 - pitch).abs() <= EVEN_PITCH * char.size.max(first.size)
+    };
+    if !chars[start..]
+        .iter()
+        .filter(|char| has_text(char))
+        .all(even)
+    {
+        return None;
+    }
+    let mut text = String::new();
+    let mut cell = 0;
+    let mut kept = (0, 0);
+    for char in &chars[start..] {
+        let column = ((char.x0 - first.x0) / pitch).round();
+        if column.is_finite() && column > cell as f64 {
+            let column = (column as usize).min(MAX_COLUMNS);
+            text.extend(std::iter::repeat_n(' ', column.saturating_sub(cell)));
+            cell = cell.max(column);
+        }
+        match has_text(char) {
+            true => {
+                text.extend(char.text.chars().filter(|piece| !piece.is_control()));
+                kept = (text.len(), cell + 1);
+            }
+            false => text.push(' '),
+        }
+        cell += 1;
+    }
+    text.truncate(kept.0);
+    Some(Box::new(Mono {
+        x0: first.x0,
+        pitch,
+        cells: kept.1,
+        text,
+    }))
 }
 
 struct Body {

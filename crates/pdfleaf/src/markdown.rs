@@ -11,6 +11,7 @@ use crate::heading::Shape;
 use crate::layout::Block;
 use crate::layout::Inline;
 use crate::layout::Line;
+use crate::layout::Mono;
 use crate::layout::Run;
 use crate::layout::Script;
 use crate::layout::Table;
@@ -22,12 +23,17 @@ use crate::list::Nesting;
 use crate::punctuation::is_punctuation;
 use crate::work;
 
+const MAX_BLANK_LINES: usize = 3;
+const MAX_INDENT: usize = 200;
+const MAX_LEADING: f64 = 1.4;
+
 #[derive(Clone, Debug, PartialEq)]
 enum Markup {
     Heading(Level, Inline),
     Paragraph(Inline),
     Item(Item),
     Table(Vec<Vec<Inline>>),
+    Code(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -184,7 +190,7 @@ pub(crate) fn render_marked(
     let mut chain = 0;
     let mut above: Option<&TextBlock> = None;
     for (block, level) in blocks.iter().zip(levels) {
-        let text = block.as_text().filter(|_| level.is_none());
+        let text = block.as_text().filter(|text| level.is_none() && !text.code);
         if !text
             .zip(above)
             .is_some_and(|(text, above)| text.stacks_under(above))
@@ -234,6 +240,7 @@ pub(crate) fn render_marked(
                 out.append(escape_line_start(render_inline(&item.text, true), dashes));
             }
             Markup::Table(rows) => out.append(render_table(rows)),
+            Markup::Code(text) => out.push_str(text),
         }
         spans.push(start..out.text.len());
     }
@@ -405,10 +412,9 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
     let mut spots = Vec::new();
     let mut structure = 0;
     for (at, block) in blocks.iter().enumerate() {
-        let Some(text) = block
-            .as_text()
-            .filter(|text| !text.figure && levels.get(at).copied().flatten().is_none())
-        else {
+        let Some(text) = block.as_text().filter(|text| {
+            !text.figure && !text.code && levels.get(at).copied().flatten().is_none()
+        }) else {
             structure += 1;
             continue;
         };
@@ -453,6 +459,10 @@ fn text_markup(block: &TextBlock, level: Option<Level>, markers: &[Option<Marker
     if let Some(level) = level {
         return vec![Markup::Heading(level, join_inline(&block.lines))];
     }
+    if block.code {
+        work::add(block.lines.len());
+        return vec![Markup::Code(fenced(block))];
+    }
     if block.figure {
         work::add(block.lines.len());
         return block
@@ -488,6 +498,62 @@ fn text_markup(block: &TextBlock, level: Option<Level>, markers: &[Option<Marker
     }
     flush(&mut items, &mut pending, open);
     items
+}
+
+fn fenced(block: &TextBlock) -> String {
+    let monos: Vec<Option<&Mono>> = block
+        .lines
+        .iter()
+        .map(|line| line.mono.as_deref())
+        .collect();
+    let left = monos
+        .iter()
+        .flatten()
+        .map(|mono| mono.x0)
+        .fold(f64::INFINITY, f64::min);
+    let leading = block
+        .lines
+        .windows(2)
+        .map(|pair| pair[0].baseline - pair[1].baseline)
+        .filter(|step| *step > 0.0)
+        .fold(
+            MAX_LEADING * block.lines.first().map_or(0.0, |line| line.size),
+            f64::min,
+        );
+    let mut body = String::new();
+    let mut above: Option<&Line> = None;
+    for (line, mono) in block.lines.iter().zip(&monos) {
+        if let Some(above) = above {
+            let steps = ((above.baseline - line.baseline) / leading).round();
+            let blanks = match steps.is_finite() {
+                true => (steps.max(1.0) as usize - 1).min(MAX_BLANK_LINES),
+                false => 0,
+            };
+            body.push_str(&"\n".repeat(blanks + 1));
+        }
+        match mono {
+            Some(mono) => {
+                let indent = ((mono.x0 - left) / mono.pitch).round().max(0.0) as usize;
+                body.push_str(&" ".repeat(indent.min(MAX_INDENT)));
+                body.push_str(&mono.text);
+            }
+            None => body.push_str(&line.text),
+        }
+        above = Some(line);
+    }
+    let ticks = longest_run(&body, '`').max(2) + 1;
+    let fence = "`".repeat(ticks);
+    format!("{fence}\n{body}\n{fence}")
+}
+
+fn longest_run(text: &str, wanted: char) -> usize {
+    let mut longest = 0;
+    let mut run = 0;
+    for char in text.chars() {
+        run = if char == wanted { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    longest
 }
 
 fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker, &Line, bool)>) {

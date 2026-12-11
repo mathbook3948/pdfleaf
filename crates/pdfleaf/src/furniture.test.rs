@@ -26,6 +26,7 @@ fn rect(y0: f64, y1: f64) -> Rect {
 fn block_at(text: &str, y0: f64, y1: f64) -> Block {
     let rect = rect(y0, y1);
     let line = Line {
+        mono: None,
         annotation: false,
         text: text.to_string(),
         runs: plain_runs(text),
@@ -38,6 +39,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         words: Vec::new(),
     };
     Block::Text(TextBlock {
+        code: false,
         lines: vec![line],
         rect,
         tilted: false,

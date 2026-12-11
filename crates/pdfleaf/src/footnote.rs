@@ -333,6 +333,7 @@ fn rest_of(line: &Line, end: usize) -> Line {
     Line {
         text: tail.text,
         runs: tail.runs,
+        mono: None,
         ..line.clone()
     }
 }

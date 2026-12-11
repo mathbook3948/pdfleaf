@@ -107,6 +107,7 @@ impl Figure {
             tilted: false,
             direction: Direction::Rightward,
             figure: true,
+            code: false,
             vertical: false,
         })
     }
