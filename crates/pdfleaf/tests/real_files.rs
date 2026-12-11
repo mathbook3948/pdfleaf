@@ -1736,6 +1736,51 @@ fn a_listing_in_another_font_or_size_starts_its_own_fence() {
     }
 }
 
+fn copies_of(markdown: &str, text: &str) -> usize {
+    markdown
+        .lines()
+        .filter(|line| line.trim_start_matches("# ") == text)
+        .count()
+}
+
+#[test]
+fn a_prose_header_over_a_page_of_code_is_one_running_header() {
+    let markdown = whole("running-header-over-code-pages-writer.pdf");
+    assert_eq!(copies_of(&markdown, "build notes for run"), 1, "{markdown}");
+    assert!(
+        markdown.starts_with("<!-- page 1 -->\n\nbuild notes for run\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_monospace_header_on_the_last_page_stays_out_of_the_fence() {
+    let markdown = whole("code-header-on-the-last-page-writer.pdf");
+    assert_eq!(copies_of(&markdown, "build notes for run"), 1, "{markdown}");
+    assert!(
+        markdown.contains("\n<!-- page 4 -->\n   total["),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_table_header_row_repeated_on_every_page_stays() {
+    let markdown = whole("table-header-repeated-on-every-page-writer.pdf");
+    let pages = markdown.matches("<!-- page ").count();
+    assert!(pages >= 3, "{markdown}");
+    assert_eq!(
+        markdown.matches("| Item | Count | Quantity |").count(),
+        pages,
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_section_heading_repeated_on_every_page_stays() {
+    let markdown = whole("section-heading-repeated-on-every-page-writer.pdf");
+    assert_eq!(copies_of(&markdown, "Summary"), 3, "{markdown}");
+}
+
 #[test]
 fn a_range_that_starts_inside_a_listing_reads_its_page_as_a_fence_of_its_own() {
     for (name, last) in [

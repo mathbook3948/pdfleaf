@@ -12,6 +12,7 @@ pub(crate) struct Page {
 
 impl Page {
     pub(crate) fn new(mut blocks: Vec<Block>, displayed: Rect) -> Page {
+        furniture::detach_edge_lines(&mut blocks, displayed);
         furniture::lead_with_left_margin(&mut blocks, displayed);
         Page { blocks, displayed }
     }
