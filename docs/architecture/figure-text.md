@@ -50,9 +50,10 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - Only filled boxes and markers make a legend, so a list with image bullets and a column of stroked check boxes are none.
 - A marker is a bent drawing, such as a dot, a triangle, a diamond, or a cross, whose box is about square and is sized as a box is.
 - A handle that sits inside another handle of the same label, as the dot of a radio button does, is not the handle of that label.
+- Of two handles of one label with the same box, a filled one is the handle and an edge stroked around it is not, whichever was painted first.
 - When several handles reach one label, the one painted last is its handle, since a key is painted over the data points it names.
 - A short stroked horizontal line of the width of a box, in the color it is stroked in, is a legend entry like a box, so the key of a line chart is a legend.
-- A legend needs at least two distinct inks among its handles, where two fills are distinct when some channel differs by more than the margin that tells shaded cells apart, so a run of filled check boxes or bullet dots in one color is none.
+- A legend needs at least two distinct inks among its handles, where two inks are distinct when some channel differs by more than the margin that tells shaded cells apart, so a run of filled check boxes or bullet dots in one color is none.
 - Up to three short lines that wrap under an entry of a legend at its left edge are part of the entry.
 - A legend joins the figure nearest to it within eight line heights, and a cluster that holds nothing but the legend is not that figure.
 - The reach of eight line heights is kept, since a reach of six or ten gives the same text on the corpus and the benchmark.

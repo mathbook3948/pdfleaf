@@ -496,6 +496,7 @@ fn shape(kind: DrawingKind, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
         kind,
         slants: 0,
         ink: Ink::BLACK,
+        filled: true,
     }
 }
 
@@ -1756,4 +1757,50 @@ fn a_strip_of_rounded_boxes_drawn_as_polylines_is_no_figure() {
 #[test]
 fn a_strip_of_circles_drawn_as_polygons_is_no_figure() {
     assert_strip((0..3).map(|at| polygon_circle(150.0 + 100.0 * at as f64, 520.0, 52.0)));
+}
+
+fn outlined_key(edge_first: bool) -> Vec<String> {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (fills, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        565.0,
+        8.0,
+        DrawingKind::Bent,
+    );
+    for fill in fills {
+        let edge = Drawing {
+            ink: Ink::BLACK,
+            filled: false,
+            ..fill
+        };
+        if edge_first {
+            drawings.extend([edge, fill]);
+        } else {
+            drawings.extend([fill, edge]);
+        }
+    }
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    figure
+}
+
+#[test]
+fn a_key_of_filled_dots_with_a_black_edge_painted_after_is_one_legend() {
+    let figure = outlined_key(false);
+    assert_eq!(
+        figure[figure.len() - 3..],
+        ["Sales", "Costs", "Profit"],
+        "{figure:?}"
+    );
+}
+
+#[test]
+fn a_key_of_filled_dots_with_a_black_edge_painted_before_is_one_legend() {
+    let figure = outlined_key(true);
+    assert_eq!(
+        figure[figure.len() - 3..],
+        ["Sales", "Costs", "Profit"],
+        "{figure:?}"
+    );
 }

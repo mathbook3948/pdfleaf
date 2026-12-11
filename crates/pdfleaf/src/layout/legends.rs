@@ -42,6 +42,7 @@ struct Entry {
     swatch: Rect,
     boxed: bool,
     ink: Ink,
+    filled: bool,
     line: usize,
     gap: f64,
     order: usize,
@@ -87,13 +88,13 @@ fn is_entry(line: &Line) -> bool {
 }
 
 fn entries_of(
-    swatches: &[(Rect, Ink, bool)],
+    swatches: &[(Rect, Ink, bool, bool)],
     lines: &[Line],
     by_height: &[(f64, usize)],
     unit: f64,
 ) -> Vec<Entry> {
     let mut found: Vec<Entry> = Vec::new();
-    for (order, &(ref swatch, ink, boxed)) in swatches.iter().enumerate() {
+    for (order, &(ref swatch, ink, boxed, filled)) in swatches.iter().enumerate() {
         let height = middle(swatch).1;
         let from = by_height.partition_point(|&(at, _)| at < height - unit);
         let window = by_height[from..]
@@ -112,6 +113,7 @@ fn entries_of(
                     swatch: *swatch,
                     boxed,
                     ink,
+                    filled,
                     line: at,
                     gap,
                     order,
@@ -129,15 +131,24 @@ fn entries_of(
                 held[entry.line] = Some(kept.len());
                 kept.push(entry);
             }
-            Some(at) if encloses(&entry.swatch, &kept[at].swatch) => kept[at] = entry,
+            Some(at) if outranks(&entry, &kept[at]) => kept[at] = entry,
             Some(_) => {}
         }
     }
     kept
 }
 
-fn encloses(outer: &Rect, inner: &Rect) -> bool {
-    outer.x0 <= inner.x0 && outer.y0 <= inner.y0 && outer.x1 >= inner.x1 && outer.y1 >= inner.y1
+fn outranks(entry: &Entry, held: &Entry) -> bool {
+    let (outer, inner) = (&entry.swatch, &held.swatch);
+    let encloses = outer.x0 <= inner.x0
+        && outer.y0 <= inner.y0
+        && outer.x1 >= inner.x1
+        && outer.y1 >= inner.y1;
+    if outer == inner {
+        entry.filled && !held.filled
+    } else {
+        encloses
+    }
 }
 
 fn wraps(above: &Line, below: &Line) -> bool {
@@ -247,7 +258,7 @@ fn legend_of(run: &[Entry], lines: &[Line]) -> Legend {
 /// one row at a steady gap. `unit` is the line height of the page.
 pub(super) fn find(drawings: &[Drawing], lines: &[Line], unit: f64) -> Vec<Legend> {
     work::add(drawings.len());
-    let swatches: Vec<(Rect, Ink, bool)> = drawings
+    let swatches: Vec<(Rect, Ink, bool, bool)> = drawings
         .iter()
         .map(|drawing| {
             let boxed = match drawing.kind {
@@ -258,7 +269,7 @@ pub(super) fn find(drawings: &[Drawing], lines: &[Line], unit: f64) -> Vec<Legen
             (drawing, boxed)
         })
         .filter(|&(drawing, boxed)| boxed || is_handle(drawing, unit))
-        .map(|(drawing, boxed)| (rect_of(drawing), drawing.ink, boxed))
+        .map(|(drawing, boxed)| (rect_of(drawing), drawing.ink, boxed, drawing.filled))
         .collect();
     if swatches.len() < MIN_ENTRIES {
         return Vec::new();
