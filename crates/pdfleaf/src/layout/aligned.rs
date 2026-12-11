@@ -420,6 +420,7 @@ impl Run {
                 break;
             }
         }
+        join_header_wraps(&mut cells, lines, cols);
         let size = self.entries.first().map_or(1.0, |entry| entry.size);
         let set_apart = !inside.is_empty()
             && !direct.is_empty()
@@ -432,6 +433,94 @@ impl Run {
             cells,
         }
     }
+}
+
+fn wraps_header_row(
+    above: &[Vec<usize>],
+    below: &[Vec<usize>],
+    lines: &[Line],
+    figures: &[bool],
+) -> bool {
+    work::add(below.len());
+    let held = |row: &[Vec<usize>]| row.iter().filter(|cell| !cell.is_empty()).count();
+    if held(below) == 0 || held(below) >= held(above) {
+        return false;
+    }
+    above
+        .iter()
+        .zip(below)
+        .enumerate()
+        .all(|(col, (upper, lower))| {
+            let Some(line) = lower.first().map(|index| &lines[*index]) else {
+                return true;
+            };
+            let Some(top) = upper.last().map(|index| &lines[*index]) else {
+                return false;
+            };
+            let (x0, x1) = (top.rect.x0, top.rect.x1);
+            let pitch = top.baseline - line.baseline;
+            let (high, low) = (top.size.max(line.size), top.size.min(line.size));
+            line.rect.x0 < x1
+                && x0 < line.rect.x1
+                && pitch > 0.0
+                && pitch <= MAX_LINE_PITCH * high
+                && high <= MAX_SIZE_RATIO * low
+                && number_count(&line.text) == 0
+                && figures[col]
+                && !(line.font.bold && !top.font.bold)
+        })
+}
+
+fn is_text_row(row: &[Vec<usize>], lines: &[Line]) -> bool {
+    row.iter()
+        .flatten()
+        .all(|index| number_count(&lines[*index].text) == 0)
+}
+
+fn figure_columns(body: &[Vec<Vec<usize>>], lines: &[Line], cols: usize) -> Vec<bool> {
+    (0..cols)
+        .map(|col| {
+            let mut cells = body
+                .iter()
+                .filter_map(|row| row.get(col))
+                .filter(|cell| !cell.is_empty())
+                .peekable();
+            cells.peek().is_some()
+                && cells.all(|cell| {
+                    cell.iter()
+                        .any(|index| number_count(&lines[*index].text) > 0)
+                })
+        })
+        .collect()
+}
+
+fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usize) {
+    let text_rows = cells
+        .iter()
+        .take_while(|row| is_text_row(row, lines))
+        .count();
+    if text_rows < 2 || text_rows == cells.len() {
+        return;
+    }
+    let figures = figure_columns(&cells[text_rows..], lines, cols);
+    let mut joined: Vec<Vec<Vec<usize>>> = Vec::with_capacity(cells.len());
+    let mut previous: Option<Vec<Vec<usize>>> = None;
+    for (at, row) in cells.drain(..).enumerate() {
+        let wraps = at < text_rows
+            && previous
+                .as_ref()
+                .is_some_and(|above| wraps_header_row(above, &row, lines, &figures));
+        match joined.last_mut() {
+            Some(top) if wraps => {
+                for (cell, more) in top.iter_mut().zip(&row) {
+                    cell.extend(more);
+                }
+            }
+            _ => joined.push(row.clone()),
+        }
+        previous = Some(row);
+    }
+    *cells = joined;
 }
 
 struct Edges {
