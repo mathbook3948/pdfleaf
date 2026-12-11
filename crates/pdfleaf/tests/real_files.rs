@@ -2057,3 +2057,39 @@ fn a_list_of_prices_and_a_glossary_beside_an_index_style_page_stay_tables() {
         "{markdown}"
     );
 }
+
+#[test]
+fn the_long_entries_of_a_two_column_index_that_wrap_stay_one_entry_each() {
+    let markdown = first_page("book-index-turnover-writer.pdf");
+    assert!(!markdown.contains('|'), "{markdown}");
+    let binary = "\n- Binary trees, theory and practice of the subject as taught in early schools, \
+4, 18, 30, 45, 59\n- Compilers, 6\n";
+    assert!(markdown.contains(binary), "{markdown}");
+    assert!(!markdown.contains("59 Compilers"), "{markdown}");
+    let networks = "\n- Networks, theory and practice of the subject as taught in early schools, \
+16, 30, 42, 57, 71\n- Algorithms, 18\n";
+    assert!(markdown.contains(networks), "{markdown}");
+}
+
+#[test]
+fn a_column_of_an_index_that_opens_with_subentries_still_reads_as_an_index() {
+    let markdown = first_page("book-index-orphan-writer.pdf");
+    assert!(!markdown.contains('|'), "{markdown}");
+    let opening = "\n- continued item 0, 5\n- continued item 1, 6\n";
+    assert!(markdown.contains(opening), "{markdown}");
+    assert!(markdown.contains("\n- Algorithms, 2\n"), "{markdown}");
+    let second = "\n- orphan at column top, 77\n  - more sub 0, 9\n  - more sub 1, 10\n";
+    assert!(markdown.contains(second), "{markdown}");
+}
+
+#[test]
+fn the_short_last_page_of_an_index_reads_as_one_list() {
+    let document =
+        pdfleaf::Document::open(fixture("book-index-short-last-page-writer.pdf")).unwrap();
+    let markdown = page_markdown(&document, 1);
+    assert!(!markdown.contains('|'), "{markdown}");
+    let list = "- 51, 63, 71\n- history, 101\n- Memory\n  - basics of, 15, 19\n    - proofs, 23\n";
+    assert!(markdown.contains(list), "{markdown}");
+    let second = "\n- Networks\n  - basics of, 16, 20\n    - proofs, 24\n";
+    assert!(markdown.contains(second), "{markdown}");
+}

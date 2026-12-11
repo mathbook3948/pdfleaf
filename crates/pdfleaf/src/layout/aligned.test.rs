@@ -1981,3 +1981,95 @@ fn headerless_columns_of_names_and_numbers_that_sort_through_both_columns_read_a
     assert!(tables.is_empty());
     assert_eq!(panel_texts(&panels).len(), 8);
 }
+
+#[test]
+fn columns_that_open_with_subentries_that_carry_no_page_number_read_as_an_index() {
+    let left = [
+        ("analysis", 10.0),
+        ("Arrays, 7", 0.0),
+        ("Atlas, 33", 0.0),
+        ("Axes, 2, 4", 0.0),
+    ];
+    let right = [
+        ("sorting", 10.0),
+        ("Bayes, 20, 21", 0.0),
+        ("Bytes, 4, 66", 0.0),
+        ("Cache, 51", 0.0),
+    ];
+    let (tables, panels, _) = detect(index_page(&left, &right));
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(panel_texts(&panels).len(), 8);
+}
+
+#[test]
+fn long_entries_that_wrap_to_three_lines_in_both_columns_read_as_an_index() {
+    let long = "theory and practice of the subject";
+    let more = "as taught in early school years";
+    let heads = ["Bin", "Dat", "Eel", "Gap", "Hip", "Ink"].map(|head| format!("{head}, {long}"));
+    let mut left: Vec<(&str, f64)> = Vec::new();
+    let mut right: Vec<(&str, f64)> = Vec::new();
+    for (at, head) in heads.iter().enumerate() {
+        let side = if at < 3 { &mut left } else { &mut right };
+        side.extend([
+            (head.as_str(), 0.0),
+            (more, 10.0),
+            ("schools, 4, 18, 30", 10.0),
+        ]);
+    }
+    left.push(("Fan, 8", 0.0));
+    right.push(("Jam, 9", 0.0));
+    let (tables, panels, _) = detect(index_page(&left, &right));
+    assert!(tables.is_empty(), "{tables:?}");
+    let entries = panel_texts(&panels);
+    assert_eq!(entries.len(), 8, "{entries:?}");
+    assert_eq!(entries[0].len(), 3);
+}
+
+#[test]
+fn a_header_row_that_sits_flush_with_the_entries_below_it_still_makes_a_table() {
+    let (tables, panels, _) = detect(pairs_page(&[
+        ("Home", "Away"),
+        ("Arsenal, 3", "Fulham, 1"),
+        ("Brighton, 2", "Leeds, 0"),
+        ("Chelsea, 1", "Spurs, 1"),
+    ]));
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+fn run_of(lines: &[Line], held: usize) -> Run {
+    let mut run = Run::default();
+    for index in 0..held {
+        let members = [&lines[index]];
+        let bands = widen(&run.bands, &members).unwrap();
+        run.push(entry_of(index, vec![index], lines, false), bands);
+    }
+    run
+}
+
+#[test]
+fn overlapping_bands_stay_apart_when_no_line_wraps_from_one_into_the_other() {
+    let lines = [
+        line("Al, 333", 100.0, 700.0),
+        line("Bo, 44", 125.0, 688.0),
+        line("Cy, 5", 100.0, 676.0),
+    ];
+    let run = run_of(&lines, 2);
+    assert_eq!(run.bands.len(), 2);
+    assert!(run.joined_bands(&lines, &[&lines[2]]).is_none());
+}
+
+#[test]
+fn overlapping_bands_join_when_a_line_wraps_from_one_into_the_other() {
+    let lines = [
+        line("Al, see", 100.0, 700.0),
+        line("3, 4", 130.0, 688.0),
+        line("Cy, 5", 100.0, 676.0),
+    ];
+    let run = run_of(&lines, 2);
+    assert_eq!(run.bands.len(), 2);
+    assert_eq!(
+        run.joined_bands(&lines, &[&lines[2]]).map(|b| b.len()),
+        Some(1)
+    );
+}
