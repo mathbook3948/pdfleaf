@@ -51,3 +51,4 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A page with fewer than two wide lines of body keeps its line numbers.
 - A listing whose numbers stand right of its code, or in the second column of a page, keeps its numbers.
 - A table of fixed pitch text numbered down its first column with no rulings, and no header or two aligned columns of gaps, reads as a listing.
+- A listing that keeps two aligned columns of gaps on most lines, such as a C struct of aligned types, names, and comments, or one aligned column under a fixed pitch caption line, keeps its numbers.
