@@ -730,3 +730,56 @@ fn lines_that_fill_a_narrow_column_stay_one_paragraph_among_wider_prose() {
     let blocks = build(lines);
     assert!(blocks.iter().any(|block| block.lines.len() == BODY.len()));
 }
+
+fn prose_at(x1: f64, top: f64, count: usize) -> Vec<Line> {
+    (0..count)
+        .map(|at| line(BODY[at % BODY.len()], 0.0, x1, top - 12.0 * at as f64, 10.0))
+        .collect()
+}
+
+#[test]
+fn a_right_indented_paragraph_between_wide_ones_stays_whole() {
+    let mut lines = prose_at(300.0, 700.0, 4);
+    let narrow = [
+        ("the quick brown fox", 150.0),
+        ("pack my box with five", 141.0),
+        ("dozen liquor", 90.0),
+    ];
+    for (at, (text, x1)) in narrow.into_iter().enumerate() {
+        lines.push(line(text, 0.0, x1, 640.0 - 12.0 * at as f64, 10.0));
+    }
+    lines.extend(prose_at(300.0, 580.0, 4));
+    let blocks = build(lines);
+    assert_eq!(
+        texts(&blocks).iter().map(Vec::len).collect::<Vec<_>>(),
+        [4, 3, 4]
+    );
+}
+
+#[test]
+fn two_short_lines_with_no_break_by_choice_stay_joined() {
+    let blocks = build(vec![
+        line("10 Mill Lane", 0.0, 60.0, 700.0, 10.0),
+        line("Bristol BS1", 0.0, 58.0, 688.0, 10.0),
+    ]);
+    assert_eq!(blocks.len(), 1);
+}
+
+#[test]
+fn a_list_item_after_a_short_line_is_not_a_break_by_choice() {
+    let mut lines = prose_at(300.0, 700.0, 4);
+    let items = [
+        ("the quick brown fox jumps", 150.0),
+        ("over the lazy dog", 90.0),
+        ("1. pack my box with five", 144.0),
+        ("dozen liquor jugs", 84.0),
+    ];
+    for (at, (text, x1)) in items.into_iter().enumerate() {
+        lines.push(line(text, 0.0, x1, 640.0 - 12.0 * at as f64, 10.0));
+    }
+    let blocks = build(lines);
+    assert_eq!(
+        texts(&blocks).iter().map(Vec::len).collect::<Vec<_>>(),
+        [4, 2, 2]
+    );
+}

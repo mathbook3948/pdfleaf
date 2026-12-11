@@ -83,6 +83,32 @@ pub fn tiny_rectangles(count: usize) -> Vec<u8> {
     with_content(&drawing)
 }
 
+pub fn short_blocks(units: usize) -> Vec<u8> {
+    const SIZE: f64 = 4.0;
+    const LEAD: f64 = 5.0;
+    let mut rows: Vec<Option<&str>> = Vec::new();
+    for _ in 0..units {
+        rows.extend([Some("aa bb cc dd ee ff gg"); 4]);
+        rows.extend([None, Some("Jo Do"), Some("1 Rd"), None, None]);
+    }
+    let height = rows.len() as f64 * LEAD + 72.0;
+    let mut drawing = format!("{CONTENT}\nBT /F1 {SIZE} Tf\n");
+    for (at, row) in rows.iter().enumerate() {
+        if let Some(text) = row {
+            let y = height - 36.0 - at as f64 * LEAD;
+            drawing.push_str(&format!("1 0 0 1 36 {y:.2} Tm ({text}) Tj\n"));
+        }
+    }
+    drawing.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 {height:.0}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+        )
+        .into_bytes();
+        objects[3] = stream_object("", &drawing);
+    })
+}
+
 const GRID_TEXT_LINES: usize = 60;
 
 pub fn grid_text_line() -> String {

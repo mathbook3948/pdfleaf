@@ -509,6 +509,11 @@ fn a_page_of_shaded_rectangles_piled_on_shared_edges_keeps_its_text() {
 }
 
 #[test]
+fn a_page_of_many_short_blocks_among_prose_keeps_its_text() {
+    recovers(hostile::short_blocks(5_000));
+}
+
+#[test]
 fn many_empty_ruled_grids_over_much_text_are_survived() {
     match survives(hostile::empty_grids(300)) {
         Outcome::Read(text) => assert!(text.contains(&hostile::grid_text_line()), "text lost"),

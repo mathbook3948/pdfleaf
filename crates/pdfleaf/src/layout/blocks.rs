@@ -1,6 +1,7 @@
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::Table;
+use crate::layout::lines::SPACE;
 use crate::text::Direction;
 use crate::work;
 
@@ -17,10 +18,6 @@ const MAX_SIZE_RATIO: f64 = 1.08;
 const SHORT_LINE: f64 = 0.15;
 const INDENT: f64 = 0.8;
 const SAME_EDGE: f64 = 0.1;
-const BESIDE: f64 = 2.0;
-const RUN_GAP: f64 = 3.0;
-const SET_APART: f64 = 1.0 / 3.0;
-const OWN_MARGIN_LINES: usize = 2 * MIN_LEADING_SAMPLES as usize;
 const SAME_CENTER: f64 = 0.5;
 const OPEN_BLOCKS_SCANNED: usize = 32;
 
@@ -250,7 +247,6 @@ fn starts_item(line: &Line) -> bool {
 #[derive(Debug, Default)]
 struct Leading {
     kinds: Vec<Type>,
-    placed: Vec<(f64, Rect)>,
     area: Option<f64>,
 }
 
@@ -262,8 +258,6 @@ struct Type {
     limit: f64,
     spans: Vec<(f64, f64)>,
     columns: Vec<Column>,
-    rows: Vec<(f64, f64, f64)>,
-    stacks: Vec<Stack>,
     tolerance: f64,
     spaced: bool,
     word_width: f64,
@@ -283,8 +277,6 @@ impl Type {
             limit: MAX_LINE_PITCH,
             spans: Vec::new(),
             columns: Vec::new(),
-            rows: Vec::new(),
-            stacks: Vec::new(),
             tolerance: 0.0,
             spaced: false,
             word_width: 0.0,
@@ -293,7 +285,6 @@ impl Type {
     }
 
     fn note(&mut self, line: &Line) {
-        self.rows.push((line.rect.x0, line.baseline, line.rect.x1));
         if line.rect.width() >= MIN_WRAP_WIDTH * line.size.max(1.0) {
             self.spans.push((line.rect.x0, line.rect.x1));
         }
@@ -314,7 +305,6 @@ impl Type {
         self.spans
             .sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         work::add(self.spans.len());
-        self.settle_stacks(size);
         let mut spans = std::mem::take(&mut self.spans).into_iter();
         let Some((x0, x1)) = spans.next() else {
             return;
@@ -330,43 +320,6 @@ impl Type {
             }
         }
         self.columns.push(column.settled(self.tolerance));
-    }
-
-    fn settle_stacks(&mut self, size: f64) {
-        let edge = SAME_EDGE * size;
-        let mut rows = std::mem::take(&mut self.rows);
-        rows.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        let mut at = 0;
-        while at < rows.len() {
-            let mut end = at + 1;
-            while end < rows.len() && rows[end].0 - rows[at].0 <= edge {
-                end += 1;
-            }
-            let group = &mut rows[at..end];
-            group.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
-            let mut run: Option<Stack> = None;
-            for &(x0, baseline, x1) in group.iter() {
-                match run
-                    .as_mut()
-                    .filter(|run| run.bottom - baseline <= RUN_GAP * size)
-                {
-                    Some(run) => run.extend(baseline, x0, x1, size),
-                    None => {
-                        let mut fresh = Stack::new(x0, baseline);
-                        fresh.extend(baseline, x0, x1, size);
-                        let done = run.replace(fresh);
-                        self.stacks
-                            .extend(done.map(|done| done.settled(self.tolerance)));
-                    }
-                }
-            }
-            self.stacks
-                .extend(run.map(|run| run.settled(self.tolerance)));
-            at = end;
-        }
-        work::add(rows.len());
-        self.stacks
-            .sort_unstable_by(|a, b| a.x0.total_cmp(&b.x0).then(b.top.total_cmp(&a.top)));
     }
 
     fn agreed_step(&self) -> Option<i64> {
@@ -394,20 +347,6 @@ impl Type {
         agrees(count).then_some(step)
     }
 
-    fn run_of(&self, line: &Line) -> Option<usize> {
-        work::add(1);
-        let edge = SAME_EDGE * self.size.max(1.0);
-        let from = self
-            .stacks
-            .partition_point(|stack| stack.x0 + edge < line.rect.x0);
-        self.stacks
-            .get(from..)?
-            .iter()
-            .take_while(|stack| (stack.x0 - line.rect.x0).abs() <= edge)
-            .position(|stack| stack.bottom <= line.baseline && line.baseline <= stack.top)
-            .map(|at| from + at)
-    }
-
     fn margin(&self, line: &Line) -> Option<Margin> {
         work::add(1);
         let center = (line.rect.x0 + line.rect.x1) / 2.0;
@@ -421,58 +360,6 @@ impl Type {
             edge: *column.reach.get(anchor)?,
             spaced: self.spaced,
         })
-    }
-}
-
-#[derive(Debug)]
-struct Stack {
-    x0: f64,
-    top: f64,
-    bottom: f64,
-    column: Column,
-    measure: Option<f64>,
-    filled: u32,
-}
-
-impl Stack {
-    fn new(x0: f64, baseline: f64) -> Stack {
-        Stack {
-            x0,
-            top: baseline,
-            bottom: baseline,
-            column: Column {
-                x0,
-                x1: x0,
-                ends: Vec::new(),
-                anchors: Vec::new(),
-                reach: Vec::new(),
-            },
-            measure: None,
-            filled: 0,
-        }
-    }
-
-    fn wraps(&self) -> bool {
-        self.filled >= MIN_LEADING_SAMPLES
-    }
-
-    fn extend(&mut self, baseline: f64, x0: f64, x1: f64, size: f64) {
-        self.bottom = baseline;
-        if x1 - x0 >= MIN_WRAP_WIDTH * size {
-            self.column.x1 = self.column.x1.max(x1);
-            self.column.ends.push(x1);
-        }
-    }
-
-    fn settled(mut self, tolerance: f64) -> Stack {
-        self.column = self.column.settled(tolerance);
-        let column = &self.column;
-        self.measure = column
-            .anchors
-            .iter()
-            .rposition(|anchor| *anchor < column.ends.len())
-            .and_then(|last| column.reach.get(column.anchors[last]).copied());
-        self
     }
 }
 
@@ -494,6 +381,23 @@ impl Column {
             anchors: Vec::new(),
             reach: Vec::new(),
         }
+    }
+
+    fn of(ends: Vec<f64>, tolerance: f64) -> Column {
+        Column {
+            x0: 0.0,
+            x1: 0.0,
+            ends,
+            anchors: Vec::new(),
+            reach: Vec::new(),
+        }
+        .settled(tolerance)
+    }
+
+    fn rightmost(&self) -> Option<f64> {
+        let count = self.ends.len();
+        let last = self.anchors.iter().rposition(|anchor| *anchor < count)?;
+        self.reach.get(self.anchors[last]).copied()
     }
 
     fn settled(mut self, tolerance: f64) -> Column {
@@ -555,12 +459,6 @@ impl Leading {
         for kind in &mut leading.kinds {
             kind.settle();
         }
-        leading.placed = lines
-            .iter()
-            .map(|line| (line.baseline, line.rect))
-            .collect();
-        leading.placed.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        work::add(leading.placed.len());
         for (at, line) in lines.iter().enumerate() {
             let from = at.saturating_sub(OPEN_BLOCKS_SCANNED);
             work::add(at - from + 1);
@@ -612,124 +510,148 @@ impl Leading {
             .and_then(|kind| kind.margin(line))
     }
 
-    fn tally(&mut self, lines: &[Line]) {
-        let mut chain: Vec<Vec<u32>> = self
-            .kinds
-            .iter()
-            .map(|kind| vec![0; kind.stacks.len()])
-            .collect();
-        for line in lines {
-            let Some(at) = self.kinds.iter().position(|kind| kind.is(line)) else {
-                continue;
-            };
-            let kind = &mut self.kinds[at];
-            let Some(run) = kind.run_of(line) else {
-                continue;
-            };
-            let reach = kind.stacks[run]
-                .measure
-                .map(|measure| measure - kind.tolerance);
-            let length = &mut chain[at][run];
-            *length = match reach {
-                Some(reach) if line.rect.x1 >= reach => *length + 1,
-                _ => 0,
-            };
-            let stack = &mut kind.stacks[run];
-            stack.filled = stack.filled.max(*length);
+    fn keep_breaks(&self, blocks: Vec<TextBlock>) -> Vec<TextBlock> {
+        work::add(blocks.len());
+        let mut order: Vec<usize> = (0..blocks.len()).collect();
+        order.sort_unstable_by(|&a, &b| {
+            blocks[a]
+                .rect
+                .x0
+                .total_cmp(&blocks[b].rect.x0)
+                .then(a.cmp(&b))
+        });
+        let mut set_apart = vec![false; blocks.len()];
+        let mut at = 0;
+        while at < order.len() {
+            let head = &blocks[order[at]];
+            let edge = SAME_EDGE * head.lines[0].size.max(1.0);
+            let mut end = at + 1;
+            while end < order.len() && blocks[order[end]].rect.x0 - head.rect.x0 <= edge {
+                end += 1;
+            }
+            let group = &mut order[at..end];
+            group.sort_unstable_by(|&a, &b| {
+                let top = |at: usize| blocks[at].lines[0].baseline;
+                top(b).total_cmp(&top(a)).then(a.cmp(&b))
+            });
+            let columns = self.columns_of(&blocks, group);
+            self.mark_runs(&blocks, group, &columns, &mut set_apart);
+            at = end;
         }
-    }
-
-    fn column_edge(&self, line: &Line) -> Option<f64> {
-        let kind = self.kinds.iter().find(|kind| kind.is(line))?;
-        let stack = &kind.stacks[kind.run_of(line)?];
-        match stack.measure? {
-            measure if stack.wraps() => Some(measure),
-            _ if line.mono.is_some() => self.area,
-            _ => None,
-        }
-    }
-
-    fn keep_breaks(&self, block: TextBlock) -> Vec<TextBlock> {
-        let Some(first) = block.lines.first() else {
-            return vec![block];
-        };
-        let size = first.size.max(1.0);
-        let flush = block
-            .lines
-            .iter()
-            .all(|line| (line.rect.x0 - block.rect.x0).abs() <= SAME_EDGE * size);
-        let Some(edge) = self
-            .column_edge(first)
-            .filter(|_| block.lines.len() > 1 && flush)
-        else {
-            return vec![block];
-        };
-        let short = block.rect.x1 < edge - SET_APART * (edge - block.rect.x0);
-        let beside = block
-            .lines
-            .iter()
-            .filter(|line| self.is_beside(line, edge, size))
-            .count();
-        if !short || beside * 2 > block.lines.len() || self.has_own_margin(&block, first) {
-            return vec![block];
-        }
-        let mut split: Vec<TextBlock> = Vec::new();
-        for line in block.lines {
-            let joins = split
-                .last()
-                .and_then(|open| open.lines.last())
-                .is_some_and(|above| {
-                    above.text.ends_with('-') || above.is_full_before(&line, edge)
-                });
-            match split.last_mut() {
-                Some(open) if joins => open.push(line),
-                _ => split.push(TextBlock::new(line)),
+        let mut kept = Vec::with_capacity(blocks.len());
+        for (block, apart) in blocks.into_iter().zip(set_apart) {
+            if apart {
+                kept.extend(by_line(block));
+            } else {
+                kept.push(block);
             }
         }
-        split
+        kept
     }
 
-    fn has_own_margin(&self, block: &TextBlock, first: &Line) -> bool {
-        let size = first.size.max(1.0);
-        let tolerance = self
+    fn columns_of(&self, blocks: &[TextBlock], group: &[usize]) -> Vec<Column> {
+        let mut ends: Vec<Vec<f64>> = vec![Vec::new(); self.kinds.len()];
+        for block in group.iter().map(|&at| &blocks[at]) {
+            let wrapped = &block.lines[..block.lines.len().saturating_sub(1)];
+            for line in wrapped {
+                if let Some(kind) = self.kinds.iter().position(|kind| kind.is(line)) {
+                    ends[kind].push(line.rect.x1);
+                }
+            }
+        }
+        work::add(ends.iter().map(Vec::len).sum());
+        ends.into_iter()
+            .zip(&self.kinds)
+            .map(|(ends, kind)| Column::of(ends, kind.tolerance))
+            .collect()
+    }
+
+    fn mark_runs(
+        &self,
+        blocks: &[TextBlock],
+        group: &[usize],
+        columns: &[Column],
+        set_apart: &mut [bool],
+    ) {
+        let mut start = 0;
+        for at in 1..=group.len() {
+            let ends =
+                at == group.len() || !self.stacks(&blocks[group[at - 1]], &blocks[group[at]]);
+            if !ends {
+                continue;
+            }
+            let run = &group[start..at];
+            if self.is_set_line_by_line(blocks, run, columns) {
+                run.iter().for_each(|&block| set_apart[block] = true);
+            }
+            start = at;
+        }
+    }
+
+    fn stacks(&self, above: &TextBlock, below: &TextBlock) -> bool {
+        let (Some(last), Some(first)) = (above.lines.last(), below.lines.first()) else {
+            return false;
+        };
+        let pitch = last.baseline - first.baseline;
+        pitch > 0.0
+            && pitch <= self.limit(last) * last.size.max(first.size).max(1.0)
+            && style_of(last) == style_of(first)
+            && same_size(last.size, first.size)
+    }
+
+    fn is_set_line_by_line(&self, blocks: &[TextBlock], run: &[usize], columns: &[Column]) -> bool {
+        let lines: Vec<&Line> = run.iter().flat_map(|&at| &blocks[at].lines).collect();
+        work::add(lines.len());
+        let (Some(first), Some(widest)) = (
+            lines.first(),
+            lines.iter().max_by(|a, b| a.rect.x1.total_cmp(&b.rect.x1)),
+        ) else {
+            return false;
+        };
+        let left = lines
+            .iter()
+            .map(|line| line.rect.x0)
+            .fold(f64::INFINITY, f64::min);
+        let flush = lines
+            .iter()
+            .all(|line| line.rect.x0 - left <= SAME_EDGE * first.size.max(1.0));
+        let own_measure = widest.rect.x1;
+        let spaced = self
             .kinds
             .iter()
             .find(|kind| kind.is(first))
-            .map_or(size, |kind| kind.tolerance);
-        work::add(self.placed.len());
-        let mut chain = 0;
-        let mut at = f64::NAN;
-        for (baseline, rect) in &self.placed {
-            if (rect.x0 - block.rect.x0).abs() > SAME_EDGE * size {
-                continue;
-            }
-            let stops = (rect.x1 - block.rect.x1).abs() <= tolerance;
-            let joined = baseline - at <= RUN_GAP * size;
-            chain = if stops && joined {
-                chain + 1
-            } else {
-                u32::from(stops)
+            .is_none_or(|kind| kind.spaced);
+        let by_choice = lines.windows(2).any(|pair| {
+            let edge = own_measure - SPACE * pair[0].size;
+            let full = match spaced {
+                true => pair[0].is_full_before(pair[1], edge),
+                false => pair[0].is_full_before_any_character(pair[1], edge),
             };
-            at = *baseline;
-            if chain as usize >= OWN_MARGIN_LINES {
-                return true;
-            }
-        }
-        false
+            !pair[0].text.ends_with('-') && !starts_item(pair[1]) && !full
+        });
+        flush && by_choice && !self.reaches_measure(&lines, widest, columns)
     }
 
-    fn is_beside(&self, last: &Line, edge: f64, size: f64) -> bool {
-        let reach = BESIDE * size;
-        let from = self
-            .placed
-            .partition_point(|(baseline, _)| *baseline < last.baseline - reach);
-        self.placed[from..]
+    fn reaches_measure(&self, lines: &[&Line], widest: &Line, columns: &[Column]) -> bool {
+        let Some(at) = self.kinds.iter().position(|kind| kind.is(widest)) else {
+            return true;
+        };
+        let confirmed = columns[at].rightmost();
+        let measure = match widest.mono {
+            Some(_) => confirmed
+                .into_iter()
+                .chain(self.area)
+                .max_by(f64::total_cmp),
+            None => confirmed,
+        };
+        let longest = lines
             .iter()
-            .take_while(|(baseline, _)| *baseline <= last.baseline + reach)
-            .any(|(_, rect)| {
-                let level = rect.y1.min(last.rect.y1) - rect.y0.max(last.rect.y0);
-                rect.x0 > last.rect.x1 && rect.x0 < edge && level > 0.0
+            .flat_map(|line| {
+                let spoken = line.words.iter().map(|(x0, x1)| x1 - x0);
+                spoken.chain([line.first_word])
             })
+            .fold(0.0, f64::max);
+        measure.is_none_or(|measure| measure - widest.rect.x1 <= longest)
     }
 
     fn limit(&self, line: &Line) -> f64 {
@@ -754,8 +676,7 @@ pub(crate) fn build_within(mut lines: Vec<Line>, area: Option<f64>) -> Vec<TextB
             .total_cmp(&a.baseline)
             .then(a.rect.x0.total_cmp(&b.rect.x0))
     });
-    let mut leading = Leading::of(&lines, area);
-    leading.tally(&lines);
+    let leading = Leading::of(&lines, area);
     let mut blocks: Vec<TextBlock> = Vec::new();
     for line in lines {
         work::add(blocks.len().min(OPEN_BLOCKS_SCANNED) + 1);
@@ -770,10 +691,22 @@ pub(crate) fn build_within(mut lines: Vec<Line>, area: Option<f64>) -> Vec<TextB
             None => blocks.push(TextBlock::new(line)),
         }
     }
-    blocks
-        .into_iter()
-        .flat_map(|block| leading.keep_breaks(block))
-        .collect()
+    leading.keep_breaks(blocks)
+}
+
+fn by_line(block: TextBlock) -> Vec<TextBlock> {
+    let mut split: Vec<TextBlock> = Vec::new();
+    for line in block.lines {
+        let hyphenated = split
+            .last()
+            .and_then(|open| open.lines.last())
+            .is_some_and(|above| above.text.ends_with('-'));
+        match split.last_mut() {
+            Some(open) if hyphenated => open.push(line),
+            _ => split.push(TextBlock::new(line)),
+        }
+    }
+    split
 }
 
 fn distance(block: &TextBlock, line: &Line) -> f64 {

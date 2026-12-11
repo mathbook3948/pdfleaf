@@ -2042,16 +2042,17 @@ fn an_address_block_above_a_letter_keeps_its_lines() {
 }
 
 #[test]
-fn poem_stanzas_above_prose_keep_their_lines() {
+fn a_stanza_that_wraps_at_its_own_width_stays_whole_beside_one_set_line_by_line() {
     let markdown = first_page("poem-stanzas-above-prose-writer.pdf");
     let paragraphs = paragraphs(&markdown);
-    assert_eq!(paragraphs.len(), 10, "{markdown}");
-    assert_eq!(
-        paragraphs[0], "The rain came down on Harrow Street;",
+    assert_eq!(paragraphs.len(), 7, "{markdown}");
+    assert!(
+        paragraphs[0].starts_with("The rain came down on Harrow Street; the lamps"),
         "{markdown}"
     );
+    assert_eq!(paragraphs[1], "I waited by the iron gate;", "{markdown}");
     assert_eq!(
-        paragraphs[7], "go dark above the market square.",
+        paragraphs[4], "go dark above the market square.",
         "{markdown}"
     );
 }
@@ -2060,6 +2061,12 @@ fn poem_stanzas_above_prose_keep_their_lines() {
 fn prose_set_in_a_narrow_column_stays_one_paragraph_each() {
     let markdown = first_page("narrow-column-prose-writer.pdf");
     assert_eq!(paragraphs(&markdown).len(), 2, "{markdown}");
+}
+
+#[test]
+fn a_right_indented_paragraph_among_wide_ones_stays_whole() {
+    let markdown = first_page("right-indented-paragraph-writer.pdf");
+    assert_eq!(paragraphs(&markdown).len(), 6, "{markdown}");
 }
 
 #[test]

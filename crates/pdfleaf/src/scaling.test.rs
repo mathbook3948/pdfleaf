@@ -40,6 +40,11 @@ fn a_hundred_thousand_rectangles_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_short_blocks_among_prose_cost_in_step_with_their_number() {
+    assert_scales("short blocks", 500, hostile::short_blocks);
+}
+
+#[test]
 fn a_grid_of_shaded_cells_costs_in_step_with_its_cells() {
     assert_scales("shaded cells", 400, hostile::shaded_cells);
 }

@@ -68,12 +68,14 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A line never joins a block whose last line ends in a page number set apart by leader dots or by a gap at least twice the widest other gap between words of its line, since that line closes an entry of a table of contents.
 - On leading looser than a line and a half, a line that ends in any such short token, such as the arrow that leads to the box of a form, joins no line below it either, since a form sets its rows apart.
 - Finding the leading of a page looks at a bounded number of lines above each line, so its cost grows with the number of lines.
+- Keeping the breaks of short lines costs in step with the number of lines.
 - Outside centered text, a short last line followed by an indented line starts a new block.
 - A line ends its paragraph when the first word of the next line would have fit after it within the block's right edge, unless the line ends with a hyphen.
-- A block of lines that share a left edge and all stop more than a third of the column short of its right margin splits wherever the first word of the next line would have fit within that margin.
-- The right margin of a column is the right end of the stretch of confirmed line ends that lie in the run of lines of one font, size, weight, and slant that share the block's left edge, with no gap above three lines of text.
-- A margin counts only when at least three consecutive lines of that run end within the average word width of it, and a fixed pitch run without such a stretch is held against the right edge of the text area of the page, which mirrors the left edge of its text.
-- A block keeps its lines together when text sits to the right of more than half of its lines within the margin, or when six consecutive lines of its column end at its own right end.
+- Blocks that share a left edge and stack at the leading of their font, size, weight, and slant form a run, and a run is set one paragraph per line when at least one of its breaks is by choice and its widest line stops short of the right margin of its column by more than its longest word.
+- A break is by choice when the first word of the next line would have fit after the line with a space to spare within the widest line of the run, unless the line ends with a hyphen or the next line starts a list item.
+- A run whose breaks all fall where the next word would not have fit within its widest line stays as it was built, as a paragraph with a right indent does.
+- The right margin of a column is the rightmost end that at least three lines confirm by ending within the average word width of it, counted over the lines of blocks with the same left edge that wrap onto another line.
+- A fixed pitch run with no such margin is held against the right edge of the text area of the page, which mirrors the left edge of its text.
 - A line keeps its block when the next line is centered on it, with both ends of the next line away from its ends and the margins on either side nearly equal, as in a centered title, unless the next line starts at the block's left edge.
 - A centered title whose third line is as wide as its first splits before the third line, since from positions alone it reads the same as a paragraph whose centered last line is followed by a new paragraph.
 - The first word's width is measured from its glyphs when the line is built, and in a script written without spaces it is one character wide.
@@ -104,7 +106,9 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 
 ## Open
 
-- Short lines in a proportional font alone on a page, with no stretch of prose to give the column a margin, still read as one paragraph.
+- Short lines in a proportional font alone on a page, with no prose to give the column a margin, still read as one paragraph.
+- A run of two lines, or of lines that all wrap consistently at their widest line, such as a stanza of even lines, still reads as one paragraph.
+- A narrow paragraph that shares its left edge with wider text, and is followed by a paragraph set with no space or indent, is read one line at a time.
 - A vertical column whose advance runs more than 10 degrees off the vertical, as a sheared vertical column does, is dropped whole instead of read as a leaning column.
 - Choices of a grid set with tight cell padding, such as `(A)` above `(C)` under a narrow stem, can join into one block and read as one line.
 - A text set in two parallel columns that number their lines 1, 2, 3 in plain digits on both sides reads column by column.
