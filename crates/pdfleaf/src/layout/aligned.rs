@@ -56,7 +56,6 @@ const PAGE_SHARE: (usize, usize) = (1, 2);
 const SKIP_SHARE: (usize, usize) = (1, 2);
 const ENTRY_SHARE: (usize, usize) = (1, 2);
 const ORDER_SHARE: (usize, usize) = (4, 5);
-const JOIN_SHARE: (usize, usize) = (1, 3);
 
 #[derive(Clone, Copy, Debug)]
 struct Band {
@@ -221,30 +220,36 @@ impl Run {
         }
         self.scanned.set(self.entries.len() + 1);
         let mut together = vec![false; count];
-        let (mut referring, mut total) = (0, next.len());
-        for line in next {
-            referring += usize::from(reference_kind(&line.text) == Reference::Entry);
-        }
+        let mut held: Vec<Vec<&Line>> = vec![Vec::new(); count];
         for entry in &self.entries {
             let mut last: Option<usize> = None;
             for index in &entry.members {
                 work::add(1);
-                total += 1;
-                referring += usize::from(reference_kind(&lines[*index].text) == Reference::Entry);
                 if let Some(col) = band_of(&self.bands, &lines[*index]) {
                     if last.is_some_and(|last| last + 1 == col) {
                         together[col - 1] = true;
                     }
                     last = Some(col);
+                    held[col].push(&lines[*index]);
                 }
             }
         }
-        if referring * JOIN_SHARE.1 < total * JOIN_SHARE.0 {
-            return None;
+        for line in next {
+            if let Some(col) = band_of(&self.bands, line) {
+                held[col].push(line);
+            }
         }
+        let crossing: Vec<bool> = (0..count)
+            .map(|col| {
+                col > 0
+                    && self.bands[col].x0 < self.bands[col - 1].x1
+                    && !together[col - 1]
+                    && wraps_across(&held[col - 1], &held[col])
+            })
+            .collect();
         let mut merged: Vec<Band> = Vec::with_capacity(count);
         for (col, band) in self.bands.iter().enumerate() {
-            let overlaps = col > 0 && !together[col - 1] && band.x0 < self.bands[col - 1].x1;
+            let overlaps = crossing[col];
             match merged.last_mut() {
                 Some(last) if overlaps => {
                     last.x0 = last.x0.min(band.x0);
@@ -868,6 +873,46 @@ fn entry_of(ordinal: usize, group: Vec<usize>, lines: &[Line], is_row: bool) -> 
         size,
         is_row,
     }
+}
+
+fn wraps_across(left: &[&Line], right: &[&Line]) -> bool {
+    work::add(left.len() + right.len());
+    let mut column: Vec<(&Line, bool)> = Vec::with_capacity(left.len() + right.len());
+    let (mut a, mut b) = (0, 0);
+    while a < left.len() || b < right.len() {
+        let from_right = match (left.get(a), right.get(b)) {
+            (Some(l), Some(r)) => r.baseline > l.baseline,
+            (None, _) => true,
+            _ => false,
+        };
+        if from_right {
+            column.push((right[b], true));
+            b += 1;
+        } else {
+            column.push((left[a], false));
+            a += 1;
+        }
+    }
+    let lines: Vec<&Line> = column.iter().map(|(line, _)| *line).collect();
+    let marks = mark_entries(&[lines]);
+    let mut head: Option<usize> = None;
+    for (at, mark) in marks[0].iter().enumerate() {
+        let (line, side) = column[at];
+        let orphan = at == 0 && mark.rank > 0 && reference_kind(&line.text) == Reference::Only;
+        if orphan && column.iter().any(|(_, other)| *other != side) {
+            return true;
+        }
+        if mark.starts {
+            head = Some(at);
+            continue;
+        }
+        let same_row = at > 0
+            && (column[at - 1].0.baseline - line.baseline).abs() <= SAME_BASELINE * line.size;
+        if !same_row && head.is_some_and(|head| column[head].1 != side) {
+            return true;
+        }
+    }
+    false
 }
 
 fn row_limit(run: &Run, size: f64) -> f64 {

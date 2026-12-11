@@ -2036,3 +2036,40 @@ fn a_header_row_that_sits_flush_with_the_entries_below_it_still_makes_a_table() 
     assert_eq!(tables.len(), 1);
     assert!(panels.is_empty());
 }
+
+fn run_of(lines: &[Line], held: usize) -> Run {
+    let mut run = Run::default();
+    for index in 0..held {
+        let members = [&lines[index]];
+        let bands = widen(&run.bands, &members).unwrap();
+        run.push(entry_of(index, vec![index], lines, false), bands);
+    }
+    run
+}
+
+#[test]
+fn overlapping_bands_stay_apart_when_no_line_wraps_from_one_into_the_other() {
+    let lines = [
+        line("Al, 333", 100.0, 700.0),
+        line("Bo, 44", 125.0, 688.0),
+        line("Cy, 5", 100.0, 676.0),
+    ];
+    let run = run_of(&lines, 2);
+    assert_eq!(run.bands.len(), 2);
+    assert!(run.joined_bands(&lines, &[&lines[2]]).is_none());
+}
+
+#[test]
+fn overlapping_bands_join_when_a_line_wraps_from_one_into_the_other() {
+    let lines = [
+        line("Al, see", 100.0, 700.0),
+        line("3, 4", 130.0, 688.0),
+        line("Cy, 5", 100.0, 676.0),
+    ];
+    let run = run_of(&lines, 2);
+    assert_eq!(run.bands.len(), 2);
+    assert_eq!(
+        run.joined_bands(&lines, &[&lines[2]]).map(|b| b.len()),
+        Some(1)
+    );
+}

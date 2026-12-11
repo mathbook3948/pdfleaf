@@ -23,7 +23,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A grid is not a table when most of its cells that hold text hold glyphs taller than the cell, since staff lines and gauges are not cells.
 - A band of a grid whose lines share baselines in every column, in at least three rows with no line of wrapped prose in it, or in two rows when every row has a line that ends in dot leaders, is read as one row for each baseline.
 - A line set alone in its column between two such rows joins the row above it when it sits closer than the rows sit to each other, or when the line above it in that column is so full that its first word would not have fitted after it within the column.
-- Two bands that overlap and that no row holds a cell in each are one column, so a column whose first lines are indented further than the rest stays one column.
+- Two bands that overlap are one column only when a line that continues an entry sits in one and the head of that entry in the other, or a lone page-number line indented from the heads opens the column, and no row holds a cell in each.
 - Rows of a table that hold no text and follow each other are one row, so a blank form keeps its look without its length.
 - A column that holds no text in any row is dropped, and a cell that spanned it keeps only the columns that remain.
 - A grid of more than ten thousand cells is not read as a table.

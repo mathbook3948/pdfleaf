@@ -285,6 +285,29 @@ fn a_range_that_ends_a_line_in_a_dash_joins_its_upper_bound_without_a_space() {
 }
 
 #[test]
+fn a_range_that_ends_a_line_in_a_dash_does_not_take_a_list_item_for_its_upper_bound() {
+    for marker in ["2. Second item", "2) Second item"] {
+        let lines = [line_of("winter of 1990-", 20.0), line_of(marker, 10.0)];
+        assert_eq!(
+            join_inline(&lines).text,
+            format!("winter of 1990- {marker}")
+        );
+    }
+}
+
+#[test]
+fn a_range_that_ends_a_line_in_a_dash_keeps_an_upper_bound_that_ends_a_sentence() {
+    let lines = [
+        line_of("pages 291\u{2013}", 20.0),
+        line_of("300. ACM New York", 10.0),
+    ];
+    assert_eq!(
+        join_inline(&lines).text,
+        "pages 291\u{2013}300. ACM New York"
+    );
+}
+
+#[test]
 fn a_dash_after_a_word_or_before_a_word_keeps_the_space_at_a_line_break() {
     let lines = [line_of("see 12 \u{2013}", 20.0), line_of("68", 10.0)];
     assert_eq!(join_inline(&lines).text, "see 12 \u{2013} 68");
