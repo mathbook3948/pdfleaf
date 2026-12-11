@@ -117,22 +117,99 @@ fn a_page_with_no_monospace_line_is_left_as_it_is() {
     assert_eq!(rest, lines);
 }
 
+fn typed(paragraphs: &[&str], width: usize, indent: usize) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut baseline = 700.0;
+    for paragraph in paragraphs {
+        let mut row = String::new();
+        let mut first = true;
+        let mut rows: Vec<(String, bool)> = Vec::new();
+        for word in paragraph.split(' ') {
+            let room = width - if first { indent } else { 0 };
+            if !row.is_empty() && row.chars().count() + 1 + word.chars().count() > room {
+                rows.push((std::mem::take(&mut row), first));
+                first = false;
+            }
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+        rows.push((row, first));
+        for (text, opens) in rows {
+            let x0 = 50.0 + if opens { indent as f64 * PITCH } else { 0.0 };
+            lines.push(code(&text, x0, baseline));
+            baseline -= 12.0;
+        }
+        baseline -= 12.0;
+    }
+    lines
+}
+
+const LETTER: [&str; 3] = [
+    "Thank you for your letter of the fourth (received yesterday); we have looked into the \
+     matter and confirm that the order was shipped on Monday by the usual carrier.",
+    "Should the parcel not arrive by the end of the week (Saturday at the latest), please \
+     write to us again; we will then trace it with the carrier = at no cost to you.",
+    "We are sorry for the delay, and we hope to serve you again soon; your custom is valued, \
+     and the shop (as always) stands behind what it sells.",
+];
+
 #[test]
-fn a_page_set_wholly_in_a_fixed_font_has_no_code_block() {
+fn a_page_with_no_prose_is_code_when_its_own_lines_break_where_the_writer_chose() {
     let (blocks, rest) = detect(listing());
 
-    assert!(blocks.is_empty());
-    assert_eq!(rest.len(), 3);
+    assert_eq!(texts(&blocks), vec![vec!["fn main() {", "let x = 1;", "}"]]);
+    assert!(rest.is_empty());
 }
 
 #[test]
-fn a_page_with_a_few_words_of_other_text_has_no_code_block() {
+fn a_page_with_a_few_words_of_other_text_is_code_when_its_own_lines_say_so() {
     let mut lines = vec![prose("Page 1", 700.0), prose("Draft", 688.0)];
     lines.extend(listing());
+
+    let (blocks, rest) = detect(lines);
+
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(rest.len(), 2);
+}
+
+#[test]
+fn a_page_of_typed_paragraphs_is_prose_though_it_is_indented_and_holds_brackets() {
+    let lines = typed(&LETTER, 44, 5);
+
+    let (blocks, rest) = detect(lines.clone());
+
+    assert!(blocks.is_empty());
+    assert_eq!(rest.len(), lines.len());
+}
+
+#[test]
+fn a_plain_text_dump_of_paragraphs_is_prose() {
+    let lines = typed(&LETTER, 44, 0);
 
     let (blocks, _) = detect(lines);
 
     assert!(blocks.is_empty());
+}
+
+#[test]
+fn a_page_of_one_line_with_no_prose_is_not_code() {
+    let (blocks, _) = detect(vec![code("let x = 1;", 50.0, 600.0)]);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn a_listing_with_no_prose_at_a_smaller_size_than_a_footer_is_code() {
+    let mut lines = listing();
+    let mut footer = prose("Page 2", 40.0);
+    footer.size = 8.0;
+    lines.push(footer);
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(blocks.len(), 1);
 }
 
 #[test]
@@ -316,4 +393,18 @@ fn a_centered_single_line_with_a_semicolon_is_code() {
     let (blocks, _) = detect(lines);
 
     assert_eq!(texts(&blocks), vec![vec!["let x = 1;"]]);
+}
+
+#[test]
+fn lines_of_no_prose_that_share_one_baseline_are_not_code() {
+    let lines = vec![
+        code("fn main() {", 50.0, 600.0),
+        code("let x = 1;", 50.0 + 4.0 * PITCH, 600.0),
+        code("}", 50.0, 600.0),
+    ];
+
+    let (blocks, rest) = detect(lines);
+
+    assert!(blocks.is_empty());
+    assert_eq!(rest.len(), 3);
 }

@@ -160,7 +160,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A code block of one line is neither bold nor the tail of the paragraph above it that sits within a line pitch and at the size of it.
 - A code block of one line starts at the left edge of the prose it lies across, within a column of its font, or holds a semicolon, a brace, a backtick, or a leading dollar sign and space.
 - A run of monospace lines that start with list markers in half of its lines is a list, not a code block.
-- A page whose other text is less than two lines or sixty characters has no code block, so a page typed in one fixed font is read as prose.
+- A page whose other text is two lines and sixty characters or more tells code from prose by that contrast, and a page with less other text, down to none, keeps a code block only when most of its line breaks are the writer's.
+- A line break is the writer's when the first word of the next line would have fitted on the line before the longest line of the block, or the line ends in a semicolon, brace, or backtick, and no blank line follows it.
+- A page with no prose has the size of its text for the body size, and a block of one line on it is no code.
+- A face that stands beside prose on other pages makes no difference to a page.
 - A table found from rulings, shading, or aligned text keeps its monospace cells, and a code block is looked for only in the lines no table took.
 - A code block is never a heading, a running header or footer, a footnote, or a list item, and it takes no part in the body size of a page.
 - A monospace line that has a link in it is no code.
@@ -178,7 +181,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - The lines of the next page keep their indentation from the left edge of the code block on the
   page before when the two edges are a whole number of columns apart.
 - A page whose only block goes on with a code block lets the page after it go on too.
-- A range that starts on the next page reads that page alone, as if the page before did not exist.
+- A range that starts on the next page reads that page alone, as if the page before did not exist, and a page of code reads as a fence of its own.
 
 ## Open
 
@@ -190,7 +193,9 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A short label set larger or bold inside a drawn diagram can still read as a heading, because the text layer does not say which text lies in a drawn shape.
 - A code span that wraps at a character inside a word, as a path breaks at a slash, reads with a space where the line broke.
 - A code block names no language, and a listing set in a proportional font is no code.
-- A page set in one fixed font and a page of code with a title and no other text have no code block, and neither has a code block with no bracket or operator in it, as a plain-text dump has none.
+- A code block with no bracket or operator in it, as a plain-text dump has none, is read as prose.
+- A page of code whose lines are as long as one another, with no semicolon, brace, or backtick at their ends, reads as prose when it has no other text.
+- A poem in a fixed font whose lines end in semicolons, with no other text on its page, reads as a code block.
 - Two adjacent pre blocks, one shifted, merge into one fence with a blank line between.
 - A listing whose lines hold aligned gaps wide enough to pass for columns can read as a table, since tables are looked for first.
 - A block of shell commands with no `$ ` prompt, no code symbols, and no indentation, such as numbered `history` output, is read as prose.

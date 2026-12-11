@@ -49,9 +49,9 @@ fn rounded_size(size: f64) -> i64 {
     (size * 2.0).round() as i64
 }
 
-fn body_size(lines: &[Line]) -> f64 {
+fn body_size(lines: &[Line], contrast: bool) -> f64 {
     let mut weights: Vec<(i64, usize)> = Vec::new();
-    for line in lines.iter().filter(|line| line.mono.is_none()) {
+    for line in lines.iter().filter(|line| !contrast || line.mono.is_none()) {
         let key = rounded_size(line.size);
         let weight = line.text.chars().count();
         match weights.iter_mut().find(|(seen, _)| *seen == key) {
@@ -297,11 +297,50 @@ fn tail_of_paragraph(group: &Group) -> bool {
     })
 }
 
-fn keeps(group: &Group, lines: &[Line], body: f64) -> bool {
+fn broken_by_choice(group: &Group) -> bool {
+    let monos: Vec<(&Seg, &Mono)> = group
+        .segs
+        .iter()
+        .filter_map(|seg| seg.mono.as_ref().map(|mono| (seg, mono)))
+        .collect();
+    let right = |mono: &Mono| mono.x0 + mono.cells as f64 * group.pitch;
+    let margin = monos
+        .iter()
+        .map(|(_, mono)| right(mono))
+        .fold(f64::NEG_INFINITY, f64::max);
+    let pitch_of_line = monos
+        .windows(2)
+        .map(|pair| pair[0].0.baseline - pair[1].0.baseline)
+        .filter(|step| *step > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    if !pitch_of_line.is_finite() {
+        return false;
+    }
+    let (mut chosen, mut breaks) = (0usize, 0usize);
+    for pair in monos.windows(2) {
+        let (above, below) = (pair[0], pair[1]);
+        let blank = ((above.0.baseline - below.0.baseline) / pitch_of_line).round() >= 2.0;
+        let word = below
+            .1
+            .text
+            .split(' ')
+            .next()
+            .map_or(0, |word| word.chars().count());
+        let room = margin - right(above.1) + ON_GRID * group.pitch;
+        let fits = (1 + word) as f64 * group.pitch <= room;
+        let closed = above.1.text.ends_with(|char| CODE_ONLY.contains(char));
+        breaks += 1;
+        chosen += usize::from((fits || closed) && !blank);
+    }
+    breaks > 0 && chosen * 2 > breaks
+}
+
+fn keeps(group: &Group, lines: &[Line], body: f64, contrast: bool) -> bool {
     let single = group.segs.len() == 1;
     let bold = single && lines[group.segs[0].parts[0]].font.bold;
     lettered(group)
         && coded(group)
+        && (contrast || broken_by_choice(group))
         && group.size <= MAX_BODY_RATIO * body
         && !listed(group, lines)
         && !(single && (bold || tail_of_paragraph(group)))
@@ -351,8 +390,9 @@ fn block_of(group: Group, lines: &mut [Option<Line>]) -> TextBlock {
 /// in a colon followed by one two columns or more right of it. It is no larger than the body of
 /// the page, is no list of items, and, when it is one line, is neither bold nor the tail of the
 /// paragraph above it, and starts at the left edge of the prose it lies across or holds a
-/// semicolon, a brace, a backtick, or a leading dollar sign and space. A page with no other text
-/// than a few words, such as a page typed in one fixed font, has none.
+/// semicolon, a brace, a backtick, or a leading dollar sign and space. A page with less than two
+/// lines and sixty characters of other text has a listing only where most of the line breaks
+/// of the block are the writer's, so a page typed in one fixed font reads as prose.
 pub(crate) fn detect(lines: Vec<Line>) -> (Vec<TextBlock>, Vec<Line>) {
     if !lines.iter().any(candidate) {
         return (Vec::new(), lines);
@@ -360,13 +400,11 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<TextBlock>, Vec<Line>) {
     work::add(lines.len());
     let prose: Vec<&Line> = lines.iter().filter(|line| line.mono.is_none()).collect();
     let chars: usize = prose.iter().map(|line| line.text.chars().count()).sum();
-    if chars < MIN_PROSE_CHARS || prose.len() < MIN_PROSE_LINES {
-        return (Vec::new(), lines);
-    }
-    let body = body_size(&lines);
+    let contrast = chars >= MIN_PROSE_CHARS && prose.len() >= MIN_PROSE_LINES;
+    let body = body_size(&lines, contrast);
     let groups: Vec<Group> = sweep(&lines)
         .into_iter()
-        .filter(|group| keeps(group, &lines, body))
+        .filter(|group| keeps(group, &lines, body, contrast))
         .collect();
     if groups.is_empty() {
         return (Vec::new(), lines);
