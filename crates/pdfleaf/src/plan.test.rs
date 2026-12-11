@@ -27,6 +27,7 @@ fn variant_of(rendered: Rendered) -> Variant {
         body: Some(10.0),
         notes: 0,
         text: Text::Whole(rendered),
+        seams: Seams::default(),
     }
 }
 

@@ -68,6 +68,12 @@ pub(crate) struct Line {
 }
 
 impl Line {
+    /// Whether the line is set in a monospace font on one grid, and is no bullet and no
+    /// annotation, so it can be a line of a listing.
+    pub(crate) fn typed(&self) -> bool {
+        self.mono.is_some() && self.bullet == 0 && !self.annotation
+    }
+
     /// About how many bytes the line holds.
     pub(crate) fn weight(&self) -> usize {
         std::mem::size_of::<Line>()

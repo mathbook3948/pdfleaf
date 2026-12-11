@@ -1639,3 +1639,124 @@ fn values_in_a_fixed_font_beside_proportional_labels_are_not_inline_code() {
 fn tabular_figures_in_a_proportional_font_are_not_inline_code() {
     assert!(!first_page("inline-code-tabular-figures.pdf").contains('`'));
 }
+
+fn whole(name: &str) -> String {
+    pdfleaf::Document::open(fixture(name))
+        .unwrap()
+        .markdown(..)
+        .unwrap()
+}
+
+fn fence_lines(markdown: &str) -> Vec<usize> {
+    markdown
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.starts_with("```"))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+#[test]
+fn a_listing_that_runs_over_a_page_break_is_one_fence() {
+    let markdown = whole("code-across-pages-writer.pdf");
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+    assert!(
+        markdown.contains(
+            "    total[59] = compute(values[59], offset);\n<!-- page 2 -->\n    total[60] = compute"
+        ),
+        "{markdown}"
+    );
+    assert!(
+        markdown.ends_with(
+            "    total[70] = compute(values[70], offset);\n}\n```\n\nAfter the listing ends, the text \
+goes on in its own words and is plain prose again.\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn the_tail_of_a_listing_that_fails_the_gate_goes_on_as_code() {
+    let markdown = whole("code-tail-across-pages-writer.pdf");
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+    assert!(
+        markdown.ends_with("    put row 59\n<!-- page 2 -->\nend run\n```\n"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("\n<!-- page 2 -->\nend run\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_listing_over_three_pages_is_one_fence() {
+    let markdown = whole("code-three-pages-writer.pdf");
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+    assert!(
+        markdown.contains("\n<!-- page 2 -->\n    total["),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("\n<!-- page 3 -->\n    total["),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("\n}\n```\n\nAfter the listing ends"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn prose_after_the_end_of_a_listing_is_not_code() {
+    let markdown = whole("code-then-prose-writer.pdf");
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+    assert!(
+        markdown.ends_with(
+            "<!-- page 2 -->\n\nAfter the listing ends, the text goes on in its own words and is \
+plain prose again, on a page of its own.\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_listing_in_another_font_or_size_starts_its_own_fence() {
+    for name in [
+        "code-in-another-font-writer.pdf",
+        "code-in-another-size-writer.pdf",
+    ] {
+        let markdown = whole(name);
+        let fences = fence_lines(&markdown);
+        assert_eq!(fences.len(), 4, "{name}\n{markdown}");
+        assert!(
+            markdown.contains("\n```\n\n<!-- page 2 -->\n\n```\nfn more("),
+            "{name}\n{markdown}"
+        );
+    }
+}
+
+#[test]
+fn a_range_that_starts_inside_a_listing_reads_it_as_the_page_alone() {
+    for (name, last) in [
+        ("code-across-pages-writer.pdf", 2),
+        ("code-tail-across-pages-writer.pdf", 2),
+        ("code-three-pages-writer.pdf", 3),
+    ] {
+        let document = pdfleaf::Document::open(fixture(name)).unwrap();
+        let markdown = document.markdown(1..last).unwrap();
+        assert!(
+            markdown.starts_with("<!-- page 2 -->\n\n"),
+            "{name}\n{markdown}"
+        );
+        assert!(fence_lines(&markdown).is_empty(), "{name}\n{markdown}");
+    }
+}
+
+#[test]
+fn a_range_that_ends_inside_a_listing_closes_its_fence() {
+    let document = pdfleaf::Document::open(fixture("code-three-pages-writer.pdf")).unwrap();
+    let markdown = document.markdown(0..2).unwrap();
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+    assert!(markdown.ends_with("\n```\n"), "{markdown}");
+}

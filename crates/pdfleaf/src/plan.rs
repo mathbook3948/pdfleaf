@@ -16,8 +16,11 @@ use crate::layout::Block;
 use crate::layout::Rect;
 use crate::markdown::Level;
 use crate::markdown::Links;
+use crate::markdown::Open;
 use crate::markdown::Rendered;
+use crate::markdown::Seams;
 use crate::markdown::render_marked;
+use crate::markdown::seams;
 use crate::page::Page;
 use crate::work;
 
@@ -35,6 +38,7 @@ struct Variant {
     body: Option<f64>,
     notes: usize,
     text: Text,
+    seams: Seams,
 }
 
 impl Variant {
@@ -107,13 +111,14 @@ impl Digest {
         out: &mut String,
         first_note: usize,
         next_link: &mut usize,
+        open: Option<&Open>,
     ) -> usize {
         if let Some((rendered, cuts)) = self.text(mask) {
             let levels = rendered
                 .levels(cuts, |shape| model.level_of(shape))
                 .unwrap_or_default();
             let mut links = Links::new(*next_link);
-            rendered.write(cuts, out, first_note, &mut links, &levels);
+            rendered.write_after(cuts, out, first_note, &mut links, &levels, open);
             *next_link = links.next_label();
         }
         self.variants[mask].notes
@@ -171,6 +176,7 @@ fn read_variant(
                 body: Some(body),
                 notes,
                 text: Text::Whole(rendered),
+                seams: seams(&analysis.blocks, &levels),
             };
             return (variant, spans);
         }
@@ -178,6 +184,7 @@ fn read_variant(
         let body = stats.own().filter(|_| text);
         let mut spans = Vec::new();
         let mut shown = Text::Missing;
+        let mut joints = Seams::default();
         if let (true, Some(analysis)) = (text, analysis) {
             let levels: Vec<Option<Level>> = analysis
                 .shapes
@@ -186,6 +193,7 @@ fn read_variant(
                 .collect();
             let (rendered, found) = render_marked(&analysis.blocks, &levels, &resolved.definitions);
             shown = Text::Whole(rendered);
+            joints = seams(&analysis.blocks, &levels);
             spans = found;
         }
         let variant = Variant {
@@ -193,6 +201,7 @@ fn read_variant(
             body,
             notes,
             text: shown,
+            seams: joints,
         };
         (variant, spans)
     })
@@ -558,19 +567,21 @@ impl<'m> Plan<'m> {
         let mut next_note = 1;
         let mut next_link = 1;
         let mut readable = 0;
+        let mut open: Option<Open> = None;
+        let mut text = String::new();
         for position in 0..self.order.len() {
             let (index, is_read) = self.order[position];
-            if position > 0 {
-                out.push('\n');
-            }
-            out.push_str(&format!("<!-- page {} -->\n", index + 1));
+            let marker = format!("<!-- page {} -->\n", index + 1);
             if !is_read {
+                if position > 0 {
+                    out.push('\n');
+                }
+                out.push_str(&marker);
+                open = None;
                 continue;
             }
             let place = first + readable;
             readable += 1;
-            out.push('\n');
-            let before = out.len();
             let dropped = if self.same_domain {
                 &self.dropped[place]
             } else {
@@ -584,25 +595,50 @@ impl<'m> Plan<'m> {
             let usable = digest
                 .mask(dropped)
                 .filter(|mask| digest.usable(*mask, model, index));
-            let notes = match usable {
-                Some(mask) => digest.write(mask, model, out, next_note, &mut next_link),
+            let mask = match usable {
+                Some(mask) => Some(mask),
                 None => {
                     let removed = sorted(dropped);
-                    match late.or_else(|| again(index)) {
-                        Some(mut page) => {
-                            let (variant, _) =
-                                read_variant(&mut page, &removed, index, Some(model), true);
-                            digest.variants = vec![variant];
-                            digest.write(0, model, out, next_note, &mut next_link)
-                        }
-                        None => 0,
-                    }
+                    late.or_else(|| again(index)).map(|mut page| {
+                        let (variant, _) =
+                            read_variant(&mut page, &removed, index, Some(model), true);
+                        digest.variants = vec![variant];
+                        0
+                    })
                 }
             };
+            let seams = mask.map(|mask| digest.variants[mask].seams.clone());
+            let joined = open
+                .take()
+                .filter(|open| seams.as_ref().is_some_and(|seams| seams.goes_on(open)));
+            text.clear();
+            let notes = match mask {
+                Some(mask) => digest.write(
+                    mask,
+                    model,
+                    &mut text,
+                    next_note,
+                    &mut next_link,
+                    joined.as_ref(),
+                ),
+                None => 0,
+            };
             next_note += notes;
-            if out.len() == before {
-                out.pop();
+            match &joined {
+                Some(open) => open.reopen(out),
+                None if position > 0 => out.push('\n'),
+                None => {}
             }
+            out.push_str(&marker);
+            if !text.is_empty() {
+                if joined.is_none() {
+                    out.push('\n');
+                }
+                out.push_str(&text);
+            }
+            open = seams
+                .and_then(|seams| seams.end(joined.as_ref()))
+                .and_then(|face| Open::at_end(out, face));
             self.summary = self.summary.saturating_sub(digest.weight());
             digest.variants = Vec::new();
             self.report();
