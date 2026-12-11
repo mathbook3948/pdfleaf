@@ -6,6 +6,7 @@ use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::median;
 use crate::layout::tables::Cell;
+use crate::layout::tables::Panels;
 use crate::layout::tables::Table;
 use crate::list;
 use crate::sentence::ends_sentence;
@@ -53,6 +54,8 @@ const STOP_SHARE: (usize, usize) = (1, 2);
 const MAX_PAGE_CHARS: usize = 4;
 const PAGE_SHARE: (usize, usize) = (1, 2);
 const SKIP_SHARE: (usize, usize) = (1, 2);
+const ENTRY_SHARE: (usize, usize) = (1, 2);
+const ORDER_SHARE: (usize, usize) = (4, 5);
 
 #[derive(Clone, Copy, Debug)]
 struct Band {
@@ -944,6 +947,227 @@ impl Grid {
     }
 }
 
+fn is_reference(token: &str) -> bool {
+    let token = token.trim_end_matches(',');
+    let number = ["ff", "f", "n"]
+        .iter()
+        .find_map(|suffix| token.strip_suffix(suffix))
+        .unwrap_or(token);
+    number.starts_with(|char: char| char.is_ascii_digit())
+        && number
+            .chars()
+            .all(|char| char.is_ascii_digit() || matches!(char, '-' | '\u{2013}' | '\u{2014}'))
+}
+
+fn is_closed(text: &str) -> bool {
+    text.trim_end().ends_with(':')
+        || text.split_whitespace().next_back().is_some_and(|last| {
+            is_reference(last) && !last.ends_with([',', '-', '\u{2013}', '\u{2014}'])
+        })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Reference {
+    Entry,
+    Only,
+    Other,
+}
+
+fn reference_kind(text: &str) -> Reference {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let Some(last) = tokens.last() else {
+        return Reference::Other;
+    };
+    if !is_reference(last) {
+        return Reference::Other;
+    }
+    let mut start = tokens.len() - 1;
+    while start > 0 && tokens[start - 1].ends_with(',') && is_reference(tokens[start - 1]) {
+        start -= 1;
+    }
+    if start == 0 {
+        return Reference::Only;
+    }
+    let titled = tokens[start - 1].ends_with(',')
+        && tokens[..start]
+            .iter()
+            .any(|token| token.chars().any(char::is_alphabetic));
+    match titled {
+        true => Reference::Entry,
+        false => Reference::Other,
+    }
+}
+
+impl Grid {
+    fn is_kept(&self, lines: &[Line]) -> bool {
+        self.is_table(lines) || self.reads_as_index(lines)
+    }
+
+    fn has_header_row(&self, lines: &[Line]) -> bool {
+        self.cells.first().is_some_and(|row| {
+            row.iter().all(|cell| {
+                !cell.is_empty()
+                    && cell
+                        .iter()
+                        .all(|index| reference_kind(&lines[*index].text) == Reference::Other)
+            })
+        })
+    }
+
+    fn is_alphabetical(&self, lines: &[Line]) -> bool {
+        let mut letters: Vec<char> = Vec::new();
+        for col in 0..self.cols {
+            let column: Vec<&Line> = self
+                .cells
+                .iter()
+                .flat_map(|row| &row[col])
+                .map(|index| &lines[*index])
+                .collect();
+            let left = column
+                .iter()
+                .map(|line| line.rect.x0)
+                .fold(f64::INFINITY, f64::min);
+            letters.extend(
+                column
+                    .iter()
+                    .filter(|line| {
+                        line.rect.x0 <= left + SAME_EDGE * line.size
+                            && reference_kind(&line.text) == Reference::Entry
+                    })
+                    .filter_map(|line| line.text.chars().find(|char| char.is_alphabetic()))
+                    .flat_map(char::to_lowercase),
+            );
+        }
+        work::add(letters.len());
+        let pairs = letters.len().saturating_sub(1);
+        let rising = letters.windows(2).filter(|pair| pair[0] <= pair[1]).count();
+        rising * ORDER_SHARE.1 >= pairs * ORDER_SHARE.0
+    }
+
+    fn reads_as_index(&self, lines: &[Line]) -> bool {
+        work::add(self.cells.len() * self.cols);
+        self.cols >= MIN_COLUMNS
+            && !self.has_header_row(lines)
+            && self.is_alphabetical(lines)
+            && (0..self.cols).all(|col| {
+                let (mut entries, mut others) = (0usize, 0usize);
+                for index in self.cells.iter().flat_map(|row| &row[col]) {
+                    match reference_kind(&lines[*index].text) {
+                        Reference::Entry => entries += 1,
+                        Reference::Other => others += 1,
+                        Reference::Only => {}
+                    }
+                }
+                entries >= MIN_ROWS && entries * ENTRY_SHARE.1 >= (entries + others) * ENTRY_SHARE.0
+            })
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Reading {
+    Table,
+    Contents,
+    Index,
+}
+
+fn pull_tail(
+    column: &mut Vec<Line>,
+    (lo, hi): (f64, f64),
+    slots: &mut [Option<Line>],
+    order: &[(f64, usize)],
+) {
+    let Some(last) = column.last() else {
+        return;
+    };
+    let (mut baseline, size) = (last.baseline, last.size);
+    let mut at = order.partition_point(|(at, _)| *at > baseline - SAME_BASELINE * size);
+    work::add(1);
+    while let Some((below, index)) = order.get(at) {
+        at += 1;
+        work::add(1);
+        if baseline - below > MAX_LINE_PITCH * size {
+            break;
+        }
+        let Some(line) = slots[*index].as_ref() else {
+            continue;
+        };
+        let center = (line.rect.x0 + line.rect.x1) / 2.0;
+        let alike = line.size <= size * MAX_SIZE_RATIO && size <= line.size * MAX_SIZE_RATIO;
+        if center < lo || center >= hi || !alike {
+            continue;
+        }
+        baseline = line.baseline;
+        column.extend(slots[*index].take());
+    }
+}
+
+fn take_columns(grid: &Grid, slots: &mut [Option<Line>]) -> Vec<Vec<Line>> {
+    (0..grid.cols)
+        .map(|col| {
+            let mut column: Vec<Line> = grid
+                .cells
+                .iter()
+                .flat_map(|row| &row[col])
+                .filter_map(|index| slots[*index].take())
+                .collect();
+            work::add(column.len());
+            column.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+            column
+        })
+        .collect()
+}
+
+fn read_as_columns(
+    mut columns: Vec<Vec<Line>>,
+    slots: &mut [Option<Line>],
+    order: &[(f64, usize)],
+) -> Option<Panels> {
+    let lefts: Vec<f64> = columns
+        .iter()
+        .map(|column| {
+            column
+                .iter()
+                .map(|line| line.rect.x0)
+                .fold(f64::INFINITY, f64::min)
+        })
+        .collect();
+    for (col, column) in columns.iter_mut().enumerate() {
+        let size = column.first().map_or(0.0, |line| line.size);
+        let hi = lefts.get(col + 1).copied().unwrap_or(f64::INFINITY);
+        pull_tail(column, (lefts[col] - SAME_EDGE * size, hi), slots, order);
+    }
+    let mut rect: Option<Rect> = None;
+    let mut entries: Vec<Vec<Line>> = Vec::new();
+    for column in columns {
+        let edge = column
+            .iter()
+            .map(|line| line.rect.x1)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let mut entry: Vec<Line> = Vec::new();
+        for line in column {
+            rect = Some(rect.map_or(line.rect, |held| held.union(line.rect)));
+            let continues = entry
+                .first()
+                .zip(entry.last())
+                .is_some_and(|(head, above)| {
+                    line.rect.x0 > head.rect.x0 + SAME_EDGE * line.size
+                        && !is_closed(&above.text)
+                        && (reference_kind(&line.text) == Reference::Only
+                            || above.is_full_before(&line, edge))
+                });
+            if !continues && !entry.is_empty() {
+                entries.push(std::mem::take(&mut entry));
+            }
+            entry.push(line);
+        }
+        entries.extend((!entry.is_empty()).then_some(entry));
+    }
+    rect.map(|rect| Panels {
+        rect,
+        lines: entries,
+    })
+}
+
 fn read_as_lines(grid: &Grid, slots: &mut [Option<Line>]) -> Vec<Line> {
     let mut out = Vec::new();
     for row in &grid.cells {
@@ -986,7 +1210,7 @@ fn finish(mut run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usiz
     if grid.is_choices(&page.lines) {
         return None;
     }
-    let table = grid.is_table(&page.lines);
+    let table = grid.is_kept(&page.lines);
     if !table && run.rows < MIN_GROW_ROWS {
         return None;
     }
@@ -995,7 +1219,7 @@ fn finish(mut run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usiz
     let above = grow_upward(page, &mut run, groups, *floor, limit);
     if above {
         let grown = run.grid(&page.lines);
-        if grown.is_table(&page.lines)
+        if grown.is_kept(&page.lines)
             && (table || (grid.aligned < MIN_ROWS && run.heads_every_column(&page.lines)))
         {
             *floor = end;
@@ -1588,7 +1812,7 @@ fn adopt(page: &mut Page, run: &mut Run, orphan: &Entry) {
 /// Finds tables drawn without rulings from lines of text that sit apart on one baseline.
 ///
 /// Returns the tables and the lines that belong to none of them, in their original order.
-pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
+pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
     let groups = row_groups(&lines);
     let mut page = Page {
         dead: vec![false; lines.len()],
@@ -1640,9 +1864,13 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
     }
     grids.extend(finish(run, &mut page, &groups, &mut floor));
     page.restore_unused(&grids);
-    let contents: Vec<bool> = grids
+    let kinds: Vec<Reading> = grids
         .iter()
-        .map(|grid| grid.reads_as_contents(&page.lines))
+        .map(|grid| match grid.reads_as_contents(&page.lines) {
+            true => Reading::Contents,
+            false if grid.reads_as_index(&page.lines) => Reading::Index,
+            false => Reading::Table,
+        })
         .collect();
     let mut slots: Vec<Option<Line>> = page
         .lines
@@ -1651,15 +1879,38 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Line>) {
         .map(|(line, dead)| (!dead).then_some(line))
         .collect();
     let mut tables = Vec::new();
+    let mut indexes = Vec::new();
     let mut read = Vec::new();
-    for (grid, contents) in grids.iter().zip(contents) {
-        match contents {
-            true => read.extend(read_as_lines(grid, &mut slots)),
-            false => tables.push(build_table(grid, &mut slots)),
+    for (grid, kind) in grids.iter().zip(&kinds) {
+        match kind {
+            Reading::Contents => read.extend(read_as_lines(grid, &mut slots)),
+            Reading::Table => tables.push(build_table(grid, &mut slots)),
+            Reading::Index => {}
+        }
+    }
+    let held: Vec<Vec<Vec<Line>>> = grids
+        .iter()
+        .zip(&kinds)
+        .filter(|(_, kind)| matches!(kind, Reading::Index))
+        .map(|(grid, _)| take_columns(grid, &mut slots))
+        .collect();
+    if !held.is_empty() {
+        let mut order: Vec<(f64, usize)> = slots
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| slot.as_ref().map(|line| (line.baseline, index)))
+            .collect();
+        work::add_product(
+            order.len(),
+            (usize::BITS - order.len().leading_zeros()) as usize + 1,
+        );
+        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for columns in held {
+            indexes.extend(read_as_columns(columns, &mut slots, &order));
         }
     }
     read.extend(slots.into_iter().flatten());
-    (tables, read)
+    (tables, indexes, read)
 }
 
 #[cfg(test)]

@@ -1760,3 +1760,35 @@ fn a_range_that_ends_inside_a_listing_closes_its_fence() {
     assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
     assert!(markdown.ends_with("\n```\n"), "{markdown}");
 }
+
+#[test]
+fn a_two_column_index_reads_down_the_left_column_then_the_right_one_entry_by_entry() {
+    let markdown = first_page("book-index-writer.pdf");
+    assert!(!markdown.contains('|'), "{markdown}");
+    let at = |entry: &str| {
+        markdown
+            .find(&format!("\n\n{entry}\n"))
+            .unwrap_or_else(|| panic!("{entry} is not an entry of its own in {markdown}"))
+    };
+    let order = [
+        "Acrobat, 13",
+        "Arrays, 7, 9\u{2013}11, 15, 22, 31, 40, 52, 66, 78, 80",
+        "Cycles, 17\u{2013}19",
+        "Dijkstra, Edsger, 109, 119",
+        "Disks, 77, 78",
+        "Documents, portable, 12, 19, 25\u{2013}29, 34, 41, 47, 55",
+        "Iteration, 18",
+    ];
+    let places: Vec<usize> = order.iter().map(|entry| at(entry)).collect();
+    assert!(places.is_sorted(), "{markdown}");
+}
+
+#[test]
+fn a_list_of_prices_and_a_glossary_beside_an_index_style_page_stay_tables() {
+    let markdown = first_page("book-index-negatives-writer.pdf");
+    assert!(markdown.contains("| Widget | $4.50 |"), "{markdown}");
+    assert!(
+        markdown.contains("| Glossary | A list of words |"),
+        "{markdown}"
+    );
+}
