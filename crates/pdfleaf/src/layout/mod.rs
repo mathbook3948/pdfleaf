@@ -26,6 +26,7 @@ mod margin;
 mod order;
 mod overprint;
 mod panels;
+mod plain;
 mod ruled;
 mod tables;
 mod tilted;
@@ -207,7 +208,7 @@ fn read_group(
         false => (Vec::new(), lines),
     };
     let (aligned, indexes, lines) = match horizontal {
-        true => aligned::detect(lines),
+        true => plain::detect(lines),
         false => (Vec::new(), Vec::new(), lines),
     };
     let mut panels = found.panels;

@@ -6,11 +6,11 @@ use crate::list::Marker;
 use crate::text::Direction;
 use crate::work;
 
-const SAME_ROW: f64 = 0.3;
-const MAX_STEP: f64 = 2.6;
+pub(super) const SAME_ROW: f64 = 0.3;
+pub(super) const MAX_STEP: f64 = 2.6;
 const SAME_SIZE: f64 = 1.08;
-const SAME_PITCH: f64 = 0.05;
-const ON_GRID: f64 = 0.12;
+pub(super) const SAME_PITCH: f64 = 0.05;
+pub(super) const ON_GRID: f64 = 0.12;
 const MAX_JOIN_COLUMNS: f64 = 12.0;
 const OPEN_GROUPS: usize = 32;
 const RECENT_PROSE: usize = 32;
@@ -19,7 +19,7 @@ const MIN_PROSE_CHARS: usize = 60;
 const MIN_PROSE_LINES: usize = 2;
 const TAIL_PITCH: f64 = 1.55;
 const SYMBOLS: &str = "{}[]();=<>\\$|`";
-const CODE_ONLY: &str = ";{}`";
+pub(super) const CODE_ONLY: &str = ";{}`";
 const MIN_INDENT: f64 = 2.0;
 const MIN_INDENTED_LINES: usize = 2;
 
@@ -376,6 +376,14 @@ fn block_of(group: Group, lines: &mut [Option<Line>]) -> TextBlock {
     }
 }
 
+/// Whether the lines hold prose that is not set in a fixed font, enough to tell the body of the
+/// page from a listing by its face.
+pub(super) fn has_prose(lines: &[Line]) -> bool {
+    let prose: Vec<&Line> = lines.iter().filter(|line| line.mono.is_none()).collect();
+    let chars: usize = prose.iter().map(|line| line.text.chars().count()).sum();
+    chars >= MIN_PROSE_CHARS && prose.len() >= MIN_PROSE_LINES
+}
+
 /// Takes the listings out of the lines of a page, each a block of the lines that run one under
 /// the other, and leaves the other lines.
 ///
@@ -398,9 +406,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<TextBlock>, Vec<Line>) {
         return (Vec::new(), lines);
     }
     work::add(lines.len());
-    let prose: Vec<&Line> = lines.iter().filter(|line| line.mono.is_none()).collect();
-    let chars: usize = prose.iter().map(|line| line.text.chars().count()).sum();
-    let contrast = chars >= MIN_PROSE_CHARS && prose.len() >= MIN_PROSE_LINES;
+    let contrast = has_prose(&lines);
     let body = body_size(&lines, contrast);
     let groups: Vec<Group> = sweep(&lines)
         .into_iter()
