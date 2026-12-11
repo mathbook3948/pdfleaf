@@ -394,3 +394,17 @@ fn a_centered_single_line_with_a_semicolon_is_code() {
 
     assert_eq!(texts(&blocks), vec![vec!["let x = 1;"]]);
 }
+
+#[test]
+fn lines_of_no_prose_that_share_one_baseline_are_not_code() {
+    let lines = vec![
+        code("fn main() {", 50.0, 600.0),
+        code("let x = 1;", 50.0 + 4.0 * PITCH, 600.0),
+        code("}", 50.0, 600.0),
+    ];
+
+    let (blocks, rest) = detect(lines);
+
+    assert!(blocks.is_empty());
+    assert_eq!(rest.len(), 3);
+}

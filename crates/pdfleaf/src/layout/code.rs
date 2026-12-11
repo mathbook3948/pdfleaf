@@ -311,7 +311,11 @@ fn broken_by_choice(group: &Group) -> bool {
     let pitch_of_line = monos
         .windows(2)
         .map(|pair| pair[0].0.baseline - pair[1].0.baseline)
+        .filter(|step| *step > 0.0)
         .fold(f64::INFINITY, f64::min);
+    if !pitch_of_line.is_finite() {
+        return false;
+    }
     let (mut chosen, mut breaks) = (0usize, 0usize);
     for pair in monos.windows(2) {
         let (above, below) = (pair[0], pair[1]);
