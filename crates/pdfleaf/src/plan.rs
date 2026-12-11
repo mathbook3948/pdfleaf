@@ -12,7 +12,6 @@ use crate::heading::HeadingModel;
 use crate::heading::Stats;
 use crate::heading::Survey;
 use crate::heading::analyze;
-use crate::layout::Block;
 use crate::layout::Rect;
 use crate::markdown::Level;
 use crate::markdown::Links;
@@ -139,15 +138,6 @@ fn sorted(dropped: &HashSet<usize>) -> Vec<usize> {
     sorted
 }
 
-fn without<R>(blocks: &mut Vec<Block>, removed: &[usize], read: impl FnOnce(&[Block]) -> R) -> R {
-    let taken: Vec<Block> = removed.iter().rev().map(|at| blocks.remove(*at)).collect();
-    let result = read(blocks);
-    for (at, block) in removed.iter().zip(taken.into_iter().rev()) {
-        blocks.insert(*at, block);
-    }
-    result
-}
-
 fn read_variant(
     page: &mut Page,
     removed: &[usize],
@@ -156,7 +146,7 @@ fn read_variant(
     text: bool,
 ) -> (Variant, Vec<Range<usize>>) {
     let displayed: Rect = page.displayed();
-    without(&mut page.blocks, removed, |kept| {
+    page.without(removed, |kept| {
         let resolved = footnote::resolve(kept, displayed, 0);
         let notes = resolved
             .definitions
@@ -487,7 +477,7 @@ impl<'m> Plan<'m> {
             let removed = sorted(&self.dropped[place]);
             let stats = self.with_page(place, &mut again, |page| {
                 let displayed = page.displayed();
-                without(&mut page.blocks, &removed, |kept| {
+                page.without(&removed, |kept| {
                     Stats::of(&footnote::resolve(kept, displayed, 0).blocks).0
                 })
             });
@@ -506,7 +496,7 @@ impl<'m> Plan<'m> {
             let removed = sorted(&self.dropped[place]);
             let blocks = self.with_page(place, &mut again, |page| {
                 let displayed = page.displayed();
-                without(&mut page.blocks, &removed, |kept| {
+                page.without(&removed, |kept| {
                     footnote::resolve(kept, displayed, 0).blocks.into_owned()
                 })
             });

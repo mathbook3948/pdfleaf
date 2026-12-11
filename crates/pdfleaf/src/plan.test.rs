@@ -79,15 +79,17 @@ fn a_variant_that_is_the_base_without_items_is_kept_as_cuts_and_any_other_is_kep
 
 #[test]
 fn blocks_taken_out_for_a_read_are_put_back_where_they_were() {
+    use crate::layout::Block;
     let (a, b, c) = (
         Block::Text(text("a")),
         Block::Text(text("b")),
         Block::Text(text("c")),
     );
-    let mut blocks = vec![a.clone(), b.clone(), c.clone(), a.clone()];
-    let seen = without(&mut blocks, &[1, 3], |kept| kept.to_vec());
+    let blocks = vec![a.clone(), b.clone(), c.clone(), a.clone()];
+    let mut page = Page::new(blocks, Rect::default());
+    let seen = page.without(&[1, 3], |kept| kept.to_vec());
     assert_eq!(seen, vec![a.clone(), c.clone()]);
-    assert_eq!(blocks, vec![a.clone(), b, c, a]);
+    assert_eq!(page.blocks, vec![a.clone(), b, c, a]);
 }
 
 fn text(word: &str) -> crate::layout::TextBlock {

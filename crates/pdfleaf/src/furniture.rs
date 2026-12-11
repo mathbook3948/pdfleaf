@@ -16,8 +16,6 @@ const MIN_PAGES: usize = 2;
 const MAX_DIGITS: usize = 5;
 const EDGES: usize = 3;
 const MIN_SEQUENCE: usize = 2;
-const MIN_LISTING_LINES: usize = 3;
-const SET_APART: f64 = 0.12;
 const MIN_LONG_SEQUENCE: usize = 3;
 
 type Member = (f64, usize, usize, bool);
@@ -72,19 +70,9 @@ pub(crate) fn displayed_box(crop_box: [f64; 4], rotate: i64) -> Rect {
 
 /// The blocks of a page that could be furniture, in block order.
 pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
-    let band = (displayed.y1 - displayed.y0) * EDGE_FRACTION;
-    let top_line = displayed.y1 - band;
-    let bottom_line = displayed.y0 + band;
-    let texts = || {
-        blocks
-            .iter()
-            .filter_map(Block::as_text)
-            .map(TextBlock::page_rect)
-    };
+    let reach = Reach::of(blocks, displayed);
     let columns = upright_span(blocks);
     let band_width = (displayed.x1 - displayed.x0) * EDGE_FRACTION;
-    let highest_bottom = texts().map(|rect| rect.y0).fold(f64::MIN, f64::max);
-    let lowest_top = texts().map(|rect| rect.y1).fold(f64::MAX, f64::min);
     let body = markdown::body_size(blocks);
     let mut found = Vec::new();
     for (index, block) in blocks.iter().enumerate() {
@@ -100,14 +88,7 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
             }
             continue;
         }
-        if rect.y1.partial_cmp(&rect.y0) != Some(std::cmp::Ordering::Greater) {
-            continue;
-        }
-        let edge = if rect.y0 >= top_line && rect.y1 <= displayed.y1 && highest_bottom < rect.y1 {
-            Edge::Top
-        } else if rect.y1 <= bottom_line && rect.y0 >= displayed.y0 && lowest_top > rect.y0 {
-            Edge::Bottom
-        } else {
+        let Some(edge) = reach.edge(rect) else {
             continue;
         };
         found.push(candidate(index, text, edge, rect.y0, body));
@@ -136,126 +117,259 @@ fn candidate(index: usize, text: &TextBlock, edge: Edge, y: f64, body: f64) -> C
     }
 }
 
-/// Sets the first or last line of a listing apart as a block of its own when it lies in the top
-/// or bottom tenth of the page with no other text between it and that edge and stands a wider
-/// step from the listing than the lines of the listing stand from one another, so that a running
-/// header or footer set in the font of the code is a block that could be furniture instead of a
-/// line of the listing.
-pub(crate) fn detach_edge_lines(blocks: &mut Vec<Block>, displayed: Rect) {
-    let band = (displayed.y1 - displayed.y0) * EDGE_FRACTION;
-    let flags: Vec<(bool, bool)> = blocks
-        .iter()
-        .enumerate()
-        .map(|(at, block)| match block {
-            Block::Text(listing) if listing.code && !listing.direction.is_tilted() => (
-                set_apart(listing, false)
-                    && edge_clear(blocks, at, listing.lines[0].rect, true, displayed, band),
-                set_apart(listing, true)
-                    && edge_clear(
-                        blocks,
-                        at,
-                        listing.lines[listing.lines.len() - 1].rect,
-                        false,
-                        displayed,
-                        band,
-                    ),
-            ),
-            _ => (false, false),
-        })
-        .collect();
-    if flags.iter().all(|flag| *flag == (false, false)) {
-        return;
+/// A block of typed lines whose first or last line was set apart as a block of its own, by the
+/// position of each part among the blocks of the page: the `head` and `tail` lines, the `body`
+/// that is left, and the `rect` and `code` flag the whole block had.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Split {
+    rect: Rect,
+    code: bool,
+    head: Option<usize>,
+    body: Option<usize>,
+    tail: Option<usize>,
+}
+
+impl Split {
+    fn parts(&self) -> impl Iterator<Item = usize> {
+        [self.head, self.body, self.tail].into_iter().flatten()
     }
-    for (block, (top, bottom)) in std::mem::take(blocks).into_iter().zip(flags) {
-        match block {
-            Block::Text(listing) if top || bottom => {
-                blocks.extend(split_edges(listing, top, bottom))
-            }
-            other => blocks.push(other),
+}
+
+/// What a page keeps of the lines of a listing that were rejoined to it, to set them apart again.
+pub(crate) struct Rejoined {
+    host: usize,
+    front: usize,
+    len: usize,
+    rect: Rect,
+    code: bool,
+}
+
+struct Reach {
+    top_line: f64,
+    bottom_line: f64,
+    displayed: Rect,
+    highest_bottom: f64,
+    lowest_top: f64,
+}
+
+impl Reach {
+    fn of(blocks: &[Block], displayed: Rect) -> Reach {
+        let band = (displayed.y1 - displayed.y0) * EDGE_FRACTION;
+        let texts = || {
+            blocks
+                .iter()
+                .filter_map(Block::as_text)
+                .map(TextBlock::page_rect)
+        };
+        Reach {
+            top_line: displayed.y1 - band,
+            bottom_line: displayed.y0 + band,
+            displayed,
+            highest_bottom: texts().map(|rect| rect.y0).fold(f64::MIN, f64::max),
+            lowest_top: texts().map(|rect| rect.y1).fold(f64::MAX, f64::min),
+        }
+    }
+
+    fn edge(&self, rect: Rect) -> Option<Edge> {
+        if rect.y1.partial_cmp(&rect.y0) != Some(std::cmp::Ordering::Greater) {
+            None
+        } else if rect.y0 >= self.top_line
+            && rect.y1 <= self.displayed.y1
+            && self.highest_bottom < rect.y1
+        {
+            Some(Edge::Top)
+        } else if rect.y1 <= self.bottom_line
+            && rect.y0 >= self.displayed.y0
+            && self.lowest_top > rect.y0
+        {
+            Some(Edge::Bottom)
+        } else {
+            None
         }
     }
 }
 
-fn split_edges(mut listing: TextBlock, top: bool, bottom: bool) -> Vec<Block> {
-    let last = bottom.then(|| listing.lines.pop()).flatten();
-    let first = top.then(|| listing.lines.remove(0));
-    let alone = |line: Line| {
-        Block::Text(TextBlock {
-            rect: line.rect,
-            lines: vec![line],
-            tilted: false,
-            direction: listing.direction,
-            figure: false,
-            code: false,
-            vertical: listing.vertical,
-        })
-    };
-    let before = first.map(alone);
-    let after = last.map(alone);
-    listing.rect = listing
+/// Sets the first line of a block of typed lines, such as a listing, that could be furniture at
+/// the top of the page, and its last line that could be at the foot, apart as blocks of their
+/// own, so that a running header or footer set in the font of the code is a block that could be
+/// furniture instead of a line of the block. `Page::without` joins the lines back that are not
+/// left out.
+pub(crate) fn detach_edge_lines(blocks: &mut Vec<Block>, displayed: Rect) -> Vec<Split> {
+    let reach = Reach::of(blocks, displayed);
+    let mut splits = Vec::new();
+    let mut kept = Vec::with_capacity(blocks.len());
+    for block in std::mem::take(blocks) {
+        let Block::Text(mut listing) = block else {
+            kept.push(block);
+            continue;
+        };
+        let (Some(first), Some(last)) = (listing.lines.first(), listing.lines.last()) else {
+            kept.push(Block::Text(listing));
+            continue;
+        };
+        let typed = (listing.code || listing.lines.len() > 1)
+            && !listing.figure
+            && !listing.direction.is_tilted()
+            && listing.lines.iter().all(Line::typed);
+        let top = typed && reach.edge(first.rect) == Some(Edge::Top);
+        let bottom = typed
+            && !(top && listing.lines.len() == 1)
+            && reach.edge(last.rect) == Some(Edge::Bottom);
+        if !top && !bottom {
+            kept.push(Block::Text(listing));
+            continue;
+        }
+        let (rect, code) = (listing.rect, listing.code);
+        let tail = bottom.then(|| listing.lines.pop()).flatten();
+        let head = top.then(|| listing.lines.remove(0));
+        let alone = |line: Line| {
+            Block::Text(TextBlock {
+                rect: line.rect,
+                lines: vec![line],
+                tilted: false,
+                direction: listing.direction,
+                figure: false,
+                code: false,
+                vertical: listing.vertical,
+            })
+        };
+        let head = head.map(alone);
+        let tail = tail.map(alone);
+        let mut split = Split {
+            rect,
+            code,
+            head: None,
+            body: None,
+            tail: None,
+        };
+        if let Some(head) = head {
+            split.head = Some(kept.len());
+            kept.push(head);
+        }
+        if let Some(rect) = union_of_lines(&listing) {
+            listing.rect = rect;
+            split.body = Some(kept.len());
+            kept.push(Block::Text(listing));
+        }
+        if let Some(tail) = tail {
+            split.tail = Some(kept.len());
+            kept.push(tail);
+        }
+        splits.push(split);
+    }
+    *blocks = kept;
+    splits
+}
+
+fn union_of_lines(listing: &TextBlock) -> Option<Rect> {
+    listing
         .lines
         .iter()
         .map(|line| line.rect)
         .reduce(|left, right| left.union(right))
-        .unwrap_or(listing.rect);
-    before
-        .into_iter()
-        .chain([Block::Text(listing)])
-        .chain(after)
-        .collect()
 }
 
-fn set_apart(listing: &TextBlock, bottom: bool) -> bool {
-    let lines = &listing.lines;
-    if lines.len() < MIN_LISTING_LINES {
-        return false;
-    }
-    let (edge, rest) = if bottom {
-        (lines.len() - 1, &lines[..lines.len() - 1])
-    } else {
-        (0, &lines[1..])
-    };
-    let mut steps: Vec<f64> = rest
-        .windows(2)
-        .map(|pair| pair[0].baseline - pair[1].baseline)
-        .collect();
-    steps.sort_by(f64::total_cmp);
-    let pitch = steps[steps.len() / 2];
-    let gap = if bottom {
-        lines[edge - 1].baseline - lines[edge].baseline
-    } else {
-        lines[0].baseline - lines[1].baseline
-    };
-    pitch > 0.0 && gap > pitch + SET_APART * lines[edge].size
-}
-
-fn edge_clear(
-    blocks: &[Block],
-    skip: usize,
-    rect: Rect,
-    top: bool,
-    displayed: Rect,
-    band: f64,
-) -> bool {
-    let inside = if top {
-        rect.y0 >= displayed.y1 - band && rect.y1 <= displayed.y1
-    } else {
-        rect.y1 <= displayed.y0 + band && rect.y0 >= displayed.y0
-    };
-    inside
-        && blocks
+/// Joins the lines of each split block that are not in `removed` back into one block of the
+/// listing, and returns the blocks that no longer stand alone together with what undoes the
+/// joining by `unjoin`.
+pub(crate) fn rejoin(
+    blocks: &mut [Block],
+    splits: &[Split],
+    removed: &[usize],
+) -> (Vec<usize>, Vec<Rejoined>) {
+    let mut gone = removed.to_vec();
+    let mut undo = Vec::new();
+    for split in splits {
+        let kept: Vec<usize> = split.parts().filter(|at| !removed.contains(at)).collect();
+        let host = match split.body {
+            Some(body) => body,
+            None => match kept.first() {
+                Some(first) => *first,
+                None => continue,
+            },
+        };
+        let (before, after): (Vec<usize>, Vec<usize>) = kept
             .iter()
-            .enumerate()
-            .filter(|(at, _)| *at != skip)
-            .filter_map(|(_, block)| block.as_text())
-            .map(TextBlock::page_rect)
-            .all(|other| {
-                if top {
-                    other.y0 < rect.y1
-                } else {
-                    other.y1 > rect.y0
-                }
-            })
+            .copied()
+            .filter(|at| *at != host)
+            .partition(|at| *at < host);
+        let lines_of = |parts: &[usize]| -> Vec<Line> {
+            parts
+                .iter()
+                .filter_map(|at| blocks[*at].as_text())
+                .flat_map(|text| text.lines.iter().cloned())
+                .collect()
+        };
+        let front = lines_of(&before);
+        let back = lines_of(&after);
+        let whole = kept.len() == split.parts().count();
+        let Some(Block::Text(listing)) = blocks.get_mut(host) else {
+            continue;
+        };
+        undo.push(Rejoined {
+            host,
+            front: front.len(),
+            len: listing.lines.len(),
+            rect: listing.rect,
+            code: listing.code,
+        });
+        listing.lines.splice(0..0, front);
+        listing.lines.extend(back);
+        listing.code = split.code;
+        if let Some(rect) = union_of_lines(listing) {
+            listing.rect = if whole { split.rect } else { rect };
+        }
+        gone.extend(before);
+        gone.extend(after);
+    }
+    gone.sort_unstable();
+    gone.dedup();
+    (gone, undo)
+}
+
+/// Sets the lines that `rejoin` joined apart again.
+pub(crate) fn unjoin(blocks: &mut [Block], undo: Vec<Rejoined>) {
+    for done in undo {
+        if let Some(Block::Text(listing)) = blocks.get_mut(done.host) {
+            listing.lines.truncate(done.front + done.len);
+            listing.lines.drain(..done.front);
+            listing.rect = done.rect;
+            listing.code = done.code;
+        }
+    }
+}
+
+/// Holds the lines set apart from blocks of typed lines to what only a running header or footer
+/// is: no page number, no digits read as one placeholder, since the numbers of code are not the
+/// numbers of a page, and some letter, since a closing brace or a number at the edge of a
+/// listing is code that repeats.
+pub(crate) fn restrict_listing_lines(
+    candidates: &mut Vec<Candidate>,
+    blocks: &[Block],
+    splits: &[Split],
+) {
+    let apart = |block: usize| {
+        splits
+            .iter()
+            .any(|split| split.head == Some(block) || split.tail == Some(block))
+    };
+    candidates.retain(|candidate| {
+        !apart(candidate.block) || candidate.key.chars().any(char::is_alphabetic)
+    });
+    for candidate in candidates
+        .iter_mut()
+        .filter(|candidate| apart(candidate.block))
+    {
+        candidate.page_number = None;
+        if let Some(text) = blocks[candidate.block].as_text() {
+            candidate.key = text
+                .lines
+                .iter()
+                .flat_map(|line| line.text.split_whitespace())
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+    }
 }
 
 /// The columns of the upright text of a page, as the span from its leftmost to its rightmost

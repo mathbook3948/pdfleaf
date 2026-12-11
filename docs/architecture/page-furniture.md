@@ -37,7 +37,9 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A margin of line numbers is left out before the lines of a page are built, so it takes no part in tables, columns, or reading order.
 - A constant step other than one counts, so the 5, 10, 15 of every fifth line is left out.
 - A code block is never a running header, a running footer, or a page number.
-- The first or last line of a code block that lies in the top or bottom tenth of the page, with no other text between it and that edge, and stands a wider step from the next line than the median step of the other lines stand from one another, is a text block of its own, so a running header or footer set in the font of the code can be furniture.
+- The first line of a block of typed lines that lies in the top or bottom tenth of the page with no other text between it and that edge is a text block of its own for the furniture count, and the last line is too, so a running header or footer set in the font of the code can be furniture.
+- A line set apart from a block of typed lines is joined back to the block unless it is left out, so a listing still reads as one block across pages.
+- A line set apart from a block of typed lines is a running header or footer only when its text holds a letter and repeats exactly, with its digits kept, and is never a page number.
 - A run of lines that start with a number of up to four digits with no leading zero is the line numbers of a code listing when at least three of them rise by one fixed step on lines a fixed pitch apart and share an edge.
 - The text after such a number must be in a fixed pitch font with an even glyph width, hold letters in at least half of the lines, and start across a gutter wider than a word space or in another font or size than the number.
 - A listing must sit on a page with a wide line in a proportional font, or its numbers must differ in font or size from its code, so a page set wholly in one fixed pitch font keeps its numbered steps.
@@ -49,6 +51,7 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 ## Open
 
 - A running header or footer that repeats on fewer than half of the pages of a document of five or more pages stays on every page.
+- A running footer set in the font of the code with a page number in it stays in the listing.
 - Horizontal notes beside the text.
 - A table with no rulings, numbered down a first column with no header over it and a wide text column beside it, reads as a margin of line numbers.
 - A list whose numbers stand across a gutter of more than three word spaces from its text reads as a margin of line numbers.
