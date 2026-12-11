@@ -357,8 +357,18 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
             channels.get(cell).map_or(usize::MAX, |channel| channel.0),
         )
     };
+    let one_cell = |at: usize| {
+        let mut cells = all[at]
+            .iter()
+            .flatten()
+            .map(|word| cell_of(word, &channels));
+        cells
+            .next()
+            .is_some_and(|first| cells.all(|cell| cell == first))
+    };
     let mut cuts = Vec::new();
     for at in top..=bottom {
+        let single = one_cell(at);
         for (&line, words) in block[at].lines.iter().zip(&all[at]) {
             if rule[at] {
                 let mut extents = Vec::new();
@@ -388,6 +398,14 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
                 })
                 .collect();
             if found.is_empty() {
+                if let (true, Some(first)) = (single, words.first()) {
+                    cuts.push(Cut {
+                        line,
+                        words: Vec::new(),
+                        extents: vec![extent(cell_of(first, &channels))],
+                        rule: None,
+                    });
+                }
                 continue;
             }
             let starts = std::iter::once(0).chain(found.iter().copied());
@@ -605,6 +623,12 @@ fn cut_by(lines: Vec<Line>, plan: &Plan) -> Cutting {
                     continue;
                 };
                 let mut pieces = line.split_at_words(&spans, &cut_at.words);
+                if let (Some(piece), Some(&(_, x0, x1))) = (pieces.first_mut(), spans.first())
+                    && x0 > piece.rect.x0
+                {
+                    piece.rect.x0 = x0;
+                    piece.first_word = x1 - x0;
+                }
                 for (piece, (x0, x1)) in pieces.iter_mut().zip(&cut_at.extents) {
                     if aligned::is_number(&piece.text) {
                         piece.rect.x0 = *x0;

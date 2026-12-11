@@ -43,7 +43,7 @@ fn typed(text: &str, baseline: f64) -> Line {
         baseline,
         size: 10.0,
         font: Arc::new(FontStyle::default()),
-        first_word: 24.0,
+        first_word: words.first().map_or(24.0, |word| word.1 - LEFT),
         bullet: 0,
         words,
     }
@@ -311,7 +311,49 @@ fn a_wrapped_cell_inside_its_column_does_not_stop_the_block_being_cut() {
         "cherries      7    dark",
         "dates         9    dry",
     ];
-    assert!(!plan_for(&page(&rows)).cuts.is_empty());
+    let (tables, _, left) = detect(page(&rows));
+    assert!(left.is_empty(), "{left:?}");
+    let [table] = tables.as_slice() else {
+        panic!("{tables:?}");
+    };
+    let rows = grid(table);
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[2], ["bananas", "5", "ripe and sweet"]);
+    assert_eq!(rows[4], ["dates", "9", "dry"]);
+}
+
+#[test]
+fn a_cell_wrapped_in_the_first_body_row_and_one_wrapped_mid_table_are_one_cell_each() {
+    for rows in [
+        [
+            "Name      Role",
+            "Ada       Engineer and",
+            "          team lead",
+            "Grace     Admiral",
+            "Linus     Maintainer",
+        ],
+        [
+            "Name      Role",
+            "Ada       Engineer",
+            "Grace     Admiral and",
+            "          fleet lead",
+            "Linus     Maintainer",
+        ],
+    ] {
+        let (tables, _, left) = detect(page(&rows));
+        assert!(left.is_empty(), "{left:?}");
+        let [table] = tables.as_slice() else {
+            panic!("{tables:?}");
+        };
+        let found = grid(table);
+        assert_eq!(found.len(), 4, "{found:?}");
+        assert!(
+            found
+                .iter()
+                .any(|row| row[1].contains(" lead") && row[1].contains(" and ")),
+            "{found:?}"
+        );
+    }
 }
 
 #[test]

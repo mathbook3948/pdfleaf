@@ -99,6 +99,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - On a page with no prose in another face, a block of monospace lines laid one under the other has a column channel wherever two or more grid cells in a row are blank on every row of the block, and one blank cell is a word space and never a channel.
 - Such a block is an unruled table when its channels cut at least three of its rows into two or more cells and cut every row between its first and its last cut row, and the rows that no channel cuts at either end are a title and a note and stay text.
 - A row between the cut rows that no channel cuts is kept only as a wrapped cell, whose words lie inside one column's extent under a cell of the row above in that column.
+- A wrapped cell is cut as a piece trimmed to its own ink, as is the first piece of any cut line, so the unruled-table rules judge its wrap by where its words stand and not by the blank cells before them.
 - A block with a semicolon, a brace, or a backtick, or with a column whose cells open with the same sign, such as an equals sign, a colon, or a comment mark, on every row, is code and not a table.
 - A row whose cells are made only of dashes, equals signs, or underscores is a rule, which takes no part in the channels or the count of rows and is dropped from the table.
 - A block ends where the step to the next row passes two of its own usual steps, the median of the typed rows it sits among, and the slack of the grid.

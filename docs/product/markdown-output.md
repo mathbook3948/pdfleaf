@@ -195,6 +195,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A code block names no language, and a listing set in a proportional font is no code.
 - A code block with no bracket or operator in it, as a plain-text dump has none, is read as prose.
 - A page of code whose lines are as long as one another, with no semicolon, brace, or backtick at their ends, reads as prose when it has no other text.
+- Aligned assignments with no semicolon or brace, on a page with no prose, read as prose.
 - A poem in a fixed font whose lines end in semicolons, with no other text on its page, reads as a code block.
 - Two adjacent pre blocks, one shifted, merge into one fence with a blank line between.
 - A listing whose lines hold aligned gaps wide enough to pass for columns can read as a table, since tables are looked for first.

@@ -1909,6 +1909,30 @@ fn a_plain_text_report_with_a_header_row_is_a_table_between_its_title_and_its_no
 }
 
 #[test]
+fn a_cell_wrapped_in_the_first_row_of_a_plain_text_table_stays_in_its_row() {
+    let markdown = first_page("plain-text-table-with-a-wrapped-first-row-writer.pdf");
+    assert!(
+        markdown.contains(
+            "| Name | Role |\n| --- | --- |\n| Ada | Engineer and team lead |\n| Grace | Admiral |\n\
+| Linus | Maintainer |\n| Ken | Author |\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_cell_wrapped_in_the_middle_of_a_plain_text_table_stays_in_its_row() {
+    let markdown = first_page("plain-text-table-with-a-wrapped-middle-row-writer.pdf");
+    assert!(
+        markdown.contains(
+            "| Name | Role |\n| --- | --- |\n| Ada | Engineer |\n| Grace | Admiral and fleet lead |\n\
+| Linus | Maintainer |\n| Ken | Author |\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
 fn a_listing_of_assignments_and_comments_padded_into_columns_stays_code() {
     let markdown = first_page("aligned-assignments-code-writer.pdf");
     assert!(!markdown.contains('|'), "{markdown}");
