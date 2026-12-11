@@ -96,6 +96,11 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - No header rows are looked for above a run whose cells carry a sentence on from one row into the next within a column, as prose cut into rows does, so a list of references set in columns keeps its first entry as a row and a table whose cells each end within their row keeps its header.
 - Looking for header rows costs a fixed number of lines for each run, whatever the page holds.
 
+- On a page with no prose in another face, a block of monospace lines laid one under the other has a column channel wherever two or more grid cells in a row are blank on every row of the block, and one blank cell is a word space and never a channel.
+- Such a block is an unruled table when its channels cut at least three of its rows, and at least three quarters of them, into two or more cells, and its first and last rows that no channel cuts are a title and a note and stay text.
+- A block with a semicolon, a brace, or a backtick, or in which a third of the rows have a cell that opens with a sign such as an equals sign, a colon, or a comment mark, is code and not a table.
+- The lines of such a block are cut at its channels and read by the rules of unruled tables, a cell of figures taking the width of its column on the grid, and a line that no table takes in is whole again.
+
 - Horizontal rulings alone frame a table when two or more of them have the same extent, since a single rule under a heading, over footnotes, or at the edge of a page proves nothing.
 - The text between the rules of a frame is cut into columns at the gaps that no line crosses, and a gap counts when it is wider than most of an em of the frame's own type size.
 - A frame whose rules set three or more bands of text apart reads each band as a row, so a cell that wraps inside its band stays in it, and this is read before the aligned rows of unruled text.
@@ -108,6 +113,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 
 ## Open
 
+- A rule of dashes or equals signs between the header and the body of a plain-text report crosses every channel, so such a report stays text.
 - A table shaded in alternate cells, or one whose shading covers a strip of it, gives no grid, since the unshaded cells have no edge, and its columns come from the text alone.
 - Shading drawn as an image, or as shapes of no opacity, shows no cells.
 - A frame whose rows each need two cells of text would drop forms with a column left blank to fill in, so a frame still needs only half of its cells held, and a column of free text beside labels that sit on every other row, answers alternating in two languages, still reads as a table.

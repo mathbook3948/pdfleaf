@@ -164,7 +164,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A line break is the writer's when the first word of the next line would have fitted on the line before the longest line of the block, or the line ends in a semicolon, brace, or backtick, and no blank line follows it.
 - A page with no prose has the size of its text for the body size, and a block of one line on it is no code.
 - A face that stands beside prose on other pages makes no difference to a page.
-- A table found from rulings, shading, or aligned text keeps its monospace cells, and a code block is looked for only in the lines no table took.
+- A table found from rulings, shading, aligned text, or the blank cells of a page typed in a fixed font keeps its monospace cells, and a code block is looked for only in the lines no table took.
 - A code block is never a heading, a running header or footer, a footnote, or a list item, and it takes no part in the body size of a page.
 - A monospace line that has a link in it is no code.
 - A stretch of glyphs in a monospace font that keeps one advance on every glyph of the page that shows ink in it, and holds a letter, is an inline code span inside a paragraph, heading, list item, or table cell where the monospace words are no more than the proportional words, written in backticks longer than any backtick in it, padded with a space when it starts or ends with one, and never escaped inside.
@@ -198,4 +198,5 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A poem in a fixed font whose lines end in semicolons, with no other text on its page, reads as a code block.
 - Two adjacent pre blocks, one shifted, merge into one fence with a blank line between.
 - A listing whose lines hold aligned gaps wide enough to pass for columns can read as a table, since tables are looked for first.
+- Name, street, town, and postcode on separate lines in a fixed font read as one paragraph, since a short line is taken for a wrapped one.
 - A block of shell commands with no `$ ` prompt, no code symbols, and no indentation, such as numbered `history` output, is read as prose.
