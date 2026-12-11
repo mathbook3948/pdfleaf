@@ -179,3 +179,4 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A page set in one fixed font and a page of code with a title and no other text have no code block, and neither has a code block with no bracket or operator in it, as a plain-text dump has none.
 - Two adjacent pre blocks, one shifted, merge into one fence with a blank line between.
 - A listing whose lines hold aligned gaps wide enough to pass for columns can read as a table, since tables are looked for first.
+- A block of shell commands with no `$ ` prompt, no code symbols, and no indentation, such as numbered `history` output, is read as prose.
