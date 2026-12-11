@@ -630,14 +630,32 @@ fn settle_emphasis(items: Vec<Markup>, chains: &[usize]) -> Vec<Markup> {
         .collect()
 }
 
-fn has_prose(inline: &Inline) -> bool {
-    inline.runs.iter().any(|run| {
-        !run.style.code
-            && run.style.script == Script::Normal
-            && inline.text[run.range.clone()]
-                .chars()
-                .any(char::is_alphanumeric)
-    })
+fn is_minority(inline: &Inline) -> bool {
+    let (mut mono, mut prose) = (0, 0);
+    let mut word = (false, false);
+    let mut close = |word: &mut (bool, bool)| {
+        match *word {
+            (_, true) => prose += 1,
+            (true, false) => mono += 1,
+            (false, false) => {}
+        }
+        *word = (false, false);
+    };
+    for run in &inline.runs {
+        let counts_as_prose = run.style.script == Script::Normal;
+        for char in inline.text[run.range.clone()].chars() {
+            if char.is_whitespace() {
+                close(&mut word);
+            } else if char.is_alphanumeric() {
+                match run.style.code {
+                    true => word.0 = true,
+                    false => word.1 |= counts_as_prose,
+                }
+            }
+        }
+    }
+    close(&mut word);
+    mono <= prose
 }
 
 fn is_lead_in(text: &str) -> bool {
@@ -650,7 +668,7 @@ fn is_lead_in(text: &str) -> bool {
 
 fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
     let mut runs: Vec<Run> = inline.runs.clone();
-    let code = has_prose(inline);
+    let code = is_minority(inline);
     let lead = runs
         .iter()
         .position(|run| !inline.text[run.range.clone()].trim().is_empty())
@@ -697,7 +715,11 @@ enum Token {
         bold: bool,
         italic: bool,
     },
-    Code(String),
+    Code {
+        text: String,
+        bold: bool,
+        italic: bool,
+    },
     Open,
     Close(Arc<str>),
     Script {
@@ -830,8 +852,16 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
         let lead = piece.len() - piece.trim_start().len();
         push_text(tokens, &piece[..lead]);
         match tokens.last_mut() {
-            Some(Token::Code(last)) if lead == 0 => last.push_str(core),
-            _ => tokens.push(Token::Code(core.to_string())),
+            Some(Token::Code { text, bold, italic }) if lead == 0 => {
+                text.push_str(core);
+                *bold &= run.style.bold;
+                *italic &= run.style.italic;
+            }
+            _ => tokens.push(Token::Code {
+                text: core.to_string(),
+                bold: run.style.bold,
+                italic: run.style.italic,
+            }),
         }
         push_text(tokens, &piece[lead + core.len()..]);
         return;
@@ -860,10 +890,13 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
     for (token, html) in tokens.into_iter().zip(html) {
         match token {
             Token::Text(text) => pieces.push((text, false)),
-            Token::Code(text) => {
+            Token::Code { text, bold, italic } => {
                 let (stand_in, span) = code_span(&text);
+                let (open, close) = delimiters(html, bold, italic);
+                pieces.push((open.to_string(), true));
                 spans.push((pieces.len(), span));
                 pieces.push((stand_in, true));
+                pieces.push((close.to_string(), true));
             }
             Token::Open => pieces.push(("[".to_string(), true)),
             Token::Close(url) => {
@@ -883,14 +916,7 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
                 pieces.push(("]".to_string(), true));
             }
             Token::Emphasis { text, bold, italic } => {
-                let (open, close) = match (html, bold, italic) {
-                    (false, true, true) => ("***", "***"),
-                    (false, true, false) => ("**", "**"),
-                    (false, false, _) => ("*", "*"),
-                    (true, true, true) => ("<strong><em>", "</em></strong>"),
-                    (true, true, false) => ("<strong>", "</strong>"),
-                    (true, false, _) => ("<em>", "</em>"),
-                };
+                let (open, close) = delimiters(html, bold, italic);
                 pieces.push((open.to_string(), true));
                 pieces.push((text, false));
                 pieces.push((close.to_string(), true));
@@ -907,6 +933,18 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
         .map(|(after, slot)| (after.checked_sub(1).map_or(0, |last| ends[last]), slot))
         .collect();
     Rendered { text, slots }
+}
+
+fn delimiters(html: bool, bold: bool, italic: bool) -> (&'static str, &'static str) {
+    match (html, bold, italic) {
+        (_, false, false) => ("", ""),
+        (false, true, true) => ("***", "***"),
+        (false, true, false) => ("**", "**"),
+        (false, false, _) => ("*", "*"),
+        (true, true, true) => ("<strong><em>", "</em></strong>"),
+        (true, true, false) => ("<strong>", "</strong>"),
+        (true, false, _) => ("<em>", "</em>"),
+    }
 }
 
 fn code_span(text: &str) -> (String, String) {
@@ -988,7 +1026,7 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
             out.push(token);
             continue;
         };
-        let touches = |neighbor: Option<&Token>| matches!(neighbor, Some(Token::Emphasis { .. }));
+        let touches = |neighbor: Option<&Token>| neighbor.is_some_and(is_emphasized);
         if touches(out.last()) || touches(tokens.peek()) {
             out.push(Token::Emphasis { text, bold, italic });
             continue;
@@ -1048,27 +1086,34 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
     out
 }
 
+fn is_emphasized(token: &Token) -> bool {
+    match token {
+        Token::Emphasis { .. } => true,
+        Token::Code { bold, italic, .. } => *bold || *italic,
+        _ => false,
+    }
+}
+
 fn html_marks(tokens: &[Token]) -> Vec<bool> {
     tokens
         .iter()
         .enumerate()
         .map(|(index, token)| {
-            let Token::Emphasis { text, .. } = token else {
-                return false;
+            let (inside_first, inside_last) = match token {
+                Token::Emphasis { text, .. } => (text.chars().next(), text.chars().next_back()),
+                Token::Code { .. } if is_emphasized(token) => (Some('`'), Some('`')),
+                _ => return false,
             };
             let before = index.checked_sub(1).map(|before| &tokens[before]);
             let after = tokens.get(index + 1);
-            let touches =
-                |neighbor: Option<&Token>| matches!(neighbor, Some(Token::Emphasis { .. }));
+            let touches = |neighbor: Option<&Token>| neighbor.is_some_and(is_emphasized);
             if touches(before) || touches(after) {
                 return true;
             }
             let outside_before = Edge::of(before.and_then(last_char));
             let outside_after = Edge::of(after.and_then(first_char));
-            let inside_first = Edge::of(text.chars().next());
-            let inside_last = Edge::of(text.chars().next_back());
-            !(left_flanking(outside_before, inside_first)
-                && right_flanking(inside_last, outside_after))
+            !(left_flanking(outside_before, Edge::of(inside_first))
+                && right_flanking(Edge::of(inside_last), outside_after))
         })
         .collect()
 }
@@ -1076,7 +1121,7 @@ fn html_marks(tokens: &[Token]) -> Vec<bool> {
 fn first_char(token: &Token) -> Option<char> {
     match token {
         Token::Text(text) => text.chars().next(),
-        Token::Code(_) => Some('`'),
+        Token::Code { .. } => Some('`'),
         Token::Open | Token::Note(_) => Some('['),
         Token::Close(_) => Some(']'),
         Token::Script { .. } => Some('<'),
@@ -1087,7 +1132,7 @@ fn first_char(token: &Token) -> Option<char> {
 fn last_char(token: &Token) -> Option<char> {
     match token {
         Token::Text(text) => text.chars().next_back(),
-        Token::Code(_) => Some('`'),
+        Token::Code { .. } => Some('`'),
         Token::Open => Some('['),
         Token::Close(_) | Token::Note(_) => Some(']'),
         Token::Script { .. } => Some('>'),

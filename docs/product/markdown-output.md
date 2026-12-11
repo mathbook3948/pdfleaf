@@ -164,10 +164,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A table found from rulings, shading, or aligned text keeps its monospace cells, and a code block is looked for only in the lines no table took.
 - A code block is never a heading, a running header or footer, a footnote, or a list item, and it takes no part in the body size of a page.
 - A monospace line that has a link in it is no code.
-- A stretch of glyphs in a monospace font that keeps one advance on every glyph of the page that shows ink in it, and holds a letter, is an inline code span inside a paragraph, heading, list item, or table cell that has other text, written in backticks longer than any backtick in it, padded with a space when it starts or ends with one, and never escaped inside.
+- A stretch of glyphs in a monospace font that keeps one advance on every glyph of the page that shows ink in it, and holds a letter, is an inline code span inside a paragraph, heading, list item, or table cell where the monospace words are no more than the proportional words, written in backticks longer than any backtick in it, padded with a space when it starts or ends with one, and never escaped inside.
 - A span that wraps across a line is one span joined with a space, a hyphen at the end of a wrapped span is kept, a span inside or around a link keeps the link, and a raised footnote mark is never part of a span.
-- Text set wholly in monospace, such as a typed page, a display line, or the cell of a form value, a stretch that ends its line after prose and starts in the column of one on the line under or over it, and a run-in lead of two or more capitalized plain words, stay plain.
-- The bold and italic of a code span are dropped, and the bold text around it keeps its markers.
+- A block set mostly in monospace, such as a typed page, a display line, or the cell of a form value, a stretch that ends its line after prose and starts in the column of one on the line under or over it, and a run-in lead of two or more capitalized plain words, stay plain.
+- A code span whose every run is bold or italic is written as bold or italic code, as in **`x`**.
 
 ## Open
 

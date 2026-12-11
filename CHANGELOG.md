@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
-- A monospace stretch inside a proportional sentence, such as a function name `read_document()`, a flag `--release`, or a path `/etc/hosts`, comes out as an inline code span, where it came out as plain text. A span is a run of consecutive glyphs in a monospace font that keeps one advance on every glyph the page shows in it, so a proportional font that claims a fixed pitch, one whose digits only share a width, and a font seen in one glyph alone make no span, and the span holds a letter. It is written in backticks longer than any backtick in it, padded with a space when it starts or ends with one, and nothing inside it is escaped, and a pipe in a table cell keeps its backslash. A span that wraps across lines is one span, and a span in a heading, a list item, a table cell, or a link keeps its place there. Text set wholly in monospace, as a typed page or a display line is, the values of a form that stand in one column after their labels, a run of dots and digits that leaders a table of contents, and a run-in lead of capitalized plain words stay plain. The bold or italic of a span is dropped.
+- A monospace stretch inside a proportional sentence, such as a function name `read_document()`, a flag `--release`, or a path `/etc/hosts`, comes out as an inline code span, bold or italic when the whole span is. A typed paragraph, a form value, and a run-in lead stay plain.
 
 ## 0.1.3
 

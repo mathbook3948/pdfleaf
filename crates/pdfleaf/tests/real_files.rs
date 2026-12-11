@@ -1565,7 +1565,7 @@ fn an_inline_code_span_sits_in_a_heading_beside_bold_text_and_inside_a_link() {
         "{markdown}"
     );
     assert!(
-        markdown.contains("**Use** `cargo build` **now** for a bold sentence"),
+        markdown.contains("**Use** **`cargo build`** **now** for a bold sentence"),
         "{markdown}"
     );
     assert!(
