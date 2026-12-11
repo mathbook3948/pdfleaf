@@ -1530,17 +1530,7 @@ fn a_table_whose_columns_each_carry_their_own_labels_stays_a_table() {
 }
 
 #[test]
-fn consecutive_bare_numbers_in_cells_stay_a_table() {
-    let lines = grid_of(
-        &[
-            "1 Paris", "2 Rome", "3 Berlin", "4 Madrid", "5 London", "6 Vienna", "7 Oslo",
-            "8 Lima", "9 Kyiv",
-        ],
-        3,
-        &XS,
-    );
-    let (tables, _) = detect(lines);
-    assert_eq!(tables.len(), 1);
+fn consecutive_bare_numbers_alone_in_cells_stay_a_table() {
     let lines = grid_of(&["1", "2", "3", "4", "5", "6", "7", "8", "9"], 3, &XS);
     let (tables, _) = detect(lines);
     assert_eq!(tables.len(), 1);
@@ -1549,6 +1539,175 @@ fn consecutive_bare_numbers_in_cells_stay_a_table() {
 #[test]
 fn two_columns_of_consecutive_bare_numbers_stay_a_table() {
     let lines = grid_of(&["1", "2", "3", "4", "5", "6"], 2, &NEAR);
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn bare_numbered_choices_set_in_a_grid_are_not_a_table() {
+    let lines = grid_of(
+        &["1 apple", "2 pear", "3 plum", "4 fig", "5 kiwi", "6 lime"],
+        2,
+        &NEAR,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 6);
+}
+
+#[test]
+fn bare_numbered_choices_with_a_measure_in_each_are_not_a_table() {
+    let lines = grid_of(
+        &[
+            "1 2.5 m/s",
+            "2 5.0 m/s",
+            "3 7.5 m/s",
+            "4 10.0 m/s",
+            "5 12.5 m/s",
+            "6 15.0 m/s",
+        ],
+        2,
+        &NEAR,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 6);
+}
+
+#[test]
+fn bare_numbered_choices_set_in_three_columns_are_not_a_table() {
+    let lines = grid_of(
+        &[
+            "1 Paris", "2 Rome", "3 Berlin", "4 Madrid", "5 London", "6 Vienna", "7 Oslo",
+            "8 Lima", "9 Kyiv",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 9);
+}
+
+#[test]
+fn bare_numbered_choices_under_a_stem_are_not_a_table() {
+    let mut lines = vec![line("Which fruit do you like?", 72.0, 720.0)];
+    lines.extend(grid_of(
+        &["1 apple", "2 pear", "3 plum", "4 fig", "5 kiwi", "6 lime"],
+        2,
+        &NEAR,
+    ));
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 7);
+}
+
+#[test]
+fn bare_numbers_that_do_not_start_at_one_stay_a_table() {
+    let lines = grid_of(
+        &["3 apple", "4 pear", "5 plum", "6 fig", "7 kiwi", "8 lime"],
+        2,
+        &NEAR,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn bare_numbered_choices_with_a_short_last_row_are_not_a_table() {
+    let lines = grid_of(
+        &[
+            "1 apple", "2 pear", "3 plum", "4 fig", "5 kiwi", "6 lime", "7 date",
+        ],
+        2,
+        &NEAR,
+    );
+    let (tables, rest) = detect(lines);
+    assert!(tables.is_empty());
+    assert_eq!(rest.len(), 7);
+}
+
+#[test]
+fn a_price_list_of_one_unit_stays_a_table() {
+    let lines = grid_of(&["1 kg", "2 kg", "3 kg", "4 kg", "5 kg", "6 kg"], 2, &NEAR);
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_price_list_under_column_headers_stays_a_table() {
+    let lines = grid_of(
+        &[
+            "Weight", "Weight", "1 kg", "2 kg", "3 kg", "4 kg", "5 kg", "6 kg",
+        ],
+        2,
+        &NEAR,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_multiplication_table_stays_a_table() {
+    let lines = grid_of(&["1", "2", "3", "2", "4", "6", "3", "6", "9"], 3, &XS);
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_table_of_years_stays_a_table() {
+    let lines = grid_of(
+        &[
+            "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_calendar_month_stays_a_table() {
+    let days: Vec<String> = (1..=21).map(|day| day.to_string()).collect();
+    let texts: Vec<&str> = days.iter().map(String::as_str).collect();
+    let xs = [72.0, 130.0, 190.0, 250.0, 310.0, 370.0, 430.0];
+    let (tables, _) = detect(grid_of(&texts, 7, &xs));
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn a_numbered_table_with_data_beside_its_numbers_stays_a_table() {
+    let lines = grid_of(
+        &[
+            "No.", "Name", "Score", "1", "Ann", "90", "2", "Bob", "85", "3", "Cy", "70", "4", "Di",
+            "66",
+        ],
+        3,
+        &XS,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn rows_of_a_number_and_a_word_counting_down_the_columns_stay_a_table() {
+    let lines = grid_of(
+        &["1 apple", "4 fig", "2 pear", "5 kiwi", "3 plum", "6 lime"],
+        2,
+        &NEAR,
+    );
+    let (tables, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+}
+
+#[test]
+fn bare_numbers_mixed_with_markers_in_one_grid_stay_a_table() {
+    let lines = grid_of(
+        &["1 apple", "2 pear", "(C) plum", "4 fig", "5 kiwi", "6 lime"],
+        2,
+        &NEAR,
+    );
     let (tables, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }

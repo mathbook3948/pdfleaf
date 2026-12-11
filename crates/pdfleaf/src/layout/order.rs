@@ -2,7 +2,7 @@ use crate::layout::Block;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::list::Lane;
-use crate::list::Marker;
+use crate::list::counted_lanes;
 use crate::work;
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -422,11 +422,9 @@ fn numbering(blocks: &[Item], x: f64, size: f64) -> Numbers {
             continue;
         };
         work::add(1);
-        let Some(marker) = Marker::parse(&line.text) else {
-            continue;
-        };
-        marked[usize::from(rect.x1 > x)] += usize::from(faced && marker.lanes().next().is_some());
-        for (lane, value) in marker.lanes() {
+        let counted: Vec<(Lane, u32)> = counted_lanes(&line.text).collect();
+        marked[usize::from(rect.x1 > x)] += usize::from(faced && !counted.is_empty());
+        for (lane, value) in counted {
             lanes.entry(lane).or_default().push(Numbered {
                 value,
                 baseline: line.baseline,
