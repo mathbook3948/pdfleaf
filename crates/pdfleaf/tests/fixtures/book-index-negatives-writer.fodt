@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:automatic-styles>
+<style:page-layout style:name="pm"><style:page-layout-properties fo:page-width="14.8cm" fo:page-height="21cm" fo:margin-left="1.5cm" fo:margin-right="1.5cm" fo:margin-top="1.5cm" fo:margin-bottom="1.5cm"/></style:page-layout>
+<style:style style:name="T" style:family="paragraph"><style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0cm"><style:tab-stops><style:tab-stop style:position="6cm"/></style:tab-stops></style:paragraph-properties><style:text-properties fo:font-size="10pt" style:font-name="Liberation Serif"/></style:style>
+<style:style style:name="L" style:family="paragraph"><style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0cm"><style:tab-stops><style:tab-stop style:position="11.8cm" style:type="right" style:leader-style="dotted" style:leader-text="."/></style:tab-stops></style:paragraph-properties><style:text-properties fo:font-size="10pt" style:font-name="Liberation Serif"/></style:style>
+<style:style style:name="H" style:family="paragraph"><style:text-properties fo:font-size="14pt" fo:font-weight="bold" style:font-name="Liberation Serif"/><style:paragraph-properties fo:margin-top="0.6cm" fo:margin-bottom="0.3cm"/></style:style>
+</office:automatic-styles>
+<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm"/></office:master-styles>
+<office:body><office:text>
+<text:p text:style-name="H">Prices</text:p><text:p text:style-name="T">Widget<text:tab/>$4.50</text:p><text:p text:style-name="T">Gadget<text:tab/>$12.00</text:p><text:p text:style-name="T">Gizmo<text:tab/>$7.25</text:p><text:p text:style-name="T">Sprocket<text:tab/>$0.99</text:p><text:p text:style-name="T">Cog<text:tab/>$3.10</text:p>
+<text:p text:style-name="H">Glossary</text:p><text:p text:style-name="T">Index<text:tab/>A list of terms</text:p><text:p text:style-name="T">Glossary<text:tab/>A list of words</text:p><text:p text:style-name="T">Table<text:tab/>Rows and columns</text:p><text:p text:style-name="T">Column<text:tab/>A vertical set</text:p><text:p text:style-name="T">Row<text:tab/>A horizontal set</text:p>
+<text:p text:style-name="H">Contents</text:p><text:p text:style-name="L">Acrobat<text:tab/>13</text:p><text:p text:style-name="L">Adobe<text:tab/>25</text:p><text:p text:style-name="L">Algorithms<text:tab/>101</text:p><text:p text:style-name="L">Arrays<text:tab/>140</text:p><text:p text:style-name="L">Atlas<text:tab/>189</text:p>
+</office:text></office:body></office:document>
