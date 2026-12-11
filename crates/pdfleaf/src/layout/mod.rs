@@ -231,7 +231,10 @@ fn read_group(
         true => code::detect(lines),
         false => (Vec::new(), lines),
     };
-    let text = blocks::build(lines).into_iter().chain(listings);
+    let area = horizontal.then(|| text_area(&lines, drawn.page)).flatten();
+    let text = blocks::build_within(lines, area)
+        .into_iter()
+        .chain(listings);
     let marks = panels.iter().enumerate().map(|(at, panels)| Item::Panels {
         at,
         rect: panels.rect,
@@ -277,6 +280,15 @@ fn read_group(
         }
     }
     spread
+}
+
+fn text_area(lines: &[Line], page: Rect) -> Option<f64> {
+    let left = lines
+        .iter()
+        .map(|line| line.rect.x0)
+        .min_by(f64::total_cmp)?;
+    let right = page.x1 - (left - page.x0);
+    (left > page.x0 && right > left).then_some(right)
 }
 
 fn held<'a>(tables: impl IntoIterator<Item = &'a Table>) -> Vec<Rect> {

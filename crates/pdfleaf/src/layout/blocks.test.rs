@@ -689,3 +689,44 @@ fn a_line_ending_in_a_set_apart_cell_still_joins_the_next_at_usual_pitch() {
     lines[2].text = "pack my box with five dozen . . . . \u{25b6}".into();
     assert_eq!(build(lines).len(), 1);
 }
+
+fn letter_with_address() -> Vec<Line> {
+    let mut lines = vec![
+        line("Mr J. Perkins", 0.0, 60.0, 700.0, 10.0),
+        line("10 Mill Lane", 0.0, 58.0, 688.0, 10.0),
+        line("Bristol", 0.0, 34.0, 676.0, 10.0),
+        line("BS1 4QA", 0.0, 36.0, 664.0, 10.0),
+    ];
+    for (at, text) in BODY.iter().enumerate() {
+        lines.push(line(text, 0.0, 300.0, 640.0 - 12.0 * at as f64, 10.0));
+    }
+    lines
+}
+
+#[test]
+fn short_lines_above_prose_keep_their_breaks() {
+    let blocks = build(letter_with_address());
+    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
+    assert_eq!(blocks[3].lines.len(), 1);
+}
+
+#[test]
+fn short_lines_beside_a_column_keep_one_block() {
+    let mut lines = letter_with_address();
+    for (at, text) in BODY.iter().enumerate() {
+        lines.push(line(text, 320.0, 620.0, 702.0 - 12.0 * at as f64, 10.0));
+    }
+    let blocks = build(lines);
+    assert!(blocks.iter().any(|block| block.lines.len() > 1));
+}
+
+#[test]
+fn lines_that_fill_a_narrow_column_stay_one_paragraph_among_wider_prose() {
+    let mut lines = letter_with_address();
+    for (at, text) in BODY.iter().enumerate() {
+        let x1 = 150.0 + (at % 2) as f64;
+        lines.push(line(text, 0.0, x1, 500.0 - 12.0 * at as f64, 10.0));
+    }
+    let blocks = build(lines);
+    assert!(blocks.iter().any(|block| block.lines.len() == BODY.len()));
+}

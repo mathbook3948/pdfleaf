@@ -1918,3 +1918,91 @@ fn a_list_of_prices_and_a_glossary_beside_an_index_style_page_stay_tables() {
         "{markdown}"
     );
 }
+
+fn paragraphs(markdown: &str) -> Vec<&str> {
+    markdown
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+#[test]
+fn an_address_block_in_a_fixed_font_on_a_page_with_no_prose_keeps_its_lines() {
+    let markdown = first_page("address-block-in-a-fixed-font-writer.pdf");
+    let paragraphs = paragraphs(&markdown);
+    assert_eq!(paragraphs.len(), 24, "{markdown}");
+    assert_eq!(
+        &paragraphs[..4],
+        ["Mr J. Perkins 0", "10 Mill Lane", "Bristol", "BS0 4QA"],
+        "{markdown}"
+    );
+}
+
+#[test]
+fn an_address_block_above_a_letter_keeps_its_lines() {
+    let markdown = first_page("address-block-above-a-letter-writer.pdf");
+    let paragraphs = paragraphs(&markdown);
+    assert_eq!(
+        &paragraphs[..5],
+        [
+            "Mr J. Perkins",
+            "10 Mill Lane",
+            "Bristol",
+            "BS1 4QA",
+            "Dear Mr Perkins,"
+        ],
+        "{markdown}"
+    );
+    assert_eq!(paragraphs.len(), 7, "{markdown}");
+}
+
+#[test]
+fn poem_stanzas_above_prose_keep_their_lines() {
+    let markdown = first_page("poem-stanzas-above-prose-writer.pdf");
+    let paragraphs = paragraphs(&markdown);
+    assert_eq!(paragraphs.len(), 10, "{markdown}");
+    assert_eq!(
+        paragraphs[0], "The rain came down on Harrow Street;",
+        "{markdown}"
+    );
+    assert_eq!(
+        paragraphs[7], "go dark above the market square.",
+        "{markdown}"
+    );
+}
+
+#[test]
+fn prose_set_in_a_narrow_column_stays_one_paragraph_each() {
+    let markdown = first_page("narrow-column-prose-writer.pdf");
+    assert_eq!(paragraphs(&markdown).len(), 2, "{markdown}");
+}
+
+#[test]
+fn ragged_right_prose_stays_one_paragraph_each() {
+    let markdown = first_page("ragged-right-prose-writer.pdf");
+    assert_eq!(paragraphs(&markdown).len(), 2, "{markdown}");
+}
+
+#[test]
+fn a_single_short_paragraph_stays_whole() {
+    let markdown = first_page("short-paragraph-writer.pdf");
+    assert_eq!(
+        paragraphs(&markdown),
+        [
+            "Thank you for your letter of the fourth, which reached us yesterday and was read with care."
+        ],
+        "{markdown}"
+    );
+}
+
+#[test]
+fn centered_title_lines_stay_one_title_above_the_prose() {
+    let markdown = first_page("centered-title-lines-writer.pdf");
+    let paragraphs = paragraphs(&markdown);
+    assert_eq!(paragraphs.len(), 3, "{markdown}");
+    assert_eq!(
+        paragraphs[0], "The Annual Report of the Harrow Society for the Year 1962",
+        "{markdown}"
+    );
+}
