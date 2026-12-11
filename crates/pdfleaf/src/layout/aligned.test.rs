@@ -1903,3 +1903,81 @@ fn lines_under_a_page_column_that_runs_longer_than_the_other_stay_in_that_column
     assert_eq!(entries[7], vec!["Axes, 2, 4"]);
     assert_eq!(entries[8], vec!["Bayes, 20, 21"]);
 }
+
+fn pairs_page(rows: &[(&str, &str)]) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for (at, (left, right)) in rows.iter().enumerate() {
+        lines.extend(row(&[left, right], &SIDES, 700.0 - 12.0 * at as f64));
+    }
+    lines
+}
+
+const RESULTS: [(&str, &str); 4] = [
+    ("Arsenal, 3", "Chelsea, 1"),
+    ("Everton, 2", "Brighton, 0"),
+    ("Leeds, 1", "Fulham, 1"),
+    ("Spurs, 0", "Wolves, 2"),
+];
+
+#[test]
+fn rows_of_a_name_and_a_number_in_every_column_under_headers_stay_a_table() {
+    let mut rows = vec![("Home", "Away")];
+    rows.extend(RESULTS);
+    let (tables, panels, _) = detect(pairs_page(&rows));
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+#[test]
+fn rows_of_a_name_and_a_number_in_every_column_without_headers_stay_a_table() {
+    let (tables, panels, _) = detect(pairs_page(&RESULTS));
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+#[test]
+fn rows_of_an_author_and_a_year_in_every_column_stay_a_table() {
+    let (tables, panels, _) = detect(pairs_page(&[
+        ("Smith, 2004", "Jones, 1999"),
+        ("Walker, 2011", "Adams, 1987"),
+        ("Brown, 1995", "Young, 2008"),
+        ("Hall, 2001", "Clark, 1993"),
+    ]));
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+#[test]
+fn a_page_number_takes_n_and_f_only_as_its_last_letters() {
+    for token in ["12", "12n", "12f", "12ff", "45-47,", "7\u{2013}9"] {
+        assert!(is_reference(token), "{token}");
+    }
+    for token in ["1n2f", "12nf", "n", "f12", "12fn", "ff"] {
+        assert!(!is_reference(token), "{token}");
+    }
+}
+
+#[test]
+fn headed_columns_of_names_and_numbers_stay_a_table_even_when_they_sort() {
+    let (tables, panels, _) = detect(pairs_page(&[
+        ("Home", "Away"),
+        ("Arsenal, 3", "Fulham, 1"),
+        ("Brighton, 2", "Leeds, 0"),
+        ("Chelsea, 1", "Spurs, 1"),
+        ("Everton, 0", "Wolves, 2"),
+    ]));
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+#[test]
+fn headerless_columns_of_names_and_numbers_that_sort_through_both_columns_read_as_an_index() {
+    let (tables, panels, _) = detect(pairs_page(&[
+        ("Arsenal, 3", "Fulham, 1"),
+        ("Brighton, 2", "Leeds, 0"),
+        ("Chelsea, 1", "Spurs, 1"),
+        ("Everton, 0", "Wolves, 2"),
+    ]));
+    assert!(tables.is_empty());
+    assert_eq!(panel_texts(&panels).len(), 8);
+}

@@ -55,6 +55,7 @@ const MAX_PAGE_CHARS: usize = 4;
 const PAGE_SHARE: (usize, usize) = (1, 2);
 const SKIP_SHARE: (usize, usize) = (1, 2);
 const ENTRY_SHARE: (usize, usize) = (1, 2);
+const ORDER_SHARE: (usize, usize) = (4, 5);
 
 #[derive(Clone, Copy, Debug)]
 struct Band {
@@ -948,10 +949,14 @@ impl Grid {
 
 fn is_reference(token: &str) -> bool {
     let token = token.trim_end_matches(',');
-    token.starts_with(|char: char| char.is_ascii_digit())
-        && token.chars().all(|char| {
-            char.is_ascii_digit() || matches!(char, '-' | '\u{2013}' | '\u{2014}' | 'n' | 'f')
-        })
+    let number = ["ff", "f", "n"]
+        .iter()
+        .find_map(|suffix| token.strip_suffix(suffix))
+        .unwrap_or(token);
+    number.starts_with(|char: char| char.is_ascii_digit())
+        && number
+            .chars()
+            .all(|char| char.is_ascii_digit() || matches!(char, '-' | '\u{2013}' | '\u{2014}'))
 }
 
 fn is_closed(text: &str) -> bool {
@@ -998,9 +1003,52 @@ impl Grid {
         self.is_table(lines) || self.reads_as_index(lines)
     }
 
+    fn has_header_row(&self, lines: &[Line]) -> bool {
+        self.cells.first().is_some_and(|row| {
+            row.iter().all(|cell| {
+                !cell.is_empty()
+                    && cell
+                        .iter()
+                        .all(|index| reference_kind(&lines[*index].text) == Reference::Other)
+            })
+        })
+    }
+
+    fn is_alphabetical(&self, lines: &[Line]) -> bool {
+        let mut letters: Vec<char> = Vec::new();
+        for col in 0..self.cols {
+            let column: Vec<&Line> = self
+                .cells
+                .iter()
+                .flat_map(|row| &row[col])
+                .map(|index| &lines[*index])
+                .collect();
+            let left = column
+                .iter()
+                .map(|line| line.rect.x0)
+                .fold(f64::INFINITY, f64::min);
+            letters.extend(
+                column
+                    .iter()
+                    .filter(|line| {
+                        line.rect.x0 <= left + SAME_EDGE * line.size
+                            && reference_kind(&line.text) == Reference::Entry
+                    })
+                    .filter_map(|line| line.text.chars().find(|char| char.is_alphabetic()))
+                    .flat_map(char::to_lowercase),
+            );
+        }
+        work::add(letters.len());
+        let pairs = letters.len().saturating_sub(1);
+        let rising = letters.windows(2).filter(|pair| pair[0] <= pair[1]).count();
+        rising * ORDER_SHARE.1 >= pairs * ORDER_SHARE.0
+    }
+
     fn reads_as_index(&self, lines: &[Line]) -> bool {
         work::add(self.cells.len() * self.cols);
         self.cols >= MIN_COLUMNS
+            && !self.has_header_row(lines)
+            && self.is_alphabetical(lines)
             && (0..self.cols).all(|col| {
                 let (mut entries, mut others) = (0usize, 0usize);
                 for index in self.cells.iter().flat_map(|row| &row[col]) {

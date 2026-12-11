@@ -79,6 +79,8 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A list of short labels with values becomes a table, since its entries line up as cells.
 - A table of contents is not a table: rows whose last column holds a page number in each row that has one, at least three of them, never run back among arabic or among roman numbers, and rise by more than a page between at least half of the entries, with a title in each row, are read as one line per row, the title and its page number joined, so each entry reads and numbers as the list item or the line it is.
 - A grid whose every column is mostly lines of a term and its page numbers, at least three in each, is an index and not a table, read as paragraphs down each column from the left, with an entry's wrapped lines kept in it and the lines that follow a column past the grid kept in that column.
+- A grid is an index only when its first row is not a header of non-reference cells in every column and at least four in five consecutive entry heads, read down each column from the left, do not fall back in the alphabet.
+- A page number takes n, f or ff only as its last letters.
 - A line that ends in a page number set apart by leader dots or by a gap at least twice the widest other gap between words of its line is not a heading.
 - The first row of an unruled table is its header, as in a ruled one.
 - Lines above the first row of an unruled table that fit its columns join it as header rows, judged by the columns the rows below establish and not by the line builder's gaps.
