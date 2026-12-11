@@ -6,23 +6,23 @@ use crate::text::Ruling;
 use crate::text::TextChar;
 use crate::work;
 
-const MIN_NUMBERS: usize = 3;
-const MAX_DIGITS: usize = 4;
-const SAME_BASELINE: f64 = 0.25;
+pub(super) const MIN_NUMBERS: usize = 3;
+pub(super) const MAX_DIGITS: usize = 4;
+pub(super) const SAME_BASELINE: f64 = 0.25;
 const COLUMN_TOLERANCE: f64 = 0.5;
 const LEADER_DOTS: usize = 4;
 const GUTTER: f64 = 0.75;
 const RULED_SHARE: (usize, usize) = (1, 2);
 
-struct Run {
-    first: usize,
-    end: usize,
-    x0: f64,
-    x1: f64,
-    baseline: f64,
-    size: f64,
-    number: Option<i64>,
-    leaders: bool,
+pub(super) struct Run {
+    pub(super) first: usize,
+    pub(super) end: usize,
+    pub(super) x0: f64,
+    pub(super) x1: f64,
+    pub(super) baseline: f64,
+    pub(super) size: f64,
+    pub(super) number: Option<i64>,
+    pub(super) leaders: bool,
 }
 
 struct Reading {
@@ -87,7 +87,7 @@ impl Reading {
     }
 }
 
-fn runs(chars: &[TextChar]) -> Vec<Run> {
+pub(super) fn runs(chars: &[TextChar]) -> Vec<Run> {
     let mut runs = Vec::new();
     let mut open: Option<Reading> = None;
     for (at, char) in chars.iter().enumerate() {
@@ -115,7 +115,7 @@ fn pitch_between(above: &Run, below: &Run) -> Option<(i64, f64)> {
     (step > 0 && aligned && apart).then(|| (step, drop / step as f64))
 }
 
-fn chains(column: &[&Run]) -> Vec<(usize, usize)> {
+pub(super) fn chains(column: &[&Run]) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut start = 0;
     let mut step: Option<(i64, f64)> = None;
@@ -189,7 +189,7 @@ fn gutter_between(members: &[&Run], left: f64, right: f64) -> f64 {
     }
 }
 
-fn rules_between(members: &[&Run], rules: &[Ruling], (left, right): (f64, f64)) -> bool {
+pub(super) fn rules_between(members: &[&Run], rules: &[Ruling], (left, right): (f64, f64)) -> bool {
     let size = members[0].size;
     let on_left = members.iter().all(|run| run.x1 <= left);
     let crossed = |pair: &[&Run]| {
@@ -213,6 +213,17 @@ fn rules_between(members: &[&Run], rules: &[Ruling], (left, right): (f64, f64)) 
     };
     let ruled = members.windows(2).filter(|pair| crossed(pair)).count();
     ruled * RULED_SHARE.1 >= (members.len() - 1) * RULED_SHARE.0
+}
+
+pub(super) fn horizontal(rulings: &[Ruling]) -> Vec<Ruling> {
+    let mut rules: Vec<Ruling> = rulings
+        .iter()
+        .filter(|rule| rule.orientation == Orientation::Horizontal)
+        .copied()
+        .collect();
+    rules.sort_by(|a, b| a.at.total_cmp(&b.at));
+    work::add(rules.len());
+    rules
 }
 
 /// Leaves out the numbers set down a margin to count the lines beside them, such as the 1 to 28
@@ -258,13 +269,7 @@ pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>, rulings: &[Ruling]) {
         return;
     }
     wide.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut rules: Vec<Ruling> = rulings
-        .iter()
-        .filter(|rule| rule.orientation == Orientation::Horizontal)
-        .copied()
-        .collect();
-    rules.sort_by(|a, b| a.at.total_cmp(&b.at));
-    work::add(rules.len());
+    let rules = horizontal(rulings);
     let Some(pitch) = line_pitch(&wide) else {
         return;
     };

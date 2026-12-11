@@ -20,6 +20,7 @@ mod inline;
 mod kinsoku;
 mod legends;
 mod lines;
+mod listing;
 mod margin;
 mod order;
 mod overprint;
@@ -134,6 +135,7 @@ fn lay_out_group(
     }
     if horizontal {
         margin::drop_numbers(group, rulings);
+        listing::drop_numbers(group, rulings);
         weave::weave(group);
     }
     if !horizontal || shading.grids.is_empty() {
