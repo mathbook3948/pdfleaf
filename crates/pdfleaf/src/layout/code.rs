@@ -42,7 +42,7 @@ struct Group {
 }
 
 fn candidate(line: &Line) -> bool {
-    line.mono.is_some() && line.bullet == 0 && !line.annotation
+    line.typed()
 }
 
 fn rounded_size(size: f64) -> i64 {

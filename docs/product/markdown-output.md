@@ -168,6 +168,17 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A span that wraps across a line is one span joined with a space, a hyphen at the end of a wrapped span is kept, a span inside or around a link keeps the link, and a raised footnote mark is never part of a span.
 - A block set mostly in monospace, such as a typed page, a display line, or the cell of a form value, a stretch that ends its line after prose and starts in the column of one on the line under or over it, and a run-in lead of two or more capitalized plain words, stay plain.
 - A code span whose every run is bold or italic is written as bold or italic code, as in **`x`**.
+- A code block at the end of a page goes on in the first block of the next page, after furniture is
+  removed, when every line of that block is monospace and the first line is in the same font and
+  size as the last line of the code block, with no gate run again, and the two are one fence.
+- The marker of the next page stays, as a line inside the fence.
+- A code block goes on only when its closing fence ends the text of its page, so a footnote or a
+  link definition after it keeps the two apart.
+- The next page goes on only when its lines hold no run of backticks as long as the fence.
+- The lines of the next page keep their indentation from the left edge of the code block on the
+  page before when the two edges are a whole number of columns apart.
+- A page whose only block goes on with a code block lets the page after it go on too.
+- A range that starts on the next page reads that page alone, as if the page before did not exist.
 
 ## Open
 
@@ -178,7 +189,6 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A bracketed number such as `[24]` is escaped even when the document has fewer links than that number, because the link count is known only when the pages are joined.
 - A short label set larger or bold inside a drawn diagram can still read as a heading, because the text layer does not say which text lies in a drawn shape.
 - A code span that wraps at a character inside a word, as a path breaks at a slash, reads with a space where the line broke.
-- A code block that runs on to the next page is two code blocks.
 - A code block names no language, and a listing set in a proportional font is no code.
 - A page set in one fixed font and a page of code with a title and no other text have no code block, and neither has a code block with no bracket or operator in it, as a plain-text dump has none.
 - Two adjacent pre blocks, one shifted, merge into one fence with a blank line between.

@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- A code listing that runs over a page break is one fenced code block, where it came out as two fences, or as a fence and a paragraph when its tail on the next page failed the rules of a code block. When the last block of a page is a code block and the first block of the next page, after running headers and footers are left out, is all monospace lines in the same font and size as its last line, the lines go on inside the same fence, indented from the left edge of the listing, and the `<!-- page N -->` marker of the next page sits inside the fence as a line of its own. A prose page after a listing, a listing in another font or size, a listing followed by a footnote, and a range that starts on the second page of a listing read as before.
 - A monospace stretch inside a proportional sentence, such as a function name `read_document()`, a flag `--release`, or a path `/etc/hosts`, comes out as an inline code span, bold or italic when the whole span is. A typed paragraph, a form value, and a run-in lead stay plain.
 
 ### Fixed
