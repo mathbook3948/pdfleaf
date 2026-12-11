@@ -22,6 +22,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A grid reaches past its outer rulings where the horizontal rulings run beyond the outer verticals, or the verticals beyond the last horizontal, and only over a strip that holds text, so a ruling that overshoots a table over empty space adds nothing.
 - A grid is not a table when most of its cells that hold text hold glyphs taller than the cell, since staff lines and gauges are not cells.
 - A band of a grid whose lines share baselines in every column, in at least three rows with no line of wrapped prose in it, or in two rows when every row has a line that ends in dot leaders, is read as one row for each baseline.
+- The first lines of a band that sit closer to each other than the median pitch of the band's lines are one row, even when every column holds one.
 - A line set alone in its column between two such rows joins the row above it when it sits closer than the rows sit to each other, or when the line above it in that column is so full that its first word would not have fitted after it within the column.
 - Two bands that overlap are one column only when a line that continues an entry sits in one and the head of that entry in the other, or a lone page-number line indented from the heads opens the column, and no row holds a cell in each.
 - Rows of a table that hold no text and follow each other are one row, so a blank form keeps its look without its length.
@@ -96,6 +97,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A header line is cut where two words are set apart by more than a half of its size, or by more than a third where they lie in different columns, which is wider than any ordinary space, and cells that fall in one column join again.
 - A header cell wider than one column is kept whole in the first column it covers and leaves the others empty.
 - A header row needs words in at least two columns and half of all columns, or in all columns when only two have words and neither spans columns, unless a header row already sits below it.
+- The leading rows of an unruled table that hold no number are one row when each of them after the first holds cells only in columns the row above it holds, in fewer of them, each cell starting with a lower case letter and sitting under the cell above it.
 - Header lines that overlap in height, as centered cells do, make one row, and a lone line above a row at a wider pitch than a wrapped line is a row of its own.
 - A header line may sit as far above the row below it as the rows of the table sit apart, and must be no larger than the rows, so a caption, a title, or a running header stays text.
 - Lines join one header row only when their sizes agree, and a wrapped line set bolder than the line it wraps under is a heading and stays outside, so a heading between a row and a table does not become a header cell.
@@ -126,6 +128,8 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 
 ## Open
 
+- A header that wraps over lines starting with a capital letter or holding a number, or that sits at the pitch of the rows of a ruled band, still reads as one row for each line.
+- A line that spans columns under a wrapped header, as a caption over three columns does, stays a row of its own.
 - A column of an index page that holds fewer than three entries, as the short last column of an index, still reads as text.
 - The tail of a wrapped entry alone on a page, with no entry beside it, reads as text.
 - Two columns of typed prose on one page interleave line by line, as they do on a page of any other font.

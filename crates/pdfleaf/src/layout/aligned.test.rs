@@ -2073,3 +2073,68 @@ fn overlapping_bands_join_when_a_line_wraps_from_one_into_the_other() {
         Some(1)
     );
 }
+
+const TAX: [f64; 5] = [72.0, 130.0, 190.0, 250.0, 320.0];
+
+fn tax_rows(first: f64) -> Vec<Line> {
+    let mut lines = row(&["0", "5", "0", "0", "0"], &TAX, first);
+    lines.extend(row(&["5", "15", "1", "1", "1"], &TAX, first - 10.0));
+    lines.extend(row(&["15", "25", "2", "2", "2"], &TAX, first - 20.0));
+    lines.extend(row(&["25", "50", "4", "4", "4"], &TAX, first - 30.0));
+    lines
+}
+
+fn wrapped_header() -> Vec<Line> {
+    let mut lines = row(&["At", "But", "Single", "Married", "Head"], &TAX, 740.0);
+    lines.extend(row(
+        &["least", "less", "filing"],
+        &[72.0, 130.0, 250.0],
+        730.0,
+    ));
+    lines.extend(row(&["than", "separately"], &[130.0, 250.0], 720.0));
+    lines
+}
+
+#[test]
+fn a_header_wrapped_over_three_lines_at_the_pitch_of_the_rows_is_one_row() {
+    let mut lines = wrapped_header();
+    lines.extend(tax_rows(710.0));
+    let (tables, _, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(
+        tables[0].rows()[0],
+        vec![
+            "At least",
+            "But less than",
+            "Single",
+            "Married filing separately",
+            "Head"
+        ]
+    );
+    assert_eq!(tables[0].rows, 5);
+}
+
+#[test]
+fn two_text_rows_that_fill_every_column_above_figures_stay_two_rows() {
+    let mut lines = row(&["Item", "Region", "Sales"], &WIDE, 740.0);
+    lines.extend(row(&["Widget", "North", "high"], &WIDE, 730.0));
+    lines.extend(row(&["Gadget", "South", "low"], &WIDE, 720.0));
+    lines.extend(row(&["Gizmo", "East", "40"], &WIDE, 710.0));
+    let (tables, _, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables[0].rows, 4);
+    assert_eq!(tables[0].rows()[1], vec!["Widget", "North", "high"]);
+}
+
+#[test]
+fn a_text_row_with_a_blank_cell_that_starts_with_a_capital_above_figures_stays_a_row() {
+    let mut lines = row(&["Name", "City", "Votes"], &WIDE, 740.0);
+    lines.extend(row(&["Alice", "Paris"], &WIDE, 730.0));
+    lines.extend(row(&["Bob", "Rome", "12"], &WIDE, 720.0));
+    lines.extend(row(&["Carl", "Oslo", "9"], &WIDE, 710.0));
+    let (tables, _, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables[0].rows()[0], vec!["Name", "City", "Votes"]);
+    assert_eq!(tables[0].rows()[1][0], "Alice");
+}

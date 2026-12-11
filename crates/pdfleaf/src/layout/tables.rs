@@ -1010,16 +1010,18 @@ fn stacked_lines(cells: &[&Cell], xs: &[f64]) -> Option<Vec<Vec<(usize, Line)>>>
     let mut last_top = f64::NAN;
     for (group, top) in groups.into_iter().zip(tops) {
         let closer = last_top - top < WRAP_PITCH * typical;
-        let wraps = distinct(&group) < columns
-            && (closer
-                || rows.last().is_some_and(|row| {
-                    group.iter().all(|(col, line)| {
-                        row.iter()
-                            .rev()
-                            .find(|(above, _)| above == col)
-                            .is_some_and(|(_, above)| above.is_full_before(line, xs[col + 1]))
-                    })
-                }));
+        let heads = rows.len() == 1 && closer;
+        let wraps = heads
+            || distinct(&group) < columns
+                && (closer
+                    || rows.last().is_some_and(|row| {
+                        group.iter().all(|(col, line)| {
+                            row.iter()
+                                .rev()
+                                .find(|(above, _)| above == col)
+                                .is_some_and(|(_, above)| above.is_full_before(line, xs[col + 1]))
+                        })
+                    }));
         match rows.last_mut() {
             Some(row) if wraps => row.extend(group),
             _ => rows.push(group),

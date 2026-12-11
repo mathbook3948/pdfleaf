@@ -747,3 +747,35 @@ fn text_much_taller_than_the_cells_that_hold_it_is_not_a_table() {
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 6);
 }
+
+fn header_lines_over_a_band(header_pitch: f64) -> (Vec<Ruling>, Vec<TextChar>) {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[0.0, 40.0, 200.0]);
+    let xs = [10.0, 110.0, 210.0];
+    let mut chars = columns_of_lines(&["Item"], &xs, 180.0);
+    chars.extend(columns_of_lines(&["name"], &xs, 180.0 - header_pitch));
+    chars.extend(columns_of_lines(&["x", "y", "z"], &xs, 140.0));
+    chars.extend(columns_of_lines(&["t"], &xs, 20.0));
+    (rulings, chars)
+}
+
+#[test]
+fn header_lines_set_closer_than_the_rows_below_them_in_one_band_are_one_row() {
+    let (rulings, chars) = header_lines_over_a_band(9.0);
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].rows, 5);
+    assert_eq!(
+        texts(&tables[0])[..2],
+        [
+            vec!["Item0 name0", "Item1 name1", "Item2 name2"],
+            vec!["x0", "x1", "x2"]
+        ]
+    );
+}
+
+#[test]
+fn the_first_two_lines_of_a_band_at_the_pitch_of_the_rest_stay_two_rows() {
+    let (rulings, chars) = header_lines_over_a_band(20.0);
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].rows, 6);
+    assert_eq!(texts(&tables[0])[1], vec!["name0", "name1", "name2"]);
+}
