@@ -15,6 +15,10 @@ use crate::work;
 const SEPARATION: f64 = 0.7;
 const TOLERANCE: f64 = 0.5;
 const EVEN_PITCH: f64 = 0.05;
+const COLUMN_GAP: f64 = 0.9;
+const HEADER_REACH: f64 = 2.0;
+
+type Gap = (f64, f64);
 
 struct Code {
     monospace: bool,
@@ -23,11 +27,18 @@ struct Code {
     lettered: bool,
     x0: f64,
     x1: f64,
+    size: f64,
+    gaps: Vec<Gap>,
 }
 
 struct Line {
     number: Run,
     code: Option<Code>,
+    header: Vec<Gap>,
+}
+
+fn blank(char: &TextChar) -> bool {
+    char.text.chars().all(char::is_whitespace)
 }
 
 fn digits(char: &TextChar) -> Option<i64> {
@@ -40,20 +51,21 @@ fn digits(char: &TextChar) -> Option<i64> {
 fn leading_number(chars: &[TextChar], run: &Run) -> Option<(Run, usize)> {
     let mut value = 0;
     let mut count = 0;
-    let mut at = run.first;
+    let start = (run.first..run.end).find(|&at| !blank(&chars[at]))?;
+    let mut at = start;
     let mut number = Run {
         first: run.first,
-        end: run.first,
-        x0: chars[run.first].x0,
-        x1: chars[run.first].x1,
-        baseline: chars[run.first].origin_y,
-        size: chars[run.first].size,
+        end: start,
+        x0: chars[start].x0,
+        x1: chars[start].x1,
+        baseline: chars[start].origin_y,
+        size: chars[start].size,
         number: None,
         leaders: false,
     };
     while at < run.end {
         let char = &chars[at];
-        let glued_on = at == run.first || glued(&chars[at - 1], char);
+        let glued_on = at == start || glued(&chars[at - 1], char);
         let Some(digit) = digits(char).filter(|_| glued_on) else {
             break;
         };
@@ -62,8 +74,8 @@ fn leading_number(chars: &[TextChar], run: &Run) -> Option<(Run, usize)> {
         number.x1 = number.x1.max(char.x1);
         at += 1;
     }
-    let padded = count > 1 && chars[run.first].text.starts_with('0');
-    if at == run.first || count > MAX_DIGITS || padded {
+    let padded = count > 1 && chars[start].text.starts_with('0');
+    if at == start || count > MAX_DIGITS || padded {
         return None;
     }
     number.end = at;
@@ -82,8 +94,29 @@ fn even_pitch(glyphs: &[TextChar]) -> bool {
     widths.all(|(width, _)| (width - first).abs() <= EVEN_PITCH * size)
 }
 
-fn code_after(chars: &[TextChar], number: &Run, code: &Run, from: usize) -> Option<Code> {
-    let start = (from..code.end).find(|&at| chars[at].text.chars().any(|c| !c.is_whitespace()))?;
+fn gaps_of(chars: &[TextChar], spans: &[(usize, usize)], size: f64) -> Vec<Gap> {
+    let mut found = Vec::new();
+    let mut edge: Option<f64> = None;
+    for &(from, to) in spans {
+        work::add(to - from);
+        for char in chars[from..to].iter().filter(|char| !blank(char)) {
+            if let Some(before) = edge.filter(|before| char.x0 - before >= COLUMN_GAP * size) {
+                found.push((before, char.x0));
+            }
+            edge = Some(edge.map_or(char.x1, |before| before.max(char.x1)));
+        }
+    }
+    found
+}
+
+fn code_after(
+    chars: &[TextChar],
+    number: &Run,
+    code: &Run,
+    from: usize,
+    rest: &[&Run],
+) -> Option<Code> {
+    let start = (from..code.end).find(|&at| !blank(&chars[at]))?;
     let first = &chars[start];
     let last = &chars[number.end - 1];
     let gap = first.x0 - last.x1;
@@ -92,7 +125,11 @@ fn code_after(chars: &[TextChar], number: &Run, code: &Run, from: usize) -> Opti
         return None;
     }
     work::add(code.end - start);
+    let mut spans = vec![(start, code.end)];
+    spans.extend(rest.iter().map(|run| (run.first, run.end)));
     Some(Code {
+        size: first.size,
+        gaps: gaps_of(chars, &spans, first.size),
         styled,
         gap: gap / first.size,
         monospace: first.font.monospace && even_pitch(&chars[start..code.end]),
@@ -140,21 +177,48 @@ fn among_prose(chars: &[TextChar], runs: &[Run]) -> bool {
     })
 }
 
+fn header_gaps(chars: &[TextChar], runs: &[Run], row: &[usize], below: &Run) -> Vec<Gap> {
+    let above = &runs[row[0]];
+    let near = below.baseline - above.baseline <= 0.0
+        && above.baseline - below.baseline <= HEADER_REACH * below.size;
+    if !near || leading_number(chars, above).is_some() || !chars[above.end - 1].font.monospace {
+        return Vec::new();
+    }
+    let spans: Vec<(usize, usize)> = row
+        .iter()
+        .map(|&run| (runs[run].first, runs[run].end))
+        .collect();
+    gaps_of(chars, &spans, above.size)
+}
+
 fn lines(chars: &[TextChar], runs: &[Run]) -> Vec<Line> {
     let mut found = Vec::new();
-    for row in rows(runs) {
+    let rows = rows(runs);
+    for (at, row) in rows.iter().enumerate() {
         let first = &runs[row[0]];
         let Some((number, after)) = leading_number(chars, first) else {
             continue;
         };
+        let rest =
+            |from: usize| -> Vec<&Run> { row[from..].iter().map(|&run| &runs[run]).collect() };
         let code = match (after < first.end, row.get(1)) {
-            (true, _) => code_after(chars, &number, first, after),
-            (false, Some(&next)) => code_after(chars, &number, &runs[next], runs[next].first),
+            (true, _) => code_after(chars, &number, first, after, &rest(1)),
+            (false, Some(&next)) => {
+                code_after(chars, &number, &runs[next], runs[next].first, &rest(2))
+            }
             (false, None) => None,
         };
         let separate = after == first.end || code.is_some();
         if separate {
-            found.push(Line { number, code });
+            let header = at
+                .checked_sub(1)
+                .map(|above| header_gaps(chars, runs, &rows[above], &number))
+                .unwrap_or_default();
+            found.push(Line {
+                number,
+                code,
+                header,
+            });
         }
     }
     found
@@ -177,6 +241,51 @@ fn clusters(lines: &[Line], edge: impl Fn(&Run) -> f64) -> Vec<Vec<&Line>> {
         }
     }
     groups
+}
+
+fn channels(coded: &[&Code]) -> Vec<Gap> {
+    let mut edges: Vec<(f64, i64)> = coded
+        .iter()
+        .flat_map(|code| code.gaps.iter())
+        .flat_map(|&(from, to)| [(from, 1), (to, -1)])
+        .collect();
+    work::add(edges.len());
+    edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let width = COLUMN_GAP * coded.first().map_or(0.0, |code| code.size);
+    let mut found = Vec::new();
+    let mut depth = 0;
+    let mut open: Option<f64> = None;
+    for (at, step) in edges {
+        depth += step;
+        let held = depth as usize * 2 > coded.len();
+        match (open, held) {
+            (None, true) => open = Some(at),
+            (Some(from), false) => {
+                open = None;
+                if at - from >= width {
+                    found.push((from, at));
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+fn tabular(members: &[&Line]) -> bool {
+    let coded: Vec<&Code> = members
+        .iter()
+        .filter_map(|line| line.code.as_ref())
+        .collect();
+    let columns = channels(&coded);
+    let titled = members.first().is_some_and(|line| {
+        line.header.iter().any(|&(from, to)| {
+            columns
+                .iter()
+                .any(|&(left, right)| from < right && left < to)
+        })
+    });
+    columns.len() >= 2 || (!columns.is_empty() && titled)
 }
 
 fn counts_code(members: &[&Line], among_prose: bool) -> bool {
@@ -237,6 +346,7 @@ pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>, rulings: &[Ruling]) {
             let left = coded.clone().fold(f64::MAX, |edge, code| edge.min(code.x0));
             let right = coded.fold(f64::MIN, |edge, code| edge.max(code.x1));
             if counts_code(members, prose)
+                && !tabular(members)
                 && !rules_between(&numbers[from..to], &rules, (left, right))
             {
                 for line in members {

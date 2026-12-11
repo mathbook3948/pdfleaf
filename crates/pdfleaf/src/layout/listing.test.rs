@@ -70,6 +70,43 @@ fn mono(text: &str, x: f64, row: usize) -> Vec<TextChar> {
         .collect()
 }
 
+fn spaced(text: &str, x: f64, row: usize) -> Vec<TextChar> {
+    text.chars()
+        .enumerate()
+        .map(|(at, piece)| {
+            let at = x + CELL * at as f64;
+            glyph(&piece.to_string(), at, baseline(row), CELL, font(true))
+        })
+        .collect()
+}
+
+fn padded(from: i64, code: &[&str], width: usize) -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    for (at, line) in code.iter().enumerate() {
+        let text = format!("{:>width$}  {line}", from + at as i64);
+        chars.extend(spaced(&text, LEFT, 4 + at));
+    }
+    chars
+}
+
+fn frame(rows: &[&str], header: &str, spaces: bool) -> Vec<TextChar> {
+    let write = if spaces { spaced } else { mono };
+    let mut chars = prose(0..3);
+    chars.extend(write(header, LEFT, 3));
+    for (at, row) in rows.iter().enumerate() {
+        chars.extend(write(row, LEFT, 4 + at));
+    }
+    chars
+}
+
+const FRAME: [&str; 5] = [
+    "0  Alice   30  Paris",
+    "1  Bob     25  Rome",
+    "2  Carol   41  Oslo",
+    "3  Dave    35  Lima",
+    "4  Erin    29  Kyiv",
+];
+
 fn prose(rows: std::ops::Range<usize>) -> Vec<TextChar> {
     let mut chars = Vec::new();
     for row in rows {
@@ -306,4 +343,86 @@ fn leaving_the_numbers_out_costs_in_step_with_the_glyphs() {
     let small = work_for(200);
     let large = work_for(800);
     assert!(large <= 5 * small, "{small} then {large}");
+}
+
+#[test]
+fn line_numbers_padded_with_space_glyphs_are_left_out() {
+    let lines = read(after_prose(padded(1, &CODE[..4], 2)));
+    assert_eq!(numbered(&lines), 0, "{lines:?}");
+}
+
+#[test]
+fn twelve_padded_line_numbers_are_all_left_out() {
+    let code: Vec<&str> = CODE.iter().cycle().take(12).copied().collect();
+    let lines = read(after_prose(padded(1, &code, 2)));
+    assert_eq!(numbered(&lines), 0, "{lines:?}");
+    assert!(
+        lines.iter().any(|line| line.contains("fn main() {")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_printed_data_frame_keeps_its_index() {
+    for spaces in [true, false] {
+        let lines = read(frame(&FRAME, "   name   age  city", spaces));
+        for index in 0..5 {
+            assert!(
+                lines
+                    .iter()
+                    .any(|line| line.starts_with(&index.to_string())),
+                "{spaces} {lines:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_data_frame_without_a_header_keeps_its_index_by_its_columns() {
+    let mut chars = prose(0..4);
+    for (at, row) in FRAME.iter().enumerate() {
+        chars.extend(spaced(row, LEFT, 4 + at));
+    }
+    assert_eq!(numbered(&read(chars)), 5);
+}
+
+#[test]
+fn a_data_frame_of_one_column_keeps_its_index_under_its_header() {
+    let rows = [
+        "0  Alice  30",
+        "1  Bob    25",
+        "2  Carol  41",
+        "3  Dave   35",
+    ];
+    let lines = read(frame(&rows, "   name   age", true));
+    assert_eq!(numbered(&lines), 4, "{lines:?}");
+}
+
+#[test]
+fn code_with_a_few_aligned_comments_loses_its_numbers() {
+    let code = [
+        "fn main() {",
+        "    let a = 1;      // first",
+        "    let b = a + 2;  // second",
+        "    println(b);",
+        "    for i in 0..b {",
+        "        println(i); // third",
+        "    }",
+        "}",
+    ];
+    let lines = read(after_prose(listing(1, &code, 4, false)));
+    assert_eq!(numbered(&lines), 0, "{lines:?}");
+}
+
+#[test]
+fn indented_code_with_spaced_numbers_loses_its_numbers() {
+    let lines = read(after_prose(padded(1, &CODE, 2)));
+    assert_eq!(numbered(&lines), 0, "{lines:?}");
+}
+
+#[test]
+fn an_r_data_frame_with_one_space_between_columns_keeps_its_index() {
+    let rows = ["1 Alice 30", "2 Bob 25", "3 Carol 41", "4 Dave 35"];
+    let lines = read(frame(&rows, "  name age", true));
+    assert_eq!(numbered(&lines), 4, "{lines:?}");
 }
