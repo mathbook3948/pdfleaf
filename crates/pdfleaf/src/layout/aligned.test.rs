@@ -2153,3 +2153,21 @@ fn a_lower_case_row_with_an_empty_cell_in_a_wide_column_stays_a_row() {
     );
     assert_eq!(tables[0].rows()[1][0], "france");
 }
+
+#[test]
+fn a_wrapped_looking_row_over_a_body_of_text_stays_a_row() {
+    let mut lines = wrapped_header();
+    for (at, words) in [
+        ["ab", "cd", "10", "10", "10"],
+        ["ef", "gh", "20", "20", "20"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        lines.extend(row(words, &TAX, 710.0 - 10.0 * at as f64));
+    }
+    let (tables, _, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables[0].rows()[0][0], "At");
+    assert_eq!(tables[0].rows()[1][0], "least");
+}

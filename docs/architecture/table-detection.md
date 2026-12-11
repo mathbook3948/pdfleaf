@@ -97,7 +97,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A header line is cut where two words are set apart by more than a half of its size, or by more than a third where they lie in different columns, which is wider than any ordinary space, and cells that fall in one column join again.
 - A header cell wider than one column is kept whole in the first column it covers and leaves the others empty.
 - A header row needs words in at least two columns and half of all columns, or in all columns when only two have words and neither spans columns, unless a header row already sits below it.
-- The leading rows of an unruled table that hold no number are one row when each of them after the first holds cells only in columns the row above it holds, in fewer of them, each sitting under the cell above it, which is so full that its first word would not have fitted after it within the column's widest line, in a column that leaves less than six times the size of the text before the next one starts.
+- The leading rows of an unruled table that hold no number are one row when each of them after the first holds cells only in columns the row above it holds, in fewer of them, each sitting under the cell above it, in a column whose cells below the header rows all hold a number, so a line of text under a heading in a column of figures is the heading's continuation and one in a column of words is a row.
 - Header lines that overlap in height, as centered cells do, make one row, and a lone line above a row at a wider pitch than a wrapped line is a row of its own.
 - A header line may sit as far above the row below it as the rows of the table sit apart, and must be no larger than the rows, so a caption, a title, or a running header stays text.
 - Lines join one header row only when their sizes agree, and a wrapped line set bolder than the line it wraps under is a heading and stays outside, so a heading between a row and a table does not become a header cell.
@@ -128,6 +128,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 
 ## Open
 
+- A row of text with a missing value under a header cell, in a column of figures, as `Total` and `n/a` under `Year`, `Q1` and `Q2`, still reads as the rest of the header.
 - A header that wraps over lines that hold a number, or that sits at the pitch of the rows of a ruled band, still reads as one row for each line.
 - A line that spans columns under a wrapped header, as a caption over three columns does, stays a row of its own.
 - A column of an index page that holds fewer than three entries, as the short last column of an index, still reads as text.
