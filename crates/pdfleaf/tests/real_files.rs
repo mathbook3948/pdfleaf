@@ -2093,3 +2093,14 @@ fn the_short_last_page_of_an_index_reads_as_one_list() {
     let second = "\n- Networks\n  - basics of, 16, 20\n    - proofs, 24\n";
     assert!(markdown.contains(second), "{markdown}");
 }
+
+#[test]
+fn a_lower_case_row_with_an_empty_cell_is_not_a_wrapped_header() {
+    let markdown = first_page("table-with-a-lower-case-row-with-an-empty-cell-writer.pdf");
+    assert!(
+        markdown.contains("| Country | Capital | Population |"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("| france | paris |"), "{markdown}");
+    assert!(!markdown.contains("Country france"), "{markdown}");
+}

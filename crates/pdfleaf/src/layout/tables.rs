@@ -1008,9 +1008,15 @@ fn stacked_lines(cells: &[&Cell], xs: &[f64]) -> Option<Vec<Vec<(usize, Line)>>>
     };
     let mut rows: Vec<Vec<(usize, Line)>> = Vec::new();
     let mut last_top = f64::NAN;
-    for (group, top) in groups.into_iter().zip(tops) {
+    let mut below = vec![f64::INFINITY; tops.len()];
+    for at in (1..tops.len()).rev() {
+        below[at - 1] = below[at].min(tops[at - 1] - tops[at]);
+    }
+    let mut heading = true;
+    for ((group, top), body) in groups.into_iter().zip(tops).zip(below) {
         let closer = last_top - top < WRAP_PITCH * typical;
-        let heads = rows.len() == 1 && closer;
+        let heads = heading && rows.len() == 1 && closer && last_top - top < body;
+        heading = heading && (heads || rows.is_empty());
         let wraps = heads
             || distinct(&group) < columns
                 && (closer

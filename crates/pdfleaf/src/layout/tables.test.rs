@@ -779,3 +779,17 @@ fn the_first_two_lines_of_a_band_at_the_pitch_of_the_rest_stay_two_rows() {
     assert_eq!(tables[0].rows, 6);
     assert_eq!(texts(&tables[0])[1], vec!["name0", "name1", "name2"]);
 }
+
+#[test]
+fn three_tight_lines_over_loose_ones_in_a_band_are_not_a_header() {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[0.0, 40.0, 200.0]);
+    let xs = [10.0, 110.0, 210.0];
+    let mut chars = Vec::new();
+    for (at, top) in [180.0, 171.0, 162.0, 130.0, 100.0, 70.0].iter().enumerate() {
+        chars.extend(columns_of_lines(&[&format!("r{at}x")], &xs, *top));
+    }
+    chars.extend(columns_of_lines(&["t"], &xs, 20.0));
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].rows, 7);
+    assert_eq!(texts(&tables[0])[1], vec!["r1x0", "r1x1", "r1x2"]);
+}

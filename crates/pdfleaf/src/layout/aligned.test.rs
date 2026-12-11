@@ -2074,7 +2074,7 @@ fn overlapping_bands_join_when_a_line_wraps_from_one_into_the_other() {
     );
 }
 
-const TAX: [f64; 5] = [72.0, 130.0, 190.0, 250.0, 320.0];
+const TAX: [f64; 5] = [72.0, 102.0, 132.0, 192.0, 250.0];
 
 fn tax_rows(first: f64) -> Vec<Line> {
     let mut lines = row(&["0", "5", "0", "0", "0"], &TAX, first);
@@ -2088,10 +2088,10 @@ fn wrapped_header() -> Vec<Line> {
     let mut lines = row(&["At", "But", "Single", "Married", "Head"], &TAX, 740.0);
     lines.extend(row(
         &["least", "less", "filing"],
-        &[72.0, 130.0, 250.0],
+        &[72.0, 102.0, 192.0],
         730.0,
     ));
-    lines.extend(row(&["than", "separately"], &[130.0, 250.0], 720.0));
+    lines.extend(row(&["than", "separately"], &[102.0, 192.0], 720.0));
     lines
 }
 
@@ -2128,13 +2128,28 @@ fn two_text_rows_that_fill_every_column_above_figures_stay_two_rows() {
 }
 
 #[test]
-fn a_text_row_with_a_blank_cell_that_starts_with_a_capital_above_figures_stays_a_row() {
-    let mut lines = row(&["Name", "City", "Votes"], &WIDE, 740.0);
-    lines.extend(row(&["Alice", "Paris"], &WIDE, 730.0));
-    lines.extend(row(&["Bob", "Rome", "12"], &WIDE, 720.0));
-    lines.extend(row(&["Carl", "Oslo", "9"], &WIDE, 710.0));
+fn a_text_row_with_a_blank_cell_in_wide_columns_above_figures_stays_a_row() {
+    let mut lines = row(&["Name", "City", "Votes"], &XS, 740.0);
+    lines.extend(row(&["Alice", "Paris"], &XS, 730.0));
+    lines.extend(row(&["Bob", "Rome", "12"], &XS, 720.0));
+    lines.extend(row(&["Carl", "Oslo", "9"], &XS, 710.0));
     let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables[0].rows()[0], vec!["Name", "City", "Votes"]);
     assert_eq!(tables[0].rows()[1][0], "Alice");
+}
+
+#[test]
+fn a_lower_case_row_with_an_empty_cell_in_a_wide_column_stays_a_row() {
+    let mut lines = row(&["Country", "Capital", "Population"], &XS, 740.0);
+    lines.extend(row(&["france", "paris"], &XS, 730.0));
+    lines.extend(row(&["germany", "berlin", "83"], &XS, 720.0));
+    lines.extend(row(&["italy", "rome", "59"], &XS, 710.0));
+    let (tables, _, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(
+        tables[0].rows()[0],
+        vec!["Country", "Capital", "Population"]
+    );
+    assert_eq!(tables[0].rows()[1][0], "france");
 }
