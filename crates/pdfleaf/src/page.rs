@@ -37,12 +37,20 @@ impl Page {
         self
     }
 
-    pub(crate) fn furniture_candidates(&self) -> Vec<Candidate> {
+    /// The blocks of the page that could be furniture, where `after_code` is whether the page
+    /// before ended in a listing.
+    pub(crate) fn furniture_candidates(&self, after_code: bool) -> Vec<Candidate> {
         let notes = footnote::body_blocks(&self.blocks, self.displayed);
         let mut candidates = furniture::candidates(&self.blocks, self.displayed);
         candidates.retain(|candidate| !notes.contains(&candidate.block));
-        furniture::restrict_listing_lines(&mut candidates, &self.blocks, &self.splits);
+        furniture::restrict_listing_lines(&mut candidates, &self.blocks, &self.splits, after_code);
         candidates
+    }
+
+    /// Whether the page ends in a listing that the page after it can go on with.
+    pub(crate) fn ends_in_code(&self) -> bool {
+        let candidates = furniture::candidates(&self.blocks, self.displayed);
+        furniture::ends_in_code(&self.blocks, &candidates, &self.splits)
     }
 
     /// Reads the page without the blocks at `removed`, with the lines set apart from listings

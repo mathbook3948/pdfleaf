@@ -343,18 +343,32 @@ pub(crate) fn unjoin(blocks: &mut [Block], undo: Vec<Rejoined>) {
 /// is: no page number, no digits read as one placeholder, since the numbers of code are not the
 /// numbers of a page, and some letter, since a closing brace or a number at the edge of a
 /// listing is code that repeats.
+///
+/// The first line of a code listing, or a typed line at the top that a listing follows, is a
+/// candidate only when `after_code` says the page before ended in a listing, since only then does
+/// the line run over a page break with the listing, and the first line of each fresh listing is
+/// code that may repeat.
 pub(crate) fn restrict_listing_lines(
     candidates: &mut Vec<Candidate>,
     blocks: &[Block],
     splits: &[Split],
+    after_code: bool,
 ) {
     let apart = |block: usize| {
         splits
             .iter()
             .any(|split| split.head == Some(block) || split.tail == Some(block))
     };
+    let leads = |candidate: &Candidate| {
+        candidate.edge == Edge::Top
+            && (splits
+                .iter()
+                .any(|split| split.code && split.head == Some(candidate.block))
+                || leads_listing(blocks, candidate.block))
+    };
     candidates.retain(|candidate| {
-        !apart(candidate.block) || candidate.key.chars().any(char::is_alphabetic)
+        (after_code || !leads(candidate))
+            && (!apart(candidate.block) || candidate.key.chars().any(char::is_alphabetic))
     });
     for candidate in candidates
         .iter_mut()
@@ -369,6 +383,34 @@ pub(crate) fn restrict_listing_lines(
                 .collect::<Vec<_>>()
                 .join(" ");
         }
+    }
+}
+
+fn leads_listing(blocks: &[Block], at: usize) -> bool {
+    let typed = blocks[at]
+        .as_text()
+        .is_some_and(|text| text.lines.iter().all(Line::typed));
+    typed
+        && blocks
+            .get(at + 1)
+            .and_then(Block::as_text)
+            .is_some_and(|next| next.code)
+}
+
+/// Whether the blocks of a page end in a listing, not counting a page number below it, so the
+/// next page can go on with it. `candidates` are those of the page before `restrict_listing_lines`.
+pub(crate) fn ends_in_code(blocks: &[Block], candidates: &[Candidate], splits: &[Split]) -> bool {
+    let footing = |at: usize| {
+        candidates
+            .iter()
+            .any(|c| c.block == at && c.edge == Edge::Bottom && c.page_number.is_some())
+    };
+    let Some(last) = (0..blocks.len()).rev().find(|at| !footing(*at)) else {
+        return false;
+    };
+    match splits.iter().find(|split| split.tail == Some(last)) {
+        Some(split) => split.code,
+        None => blocks[last].as_text().is_some_and(|text| text.code),
     }
 }
 

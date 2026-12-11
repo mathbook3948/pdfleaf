@@ -310,6 +310,7 @@ impl<'m> Plan<'m> {
         };
         let mut scoped = Tracker::new(scope.len());
         let mut ranged = (!same_domain).then(|| Tracker::new(range.len()));
+        let mut after_code = false;
         for index in scope {
             let in_range = range.contains(&index);
             match read(index) {
@@ -318,7 +319,8 @@ impl<'m> Plan<'m> {
                         plan.order.push((index, true));
                         plan.readable_in_range += 1;
                     }
-                    let candidates = page.furniture_candidates();
+                    let candidates = page.furniture_candidates(after_code);
+                    after_code = page.ends_in_code();
                     let mut fates = scoped.pass(index, &candidates);
                     if let (true, Some(ranged)) = (in_range, ranged.as_mut()) {
                         for (fate, other) in fates.iter_mut().zip(ranged.pass(index, &candidates)) {
@@ -338,6 +340,7 @@ impl<'m> Plan<'m> {
                     plan.candidates.push(candidates);
                 }
                 Err(error) => {
+                    after_code = false;
                     scoped.skip();
                     if in_range {
                         if let Some(ranged) = ranged.as_mut() {

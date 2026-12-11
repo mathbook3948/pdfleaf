@@ -1793,6 +1793,18 @@ fn a_listing_that_starts_a_page_with_its_own_code_stays_whole() {
 }
 
 #[test]
+fn the_first_line_of_a_program_on_every_page_of_an_exercise_book_stays() {
+    let markdown = whole("exercise-book-one-program-per-page-writer.pdf");
+    assert_eq!(copies_of(&markdown, "#include <stdio.h>"), 6, "{markdown}");
+}
+
+#[test]
+fn the_first_line_of_a_program_set_off_by_a_blank_line_on_every_page_stays() {
+    let markdown = whole("exercise-book-one-program-per-page-with-a-blank-line-writer.pdf");
+    assert_eq!(copies_of(&markdown, "#include <stdio.h>"), 6, "{markdown}");
+}
+
+#[test]
 fn a_table_header_row_repeated_on_every_page_stays() {
     let markdown = whole("table-header-repeated-on-every-page-writer.pdf");
     let pages = markdown.matches("<!-- page ").count();

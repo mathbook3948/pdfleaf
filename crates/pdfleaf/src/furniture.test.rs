@@ -1013,9 +1013,14 @@ fn read_without(page: &mut crate::page::Page, removed: &[usize]) -> Vec<Vec<Stri
 
 fn dropped_of(pages: &[Vec<Block>]) -> Vec<HashSet<usize>> {
     let pages: Vec<crate::page::Page> = pages.iter().cloned().map(page_with).collect();
+    let mut after_code = false;
     let found: Vec<Vec<Candidate>> = pages
         .iter()
-        .map(|page| page.furniture_candidates())
+        .map(|page| {
+            let found = page.furniture_candidates(after_code);
+            after_code = page.ends_in_code();
+            found
+        })
         .collect();
     let indices: Vec<usize> = (0..pages.len()).collect();
     dropped_blocks(&found, &indices)
@@ -1030,7 +1035,7 @@ fn header_over(rest: &[(&str, f64)]) -> Vec<Block> {
 #[test]
 fn the_first_line_of_a_listing_at_the_top_edge_is_a_candidate_of_its_own() {
     let page = page_with(header_over(&[("a;", 726.0), ("b;", 714.0), ("c;", 702.0)]));
-    let found = page.furniture_candidates();
+    let found = page.furniture_candidates(true);
     assert_eq!(found.len(), 1);
     assert_eq!((found[0].edge, found[0].block), (Edge::Top, 0));
     assert_eq!(shape(&page.blocks), [(1, false), (3, true)]);
@@ -1046,7 +1051,7 @@ fn a_listing_of_two_lines_has_its_header_dropped_on_the_later_pages() {
     let dropped = dropped_of(&pages);
     assert_eq!(
         dropped.iter().map(HashSet::len).collect::<Vec<_>>(),
-        [0, 1, 1]
+        [0, 0, 1]
     );
     let mut last = page_with(pages[2].clone());
     let removed = sorted_of(&dropped[2]);
@@ -1108,7 +1113,7 @@ fn a_last_line_at_the_foot_is_set_apart_and_a_line_with_text_beyond_it_is_not() 
     ])]);
     assert_eq!(shape(&page.blocks), [(2, true), (1, false)]);
     assert_eq!(
-        page.furniture_candidates()
+        page.furniture_candidates(true)
             .iter()
             .map(|c| c.edge)
             .collect::<Vec<_>>(),
@@ -1144,7 +1149,7 @@ fn a_listing_filling_the_page_is_whole_again_when_both_ends_are_kept_or_one_is_d
 #[test]
 fn a_listing_of_one_line_is_a_candidate_and_stays_code_when_kept() {
     let mut page = page_with(vec![listing_of(&[("only line", 740.0)])]);
-    assert_eq!(page.furniture_candidates().len(), 1);
+    assert_eq!(page.furniture_candidates(true).len(), 1);
     assert_eq!(page.without(&[], shape), [(1, true)]);
     assert_eq!(page.without(&[0], shape), []);
 }
@@ -1170,7 +1175,9 @@ fn a_header_over_one_typed_line_that_is_no_listing_is_dropped_and_a_lone_typed_l
     assert_eq!(page.without(&[], shape), [(2, false)]);
     let alone = page_with(vec![typed_of(&[("12", 740.0)], false)]);
     assert_eq!(
-        alone.furniture_candidates()[0].page_number.map(|n| n.value),
+        alone.furniture_candidates(true)[0]
+            .page_number
+            .map(|n| n.value),
         Some(12)
     );
 }
@@ -1188,4 +1195,69 @@ fn a_first_line_of_code_that_differs_from_page_to_page_only_in_its_digits_stays(
         })
         .collect();
     assert!(dropped_of(&pages).iter().all(HashSet::is_empty));
+}
+
+fn program(first: &str, closing: Block) -> Vec<Block> {
+    vec![
+        listing_of(&[(first, 740.0), ("a;", 726.0), ("b;", 714.0)]),
+        closing,
+    ]
+}
+
+#[test]
+fn a_first_line_of_code_that_repeats_on_pages_that_follow_prose_stays() {
+    let pages: Vec<Vec<Block>> = (0..4)
+        .map(|_| program("#include <stdio.h>", block_at("Run it.", 600.0, 610.0)))
+        .collect();
+    assert!(dropped_of(&pages).iter().all(HashSet::is_empty));
+}
+
+#[test]
+fn a_first_line_of_code_that_repeats_on_pages_that_follow_code_is_dropped() {
+    let pages: Vec<Vec<Block>> = (0..4)
+        .map(|_| vec![listing_of(&[("build notes for run", 740.0), ("a;", 726.0)])])
+        .collect();
+    let counts: Vec<usize> = dropped_of(&pages).iter().map(HashSet::len).collect();
+    assert_eq!(counts, [0, 0, 1, 1]);
+}
+
+#[test]
+fn a_page_number_under_a_listing_does_not_end_the_listing() {
+    let page = |number: &str| {
+        page_with(vec![
+            listing_of(&[("a;", 600.0), ("b;", 588.0)]),
+            block_at(number, 30.0, 40.0),
+        ])
+    };
+    assert!(page("7").ends_in_code());
+    let prose = page_with(vec![
+        listing_of(&[("a;", 600.0), ("b;", 588.0)]),
+        block_at("Run it.", 400.0, 410.0),
+    ]);
+    assert!(!prose.ends_in_code());
+}
+
+#[test]
+fn a_typed_line_over_a_listing_that_repeats_stays_after_prose_and_goes_after_code() {
+    let lone = |closing: Block| {
+        vec![
+            typed_of(&[("build notes for run", 740.0)], false),
+            listing_of(&[("a;", 700.0), ("b;", 688.0)]),
+            closing,
+        ]
+    };
+    let after_prose: Vec<Vec<Block>> = (0..4)
+        .map(|_| lone(block_at("Run it.", 400.0, 410.0)))
+        .collect();
+    assert!(dropped_of(&after_prose).iter().all(HashSet::is_empty));
+    let after_code: Vec<Vec<Block>> = (0..4)
+        .map(|_| {
+            vec![
+                typed_of(&[("build notes for run", 740.0)], false),
+                listing_of(&[("a;", 700.0), ("b;", 688.0), ("c;", 300.0)]),
+            ]
+        })
+        .collect();
+    let counts: Vec<usize> = dropped_of(&after_code).iter().map(HashSet::len).collect();
+    assert_eq!(counts, [0, 0, 1, 1]);
 }

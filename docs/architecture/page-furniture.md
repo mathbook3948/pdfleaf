@@ -39,6 +39,7 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A code block is never a running header, a running footer, or a page number.
 - The first line of a block of typed lines that lies in the top or bottom tenth of the page with no other text between it and that edge is a text block of its own for the furniture count, and the last line is too, so a running header or footer set in the font of the code can be furniture.
 - A line set apart from a block of typed lines is joined back to the block unless it is left out, so a listing still reads as one block across pages.
+- The first line of a code listing, and a typed line over a listing, is a candidate only on a page whose page before ended in a listing.
 - A line set apart from a block of typed lines is a running header or footer only when its text holds a letter and repeats exactly, with its digits kept, and is never a page number.
 - A run of lines that start with a number of up to four digits with no leading zero is the line numbers of a code listing when at least three of them rise by one fixed step on lines a fixed pitch apart and share an edge.
 - The text after such a number must be in a fixed pitch font with an even glyph width, hold letters in at least half of the lines, and start across a gutter wider than a word space or in another font or size than the number.
@@ -52,6 +53,8 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 
 - A running header or footer that repeats on fewer than half of the pages of a document of five or more pages stays on every page.
 - A running footer set in the font of the code with a page number in it stays in the listing.
+- A first line of code that repeats at the top of every page of a listing that goes on across page breaks, as a header does, is dropped as one, since the two read the same.
+- A header that starts a listing on its first page stays there, and its copy on the next page stays too.
 - Horizontal notes beside the text.
 - A table with no rulings, numbered down a first column with no header over it and a wide text column beside it, reads as a margin of line numbers.
 - A list whose numbers stand across a gutter of more than three word spaces from its text reads as a margin of line numbers.
