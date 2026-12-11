@@ -46,10 +46,13 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A page with too little text of its own to tell a body size ranks its headings against the body size of the other pages when any has one, and otherwise against the median size of the labels of its figures.
 - Only upright text that reads left to right is read for figures.
 - The text of a figure is kept and never left out.
-- A legend is a run of at least two filled boxes, each between 0.4 and 1.6 line heights tall and between 0.4 and 3 wide, each with a short line that starts within two line heights right of it, that stack in one column at a steady pitch or sit in one row at a steady gap.
-- Only filled boxes make a legend, so a list with image bullets and a column of stroked check boxes are none.
+- A legend is a run of at least two handles, each a filled box or a marker, each between 0.4 and 1.6 line heights tall and between 0.4 and 3 wide, each with a short line that starts within two line heights right of it, that stack in one column at a steady pitch or sit in one row at a steady gap.
+- Only filled boxes and markers make a legend, so a list with image bullets and a column of stroked check boxes are none.
+- A marker is a bent drawing, such as a dot, a triangle, a diamond, or a cross, whose box is about square and is sized as a box is.
+- A handle that sits inside another handle of the same label, as the dot of a radio button does, is not the handle of that label.
+- When several handles reach one label, the one painted last is its handle, since a key is painted over the data points it names.
 - A short stroked horizontal line of the width of a box, in the color it is stroked in, is a legend entry like a box, so the key of a line chart is a legend.
-- A legend needs at least two distinct fills among its boxes, where two fills are distinct when some channel differs by more than the margin that tells shaded cells apart, so a run of filled check boxes in one color is none.
+- A legend needs at least two distinct inks among its handles, where two fills are distinct when some channel differs by more than the margin that tells shaded cells apart, so a run of filled check boxes or bullet dots in one color is none.
 - Up to three short lines that wrap under an entry of a legend at its left edge are part of the entry.
 - A legend joins the figure nearest to it within eight line heights, and a cluster that holds nothing but the legend is not that figure.
 - The reach of eight line heights is kept, since a reach of six or ten gives the same text on the corpus and the benchmark.
@@ -63,7 +66,7 @@ The axis ticks, legend entries, and data labels of a chart sit scattered about t
 - A label beside a figure that sits farther than three line heights from its drawings, such as the names of the bars of a horizontal chart, stays in the text around it.
 - A chart drawn as one image with no text of its own has no labels to keep.
 - A page keeps at most 4000 drawings and drops the rest, so a figure drawn after the cap has fewer shapes than it has, and a chart that falls wholly past the cap has none, so its labels stay in the text around it.
-- A legend drawn as markers, such as dots, and not as boxes or short lines is not found.
+- A legend whose markers all have one ink and differ only in shape is not found.
 - A chart of curves drawn with curve segments only and no slanted line segment is still a strip when they all span the same x range.
 - A series that runs along a line of text, such as a line chart whose flat series sits within half a line height of one label, is not counted as a curve.
 - A cluster that grows over a cluster that was already closed by the sweep does not take it in.
