@@ -13,6 +13,7 @@ const MIN_BODY_LINES: usize = 2;
 const MAX_NUMBER_DIGITS: usize = 3;
 const MAX_CJK_NUMERAL_CHARS: usize = 3;
 const MAX_TIGHT_TOKEN_CHARS: usize = 6;
+const MAX_BARE_DIGITS: usize = 3;
 const OPENERS: [char; 2] = ['(', '\u{FF08}'];
 const PARENS: [char; 2] = [')', '\u{FF09}'];
 const DOTS: [char; 2] = ['.', '\u{FF0E}'];
@@ -228,6 +229,33 @@ impl Marker {
 /// A run of markers that count together: one wrapping, case, and kind of number or letter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Lane(((Delimiter, Face), Axis));
+
+impl Lane {
+    const BARE: Lane = Lane(((Delimiter::Bare, Face::Lower), Axis::Number));
+}
+
+/// The number in digits that opens `text`, and the text after the space that follows it. The
+/// text must hold a letter and the number at most three digits, so that a price, a year, or a
+/// figure beside a unit is no number that counts.
+pub(crate) fn bare_number(text: &str) -> Option<(u32, &str)> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let (number, rest) = text.split_at(digits);
+    let rest = rest.strip_prefix(SPACES)?.trim_start();
+    if digits == 0 || digits > MAX_BARE_DIGITS || !rest.chars().any(char::is_alphabetic) {
+        return None;
+    }
+    Some((number.parse().ok()?, rest))
+}
+
+/// Every numbered sequence the start of `text` could belong to, a number in digits that
+/// [`bare_number`] reads included.
+pub(crate) fn counted_lanes(text: &str) -> impl Iterator<Item = (Lane, u32)> + use<> {
+    let bare = bare_number(text).map(|(value, _)| (Lane::BARE, value));
+    Marker::parse(text)
+        .into_iter()
+        .flat_map(|marker| marker.lanes())
+        .chain(bare)
+}
 
 fn bullet(text: &str) -> Option<(Option<char>, &str)> {
     let first = text.chars().next()?;

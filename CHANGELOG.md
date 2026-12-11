@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Choices marked with bare numbers and set in a grid, such as `1 apple` and `2 pear` over `3 plum` and `4 fig`, are no longer read as a Markdown table and come out row by row, when the numbers count on from one across every cell and no text repeats. A table numbered down its first column, a table of numbers alone, a table of years, and a price list of `1 kg`, `2 kg`, and `3 kg` stay tables.
 - Answer choices of different lanes on one page, such as `①` to `④` for one question and `(A)` to `(D)` for the next, or `1)` to `4)` after them, are read row by row, where the question that sat in another lane read column by column as `①`, `③`, `②`, `④`. A pair of blocks on a row counts when both start with markers of one lane and the right one counts on from the left one, and the rows of such pairs decide for the whole region while every block that faces another still starts with a numbered marker. Choices of two lanes set one under the other in a grid are no longer a Markdown table, and each run of three or more cells counting on in its own lane reads as a list.
 - Text, shapes, and images drawn after a text object that shows glyphs in rendering modes 4 to 7 are clipped to the bounding box of those glyphs until `Q` restores the state, so text a mode 7 heading or an image mask hides is no longer read. The glyphs in those modes are still read once, and a text object with no such glyph, or with a font that gives no widths, clips nothing.
 

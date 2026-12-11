@@ -712,3 +712,47 @@ fn a_lone_row_of_three_numbers_does_not_count_as_two_rows() {
         vec!["(1) aaa", "trailer text", "(2) bbb", "(3) ccc"]
     );
 }
+
+#[test]
+fn a_two_by_two_grid_of_bare_numbered_choices_reads_row_by_row() {
+    let blocks = grid(&["1 aaa", "2 bbb", "3 ccc", "4 ddd"], 2);
+    assert_eq!(texts(blocks), vec!["1 aaa", "2 bbb", "3 ccc", "4 ddd"]);
+}
+
+#[test]
+fn a_three_row_grid_of_bare_numbered_choices_under_a_stem_reads_row_by_row() {
+    let mut blocks = grid(&["1 a", "2 b", "3 c", "4 d", "5 e", "6 f"], 2);
+    blocks.push(block(
+        "Which one is right of all of these?",
+        0.0,
+        250.0,
+        540.0,
+    ));
+    assert_eq!(
+        texts(blocks),
+        vec![
+            "Which one is right of all of these?",
+            "1 a",
+            "2 b",
+            "3 c",
+            "4 d",
+            "5 e",
+            "6 f"
+        ]
+    );
+}
+
+#[test]
+fn two_columns_each_with_its_own_bare_numbered_entries_read_column_by_column() {
+    let blocks = grid(&["1 a", "1 x", "2 b", "2 y", "3 c", "3 z"], 2);
+    assert_eq!(
+        texts(blocks),
+        vec!["1 a", "2 b", "3 c", "1 x", "2 y", "3 z"]
+    );
+}
+
+#[test]
+fn a_figure_of_four_digits_before_a_word_is_no_bare_number_that_counts() {
+    let blocks = grid(&["2019 a", "2020 b", "2021 c", "2022 d"], 2);
+    assert_eq!(texts(blocks), vec!["2019 a", "2021 c", "2020 b", "2022 d"]);
+}

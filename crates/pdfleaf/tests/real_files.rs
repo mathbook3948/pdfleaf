@@ -1287,6 +1287,130 @@ fn circled_choices_set_in_a_grid_are_a_list_not_a_table() {
 }
 
 #[test]
+fn bare_numbered_choices_set_in_grids_read_row_by_row_and_data_tables_stay_tables() {
+    let document = pdfleaf::Document::open(fixture("bare-number-grids.pdf")).unwrap();
+    let expected = [
+        "Pick the fruit you like best.",
+        "",
+        "1 apple",
+        "",
+        "2 pear",
+        "",
+        "3 plum",
+        "",
+        "4 fig",
+        "",
+        "5 kiwi",
+        "",
+        "6 lime",
+        "",
+        "Pick the speed.",
+        "",
+        "1 2.5 m/s",
+        "",
+        "2 5.0 m/s",
+        "",
+        "3 7.5 m/s",
+        "",
+        "4 10.0 m/s",
+        "",
+        "5 12.5 m/s",
+        "",
+        "6 15.0 m/s",
+        "",
+        "Three columns.",
+        "",
+        "1 Paris",
+        "",
+        "2 Rome",
+        "",
+        "3 Berlin",
+        "",
+        "4 Madrid",
+        "",
+        "5 London",
+        "",
+        "6 Vienna",
+        "",
+        "7 Oslo",
+        "",
+        "8 Lima",
+        "",
+        "9 Kyiv",
+        "",
+        "Scores.",
+        "",
+        "| No. | Name | Score |",
+        "| --- | --- | --- |",
+        "| 1 | Ann | 90 |",
+        "| 2 | Bob | 85 |",
+        "| 3 | Cy | 70 |",
+        "| 4 | Di | 66 |",
+        "",
+        "Times.",
+        "",
+        "| 1 | 2 | 3 |",
+        "| --- | --- | --- |",
+        "| 2 | 4 | 6 |",
+        "| 3 | 6 | 9 |",
+        "",
+        "Years.",
+        "",
+        "| 2019 | 2020 | 2021 |",
+        "| --- | --- | --- |",
+        "| 2022 | 2023 | 2024 |",
+        "| 2025 | 2026 | 2027 |",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 0), expected.join("\n"));
+    let expected = [
+        "Prices.",
+        "",
+        "| 1 kg | 2 kg |",
+        "| --- | --- |",
+        "| 3 kg | 4 kg |",
+        "| 5 kg | 6 kg |",
+        "",
+        "Prices headed.",
+        "",
+        "| Weight | Weight |",
+        "| --- | --- |",
+        "| 1 kg | 2 kg |",
+        "| 3 kg | 4 kg |",
+        "",
+        "Calendar.",
+        "",
+        "| 1 | 2 | 3 | 4 | 5 | 6 | 7 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| 8 | 9 | 10 | 11 | 12 | 13 | 14 |",
+        "| 15 | 16 | 17 | 18 | 19 | 20 | 21 |",
+        "",
+        "The end of the page.",
+        "",
+    ];
+    assert_eq!(page_markdown(&document, 1), expected.join("\n"));
+}
+
+#[test]
+fn bare_numbered_choices_made_by_a_word_processor_read_row_by_row() {
+    let document = pdfleaf::Document::open(fixture("bare-number-choice-grids-writer.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(!markdown.contains('|'));
+    let numbers: Vec<&str> = markdown
+        .lines()
+        .filter(|line| line.starts_with(|first: char| first.is_ascii_digit()))
+        .map(|line| line.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(
+        numbers,
+        [
+            "1", "2", "3", "4", "5", "6", "1", "2", "3", "4", "5", "6", "1", "2", "3", "4", "5",
+            "6", "7", "8", "9"
+        ]
+    );
+}
+
+#[test]
 fn choices_of_different_lanes_in_two_columns_read_row_by_row() {
     let document = pdfleaf::Document::open(fixture("mixed-choice-lanes.pdf")).unwrap();
     let expected = [

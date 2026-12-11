@@ -90,6 +90,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A grid of choices that unruled table detection leaves as lines is read here by these rules.
 - A full-width block, or a block with nothing beside it across the gap, is outside the gap and does not need a marker.
 - Only the first line of a block counts, and the markers that count together share one wrapping, case, and kind.
+- A number of up to three digits and a space and then text with a letter in it counts as a marker of one lane of its own.
 - A gap whose sides hold prose beside numbered heads reads by columns.
 - Blocks on the two sides of a column gap read column by column when the markers of their numbered items count on down each side more often than along the rows, whatever baselines the blocks share, and only when both sides hold such a pair, so numbered terms beside unnumbered descriptions are left to the rows.
 - The markers are counted in one pass over the blocks, so the cost grows with the number of blocks.
@@ -100,3 +101,4 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 
 - A vertical column whose advance runs more than 10 degrees off the vertical, as a sheared vertical column does, is dropped whole instead of read as a leaning column.
 - Choices of a grid set with tight cell padding, such as `(A)` above `(C)` under a narrow stem, can join into one block and read as one line.
+- A text set in two parallel columns that number their lines 1, 2, 3 in plain digits on both sides reads column by column.
