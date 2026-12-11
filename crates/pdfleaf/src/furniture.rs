@@ -3,6 +3,7 @@ use std::collections::HashSet;
 
 use crate::heading::HEADING_RATIO;
 use crate::layout::Block;
+use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::markdown;
@@ -11,13 +12,15 @@ use crate::text::interpreter::PageGeometry;
 
 const EDGE_FRACTION: f64 = 0.1;
 const HEIGHT_TOLERANCE: f64 = 3.0;
-const MIN_PAGES: usize = 3;
+const MIN_PAGES: usize = 2;
 const MAX_DIGITS: usize = 5;
 const EDGES: usize = 3;
 const MIN_SEQUENCE: usize = 2;
+const MIN_LISTING_LINES: usize = 3;
+const SET_APART: f64 = 0.12;
 const MIN_LONG_SEQUENCE: usize = 3;
 
-type Member = (f64, usize, usize);
+type Member = (f64, usize, usize, bool);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum NumberStyle {
@@ -131,6 +134,128 @@ fn candidate(index: usize, text: &TextBlock, edge: Edge, y: f64, body: f64) -> C
                 .iter()
                 .any(|line| line.size >= HEADING_RATIO * body),
     }
+}
+
+/// Sets the first or last line of a listing apart as a block of its own when it lies in the top
+/// or bottom tenth of the page with no other text between it and that edge and stands a wider
+/// step from the listing than the lines of the listing stand from one another, so that a running
+/// header or footer set in the font of the code is a block that could be furniture instead of a
+/// line of the listing.
+pub(crate) fn detach_edge_lines(blocks: &mut Vec<Block>, displayed: Rect) {
+    let band = (displayed.y1 - displayed.y0) * EDGE_FRACTION;
+    let flags: Vec<(bool, bool)> = blocks
+        .iter()
+        .enumerate()
+        .map(|(at, block)| match block {
+            Block::Text(listing) if listing.code && !listing.direction.is_tilted() => (
+                set_apart(listing, false)
+                    && edge_clear(blocks, at, listing.lines[0].rect, true, displayed, band),
+                set_apart(listing, true)
+                    && edge_clear(
+                        blocks,
+                        at,
+                        listing.lines[listing.lines.len() - 1].rect,
+                        false,
+                        displayed,
+                        band,
+                    ),
+            ),
+            _ => (false, false),
+        })
+        .collect();
+    if flags.iter().all(|flag| *flag == (false, false)) {
+        return;
+    }
+    for (block, (top, bottom)) in std::mem::take(blocks).into_iter().zip(flags) {
+        match block {
+            Block::Text(listing) if top || bottom => {
+                blocks.extend(split_edges(listing, top, bottom))
+            }
+            other => blocks.push(other),
+        }
+    }
+}
+
+fn split_edges(mut listing: TextBlock, top: bool, bottom: bool) -> Vec<Block> {
+    let last = bottom.then(|| listing.lines.pop()).flatten();
+    let first = top.then(|| listing.lines.remove(0));
+    let alone = |line: Line| {
+        Block::Text(TextBlock {
+            rect: line.rect,
+            lines: vec![line],
+            tilted: false,
+            direction: listing.direction,
+            figure: false,
+            code: false,
+            vertical: listing.vertical,
+        })
+    };
+    let before = first.map(alone);
+    let after = last.map(alone);
+    listing.rect = listing
+        .lines
+        .iter()
+        .map(|line| line.rect)
+        .reduce(|left, right| left.union(right))
+        .unwrap_or(listing.rect);
+    before
+        .into_iter()
+        .chain([Block::Text(listing)])
+        .chain(after)
+        .collect()
+}
+
+fn set_apart(listing: &TextBlock, bottom: bool) -> bool {
+    let lines = &listing.lines;
+    if lines.len() < MIN_LISTING_LINES {
+        return false;
+    }
+    let (edge, rest) = if bottom {
+        (lines.len() - 1, &lines[..lines.len() - 1])
+    } else {
+        (0, &lines[1..])
+    };
+    let mut steps: Vec<f64> = rest
+        .windows(2)
+        .map(|pair| pair[0].baseline - pair[1].baseline)
+        .collect();
+    steps.sort_by(f64::total_cmp);
+    let pitch = steps[steps.len() / 2];
+    let gap = if bottom {
+        lines[edge - 1].baseline - lines[edge].baseline
+    } else {
+        lines[0].baseline - lines[1].baseline
+    };
+    pitch > 0.0 && gap > pitch + SET_APART * lines[edge].size
+}
+
+fn edge_clear(
+    blocks: &[Block],
+    skip: usize,
+    rect: Rect,
+    top: bool,
+    displayed: Rect,
+    band: f64,
+) -> bool {
+    let inside = if top {
+        rect.y0 >= displayed.y1 - band && rect.y1 <= displayed.y1
+    } else {
+        rect.y1 <= displayed.y0 + band && rect.y0 >= displayed.y0
+    };
+    inside
+        && blocks
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| *at != skip)
+            .filter_map(|(_, block)| block.as_text())
+            .map(TextBlock::page_rect)
+            .all(|other| {
+                if top {
+                    other.y0 < rect.y1
+                } else {
+                    other.y1 > rect.y0
+                }
+            })
 }
 
 /// The columns of the upright text of a page, as the span from its leftmost to its rightmost
@@ -256,8 +381,10 @@ pub(crate) fn page_numbers(pages: &[Vec<Candidate>], indices: &[usize]) -> Vec<H
 /// apart from the first copy.
 ///
 /// A block is one when its key, edge, and height, within a few points, repeat on at least half
-/// of the pages and on at least three of them. Blocks in `numbered` are page numbers and take no
-/// part. The copies on the first page of a group are kept.
+/// of the pages and on at least two of them, and at least one copy is no larger than the body of
+/// its page, so a heading that is set larger on every page it repeats on stays. Blocks in
+/// `numbered` are page numbers and take no part. The copies on the first page of a group are
+/// kept.
 pub(crate) fn running(
     pages: &[Vec<Candidate>],
     numbered: &[HashSet<usize>],
@@ -266,15 +393,14 @@ pub(crate) fn running(
     let mut groups: HashMap<(Edge, &str), Vec<Member>> = HashMap::new();
     for (page, candidates) in pages.iter().enumerate() {
         for candidate in candidates.iter().filter(|candidate| {
-            !candidate.heading
-                && !numbered
-                    .get(page)
-                    .is_some_and(|blocks| blocks.contains(&candidate.block))
+            !numbered
+                .get(page)
+                .is_some_and(|blocks| blocks.contains(&candidate.block))
         }) {
             groups
                 .entry((candidate.edge, candidate.key.as_str()))
                 .or_default()
-                .push((candidate.y, page, candidate.block));
+                .push((candidate.y, page, candidate.block, !candidate.heading));
         }
     }
     let mut dropped = vec![HashSet::new(); pages.len()];
@@ -292,9 +418,9 @@ pub(crate) fn running(
                 .map_or(members.len(), |offset| start + offset);
             let cluster = &members[start..end];
             let distinct: HashSet<usize> = cluster.iter().map(|member| member.1).collect();
-            if distinct.len() >= needed {
+            if distinct.len() >= needed && cluster.iter().any(|member| member.3) {
                 let first = distinct.iter().copied().min().unwrap_or(0);
-                for (_, page, block) in cluster.iter().filter(|member| member.1 != first) {
+                for (_, page, block, _) in cluster.iter().filter(|member| member.1 != first) {
                     dropped[*page].insert(*block);
                 }
             }
@@ -315,7 +441,14 @@ pub(crate) enum Fate {
 #[derive(Default)]
 struct Seen {
     pages: usize,
-    same_height: Vec<(u64, usize)>,
+    same_height: Vec<SameHeight>,
+}
+
+#[derive(Clone, Copy)]
+struct SameHeight {
+    height: u64,
+    pages: usize,
+    plain: usize,
 }
 
 /// Follows the pages of a range one at a time and says, for each block that could be furniture,
@@ -369,9 +502,6 @@ impl Tracker {
                     *self.numbers.entry(group).or_default() += 1;
                 }
             }
-            if candidate.heading {
-                continue;
-            }
             let key = (candidate.edge, candidate.key.as_str());
             if keys.insert(key) {
                 self.running[candidate.edge as usize]
@@ -385,9 +515,17 @@ impl Tracker {
                     .entry(candidate.key.clone())
                     .or_default()
                     .same_height;
-                match same_height.iter_mut().find(|(at, _)| *at == height) {
-                    Some((_, pages)) => *pages += 1,
-                    None => same_height.push((height, 1)),
+                let plain = usize::from(!candidate.heading);
+                match same_height.iter_mut().find(|seen| seen.height == height) {
+                    Some(seen) => {
+                        seen.pages += 1;
+                        seen.plain += plain;
+                    }
+                    None => same_height.push(SameHeight {
+                        height,
+                        pages: 1,
+                        plain,
+                    }),
                 }
             }
         }
@@ -412,17 +550,20 @@ impl Tracker {
                 Fate::Open
             };
         }
-        if candidate.heading {
-            return Fate::Kept;
-        }
         let seen = self.running[candidate.edge as usize].get(&candidate.key);
         let same = seen
             .and_then(|seen| {
                 let height = candidate.y.to_bits();
-                seen.same_height.iter().find(|(at, _)| *at == height)
+                seen.same_height.iter().find(|seen| seen.height == height)
             })
-            .map_or(0, |(_, pages)| *pages);
-        if same >= 1 && same + 1 >= most {
+            .copied()
+            .unwrap_or(SameHeight {
+                height: 0,
+                pages: 0,
+                plain: 0,
+            });
+        let plain = same.plain + usize::from(!candidate.heading);
+        if same.pages >= 1 && same.pages + 1 >= most && plain >= 1 {
             return Fate::Dropped;
         }
         let possible = seen.map_or(0, |seen| seen.pages) + 1 + after;

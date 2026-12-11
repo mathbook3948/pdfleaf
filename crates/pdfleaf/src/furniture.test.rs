@@ -282,9 +282,21 @@ fn a_footer_on_fewer_than_half_the_pages_is_kept() {
 }
 
 #[test]
-fn a_footer_on_both_of_two_pages_is_kept() {
+fn a_footer_on_both_of_two_pages_stays_on_the_first() {
     let pages = pages_with_footer(&[Some("Annual Report"), Some("Annual Report")]);
+    assert_eq!(dropped_pages(&running_of(&pages)), [false, true]);
+}
+
+#[test]
+fn a_footer_on_one_of_two_pages_is_kept() {
+    let pages = pages_with_footer(&[Some("Annual Report"), None]);
     assert!(running_of(&pages).iter().all(HashSet::is_empty));
+}
+
+#[test]
+fn a_header_on_two_of_three_pages_stays_on_the_first() {
+    let pages = pages_with_footer(&[None, Some("Annual Report"), Some("Annual Report")]);
+    assert_eq!(dropped_pages(&running_of(&pages)), [false, false, true]);
 }
 
 #[test]
@@ -620,10 +632,36 @@ fn a_tracker_leaves_few_blocks_open_in_a_long_range() {
 }
 
 #[test]
-fn a_block_that_is_a_heading_without_being_a_number_is_kept_at_once() {
-    let mut tracker = Tracker::new(10);
-    let fates = tracker.pass(0, &[candidate(0, Edge::Top, "Introduction", 750.0, true)]);
-    assert_eq!(fates, [Fate::Kept]);
+fn a_heading_is_left_open_until_a_copy_no_larger_than_the_body_drops_it() {
+    let mut tracker = Tracker::new(4);
+    let heading = candidate(0, Edge::Top, "Introduction", 750.0, true);
+    assert_eq!(
+        tracker.pass(0, std::slice::from_ref(&heading)),
+        [Fate::Open]
+    );
+    assert_eq!(
+        tracker.pass(1, std::slice::from_ref(&heading)),
+        [Fate::Open]
+    );
+    let plain = candidate(0, Edge::Top, "Introduction", 750.0, false);
+    assert_eq!(tracker.pass(2, &[plain]), [Fate::Dropped]);
+}
+
+#[test]
+fn a_header_set_larger_than_the_body_of_one_page_only_is_running() {
+    let pages: Vec<Vec<Candidate>> = [false, true, false]
+        .into_iter()
+        .map(|large| vec![candidate(0, Edge::Top, "build notes", 770.0, large)])
+        .collect();
+    assert_eq!(dropped_pages(&running_of(&pages)), [false, true, true]);
+}
+
+#[test]
+fn a_header_set_larger_than_the_body_of_every_page_is_a_heading_and_stays() {
+    let pages: Vec<Vec<Candidate>> = (0..3)
+        .map(|_| vec![candidate(0, Edge::Top, "build notes", 770.0, true)])
+        .collect();
+    assert!(running_of(&pages).iter().all(HashSet::is_empty));
 }
 
 #[test]
@@ -848,7 +886,7 @@ fn a_stamp_at_different_gaps_does_not_repeat() {
 
 #[test]
 fn a_stamp_at_the_side_and_the_same_text_at_the_foot_do_not_repeat() {
-    let pages: Vec<Vec<Candidate>> = (0..3)
+    let pages: Vec<Vec<Candidate>> = (0..2)
         .map(|page| {
             if page == 0 {
                 pages_with_stamp(&[Some(("Draft", 20.0, Direction::Upward))]).remove(0)
@@ -913,4 +951,87 @@ fn a_page_of_mostly_turned_lines_keeps_its_order() {
     ];
     let expected: Vec<Rect> = blocks.iter().map(Block::rect).collect();
     assert_eq!(left_first(blocks), expected);
+}
+
+fn listing_at(baselines: &[f64]) -> Block {
+    let Block::Text(mut block) = block_at("code", 0.0, 10.0) else {
+        unreachable!("block_at builds a text block")
+    };
+    block.lines = baselines
+        .iter()
+        .map(|baseline| {
+            let mut line = block_line(&block);
+            line.baseline = *baseline;
+            line.rect = rect(*baseline, baseline + 10.0);
+            line
+        })
+        .collect();
+    block.rect = block
+        .lines
+        .iter()
+        .map(|line| line.rect)
+        .reduce(|left, right| left.union(right))
+        .unwrap();
+    block.code = true;
+    Block::Text(block)
+}
+
+fn block_line(block: &TextBlock) -> Line {
+    block.lines[0].clone()
+}
+
+fn line_counts(blocks: &[Block]) -> Vec<(usize, bool)> {
+    blocks
+        .iter()
+        .filter_map(Block::as_text)
+        .map(|block| (block.lines.len(), block.code))
+        .collect()
+}
+
+#[test]
+fn a_line_set_a_wider_step_above_a_listing_at_the_top_is_a_block_of_its_own() {
+    let mut blocks = vec![listing_at(&[740.0, 726.0, 714.5, 703.0, 691.5])];
+    detach_edge_lines(&mut blocks, PAGE);
+    assert_eq!(line_counts(&blocks), [(1, false), (4, true)]);
+    let found = candidates_of(&blocks);
+    assert_eq!((found.len(), found[0].edge), (1, Edge::Top));
+    assert_eq!(blocks[1].rect().y1, 736.0);
+}
+
+#[test]
+fn a_line_set_a_wider_step_below_a_listing_at_the_foot_is_a_block_of_its_own() {
+    let mut blocks = vec![listing_at(&[100.0, 88.5, 77.0, 65.5, 50.0])];
+    detach_edge_lines(&mut blocks, PAGE);
+    assert_eq!(line_counts(&blocks), [(4, true), (1, false)]);
+}
+
+#[test]
+fn the_first_line_of_a_listing_at_the_same_step_stays_in_it() {
+    let mut blocks = vec![listing_at(&[740.0, 728.5, 717.0, 705.5, 694.0])];
+    detach_edge_lines(&mut blocks, PAGE);
+    assert_eq!(line_counts(&blocks), [(5, true)]);
+}
+
+#[test]
+fn a_line_below_the_edge_band_stays_in_its_listing() {
+    let mut blocks = vec![listing_at(&[600.0, 586.0, 574.5, 563.0, 551.5])];
+    detach_edge_lines(&mut blocks, PAGE);
+    assert_eq!(line_counts(&blocks), [(5, true)]);
+}
+
+#[test]
+fn a_line_with_text_above_it_stays_in_its_listing() {
+    let mut blocks = vec![
+        block_at("Title", 775.0, 785.0),
+        listing_at(&[740.0, 726.0, 714.5, 703.0, 691.5]),
+    ];
+    detach_edge_lines(&mut blocks, PAGE);
+    assert_eq!(line_counts(&blocks), [(1, false), (5, true)]);
+}
+
+#[test]
+fn a_listing_of_two_lines_is_never_split() {
+    let mut blocks = vec![listing_at(&[740.0, 700.0])];
+    detach_edge_lines(&mut blocks, PAGE);
+    assert_eq!(line_counts(&blocks), [(2, true)]);
 }
