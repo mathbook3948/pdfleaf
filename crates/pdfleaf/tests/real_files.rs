@@ -1764,6 +1764,47 @@ fn a_monospace_header_on_the_last_page_stays_out_of_the_fence() {
 }
 
 #[test]
+fn a_monospace_header_over_one_code_line_on_the_last_page_stays_out_of_the_fence() {
+    let markdown = whole("code-header-over-a-lone-brace-writer.pdf");
+    assert_eq!(copies_of(&markdown, "build notes for run"), 1, "{markdown}");
+    assert!(markdown.contains("\n<!-- page 3 -->\n}\n```"), "{markdown}");
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+}
+
+#[test]
+fn a_closing_brace_at_the_top_of_every_page_of_a_listing_stays() {
+    let markdown = whole("closing-brace-at-the-top-of-every-page-writer.pdf");
+    assert_eq!(copies_of(&markdown, "}"), 2, "{markdown}");
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+}
+
+#[test]
+fn a_listing_that_starts_a_page_with_its_own_code_stays_whole() {
+    let markdown = whole("listing-continued-at-the-top-of-a-page-writer.pdf");
+    assert!(
+        markdown.contains("<!-- page 2 -->\n   total[13]"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("<!-- page 3 -->\n   total[25]"),
+        "{markdown}"
+    );
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+}
+
+#[test]
+fn the_first_line_of_a_program_on_every_page_of_an_exercise_book_stays() {
+    let markdown = whole("exercise-book-one-program-per-page-writer.pdf");
+    assert_eq!(copies_of(&markdown, "#include <stdio.h>"), 6, "{markdown}");
+}
+
+#[test]
+fn the_first_line_of_a_program_set_off_by_a_blank_line_on_every_page_stays() {
+    let markdown = whole("exercise-book-one-program-per-page-with-a-blank-line-writer.pdf");
+    assert_eq!(copies_of(&markdown, "#include <stdio.h>"), 6, "{markdown}");
+}
+
+#[test]
 fn a_table_header_row_repeated_on_every_page_stays() {
     let markdown = whole("table-header-repeated-on-every-page-writer.pdf");
     let pages = markdown.matches("<!-- page ").count();

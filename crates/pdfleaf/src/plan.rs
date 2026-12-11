@@ -12,7 +12,6 @@ use crate::heading::HeadingModel;
 use crate::heading::Stats;
 use crate::heading::Survey;
 use crate::heading::analyze;
-use crate::layout::Block;
 use crate::layout::Rect;
 use crate::markdown::Level;
 use crate::markdown::Links;
@@ -139,15 +138,6 @@ fn sorted(dropped: &HashSet<usize>) -> Vec<usize> {
     sorted
 }
 
-fn without<R>(blocks: &mut Vec<Block>, removed: &[usize], read: impl FnOnce(&[Block]) -> R) -> R {
-    let taken: Vec<Block> = removed.iter().rev().map(|at| blocks.remove(*at)).collect();
-    let result = read(blocks);
-    for (at, block) in removed.iter().zip(taken.into_iter().rev()) {
-        blocks.insert(*at, block);
-    }
-    result
-}
-
 fn read_variant(
     page: &mut Page,
     removed: &[usize],
@@ -156,7 +146,7 @@ fn read_variant(
     text: bool,
 ) -> (Variant, Vec<Range<usize>>) {
     let displayed: Rect = page.displayed();
-    without(&mut page.blocks, removed, |kept| {
+    page.without(removed, |kept| {
         let resolved = footnote::resolve(kept, displayed, 0);
         let notes = resolved
             .definitions
@@ -320,6 +310,7 @@ impl<'m> Plan<'m> {
         };
         let mut scoped = Tracker::new(scope.len());
         let mut ranged = (!same_domain).then(|| Tracker::new(range.len()));
+        let mut after_code = false;
         for index in scope {
             let in_range = range.contains(&index);
             match read(index) {
@@ -328,7 +319,8 @@ impl<'m> Plan<'m> {
                         plan.order.push((index, true));
                         plan.readable_in_range += 1;
                     }
-                    let candidates = page.furniture_candidates();
+                    let candidates = page.furniture_candidates(after_code);
+                    after_code = page.ends_in_code();
                     let mut fates = scoped.pass(index, &candidates);
                     if let (true, Some(ranged)) = (in_range, ranged.as_mut()) {
                         for (fate, other) in fates.iter_mut().zip(ranged.pass(index, &candidates)) {
@@ -348,6 +340,7 @@ impl<'m> Plan<'m> {
                     plan.candidates.push(candidates);
                 }
                 Err(error) => {
+                    after_code = false;
                     scoped.skip();
                     if in_range {
                         if let Some(ranged) = ranged.as_mut() {
@@ -487,7 +480,7 @@ impl<'m> Plan<'m> {
             let removed = sorted(&self.dropped[place]);
             let stats = self.with_page(place, &mut again, |page| {
                 let displayed = page.displayed();
-                without(&mut page.blocks, &removed, |kept| {
+                page.without(&removed, |kept| {
                     Stats::of(&footnote::resolve(kept, displayed, 0).blocks).0
                 })
             });
@@ -506,7 +499,7 @@ impl<'m> Plan<'m> {
             let removed = sorted(&self.dropped[place]);
             let blocks = self.with_page(place, &mut again, |page| {
                 let displayed = page.displayed();
-                without(&mut page.blocks, &removed, |kept| {
+                page.without(&removed, |kept| {
                     footnote::resolve(kept, displayed, 0).blocks.into_owned()
                 })
             });
