@@ -19,6 +19,9 @@ const MIN_PROSE_CHARS: usize = 60;
 const MIN_PROSE_LINES: usize = 2;
 const TAIL_PITCH: f64 = 1.55;
 const SYMBOLS: &str = "{}[]();=<>\\$|`";
+const CODE_ONLY: &str = ";{}`";
+const MIN_INDENT: f64 = 2.0;
+const MIN_INDENTED_LINES: usize = 2;
 
 struct Seg {
     parts: Vec<usize>,
@@ -216,6 +219,10 @@ fn lettered(group: &Group) -> bool {
 }
 
 fn coded(group: &Group) -> bool {
+    indented(group) || symbolic(group)
+}
+
+fn symbolic(group: &Group) -> bool {
     let marked = group
         .segs
         .iter()
@@ -223,6 +230,54 @@ fn coded(group: &Group) -> bool {
         .filter(|mono| mono.text.chars().any(|char| SYMBOLS.contains(char)))
         .count();
     marked >= 1 && marked * 3 >= group.segs.len()
+}
+
+fn deeper(from: f64, to: f64, pitch: f64) -> bool {
+    let columns = (to - from) / pitch;
+    columns >= MIN_INDENT - ON_GRID && (columns - columns.round()).abs() <= ON_GRID
+}
+
+fn indented(group: &Group) -> bool {
+    if group.pitch <= 0.0 {
+        return false;
+    }
+    let monos: Vec<&Mono> = group
+        .segs
+        .iter()
+        .filter_map(|seg| seg.mono.as_ref())
+        .collect();
+    let left = monos
+        .iter()
+        .map(|mono| mono.x0)
+        .fold(f64::INFINITY, f64::min);
+    let deep = monos
+        .iter()
+        .filter(|mono| deeper(left, mono.x0, group.pitch))
+        .count();
+    let opened = monos.windows(2).any(|pair| {
+        pair[0].text.trim_end().ends_with(':') && deeper(pair[0].x0, pair[1].x0, group.pitch)
+    });
+    deep >= MIN_INDENTED_LINES || opened
+}
+
+fn edge_of_column(group: &Group, lines: &[Line]) -> bool {
+    work::add(lines.len());
+    let left = lines
+        .iter()
+        .filter(|line| line.mono.is_none() && line.rect.horizontal_overlap(&group.rect) > 0.0)
+        .map(|line| line.rect.x0)
+        .fold(f64::INFINITY, f64::min);
+    left.is_finite() && group.rect.x0 - left <= group.pitch
+}
+
+fn marked_as_code(group: &Group) -> bool {
+    group
+        .segs
+        .iter()
+        .filter_map(|seg| seg.mono.as_ref())
+        .any(|mono| {
+            mono.text.contains(|char| CODE_ONLY.contains(char)) || mono.text.starts_with("$ ")
+        })
 }
 
 fn listed(group: &Group, lines: &[Line]) -> bool {
@@ -250,6 +305,7 @@ fn keeps(group: &Group, lines: &[Line], body: f64) -> bool {
         && group.size <= MAX_BODY_RATIO * body
         && !listed(group, lines)
         && !(single && (bold || tail_of_paragraph(group)))
+        && !(single && !marked_as_code(group) && !edge_of_column(group, lines))
 }
 
 fn block_of(group: Group, lines: &mut [Option<Line>]) -> TextBlock {
@@ -288,12 +344,15 @@ fn block_of(group: Group, lines: &mut [Option<Line>]) -> TextBlock {
 /// advance, the lines a little more than a line pitch apart, or a few pitches where blank lines
 /// fall, overlapping across, and of one size and one advance, with no line of any other kind
 /// between two of them. A line that a gap wider than a word space cut in two on the page is
-/// whole again when the gap fills whole columns of its grid. A listing holds a letter and, in at
-/// least a third of its lines, a bracket, a semicolon, an equals sign, an angle bracket, a
-/// backslash, a dollar sign, a bar, or a backtick, is no larger than the body of the page, is no
-/// list of items, and, when it is one line, is neither bold nor the tail of the paragraph above
-/// it. A page with no other text than a few words, such
-/// as a page typed in one fixed font, has none.
+/// whole again when the gap fills whole columns of its grid. A listing holds a letter, and
+/// either a bracket, a semicolon, an equals sign, an angle bracket, a backslash, a dollar sign,
+/// a bar, or a backtick in at least a third of its lines, or indentation, which is two lines that
+/// start two columns or more right of the left edge of the block on its grid, or a line that ends
+/// in a colon followed by one two columns or more right of it. It is no larger than the body of
+/// the page, is no list of items, and, when it is one line, is neither bold nor the tail of the
+/// paragraph above it, and starts at the left edge of the prose it lies across or holds a
+/// semicolon, a brace, a backtick, or a leading dollar sign and space. A page with no other text
+/// than a few words, such as a page typed in one fixed font, has none.
 pub(crate) fn detect(lines: Vec<Line>) -> (Vec<TextBlock>, Vec<Line>) {
     if !lines.iter().any(candidate) {
         return (Vec::new(), lines);

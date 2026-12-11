@@ -155,8 +155,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A code block keeps the indentation of each line, and a gap inside a line, as spaces counted in the advance of its font from the left edge of the block.
 - A gap of a line pitch or more between two lines of a code block is a blank line, up to three.
 - A code block is never escaped, and its fence is longer than the longest run of backticks in it, and at least three.
-- A code block holds a letter and a bracket, semicolon, equals sign, angle bracket, backslash, dollar sign, bar, or backtick in at least a third of its lines, and is no larger than the body of the page.
+- A code block holds a letter and either a bracket, semicolon, equals sign, angle bracket, backslash, dollar sign, bar, or backtick in at least a third of its lines, or indentation, and is no larger than the body of the page.
+- Indentation is two lines that start two or more columns of the font right of the left edge of the block on its grid, or a line that ends in a colon followed by a line two or more columns right of it.
 - A code block of one line is neither bold nor the tail of the paragraph above it that sits within a line pitch and at the size of it.
+- A code block of one line starts at the left edge of the prose it lies across, within a column of its font, or holds a semicolon, a brace, a backtick, or a leading dollar sign and space.
 - A run of monospace lines that start with list markers in half of its lines is a list, not a code block.
 - A page whose other text is less than two lines or sixty characters has no code block, so a page typed in one fixed font is read as prose.
 - A table found from rulings, shading, or aligned text keeps its monospace cells, and a code block is looked for only in the lines no table took.
@@ -175,4 +177,5 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A code block that runs on to the next page is two code blocks.
 - A code block names no language, and a listing set in a proportional font is no code.
 - A page set in one fixed font and a page of code with a title and no other text have no code block, and neither has a code block with no bracket or operator in it, as a plain-text dump has none.
+- Two adjacent pre blocks, one shifted, merge into one fence with a blank line between.
 - A listing whose lines hold aligned gaps wide enough to pass for columns can read as a table, since tables are looked for first.

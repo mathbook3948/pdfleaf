@@ -228,3 +228,92 @@ fn a_monospace_line_beside_a_column_of_prose_does_not_join_its_block() {
         vec![vec!["a = 1;", "b = 2;"], vec!["c = 3;"]]
     );
 }
+
+#[test]
+fn python_with_few_symbols_is_code_by_its_indentation() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("def greet(name):", 50.0, 600.0),
+        code("if name:", 50.0 + 4.0 * PITCH, 588.0),
+        code("return name", 50.0 + 8.0 * PITCH, 576.0),
+        code("for p in people:", 50.0, 552.0),
+        code("show p", 50.0 + 4.0 * PITCH, 540.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].lines.len(), 5);
+}
+
+#[test]
+fn imports_a_class_and_a_pass_are_code_by_their_indentation() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("import os", 50.0, 600.0),
+        code("import sys", 50.0, 588.0),
+        code("class Loader:", 50.0, 576.0),
+        code("pass", 50.0 + 4.0 * PITCH, 564.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(blocks.len(), 1);
+}
+
+#[test]
+fn an_indented_line_after_a_colon_is_not_code_without_the_colon() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("import os", 50.0, 600.0),
+        code("import sys", 50.0, 588.0),
+        code("pass", 50.0 + 4.0 * PITCH, 576.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn a_single_indented_line_is_not_enough_for_code_with_no_symbol() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("Usage here", 50.0, 600.0),
+        code("and there", 50.0 + 4.0 * PITCH, 588.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn a_centered_formula_in_a_fixed_font_is_not_code() {
+    let mut lines = body(700.0);
+    lines.push(code("f(x) = x^2 + 2x + 1", 200.0, 650.0));
+
+    let (blocks, _) = detect(lines);
+
+    assert!(blocks.is_empty());
+}
+
+#[test]
+fn a_single_line_at_the_left_edge_of_the_column_with_a_semicolon_is_code() {
+    let mut lines = body(700.0);
+    lines.push(code("let x = 1;", 50.0, 650.0));
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(texts(&blocks), vec![vec!["let x = 1;"]]);
+}
+
+#[test]
+fn a_centered_single_line_with_a_semicolon_is_code() {
+    let mut lines = body(700.0);
+    lines.push(code("let x = 1;", 200.0, 650.0));
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(texts(&blocks), vec![vec!["let x = 1;"]]);
+}
