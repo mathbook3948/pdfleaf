@@ -529,13 +529,11 @@ impl Leading {
             while end < order.len() && blocks[order[end]].rect.x0 - head.rect.x0 <= edge {
                 end += 1;
             }
-            let group = &mut order[at..end];
-            group.sort_unstable_by(|&a, &b| {
-                let top = |at: usize| blocks[at].lines[0].baseline;
-                top(b).total_cmp(&top(a)).then(a.cmp(&b))
-            });
+            let group = &order[at..end];
             let columns = self.columns_of(&blocks, group);
-            self.mark_runs(&blocks, group, &columns, &mut set_apart);
+            for &block in group {
+                set_apart[block] = self.is_set_line_by_line(&blocks[block], &columns);
+            }
             at = end;
         }
         let mut kept = Vec::with_capacity(blocks.len());
@@ -566,41 +564,8 @@ impl Leading {
             .collect()
     }
 
-    fn mark_runs(
-        &self,
-        blocks: &[TextBlock],
-        group: &[usize],
-        columns: &[Column],
-        set_apart: &mut [bool],
-    ) {
-        let mut start = 0;
-        for at in 1..=group.len() {
-            let ends =
-                at == group.len() || !self.stacks(&blocks[group[at - 1]], &blocks[group[at]]);
-            if !ends {
-                continue;
-            }
-            let run = &group[start..at];
-            if self.is_set_line_by_line(blocks, run, columns) {
-                run.iter().for_each(|&block| set_apart[block] = true);
-            }
-            start = at;
-        }
-    }
-
-    fn stacks(&self, above: &TextBlock, below: &TextBlock) -> bool {
-        let (Some(last), Some(first)) = (above.lines.last(), below.lines.first()) else {
-            return false;
-        };
-        let pitch = last.baseline - first.baseline;
-        pitch > 0.0
-            && pitch <= self.limit(last) * last.size.max(first.size).max(1.0)
-            && style_of(last) == style_of(first)
-            && same_size(last.size, first.size)
-    }
-
-    fn is_set_line_by_line(&self, blocks: &[TextBlock], run: &[usize], columns: &[Column]) -> bool {
-        let lines: Vec<&Line> = run.iter().flat_map(|&at| &blocks[at].lines).collect();
+    fn is_set_line_by_line(&self, block: &TextBlock, columns: &[Column]) -> bool {
+        let lines = &block.lines;
         work::add(lines.len());
         let (Some(first), Some(widest)) = (
             lines.first(),
@@ -615,24 +580,23 @@ impl Leading {
         let flush = lines
             .iter()
             .all(|line| line.rect.x0 - left <= SAME_EDGE * first.size.max(1.0));
-        let own_measure = widest.rect.x1;
         let spaced = self
             .kinds
             .iter()
             .find(|kind| kind.is(first))
             .is_none_or(|kind| kind.spaced);
         let by_choice = lines.windows(2).any(|pair| {
-            let edge = own_measure - SPACE * pair[0].size;
+            let edge = widest.rect.x1 - SPACE * pair[0].size;
             let full = match spaced {
-                true => pair[0].is_full_before(pair[1], edge),
-                false => pair[0].is_full_before_any_character(pair[1], edge),
+                true => pair[0].is_full_before(&pair[1], edge),
+                false => pair[0].is_full_before_any_character(&pair[1], edge),
             };
-            !pair[0].text.ends_with('-') && !starts_item(pair[1]) && !full
+            !pair[0].text.ends_with('-') && !starts_item(&pair[1]) && !full
         });
-        flush && by_choice && !self.reaches_measure(&lines, widest, columns)
+        flush && by_choice && !self.reaches_measure(lines, widest, columns)
     }
 
-    fn reaches_measure(&self, lines: &[&Line], widest: &Line, columns: &[Column]) -> bool {
+    fn reaches_measure(&self, lines: &[Line], widest: &Line, columns: &[Column]) -> bool {
         let Some(at) = self.kinds.iter().position(|kind| kind.is(widest)) else {
             return true;
         };

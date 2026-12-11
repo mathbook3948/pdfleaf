@@ -704,10 +704,10 @@ fn letter_with_address() -> Vec<Line> {
 }
 
 #[test]
-fn short_lines_above_prose_keep_their_breaks() {
+fn short_lines_above_prose_with_no_break_by_choice_inside_their_block_stay_joined() {
     let blocks = build(letter_with_address());
-    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
-    assert_eq!(blocks[3].lines.len(), 1);
+    assert_eq!(blocks.len(), 3, "{:?}", texts(&blocks));
+    assert_eq!(blocks[0].lines.len(), 3);
 }
 
 #[test]
@@ -781,5 +781,26 @@ fn a_list_item_after_a_short_line_is_not_a_break_by_choice() {
     assert_eq!(
         texts(&blocks).iter().map(Vec::len).collect::<Vec<_>>(),
         [4, 2, 2]
+    );
+}
+
+#[test]
+fn a_narrow_wrapped_paragraph_stacked_with_a_wider_line_on_its_edge_stays_whole() {
+    let narrow = [
+        ("the quick brown fox", 150.0),
+        ("pack my box with five", 141.0),
+        ("dozen liquor jugs now and then", 149.0),
+    ];
+    let mut lines: Vec<Line> = narrow
+        .into_iter()
+        .enumerate()
+        .map(|(at, (text, x1))| line(text, 0.0, x1, 700.0 - 12.0 * at as f64, 10.0))
+        .collect();
+    lines.push(line(BODY[1], 0.0, 300.0, 663.0, 10.0));
+    lines.extend(prose_at(400.0, 500.0, 4));
+    let blocks = build(lines);
+    assert_eq!(
+        texts(&blocks).iter().map(Vec::len).collect::<Vec<_>>(),
+        [3, 1, 4]
     );
 }

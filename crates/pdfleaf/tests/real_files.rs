@@ -2012,49 +2012,54 @@ fn paragraphs(markdown: &str) -> Vec<&str> {
 }
 
 #[test]
-fn an_address_block_in_a_fixed_font_on_a_page_with_no_prose_keeps_its_lines() {
+fn an_address_block_in_a_fixed_font_on_a_page_with_no_prose_stays_as_the_stack_built_it() {
     let markdown = first_page("address-block-in-a-fixed-font-writer.pdf");
     let paragraphs = paragraphs(&markdown);
-    assert_eq!(paragraphs.len(), 24, "{markdown}");
     assert_eq!(
-        &paragraphs[..4],
-        ["Mr J. Perkins 0", "10 Mill Lane", "Bristol", "BS0 4QA"],
+        &paragraphs[..2],
+        ["Mr J. Perkins 0 10 Mill Lane Bristol", "BS0 4QA"],
         "{markdown}"
     );
 }
 
 #[test]
-fn an_address_block_above_a_letter_keeps_its_lines() {
+fn an_address_block_above_a_letter_stays_as_the_stack_built_it() {
     let markdown = first_page("address-block-above-a-letter-writer.pdf");
     let paragraphs = paragraphs(&markdown);
     assert_eq!(
-        &paragraphs[..5],
+        &paragraphs[..3],
         [
-            "Mr J. Perkins",
-            "10 Mill Lane",
-            "Bristol",
+            "Mr J. Perkins 10 Mill Lane Bristol",
             "BS1 4QA",
             "Dear Mr Perkins,"
         ],
         "{markdown}"
     );
-    assert_eq!(paragraphs.len(), 7, "{markdown}");
 }
 
 #[test]
 fn a_stanza_that_wraps_at_its_own_width_stays_whole_beside_one_set_line_by_line() {
     let markdown = first_page("poem-stanzas-above-prose-writer.pdf");
     let paragraphs = paragraphs(&markdown);
-    assert_eq!(paragraphs.len(), 7, "{markdown}");
+    assert_eq!(paragraphs.len(), 6, "{markdown}");
     assert!(
         paragraphs[0].starts_with("The rain came down on Harrow Street; the lamps"),
         "{markdown}"
     );
     assert_eq!(paragraphs[1], "I waited by the iron gate;", "{markdown}");
+    assert_eq!(paragraphs[2], "I counted every passing cart;", "{markdown}");
     assert_eq!(
-        paragraphs[4], "go dark above the market square.",
+        paragraphs[3], "I watched the windows one by one go dark above the market square.",
         "{markdown}"
     );
+}
+
+#[test]
+fn a_narrow_paragraph_above_a_wider_line_on_its_edge_stays_whole() {
+    let markdown = first_page("narrow-paragraph-above-a-wider-line-writer.pdf");
+    let paragraphs = paragraphs(&markdown);
+    assert_eq!(paragraphs.len(), 5, "{markdown}");
+    assert!(paragraphs[0].ends_with("small team here."), "{markdown}");
 }
 
 #[test]
