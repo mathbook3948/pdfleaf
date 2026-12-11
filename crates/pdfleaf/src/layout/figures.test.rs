@@ -496,6 +496,7 @@ fn shape(kind: DrawingKind, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
         kind,
         slants: 0,
         ink: Ink::BLACK,
+        filled: true,
     }
 }
 
@@ -1245,6 +1246,234 @@ fn a_column_of_square_bullets_of_one_color_beside_a_chart_is_no_key() {
 }
 
 #[test]
+fn a_key_of_dots_beside_a_chart_comes_after_its_ticks() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (dots, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        565.0,
+        8.0,
+        DrawingKind::Bent,
+    );
+    drawings.extend(dots);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    let tail = figure.len() - 3;
+    assert_eq!(figure[tail..], ["Sales", "Costs", "Profit"], "{figure:?}");
+    assert!(figure[..tail].contains(&"100".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_key_of_dots_beside_a_pie_with_no_other_label_is_the_text_of_the_pie() {
+    let mut drawings = wedges();
+    let (dots, names) = key(
+        &[(0.0, 170.0), (0.0, 155.0), (0.0, 140.0), (0.0, 125.0)],
+        250.0,
+        8.0,
+        DrawingKind::Bent,
+    );
+    drawings.extend(dots);
+    let (figure, rest) = detect_all(&drawings, names);
+    assert_eq!(figure, ["Sales", "Costs", "Profit", "Taxes"]);
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[test]
+fn a_key_of_a_dot_a_triangle_and_a_box_is_one_legend() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (mut handles, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        565.0,
+        8.0,
+        DrawingKind::Bent,
+    );
+    handles[2].kind = DrawingKind::Solid;
+    drawings.extend(handles);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(figure[figure.len() - 3..], ["Sales", "Costs", "Profit"]);
+}
+
+#[test]
+fn a_key_of_dots_in_one_row_comes_after_the_labels_of_the_chart() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    for (at, name) in ["Sales", "Costs"].into_iter().enumerate() {
+        let x = 380.0 + 70.0 * at as f64;
+        drawings.push(Drawing {
+            ink: series_ink(at),
+            ..shape(DrawingKind::Bent, (x, 731.0, x + 6.0, 737.0))
+        });
+        lines.push(label(x + 10.0, 731.0, 8.0, name));
+    }
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(figure[figure.len() - 2..], ["Sales", "Costs"], "{figure:?}");
+}
+
+fn assert_no_key(handles: Vec<Drawing>, names: Vec<Line>) {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.extend(handles);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert_eq!(rest, ["Sales", "Costs", "Profit"]);
+    assert!(!figure.contains(&"Sales".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_column_of_dots_of_one_ink_beside_a_chart_is_no_key() {
+    let (dots, names) = key_of(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        (6.4, 6.4),
+        8.0,
+        DrawingKind::Bent,
+        |_| Ink::BLACK,
+    );
+    assert_no_key(dots, names);
+}
+
+#[test]
+fn dots_too_small_for_a_marker_are_no_key_even_in_two_inks() {
+    let (dots, names) = key_of(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        (2.4, 2.4),
+        8.0,
+        DrawingKind::Bent,
+        series_ink,
+    );
+    assert_no_key(dots, names);
+}
+
+#[test]
+fn bent_dashes_that_are_not_square_are_no_key() {
+    let (dots, names) = key_of(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        (6.4, 3.2),
+        8.0,
+        DrawingKind::Bent,
+        series_ink,
+    );
+    assert_no_key(dots, names);
+}
+
+#[test]
+fn radio_buttons_with_a_dot_in_the_chosen_one_are_no_key() {
+    let (mut rings, names) = key_of(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        600.0,
+        (6.4, 6.4),
+        8.0,
+        DrawingKind::Bent,
+        |_| rgb(0.4, 0.4, 0.4),
+    );
+    rings.push(Drawing {
+        ink: rgb(0.1, 0.3, 0.8),
+        ..shape(DrawingKind::Bent, (601.5, 635.5, 604.9, 638.9))
+    });
+    assert_no_key(rings, names);
+}
+
+#[test]
+fn data_points_with_no_labels_beside_them_are_no_key() {
+    let points: Vec<Drawing> = (0..12)
+        .map(|at| {
+            let x = 120.0 + 25.0 * at as f64;
+            Drawing {
+                ink: series_ink(at),
+                ..shape(DrawingKind::Bent, (x, 600.0, x + 6.0, 606.0))
+            }
+        })
+        .collect();
+    let (mut drawings, lines) = bars_with_ticks();
+    drawings.extend(points);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(!rest.is_empty() || !figure.is_empty());
+    assert!(!figure.contains(&"Sales".to_string()), "{figure:?}");
+}
+
+#[test]
+fn a_key_of_dots_among_a_thousand_data_points_is_found() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    for at in 0..1000 {
+        let (x, y) = (
+            120.0 + (at % 40) as f64 * 5.0,
+            420.0 + (at / 40) as f64 * 5.0,
+        );
+        drawings.push(Drawing {
+            ink: series_ink(at),
+            ..shape(DrawingKind::Bent, (x, y, x + 3.0, y + 3.0))
+        });
+    }
+    let (dots, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        565.0,
+        8.0,
+        DrawingKind::Bent,
+    );
+    drawings.extend(dots);
+    lines.extend(names);
+    let (figure, _) = detect_all(&drawings, lines);
+    assert_eq!(
+        figure[figure.len() - 3..],
+        ["Sales", "Costs", "Profit"],
+        "{figure:?}"
+    );
+}
+
+#[test]
+fn a_data_point_painted_under_a_key_beside_a_label_is_not_its_dot() {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    drawings.push(Drawing {
+        ink: series_ink(3),
+        ..shape(DrawingKind::Bent, (570.0, 648.0, 576.0, 654.0))
+    });
+    let (dots, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        565.0,
+        8.0,
+        DrawingKind::Bent,
+    );
+    drawings.extend(dots);
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(
+        figure[figure.len() - 3..],
+        ["Sales", "Costs", "Profit"],
+        "{figure:?}"
+    );
+}
+
+#[test]
+fn finding_keys_among_data_points_counts_work_in_proportion_to_the_points() {
+    let count = |points: usize| -> u64 {
+        let drawings: Vec<Drawing> = (0..points)
+            .map(|at| {
+                let (x, y) = (
+                    50.0 + (at % 100) as f64 * 5.0,
+                    100.0 + (at / 100) as f64 * 5.0,
+                );
+                Drawing {
+                    ink: series_ink(at),
+                    ..shape(DrawingKind::Bent, (x, y, x + 3.0, y + 3.0))
+                }
+            })
+            .collect();
+        let lines = vec![label(0.0, 50.0, 8.0, "Axis")];
+        crate::work::measure(|| super::legends::find(&drawings, &lines, 8.0)).1
+    };
+    assert!(
+        count(2000) <= 2 * count(1000) + 64,
+        "{} {}",
+        count(1000),
+        count(2000)
+    );
+}
+
+#[test]
 fn boxes_that_do_not_stack_at_a_steady_pitch_are_no_key() {
     let (mut drawings, mut lines) = bars_with_ticks();
     let (swatches, names) = key(
@@ -1528,4 +1757,50 @@ fn a_strip_of_rounded_boxes_drawn_as_polylines_is_no_figure() {
 #[test]
 fn a_strip_of_circles_drawn_as_polygons_is_no_figure() {
     assert_strip((0..3).map(|at| polygon_circle(150.0 + 100.0 * at as f64, 520.0, 52.0)));
+}
+
+fn outlined_key(edge_first: bool) -> Vec<String> {
+    let (mut drawings, mut lines) = bars_with_ticks();
+    let (fills, names) = key(
+        &[(0.0, 650.0), (0.0, 635.0), (0.0, 620.0)],
+        565.0,
+        8.0,
+        DrawingKind::Bent,
+    );
+    for fill in fills {
+        let edge = Drawing {
+            ink: Ink::BLACK,
+            filled: false,
+            ..fill
+        };
+        if edge_first {
+            drawings.extend([edge, fill]);
+        } else {
+            drawings.extend([fill, edge]);
+        }
+    }
+    lines.extend(names);
+    let (figure, rest) = detect_all(&drawings, lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    figure
+}
+
+#[test]
+fn a_key_of_filled_dots_with_a_black_edge_painted_after_is_one_legend() {
+    let figure = outlined_key(false);
+    assert_eq!(
+        figure[figure.len() - 3..],
+        ["Sales", "Costs", "Profit"],
+        "{figure:?}"
+    );
+}
+
+#[test]
+fn a_key_of_filled_dots_with_a_black_edge_painted_before_is_one_legend() {
+    let figure = outlined_key(true);
+    assert_eq!(
+        figure[figure.len() - 3..],
+        ["Sales", "Costs", "Profit"],
+        "{figure:?}"
+    );
 }

@@ -14,6 +14,7 @@ const MAX_SCAN: usize = 32;
 const MAX_ENTRY_WORDS: usize = 8;
 const SWATCH_HEIGHT: (f64, f64) = (0.4, 1.6);
 const SWATCH_WIDTH: (f64, f64) = (0.4, 3.0);
+const MIN_SQUARENESS: f64 = 0.6;
 const LABEL_GAP: (f64, f64) = (-0.25, 2.0);
 const SAME_COLUMN: f64 = 0.3;
 const SAME_ROW: f64 = 0.3;
@@ -25,8 +26,9 @@ const MIN_ENTRIES: usize = 2;
 const MAX_WRAP: usize = 3;
 const WRAP_EDGE: f64 = 0.5;
 
-/// A run of small filled boxes of at least two fills, each followed by a short line, that stack at a steady pitch in
-/// one column or sit in one row at a steady gap, as the key of a chart does.
+/// A run of small filled boxes or markers of at least two inks, each followed by a short line,
+/// that stack at a steady pitch in one column or sit in one row at a steady gap, as the key of a
+/// chart does.
 #[derive(Clone, Debug)]
 pub(super) struct Legend {
     pub(super) rect: Rect,
@@ -40,8 +42,10 @@ struct Entry {
     swatch: Rect,
     boxed: bool,
     ink: Ink,
+    filled: bool,
     line: usize,
     gap: f64,
+    order: usize,
 }
 
 fn rect_of(drawing: &Drawing) -> Rect {
@@ -63,6 +67,13 @@ fn is_swatch(rect: &Rect, unit: f64) -> bool {
         && (SWATCH_WIDTH.0 * unit..=SWATCH_WIDTH.1 * unit).contains(&width)
 }
 
+fn is_marker(drawing: &Drawing, unit: f64) -> bool {
+    let (width, height) = (drawing.x1 - drawing.x0, drawing.y1 - drawing.y0);
+    drawing.kind == DrawingKind::Bent
+        && is_swatch(&rect_of(drawing), unit)
+        && width.min(height) >= MIN_SQUARENESS * width.max(height)
+}
+
 fn is_handle(drawing: &Drawing, unit: f64) -> bool {
     let (width, height) = (drawing.x1 - drawing.x0, drawing.y1 - drawing.y0);
     drawing.kind == DrawingKind::Straight
@@ -77,13 +88,13 @@ fn is_entry(line: &Line) -> bool {
 }
 
 fn entries_of(
-    swatches: &[(Rect, Ink, bool)],
+    swatches: &[(Rect, Ink, bool, bool)],
     lines: &[Line],
     by_height: &[(f64, usize)],
     unit: f64,
 ) -> Vec<Entry> {
     let mut found: Vec<Entry> = Vec::new();
-    for &(ref swatch, ink, boxed) in swatches {
+    for (order, &(ref swatch, ink, boxed, filled)) in swatches.iter().enumerate() {
         let height = middle(swatch).1;
         let from = by_height.partition_point(|&(at, _)| at < height - unit);
         let window = by_height[from..]
@@ -102,17 +113,42 @@ fn entries_of(
                     swatch: *swatch,
                     boxed,
                     ink,
+                    filled,
                     line: at,
                     gap,
+                    order,
                 });
             }
         }
         found.extend(best);
     }
-    found.sort_by(|a, b| a.gap.total_cmp(&b.gap));
-    let mut taken = vec![false; lines.len()];
-    found.retain(|entry| !std::mem::replace(&mut taken[entry.line], true));
-    found
+    found.sort_by_key(|entry| std::cmp::Reverse(entry.order));
+    let mut held: Vec<Option<usize>> = vec![None; lines.len()];
+    let mut kept: Vec<Entry> = Vec::new();
+    for entry in found {
+        match held[entry.line] {
+            None => {
+                held[entry.line] = Some(kept.len());
+                kept.push(entry);
+            }
+            Some(at) if outranks(&entry, &kept[at]) => kept[at] = entry,
+            Some(_) => {}
+        }
+    }
+    kept
+}
+
+fn outranks(entry: &Entry, held: &Entry) -> bool {
+    let (outer, inner) = (&entry.swatch, &held.swatch);
+    let encloses = outer.x0 <= inner.x0
+        && outer.y0 <= inner.y0
+        && outer.x1 >= inner.x1
+        && outer.y1 >= inner.y1;
+    if outer == inner {
+        entry.filled && !held.filled
+    } else {
+        encloses
+    }
 }
 
 fn wraps(above: &Line, below: &Line) -> bool {
@@ -216,20 +252,24 @@ fn legend_of(run: &[Entry], lines: &[Line]) -> Legend {
     }
 }
 
-/// Finds the legends among `lines`: runs of at least two small filled boxes of different fills, about as tall as a
-/// line of text, each with a short line that starts just right of it, that stack in one column at
-/// a steady pitch or sit in one row at a steady gap. `unit` is the line height of the page.
+/// Finds the legends among `lines`: runs of at least two small filled boxes or markers, such as
+/// dots, triangles, and crosses, of different inks, about as tall as a line of text, each with a
+/// short line that starts just right of it, that stack in one column at a steady pitch or sit in
+/// one row at a steady gap. `unit` is the line height of the page.
 pub(super) fn find(drawings: &[Drawing], lines: &[Line], unit: f64) -> Vec<Legend> {
     work::add(drawings.len());
-    let swatches: Vec<(Rect, Ink, bool)> = drawings
+    let swatches: Vec<(Rect, Ink, bool, bool)> = drawings
         .iter()
         .map(|drawing| {
-            let boxed = drawing.kind == DrawingKind::Solid && is_swatch(&rect_of(drawing), unit);
+            let boxed = match drawing.kind {
+                DrawingKind::Solid => is_swatch(&rect_of(drawing), unit),
+                DrawingKind::Bent => is_marker(drawing, unit),
+                _ => false,
+            };
             (drawing, boxed)
         })
         .filter(|&(drawing, boxed)| boxed || is_handle(drawing, unit))
-        .map(|(drawing, boxed)| (rect_of(drawing), drawing.ink, boxed))
-        .take(MAX_SWATCHES)
+        .map(|(drawing, boxed)| (rect_of(drawing), drawing.ink, boxed, drawing.filled))
         .collect();
     if swatches.len() < MIN_ENTRIES {
         return Vec::new();
@@ -243,6 +283,7 @@ pub(super) fn find(drawings: &[Drawing], lines: &[Line], unit: f64) -> Vec<Legen
         .collect();
     by_height.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut entries = entries_of(&swatches, lines, &by_height, unit);
+    entries.truncate(MAX_SWATCHES);
     work::add(entries.len());
     let mut legends: Vec<Legend> = Vec::new();
     let mut loose: Vec<Entry> = Vec::new();

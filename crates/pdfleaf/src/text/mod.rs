@@ -261,6 +261,7 @@ pub(crate) struct Drawing {
     pub(crate) kind: DrawingKind,
     pub(crate) slants: usize,
     pub(crate) ink: Ink,
+    pub(crate) filled: bool,
 }
 
 const MIN_SQUARENESS: f64 = 0.6;
