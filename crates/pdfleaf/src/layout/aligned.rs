@@ -162,7 +162,7 @@ fn band_of(bands: &[Band], line: &Line) -> Option<usize> {
         })
 }
 
-fn is_number(text: &str) -> bool {
+pub(super) fn is_number(text: &str) -> bool {
     let digits = text.chars().filter(char::is_ascii_digit).count();
     let allowed = text.chars().all(|char| {
         char.is_ascii_digit() || "+-\u{2212}.,%$\u{20ac}\u{a3}\u{a5}\u{20a9} ".contains(char)

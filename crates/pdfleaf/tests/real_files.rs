@@ -1859,6 +1859,7 @@ fn a_middle_page_of_a_listing_read_alone_is_a_fence() {
 fn a_typewritten_letter_in_a_fixed_font_stays_prose() {
     let markdown = first_page("typewritten-letter-writer.pdf");
     assert!(!markdown.contains("```"), "{markdown}");
+    assert!(!markdown.contains('|'), "{markdown}");
     assert!(
         markdown.contains("\n\nDear Mr Perkins,\n\nThank you for your letter"),
         "{markdown}"
@@ -1867,6 +1868,89 @@ fn a_typewritten_letter_in_a_fixed_font_stays_prose() {
         markdown.contains("usual carrier.\n\nShould the parcel"),
         "{markdown}"
     );
+}
+
+#[test]
+fn a_page_of_figures_in_columns_in_a_fixed_font_is_a_table() {
+    let markdown = first_page("mono-number-table-writer.pdf");
+    assert!(
+        markdown.starts_with(
+            "| Year | Q1 | Q2 | Q3 | Q4 |\n| --- | --- | --- | --- | --- |\n\
+| 1960 | 100 | 200 | 150 | 90 |\n| 1961 | 103 | 207 | 151 | 101 |\n"
+        ),
+        "{markdown}"
+    );
+    assert_eq!(
+        markdown
+            .lines()
+            .filter(|line| line.starts_with("| 19"))
+            .count(),
+        30,
+        "{markdown}"
+    );
+    assert!(!markdown.contains("```"), "{markdown}");
+}
+
+#[test]
+fn a_plain_text_report_with_a_header_row_is_a_table_between_its_title_and_its_note() {
+    let markdown = first_page("plain-text-report-writer.pdf");
+    assert!(
+        markdown.starts_with(
+            "QUARTERLY SALES BY REGION\n\n| Region | Units | Share % | Rank |\n\
+| --- | --- | --- | --- |\n| North | 1204 | 18.5 | 1 |\n| North West | 987 | 14.2 | 2 |\n"
+        ),
+        "{markdown}"
+    );
+    assert!(
+        markdown
+            .contains("| Northern Ireland | 233 | 3.4 | 10 |\n\nSource: sales ledger, March.\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_cell_wrapped_in_the_first_row_of_a_plain_text_table_stays_in_its_row() {
+    let markdown = first_page("plain-text-table-with-a-wrapped-first-row-writer.pdf");
+    assert!(
+        markdown.contains(
+            "| Name | Role |\n| --- | --- |\n| Ada | Engineer and team lead |\n| Grace | Admiral |\n\
+| Linus | Maintainer |\n| Ken | Author |\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_cell_wrapped_in_the_middle_of_a_plain_text_table_stays_in_its_row() {
+    let markdown = first_page("plain-text-table-with-a-wrapped-middle-row-writer.pdf");
+    assert!(
+        markdown.contains(
+            "| Name | Role |\n| --- | --- |\n| Ada | Engineer |\n| Grace | Admiral and fleet lead |\n\
+| Linus | Maintainer |\n| Ken | Author |\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_listing_of_assignments_and_comments_padded_into_columns_stays_code() {
+    let markdown = first_page("aligned-assignments-code-writer.pdf");
+    assert!(!markdown.contains('|'), "{markdown}");
+    assert!(
+        markdown.contains("```\nRED        = 1\nGREEN      = 2\n"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("    result = 0        # the sum so far\n"),
+        "{markdown}"
+    );
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+}
+
+#[test]
+fn a_list_of_single_words_in_a_fixed_font_is_no_table() {
+    let markdown = first_page("single-column-list-writer.pdf");
+    assert!(!markdown.contains('|'), "{markdown}");
 }
 
 #[test]
