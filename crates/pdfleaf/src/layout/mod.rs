@@ -15,6 +15,7 @@ mod clipped;
 mod code;
 mod columns;
 mod figures;
+mod fixed;
 pub(crate) use figures::Drawn;
 mod inline;
 mod kinsoku;
@@ -79,6 +80,7 @@ pub(crate) fn lay_out(
 ) -> Vec<Block> {
     work::add(chars.len() + rulings.len() + shading.grids.len() + shading.bands.len());
     overprint::dedupe(chars, memo);
+    fixed::mark(chars);
     clipped::clamp(chars);
     columns::mark(chars);
     tilted::settle(chars);
@@ -194,7 +196,8 @@ fn read_group(
         false => tables::Found::default(),
     };
     let tables = found.tables;
-    let lines = lines::build_with(group, &siblings);
+    let mut lines = lines::build_with(group, &siblings);
+    fixed::settle(&mut lines);
     let (sectioned, lines) = match horizontal {
         true => ruled::detect(rulings, lines, ruled::Framing::Sectioned, &held(&tables)),
         false => (Vec::new(), lines),

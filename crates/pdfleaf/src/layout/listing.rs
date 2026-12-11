@@ -1,4 +1,5 @@
 use crate::layout::aligned::MIN_FLOW_WIDTH;
+use crate::layout::fixed::evenly;
 use crate::layout::lines::glued;
 use crate::layout::margin::MAX_DIGITS;
 use crate::layout::margin::MIN_NUMBERS;
@@ -14,7 +15,6 @@ use crate::work;
 
 const SEPARATION: f64 = 0.7;
 const TOLERANCE: f64 = 0.5;
-const EVEN_PITCH: f64 = 0.05;
 const COLUMN_GAP: f64 = 0.9;
 const HEADER_REACH: f64 = 2.0;
 
@@ -91,7 +91,7 @@ fn even_pitch(glyphs: &[TextChar]) -> bool {
     let Some((first, size)) = widths.next() else {
         return false;
     };
-    widths.all(|(width, _)| (width - first).abs() <= EVEN_PITCH * size)
+    widths.all(|(width, _)| evenly(width, first, size))
 }
 
 fn gaps_of(chars: &[TextChar], spans: &[(usize, usize)], size: f64) -> Vec<Gap> {

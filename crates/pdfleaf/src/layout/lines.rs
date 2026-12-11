@@ -7,6 +7,7 @@ use crate::layout::Rect;
 use crate::layout::Run;
 use crate::layout::Script;
 use crate::layout::columns;
+use crate::layout::fixed::evenly;
 use crate::layout::kinsoku;
 use crate::layout::median;
 use crate::list::Kind;
@@ -29,7 +30,6 @@ const MAX_PAGE_NUMBER_CHARS: usize = 4;
 const LEADER_DOTS: usize = 4;
 const SET_APART: f64 = 2.0;
 const WORD_SPACE: f64 = 0.5;
-const EVEN_PITCH: f64 = 0.05;
 const MAX_COLUMNS: usize = 512;
 
 /// The text of a line set in a monospace font at one advance, laid on the grid of its columns.
@@ -517,8 +517,7 @@ impl Builder<'_> {
             }
             text.push_as(
                 &char.text,
-                char.font.bold,
-                char.font.italic,
+                (char.font.bold, char.font.italic, char.fixed),
                 script_of(char, &body),
                 char.link.as_ref(),
             );
@@ -562,7 +561,7 @@ fn mono_of(chars: &[TextChar]) -> Option<Box<Mono>> {
         char.font.monospace
             && !char.vertical
             && char.link.is_none()
-            && (char.x1 - char.x0 - pitch).abs() <= EVEN_PITCH * char.size.max(first.size)
+            && evenly(char.x1 - char.x0, pitch, char.size.max(first.size))
     };
     if !chars[start..]
         .iter()
@@ -743,7 +742,8 @@ pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inli
                 .text
                 .chars()
                 .next()
-                .is_some_and(|char| char.is_lowercase());
+                .is_some_and(|char| char.is_lowercase())
+            && !joined.runs.last().is_some_and(|run| run.style.code);
         let unspaced = joined.text.chars().next_back().is_some_and(is_unspaced)
             && line.text.chars().next().is_some_and(is_unspaced);
         if hyphenated {

@@ -170,7 +170,9 @@ impl Direction {
 /// which no heading is made of. `clipped` is set on a glyph whose box has no overlap with the
 /// clipping path in force, and the layout leaves out a word only when all its glyphs are clipped.
 /// `clip` holds the edges of the clipping path in force on a glyph whose box reaches past them,
-/// and the layout pulls such a glyph back onto them.
+/// and the layout pulls such a glyph back onto them. `fixed` is set by the layout on an upright
+/// glyph whose font is monospace and keeps one advance on every glyph of the page, so a stretch
+/// of such glyphs is inline code.
 ///
 /// A glyph whose baseline is tilted has in `cell` the box it fills in the frame of its baseline,
 /// where it stands upright: its left, lower, right, and upper edges, as offsets from its origin
@@ -196,6 +198,7 @@ pub(crate) struct TextChar {
     pub(crate) annotation: bool,
     pub(crate) clipped: bool,
     pub(crate) clip: Option<[f64; 4]>,
+    pub(crate) fixed: bool,
 }
 
 /// Which way a ruling runs on the displayed page.

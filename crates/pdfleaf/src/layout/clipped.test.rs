@@ -22,6 +22,7 @@ fn glyph(text: &str, x: f64, clipped: bool) -> TextChar {
         annotation: false,
         clipped,
         clip: None,
+        fixed: false,
     }
 }
 

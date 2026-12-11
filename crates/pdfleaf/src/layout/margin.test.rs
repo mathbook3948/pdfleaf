@@ -35,6 +35,7 @@ fn glyph(text: &str, x: f64, baseline: f64) -> TextChar {
         annotation: false,
         clipped: false,
         clip: None,
+        fixed: false,
     }
 }
 

@@ -253,17 +253,26 @@ fn backtick_runs(cells: &[Cell], marks: &mut Marks) {
     let mut seen: HashSet<usize> = HashSet::new();
     let mut end = cells.len();
     while end > 0 {
-        if !is_literal(cells, end - 1, '`') {
+        if cells[end - 1].char != '`' {
             end -= 1;
             continue;
         }
+        let syntax = cells[end - 1].syntax;
         let length = cells[..end]
             .iter()
             .rev()
-            .take_while(|cell| !cell.syntax && cell.char == '`')
+            .take_while(|cell| cell.syntax == syntax && cell.char == '`')
             .count();
+        if syntax {
+            seen.insert(length);
+            end -= length;
+            continue;
+        }
+        let beside = |cell: Option<&Cell>| cell.is_some_and(|cell| cell.syntax && cell.char == '`');
+        let touches =
+            beside(cells.get(end)) || beside(end.checked_sub(length + 1).map(|at| &cells[at]));
         let fence = length >= 3 && end - length == first;
-        if seen.contains(&length) || fence {
+        if seen.contains(&length) || fence || touches {
             for mark in &mut marks[end - length..end] {
                 *mark = true;
             }

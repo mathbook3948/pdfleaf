@@ -17,12 +17,13 @@ pub(crate) enum Script {
     Note(usize),
 }
 
-/// How a stretch of text is set: bold, italic, its place against the baseline, and the web link
-/// it sits in.
+/// How a stretch of text is set: bold, italic, monospace, its place against the baseline, and the
+/// web link it sits in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Style {
     pub(crate) bold: bool,
     pub(crate) italic: bool,
+    pub(crate) code: bool,
     pub(crate) script: Script,
     pub(crate) link: Option<Arc<str>>,
 }
@@ -58,8 +59,7 @@ impl Inline {
     pub(crate) fn push(&mut self, text: &str, style: &Style) {
         self.push_as(
             text,
-            style.bold,
-            style.italic,
+            (style.bold, style.italic, style.code),
             style.script,
             style.link.as_ref(),
         );
@@ -69,8 +69,7 @@ impl Inline {
     pub(crate) fn push_as(
         &mut self,
         text: &str,
-        bold: bool,
-        italic: bool,
+        (bold, italic, code): (bool, bool, bool),
         script: Script,
         link: Option<&Arc<str>>,
     ) {
@@ -83,6 +82,7 @@ impl Inline {
             Some(last)
                 if last.style.bold == bold
                     && last.style.italic == italic
+                    && last.style.code == code
                     && last.style.script == script
                     && last.style.link.as_ref() == link =>
             {
@@ -93,6 +93,7 @@ impl Inline {
                 style: Style {
                     bold,
                     italic,
+                    code,
                     script,
                     link: link.cloned(),
                 },

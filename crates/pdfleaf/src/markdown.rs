@@ -630,13 +630,57 @@ fn settle_emphasis(items: Vec<Markup>, chains: &[usize]) -> Vec<Markup> {
         .collect()
 }
 
+fn is_minority(inline: &Inline) -> bool {
+    let (mut mono, mut prose) = (0, 0);
+    let mut word = (false, false);
+    let mut close = |word: &mut (bool, bool)| {
+        match *word {
+            (_, true) => prose += 1,
+            (true, false) => mono += 1,
+            (false, false) => {}
+        }
+        *word = (false, false);
+    };
+    for run in &inline.runs {
+        let counts_as_prose = run.style.script == Script::Normal;
+        for char in inline.text[run.range.clone()].chars() {
+            if char.is_whitespace() {
+                close(&mut word);
+            } else if char.is_alphanumeric() {
+                match run.style.code {
+                    true => word.0 = true,
+                    false => word.1 |= counts_as_prose,
+                }
+            }
+        }
+    }
+    close(&mut word);
+    mono <= prose
+}
+
+fn is_lead_in(text: &str) -> bool {
+    text.split_whitespace().nth(1).is_some()
+        && text.chars().next().is_some_and(char::is_uppercase)
+        && text.chars().all(|char| {
+            char.is_alphanumeric() || char.is_whitespace() || ",.;:'\u{2019}-".contains(char)
+        })
+}
+
 fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
     let mut runs: Vec<Run> = inline.runs.clone();
-    for run in &mut runs {
+    let code = is_minority(inline);
+    let lead = runs
+        .iter()
+        .position(|run| !inline.text[run.range.clone()].trim().is_empty())
+        .filter(|&at| {
+            runs[at].style.code && is_lead_in(inline.text[runs[at].range.clone()].trim())
+        });
+    for (at, run) in runs.iter_mut().enumerate() {
         if !emphasis {
             run.style.bold = false;
             run.style.italic = false;
         }
+        run.style.code &= code && lead != Some(at);
     }
     for index in 1..runs.len().saturating_sub(1) {
         if !inline.text[runs[index].range.clone()].trim().is_empty() {
@@ -650,6 +694,7 @@ fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
         if before.italic == after.italic {
             style.italic = before.italic;
         }
+        style.code = before.code && after.code;
         if before.script == after.script
             && matches!(before.script, Script::Superscript | Script::Subscript)
         {
@@ -666,6 +711,11 @@ fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
 enum Token {
     Text(String),
     Emphasis {
+        text: String,
+        bold: bool,
+        italic: bool,
+    },
+    Code {
         text: String,
         bold: bool,
         italic: bool,
@@ -798,6 +848,24 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
         push_text(tokens, &piece[lead + core.len()..]);
         return;
     }
+    if run.style.code && core.chars().any(char::is_alphabetic) {
+        let lead = piece.len() - piece.trim_start().len();
+        push_text(tokens, &piece[..lead]);
+        match tokens.last_mut() {
+            Some(Token::Code { text, bold, italic }) if lead == 0 => {
+                text.push_str(core);
+                *bold &= run.style.bold;
+                *italic &= run.style.italic;
+            }
+            _ => tokens.push(Token::Code {
+                text: core.to_string(),
+                bold: run.style.bold,
+                italic: run.style.italic,
+            }),
+        }
+        push_text(tokens, &piece[lead + core.len()..]);
+        return;
+    }
     let (bold, italic) = (run.style.bold, run.style.italic);
     if !(bold || italic) || !core.chars().any(char::is_alphanumeric) {
         push_text(tokens, piece);
@@ -818,9 +886,18 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
     let html = html_marks(&tokens);
     let mut pieces: Vec<(String, bool)> = Vec::with_capacity(tokens.len() * 2);
     let mut slots: Vec<(usize, Slot)> = Vec::new();
+    let mut spans: Vec<(usize, String)> = Vec::new();
     for (token, html) in tokens.into_iter().zip(html) {
         match token {
             Token::Text(text) => pieces.push((text, false)),
+            Token::Code { text, bold, italic } => {
+                let (stand_in, span) = code_span(&text);
+                let (open, close) = delimiters(html, bold, italic);
+                pieces.push((open.to_string(), true));
+                spans.push((pieces.len(), span));
+                pieces.push((stand_in, true));
+                pieces.push((close.to_string(), true));
+            }
             Token::Open => pieces.push(("[".to_string(), true)),
             Token::Close(url) => {
                 pieces.push(("][".to_string(), true));
@@ -839,14 +916,7 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
                 pieces.push(("]".to_string(), true));
             }
             Token::Emphasis { text, bold, italic } => {
-                let (open, close) = match (html, bold, italic) {
-                    (false, true, true) => ("***", "***"),
-                    (false, true, false) => ("**", "**"),
-                    (false, false, _) => ("*", "*"),
-                    (true, true, true) => ("<strong><em>", "</em></strong>"),
-                    (true, true, false) => ("<strong>", "</strong>"),
-                    (true, false, _) => ("<em>", "</em>"),
-                };
+                let (open, close) = delimiters(html, bold, italic);
                 pieces.push((open.to_string(), true));
                 pieces.push((text, false));
                 pieces.push((close.to_string(), true));
@@ -857,11 +927,77 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
         pieces.iter().map(|(text, syntax)| (text.as_str(), *syntax)),
         flowing,
     );
+    let (text, ends) = fill_spans(text, ends, &spans);
     let slots = slots
         .into_iter()
         .map(|(after, slot)| (after.checked_sub(1).map_or(0, |last| ends[last]), slot))
         .collect();
     Rendered { text, slots }
+}
+
+fn delimiters(html: bool, bold: bool, italic: bool) -> (&'static str, &'static str) {
+    match (html, bold, italic) {
+        (_, false, false) => ("", ""),
+        (false, true, true) => ("***", "***"),
+        (false, true, false) => ("**", "**"),
+        (false, false, _) => ("*", "*"),
+        (true, true, true) => ("<strong><em>", "</em></strong>"),
+        (true, true, false) => ("<strong>", "</strong>"),
+        (true, false, _) => ("<em>", "</em>"),
+    }
+}
+
+fn code_span(text: &str) -> (String, String) {
+    let mut lengths: Vec<usize> = Vec::new();
+    let mut run = 0;
+    for char in text.chars().chain(std::iter::once(' ')) {
+        match char == '`' {
+            true => run += 1,
+            false => {
+                if run > 0 && !lengths.contains(&run) {
+                    lengths.push(run);
+                }
+                run = 0;
+            }
+        }
+    }
+    let fence = "`".repeat(lengths.iter().max().map_or(1, |longest| longest + 1));
+    let content = match text.starts_with('`') || text.ends_with('`') {
+        true => format!(" {text} "),
+        false => text.to_string(),
+    };
+    let mut stand_in = fence.clone();
+    for length in lengths {
+        stand_in.push(' ');
+        stand_in.push_str(&"`".repeat(length));
+    }
+    stand_in.push(' ');
+    stand_in.push_str(&fence);
+    (stand_in, format!("{fence}{content}{fence}"))
+}
+
+fn fill_spans(text: String, ends: Vec<usize>, spans: &[(usize, String)]) -> (String, Vec<usize>) {
+    if spans.is_empty() {
+        return (text, ends);
+    }
+    let mut out =
+        String::with_capacity(text.len() + spans.iter().map(|span| span.1.len()).sum::<usize>());
+    let mut shifted = Vec::with_capacity(ends.len());
+    let mut copied = 0;
+    let mut added: isize = 0;
+    let mut next = spans.iter().peekable();
+    for (index, end) in ends.iter().enumerate() {
+        if let Some((_, span)) = next.next_if(|span| span.0 == index) {
+            let start = index.checked_sub(1).map_or(0, |before| ends[before]);
+            out.push_str(&text[copied..start]);
+            out.push_str(span);
+            copied = *end;
+            added += span.len() as isize - (*end - start) as isize;
+        }
+        shifted.push(end.saturating_add_signed(added));
+    }
+    out.push_str(&text[copied..]);
+    (out, shifted)
 }
 
 fn opens(before: Option<char>, inside: Option<char>) -> bool {
@@ -890,7 +1026,7 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
             out.push(token);
             continue;
         };
-        let touches = |neighbor: Option<&Token>| matches!(neighbor, Some(Token::Emphasis { .. }));
+        let touches = |neighbor: Option<&Token>| neighbor.is_some_and(is_emphasized);
         if touches(out.last()) || touches(tokens.peek()) {
             out.push(Token::Emphasis { text, bold, italic });
             continue;
@@ -950,27 +1086,34 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
     out
 }
 
+fn is_emphasized(token: &Token) -> bool {
+    match token {
+        Token::Emphasis { .. } => true,
+        Token::Code { bold, italic, .. } => *bold || *italic,
+        _ => false,
+    }
+}
+
 fn html_marks(tokens: &[Token]) -> Vec<bool> {
     tokens
         .iter()
         .enumerate()
         .map(|(index, token)| {
-            let Token::Emphasis { text, .. } = token else {
-                return false;
+            let (inside_first, inside_last) = match token {
+                Token::Emphasis { text, .. } => (text.chars().next(), text.chars().next_back()),
+                Token::Code { .. } if is_emphasized(token) => (Some('`'), Some('`')),
+                _ => return false,
             };
             let before = index.checked_sub(1).map(|before| &tokens[before]);
             let after = tokens.get(index + 1);
-            let touches =
-                |neighbor: Option<&Token>| matches!(neighbor, Some(Token::Emphasis { .. }));
+            let touches = |neighbor: Option<&Token>| neighbor.is_some_and(is_emphasized);
             if touches(before) || touches(after) {
                 return true;
             }
             let outside_before = Edge::of(before.and_then(last_char));
             let outside_after = Edge::of(after.and_then(first_char));
-            let inside_first = Edge::of(text.chars().next());
-            let inside_last = Edge::of(text.chars().next_back());
-            !(left_flanking(outside_before, inside_first)
-                && right_flanking(inside_last, outside_after))
+            !(left_flanking(outside_before, Edge::of(inside_first))
+                && right_flanking(Edge::of(inside_last), outside_after))
         })
         .collect()
 }
@@ -978,6 +1121,7 @@ fn html_marks(tokens: &[Token]) -> Vec<bool> {
 fn first_char(token: &Token) -> Option<char> {
     match token {
         Token::Text(text) => text.chars().next(),
+        Token::Code { .. } => Some('`'),
         Token::Open | Token::Note(_) => Some('['),
         Token::Close(_) => Some(']'),
         Token::Script { .. } => Some('<'),
@@ -988,6 +1132,7 @@ fn first_char(token: &Token) -> Option<char> {
 fn last_char(token: &Token) -> Option<char> {
     match token {
         Token::Text(text) => text.chars().next_back(),
+        Token::Code { .. } => Some('`'),
         Token::Open => Some('['),
         Token::Close(_) | Token::Note(_) => Some(']'),
         Token::Script { .. } => Some('>'),
@@ -1100,3 +1245,7 @@ mod tests;
 #[cfg(test)]
 #[path = "markdown.literal.test.rs"]
 mod literal;
+
+#[cfg(test)]
+#[path = "markdown.code.test.rs"]
+mod inline_code;

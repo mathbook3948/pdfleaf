@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Added
+
+- A monospace stretch inside a proportional sentence, such as a function name `read_document()`, a flag `--release`, or a path `/etc/hosts`, comes out as an inline code span, bold or italic when the whole span is. A typed paragraph, a form value, and a run-in lead stay plain.
+
 ## 0.1.3
 
 ### Added

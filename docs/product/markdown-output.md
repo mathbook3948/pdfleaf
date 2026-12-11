@@ -164,6 +164,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A table found from rulings, shading, or aligned text keeps its monospace cells, and a code block is looked for only in the lines no table took.
 - A code block is never a heading, a running header or footer, a footnote, or a list item, and it takes no part in the body size of a page.
 - A monospace line that has a link in it is no code.
+- A stretch of glyphs in a monospace font that keeps one advance on every glyph of the page that shows ink in it, and holds a letter, is an inline code span inside a paragraph, heading, list item, or table cell where the monospace words are no more than the proportional words, written in backticks longer than any backtick in it, padded with a space when it starts or ends with one, and never escaped inside.
+- A span that wraps across a line is one span joined with a space, a hyphen at the end of a wrapped span is kept, a span inside or around a link keeps the link, and a raised footnote mark is never part of a span.
+- A block set mostly in monospace, such as a typed page, a display line, or the cell of a form value, a stretch that ends its line after prose and starts in the column of one on the line under or over it, and a run-in lead of two or more capitalized plain words, stay plain.
+- A code span whose every run is bold or italic is written as bold or italic code, as in **`x`**.
 
 ## Open
 
@@ -173,7 +177,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - An inline image repeated at the start of lines inside a flowing paragraph can still read as a bullet list, because it is geometrically the same as a flush-wrapped list.
 - A bracketed number such as `[24]` is escaped even when the document has fewer links than that number, because the link count is known only when the pages are joined.
 - A short label set larger or bold inside a drawn diagram can still read as a heading, because the text layer does not say which text lies in a drawn shape.
-- A monospace word inside a proportional paragraph is not marked as inline code.
+- A code span that wraps at a character inside a word, as a path breaks at a slash, reads with a space where the line broke.
 - A code block that runs on to the next page is two code blocks.
 - A code block names no language, and a listing set in a proportional font is no code.
 - A page set in one fixed font and a page of code with a title and no other text have no code block, and neither has a code block with no bracket or operator in it, as a plain-text dump has none.

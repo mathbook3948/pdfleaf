@@ -28,6 +28,7 @@ fn tilted_glyph(text: &str, degrees: f64, along: f64, across: f64) -> TextChar {
         annotation: false,
         clipped: false,
         clip: None,
+        fixed: false,
     }
 }
 

@@ -263,3 +263,23 @@ fn the_work_grows_in_step_with_the_input() {
     );
     assert!(large <= 10 * small, "{small} then {large}");
 }
+
+#[test]
+fn a_backtick_run_the_caller_writes_is_a_run_a_literal_one_could_pair_with() {
+    let pieces = [("a ` b ", false), ("``", true), (" c ``` d", false)];
+
+    assert_eq!(
+        escape(pieces),
+        "a ` b `` c ``` d",
+        "different lengths pair with nothing"
+    );
+    let paired = [("a ` b ", false), ("`", true), (" c", false)];
+    assert_eq!(escape(paired), "a \\` b ` c");
+}
+
+#[test]
+fn a_literal_backtick_that_touches_a_run_the_caller_writes_is_escaped() {
+    let pieces = [("a`", false), ("``", true), ("`b", false)];
+
+    assert_eq!(escape(pieces), "a\\```\\`b");
+}
