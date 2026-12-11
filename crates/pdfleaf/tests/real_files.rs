@@ -1737,20 +1737,101 @@ fn a_listing_in_another_font_or_size_starts_its_own_fence() {
 }
 
 #[test]
-fn a_range_that_starts_inside_a_listing_reads_it_as_the_page_alone() {
+fn a_range_that_starts_inside_a_listing_reads_its_page_as_a_fence_of_its_own() {
     for (name, last) in [
         ("code-across-pages-writer.pdf", 2),
-        ("code-tail-across-pages-writer.pdf", 2),
         ("code-three-pages-writer.pdf", 3),
     ] {
         let document = pdfleaf::Document::open(fixture(name)).unwrap();
         let markdown = document.markdown(1..last).unwrap();
         assert!(
-            markdown.starts_with("<!-- page 2 -->\n\n"),
+            markdown.starts_with("<!-- page 2 -->\n\n```\n"),
             "{name}\n{markdown}"
         );
-        assert!(fence_lines(&markdown).is_empty(), "{name}\n{markdown}");
+        assert_eq!(fence_lines(&markdown).len(), 2, "{name}\n{markdown}");
+        assert!(!markdown.contains("\\["), "{name}\n{markdown}");
     }
+}
+
+#[test]
+fn a_range_that_starts_on_the_tail_of_a_listing_reads_it_as_the_page_alone() {
+    let document = pdfleaf::Document::open(fixture("code-tail-across-pages-writer.pdf")).unwrap();
+    let markdown = document.markdown(1..2).unwrap();
+    assert!(markdown.starts_with("<!-- page 2 -->\n\n"), "{markdown}");
+    assert!(fence_lines(&markdown).is_empty(), "{markdown}");
+}
+
+#[test]
+fn a_page_of_nothing_but_code_is_one_fence() {
+    let markdown = first_page("all-code-page-writer.pdf");
+    assert!(
+        markdown.starts_with(
+            "```\nfn tally(values: &[i64], offset: i64) -> i64 {\n    let mut total = 0;\n    \
+total += values[1] + offset;\n"
+        ),
+        "{markdown}"
+    );
+    assert!(markdown.ends_with("    total\n}\n```\n"), "{markdown}");
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+    assert!(!markdown.contains("\\["), "{markdown}");
+}
+
+#[test]
+fn a_document_of_one_line_of_prose_and_a_long_listing_is_one_fence() {
+    let document = pdfleaf::Document::open(fixture("mostly-code-document-writer.pdf")).unwrap();
+    assert_eq!(document.page_count(), 3);
+    let markdown = document.markdown(..).unwrap();
+    assert!(
+        markdown.starts_with(
+            "<!-- page 1 -->\n\nThe function below adds the values it is given.\n\n```\nfn tally("
+        ),
+        "{markdown}"
+    );
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+    let fences = fence_lines(&markdown);
+    let lines: Vec<&str> = markdown.lines().collect();
+    for page in ["<!-- page 2 -->", "<!-- page 3 -->"] {
+        let at = lines.iter().position(|line| *line == page).unwrap();
+        assert!(fences[0] < at && at < fences[1], "{page}\n{markdown}");
+    }
+    assert!(!markdown.contains("\\["), "{markdown}");
+}
+
+#[test]
+fn a_middle_page_of_a_listing_read_alone_is_a_fence() {
+    let document = pdfleaf::Document::open(fixture("mostly-code-document-writer.pdf")).unwrap();
+    let markdown = document.markdown(1..2).unwrap();
+    assert!(
+        markdown.starts_with("<!-- page 2 -->\n\n```\n"),
+        "{markdown}"
+    );
+    assert!(markdown.ends_with("\n```\n"), "{markdown}");
+    assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
+    assert!(!markdown.contains("\\["), "{markdown}");
+}
+
+#[test]
+fn a_typewritten_letter_in_a_fixed_font_stays_prose() {
+    let markdown = first_page("typewritten-letter-writer.pdf");
+    assert!(!markdown.contains("```"), "{markdown}");
+    assert!(
+        markdown.contains("\n\nDear Mr Perkins,\n\nThank you for your letter"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("usual carrier.\n\nShould the parcel"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_plain_text_dump_of_paragraphs_in_a_fixed_font_stays_prose() {
+    let markdown = first_page("plain-text-dump-writer.pdf");
+    assert!(!markdown.contains("```"), "{markdown}");
+    assert!(
+        markdown.contains("usual carrier.\n\nShould the parcel"),
+        "{markdown}"
+    );
 }
 
 #[test]
