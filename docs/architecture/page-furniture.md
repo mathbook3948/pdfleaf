@@ -35,11 +35,20 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 - A number that closes leader dots is never a line number, so the page numbers of a table of contents stay.
 - A margin of line numbers is left out before the lines of a page are built, so it takes no part in tables, columns, or reading order.
 - A constant step other than one counts, so the 5, 10, 15 of every fifth line is left out.
+- A run of lines that start with a number of up to four digits with no leading zero is the line numbers of a code listing when at least three of them rise by one fixed step on lines a fixed pitch apart and share an edge.
+- The text after such a number must be in a fixed pitch font with an even glyph width, hold letters in at least half of the lines, and start across a gutter wider than a word space or in another font or size than the number.
+- A listing must sit on a page with a wide line in a proportional font, or its numbers must differ in font or size from its code, so a page set wholly in one fixed pitch font keeps its numbered steps.
+- A listing's numbers are left out before the lines of a page are built, after the margin of line numbers, and a horizontal ruling between at least half of the pairs of neighbours spanning the number and the text beside it keeps them as a ruled table.
+- Space glyphs before a listing's number are skipped, and the number's edge is that of its first digit, so numbers padded to a width and shell `history` output drop.
+- A run of numbered lines whose code holds, in more than half of its lines, a gap of at least 0.9 em that lies across the same x in at least two columns, is a table and keeps its numbers.
+- A run whose code holds one such column keeps its numbers when the line just above it, with no number, in a fixed pitch font, has a gap of that width across that column.
 
 ## Open
 
 - Horizontal notes beside the text.
-- Line numbers set inside the extent of the code beside them, as in a code listing, stay in the text.
 - A table with no rulings, numbered down a first column with no header over it and a wide text column beside it, reads as a margin of line numbers.
 - A list whose numbers stand across a gutter of more than three word spaces from its text reads as a margin of line numbers.
 - A page with fewer than two wide lines of body keeps its line numbers.
+- A listing whose numbers stand right of its code, or in the second column of a page, keeps its numbers.
+- A table of fixed pitch text numbered down its first column with no rulings, and no header or two aligned columns of gaps, reads as a listing.
+- A listing that keeps two aligned columns of gaps on most lines, such as a C struct of aligned types, names, and comments, or one aligned column under a fixed pitch caption line, keeps its numbers.
