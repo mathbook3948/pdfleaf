@@ -466,6 +466,7 @@ impl Path {
                 },
                 slants,
                 ink,
+                filled: fill,
             })
     }
 
