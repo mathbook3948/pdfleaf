@@ -206,10 +206,12 @@ fn read_group(
         true => figures::detect(drawn, lines),
         false => (Vec::new(), lines),
     };
-    let (aligned, lines) = match horizontal {
+    let (aligned, indexes, lines) = match horizontal {
         true => aligned::detect(lines),
-        false => (Vec::new(), lines),
+        false => (Vec::new(), Vec::new(), lines),
     };
+    let mut panels = found.panels;
+    panels.extend(indexes);
     let aligned = banded::reband(aligned, bands);
     let (bare, lines) = match horizontal {
         true => ruled::detect(
@@ -230,14 +232,10 @@ fn read_group(
         false => (Vec::new(), lines),
     };
     let text = blocks::build(lines).into_iter().chain(listings);
-    let marks = found
-        .panels
-        .iter()
-        .enumerate()
-        .map(|(at, panels)| Item::Panels {
-            at,
-            rect: panels.rect,
-        });
+    let marks = panels.iter().enumerate().map(|(at, panels)| Item::Panels {
+        at,
+        rect: panels.rect,
+    });
     let items = text
         .into_iter()
         .map(|block| {
@@ -253,7 +251,7 @@ fn read_group(
         .map(Item::Block)
         .chain(marks);
     let ordered = order::reading_order(items.collect(), horizontal);
-    let mut held: Vec<Option<tables::Panels>> = found.panels.into_iter().map(Some).collect();
+    let mut held: Vec<Option<tables::Panels>> = panels.into_iter().map(Some).collect();
     let mut spread = Vec::with_capacity(ordered.len());
     for item in ordered {
         match item {

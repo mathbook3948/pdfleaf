@@ -8,6 +8,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - A monospace stretch inside a proportional sentence, such as a function name `read_document()`, a flag `--release`, or a path `/etc/hosts`, comes out as an inline code span, bold or italic when the whole span is. A typed paragraph, a form value, and a run-in lead stay plain.
 
+### Fixed
+
+- A back-of-book index set in two or three page columns, such as `Adobe, 12, 45-47` over an indented `Acrobat, 13`, is read down each column from the left as one paragraph per entry, where it came out as a Markdown table that paired the entries of one column with those of the next. A grid is an index when every column holds at least three lines of a term followed by page numbers, such as `Adobe, 12, 45-47`, and at least half of its lines, not counting the lines that only continue an entry's page numbers, are such lines. An entry that wraps keeps its wrapped lines, and lines under a column that runs longer than the others stay in that column. A price list, a glossary, a table of numbers, and a term with a value beside it stay tables. The indent of a subentry is not kept.
+
 ## 0.1.3
 
 ### Added

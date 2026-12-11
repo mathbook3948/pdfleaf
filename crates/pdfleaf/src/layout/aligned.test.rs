@@ -59,7 +59,7 @@ fn sales() -> Vec<Line> {
 
 #[test]
 fn a_header_and_three_rows_with_a_number_column_are_a_table() {
-    let (tables, rest) = detect(sales());
+    let (tables, _, rest) = detect(sales());
     assert!(rest.is_empty());
     assert_eq!(tables.len(), 1);
     assert_eq!((tables[0].rows, tables[0].cols), (4, 3));
@@ -84,7 +84,7 @@ fn two_columns_of_prose_sharing_baselines_stay_text() {
         lines.push(line(left, 72.0, baseline));
         lines.push(line(right, 330.0, baseline));
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 10);
 }
@@ -93,7 +93,7 @@ fn two_columns_of_prose_sharing_baselines_stay_text() {
 fn two_aligned_rows_are_not_a_table() {
     let mut lines = row(&["Item", "Region", "Sales"], &XS, 700.0);
     lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 6);
 }
@@ -105,7 +105,7 @@ fn a_key_value_list_of_short_cells_is_a_table() {
     lines.extend(row(&["Role", "Engineer"], &xs, 680.0));
     lines.extend(row(&["Team", "Compilers"], &xs, 660.0));
     lines.extend(row(&["City", "London"], &xs, 640.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty());
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows()[3], vec!["City", "London"]);
@@ -118,7 +118,7 @@ fn a_cell_wrapped_onto_a_second_line_joins_the_cell_above() {
     lines.push(line("South", 200.0, 670.0));
     lines.extend(row(&["Gadget", "Southwest", "950"], &XS, 650.0));
     lines.extend(row(&["Gizmo", "East", "40"], &XS, 630.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty());
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 4);
@@ -135,7 +135,7 @@ fn a_line_that_would_have_fit_above_is_a_row_of_its_own() {
     lines.push(line("EU", 72.0, 670.0));
     lines.extend(row(&["Gadget", "South", "950"], &XS, 650.0));
     lines.extend(row(&["Gizmo", "East", "40"], &XS, 630.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty());
     assert_eq!(tables[0].rows, 5);
     assert_eq!(tables[0].rows()[2], vec!["EU", "", ""]);
@@ -145,7 +145,7 @@ fn a_line_that_would_have_fit_above_is_a_row_of_its_own() {
 fn a_source_line_below_the_table_stays_text() {
     let mut lines = sales();
     lines.push(line("Source: OECD", 72.0, 628.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows(), detect(sales()).0[0].rows());
     assert_eq!(rest.len(), 1);
@@ -176,7 +176,7 @@ fn prose_columns(columns: &[f64], rows: usize) -> Vec<Line> {
 fn columns_of_wrapped_prose_stay_text_however_short_their_lines() {
     let lines = prose_columns(&[72.0, 330.0], 6);
     let count = lines.len();
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), count);
 }
@@ -185,7 +185,7 @@ fn columns_of_wrapped_prose_stay_text_however_short_their_lines() {
 fn three_columns_of_wrapped_prose_stay_text() {
     let lines = prose_columns(&[40.0, 260.0, 480.0], 8);
     let count = lines.len();
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), count);
 }
@@ -199,7 +199,7 @@ fn a_column_of_line_numbers_beside_prose_is_not_a_table() {
         lines.push(line(text, 100.0, baseline));
     }
     let count = lines.len();
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), count);
 }
@@ -213,7 +213,7 @@ fn two_columns_of_numbers_beside_prose_stay_a_table() {
         lines.push(line(text, 100.0, baseline));
         lines.push(line(&format!("{},000", 100 + step), 400.0, baseline));
     }
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -233,7 +233,7 @@ fn a_column_of_phrases_that_start_in_lower_case_is_a_table() {
         let name = ["dusk", "night", "dawn", "away"][at];
         lines.extend(row(&[name, effect], &xs, 680.0 - 12.0 * at as f64));
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty());
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 5);
@@ -254,7 +254,7 @@ fn a_column_of_descriptions_that_each_end_a_sentence_is_a_table() {
     {
         lines.extend(row(&[name, text], &xs, 700.0 - 12.0 * at as f64));
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty());
     assert_eq!(tables.len(), 1);
 }
@@ -266,7 +266,7 @@ fn two_lines_of_flowing_text_are_too_little_to_call_a_column_prose() {
     lines.extend(row(&[WRAPPED[0], "echo", "foxtrot"], &xs, 688.0));
     lines.extend(row(&[WRAPPED[1], "golf", "hotel"], &xs, 676.0));
     lines.extend(row(&["india", "juliet", "kilo"], &xs, 664.0));
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -302,7 +302,7 @@ fn a_description_wrapped_beside_one_row_of_labels_is_not_read_as_columns_of_pros
     assert!(grid.is_table(&lines));
 }
 
-fn countries(last: &str, next: &str, widest: &str) -> (Vec<Table>, Vec<Line>) {
+fn countries(last: &str, next: &str, widest: &str) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
     let mut lines = row(&["Country", "GDP", "Growth"], &XS, 700.0);
     lines.extend(row(&[widest, "27.4", "2.5%"], &XS, 688.0));
     lines.extend(row(&["Japan", "4.2", "1.0%"], &XS, 676.0));
@@ -313,7 +313,7 @@ fn countries(last: &str, next: &str, widest: &str) -> (Vec<Table>, Vec<Line>) {
 
 #[test]
 fn a_ragged_last_row_cell_keeps_the_word_that_did_not_fit() {
-    let (tables, rest) = countries("Republic of", "Korea", "United States");
+    let (tables, _, rest) = countries("Republic of", "Korea", "United States");
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(
         tables[0].rows()[3],
@@ -323,7 +323,7 @@ fn a_ragged_last_row_cell_keeps_the_word_that_did_not_fit() {
 
 #[test]
 fn a_last_row_cell_that_fills_its_column_keeps_its_wrapped_line() {
-    let (tables, rest) = countries("Korea and Some", "More Text", "United Kingdom");
+    let (tables, _, rest) = countries("Korea and Some", "More Text", "United Kingdom");
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(
         tables[0].rows()[3],
@@ -333,7 +333,7 @@ fn a_last_row_cell_that_fills_its_column_keeps_its_wrapped_line() {
 
 #[test]
 fn a_line_under_a_short_last_row_cell_stays_text() {
-    let (tables, rest) = countries("France", "Source: OECD", "Korea");
+    let (tables, _, rest) = countries("France", "Source: OECD", "Korea");
     assert_eq!(tables[0].rows()[3], vec!["France", "1.7", "2.1%"]);
     assert_eq!(rest.len(), 1);
     assert_eq!(rest[0].text, "Source: OECD");
@@ -341,7 +341,7 @@ fn a_line_under_a_short_last_row_cell_stays_text() {
 
 #[test]
 fn a_line_under_the_widest_cell_of_its_column_stays_text() {
-    let (tables, rest) = countries("United Kingdom", "Source: OECD", "Korea");
+    let (tables, _, rest) = countries("United Kingdom", "Source: OECD", "Korea");
     assert_eq!(tables[0].rows()[3], vec!["United Kingdom", "1.7", "2.1%"]);
     assert_eq!(rest.len(), 1);
     assert_eq!(rest[0].text, "Source: OECD");
@@ -354,7 +354,7 @@ fn a_widest_cell_keeps_a_line_set_closer_than_the_rows() {
     lines.extend(row(&["Japan", "4.2", "1.0%"], &XS, 668.0));
     lines.extend(row(&["Korea and Some", "3.3", "0.4%"], &XS, 652.0));
     lines.push(line("More Text", 72.0, 640.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(
         tables[0].rows()[3],
@@ -370,7 +370,7 @@ fn a_paragraph_after_the_table_ends_it_and_stays_text() {
         72.0,
         625.0,
     ));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 4);
     assert_eq!(rest.len(), 1);
@@ -381,7 +381,7 @@ fn a_paragraph_after_the_table_ends_it_and_stays_text() {
 fn a_heading_before_the_table_stays_text() {
     let mut lines = vec![line("Quarterly sales", 72.0, 730.0)];
     lines.extend(sales());
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 4);
     assert_eq!(rest.len(), 1);
@@ -393,7 +393,7 @@ fn a_line_that_crosses_a_channel_ends_the_table() {
     let mut lines = sales();
     lines.push(line("A note that spans the first two columns", 72.0, 625.0));
     lines.extend(row(&["Sprocket", "West", "7"], &XS, 610.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 4);
     assert_eq!(rest.len(), 4);
@@ -403,7 +403,7 @@ fn a_line_that_crosses_a_channel_ends_the_table() {
 fn a_far_gap_between_rows_splits_the_table() {
     let mut lines = sales();
     lines.extend(row(&["Sprocket", "West", "7"], &XS, 560.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 4);
     assert_eq!(rest.len(), 3);
@@ -435,7 +435,7 @@ fn the_work_on_rows_grows_in_step_with_their_number() {
     assert_eq!(found.0[0].rows, 1_000);
     assert_eq!(grown.0.len(), 1);
     assert_eq!(grown.0[0].rows, 4_000);
-    assert!(grown.1.is_empty());
+    assert!(grown.2.is_empty());
     assert!(large <= 4 * small + 100, "{small} then {large}");
 }
 
@@ -445,7 +445,7 @@ fn the_work_on_scattered_lines_grows_in_step_with_their_number() {
     let (grown, large) = crate::work::measure(|| detect(scattered_lines(6_000)));
 
     assert!(grown.0.is_empty());
-    assert_eq!(grown.1.len(), 12_000);
+    assert_eq!(grown.2.len(), 12_000);
     assert!(large <= 4 * small + 100, "{small} then {large}");
 }
 
@@ -455,7 +455,7 @@ fn a_bullet_the_layout_put_in_front_of_a_cell_is_left_out_of_the_cell() {
     let mut bulleted = line("\u{25AA} Gadget", XS[0], 660.0);
     bulleted.bullet = "\u{25AA} ".len();
     lines[6] = bulleted;
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty());
     assert_eq!(tables[0].rows()[2], vec!["Gadget", "South", "950"]);
 }
@@ -492,7 +492,7 @@ fn described_table(rows: usize, air: f64) -> Vec<Line> {
 
 #[test]
 fn rows_set_apart_with_a_wrapped_description_beside_short_cells_are_a_table() {
-    let (tables, rest) = detect(described_table(5, 30.0));
+    let (tables, _, rest) = detect(described_table(5, 30.0));
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     let rows = tables[0].rows();
@@ -509,7 +509,7 @@ fn rows_set_apart_with_a_wrapped_description_beside_short_cells_are_a_table() {
 
 #[test]
 fn a_gap_between_rows_wider_than_a_few_lines_does_not_end_a_table_whose_rows_keep_it() {
-    let (tables, rest) = detect(described_table(5, 38.0));
+    let (tables, _, rest) = detect(described_table(5, 38.0));
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 5);
@@ -519,7 +519,7 @@ fn a_gap_between_rows_wider_than_a_few_lines_does_not_end_a_table_whose_rows_kee
 fn a_row_far_beyond_the_gaps_the_table_kept_starts_another() {
     let mut lines = described_table(4, 30.0);
     lines.extend(described("Late", "99", 330.0, 1));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 4);
     assert_eq!(rest.len(), 3);
@@ -547,7 +547,7 @@ fn wrapped_lines_of_two_columns_that_share_baselines_join_the_row_above() {
             lines.push(line(b, 330.0, top - 12.0 * step as f64));
         }
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 4);
@@ -567,7 +567,7 @@ fn dense_rows_of_long_cells_with_no_short_column_stay_text() {
             baseline,
         ));
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 10);
 }
@@ -582,7 +582,7 @@ fn a_column_of_list_markers_beside_text_is_a_list_not_a_table() {
         lines.push(line(DESCRIPTION[0], 100.0, baseline));
         lines.push(line(DESCRIPTION[1], 100.0, baseline - 12.0));
     }
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert!(tables.is_empty());
 }
 
@@ -600,7 +600,7 @@ fn rows_closer_than_a_line_are_the_parts_of_one_formula_not_rows() {
             }
         }
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 8);
 }
@@ -610,7 +610,7 @@ fn rows_that_share_no_shape_are_not_a_table() {
     let mut lines = row(&["Name", "Date"], &XS, 700.0);
     lines.extend(row(&["Date", "12"], &XS[1..], 680.0));
     lines.extend(row(&["Name", "12"], &[XS[0], XS[2]], 660.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 6);
 }
@@ -631,7 +631,7 @@ fn a_line_that_fuses_two_cells_is_cut_where_a_word_starts_at_the_next_column() {
     );
     lines.retain(|line| !(line.baseline == 660.0 && line.rect.x0 > 100.0));
     lines.push(fused);
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows()[2], vec!["Gadget", "South", "950"]);
@@ -649,7 +649,7 @@ fn a_first_row_that_fuses_two_cells_is_cut_once_the_rows_below_show_the_columns(
     lines.extend(row(&["Widget", "North", "1,200"], &XS, 680.0));
     lines.extend(row(&["Gadget", "South", "950"], &XS, 660.0));
     lines.extend(row(&["Gizmo", "East", "40"], &XS, 640.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows()[0], vec!["Item", "Region", "5"]);
@@ -675,7 +675,7 @@ fn fragments_of_one_justified_line_join_when_the_lines_above_bridge_their_gap() 
         lines.push(left);
         lines.push(right);
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(
@@ -757,7 +757,7 @@ fn a_fused_line_is_left_whole_when_its_run_does_not_make_a_table() {
         &[(200.0, 230.0), (330.0, 360.0)],
         360.0,
     ));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 5, "{rest:?}");
     assert!(rest.iter().any(|line| line.text == "North 1,200"));
@@ -773,7 +773,7 @@ fn a_line_fused_from_three_cells_is_cut_at_both_columns() {
         &[(72.0, 97.0), (200.0, 220.0), (330.0, 350.0)],
         350.0,
     ));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables[0].rows()[3], vec!["Gizmo", "East", "40"]);
 }
@@ -804,7 +804,7 @@ fn a_header_fused_into_one_line_joins_the_rows_below_it() {
         720.0,
     )];
     lines.extend(body_rows(700.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(
@@ -826,7 +826,7 @@ fn a_fused_header_makes_a_table_of_two_rows_under_it() {
     )];
     lines.extend(row(&["Widget", "North", "1,200"], &WIDE, 700.0));
     lines.extend(row(&["Gadget", "South", "950"], &WIDE, 680.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows()[0], vec!["Item", "Region", "Sales"]);
@@ -838,7 +838,7 @@ fn two_rows_under_a_line_that_covers_too_few_columns_stay_text() {
     let mut lines = vec![fused(&[("Item", 72.0), ("Sales", 190.0)], 720.0)];
     lines.extend(row(&["Widget", "North", "1,200"], &WIDE, 700.0));
     lines.extend(row(&["Gadget", "South", "950"], &WIDE, 680.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 7);
 }
@@ -847,7 +847,7 @@ fn two_rows_under_a_line_that_covers_too_few_columns_stay_text() {
 fn a_line_over_too_few_columns_above_a_table_stays_outside_it() {
     let mut lines = vec![fused(&[("Item", 72.0), ("Sales", 190.0)], 720.0)];
     lines.extend(body_rows(700.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 3);
     assert_eq!(rest.len(), 1);
@@ -859,7 +859,7 @@ fn a_unit_line_under_a_header_at_a_wider_pitch_is_a_row_of_its_own() {
     let mut lines = row(&["Item", "Region", "Sales"], &WIDE, 740.0);
     lines.push(line("(kg)", 190.0, 720.0));
     lines.extend(body_rows(700.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows()[0], vec!["Item", "Region", "Sales"]);
@@ -872,7 +872,7 @@ fn a_header_wrapped_over_two_lines_is_one_row_when_the_second_line_sits_close() 
     let mut lines = row(&["Item", "Region", "Sales"], &WIDE, 732.0);
     lines.push(line("total", 190.0, 722.0));
     lines.extend(body_rows(700.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables[0].rows()[0], vec!["Item", "Region", "Sales total"]);
 }
@@ -883,7 +883,7 @@ fn header_cells_that_sit_at_staggered_heights_make_one_row() {
     lines.push(line("Time", 72.0, 700.0));
     lines.extend(row(&["returns", "returns"], &WIDE[1..], 694.0));
     lines.extend(body_rows(676.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(
@@ -908,7 +908,7 @@ fn a_header_cell_over_two_columns_puts_its_text_in_the_first_of_them() {
     lines.extend(row(&["Widget", "N", "12", "40"], &xs, 700.0));
     lines.extend(row(&["Gadget", "S", "13", "41"], &xs, 680.0));
     lines.extend(row(&["Gizmo", "E", "14", "42"], &xs, 660.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables[0].rows()[0], vec!["Name", "Q1 totals", "", "Sum"]);
 }
@@ -922,7 +922,7 @@ fn a_header_line_much_larger_than_the_rows_stays_outside_the_table() {
     caption.size = 14.0;
     let mut lines = vec![caption];
     lines.extend(body_rows(700.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 3);
     assert_eq!(rest.len(), 1);
@@ -935,7 +935,7 @@ fn a_header_line_too_far_above_the_rows_stays_outside_the_table() {
         760.0,
     )];
     lines.extend(body_rows(700.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows, 3);
     assert_eq!(rest.len(), 1);
@@ -951,7 +951,7 @@ fn a_page_of_two_prose_columns_under_a_fused_line_stays_text() {
         lines.push(line(left, 72.0, baseline));
         lines.push(line(right, 330.0, baseline));
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 5);
 }
@@ -977,7 +977,7 @@ fn the_work_on_tables_with_fused_headers_grows_in_step_with_their_number() {
     assert_eq!(found.0.len(), 500);
     assert_eq!(grown.0.len(), 2_000);
     assert!(grown.0.iter().all(|table| table.rows == 4));
-    assert!(grown.1.is_empty());
+    assert!(grown.2.is_empty());
     assert!(large <= 4 * small + 1_000, "{small} then {large}");
 }
 
@@ -1016,7 +1016,7 @@ fn pair_rows(baseline: f64) -> Vec<Line> {
 }
 
 fn assert_table_alone(lines: Vec<Line>, rows: usize, outside: usize) {
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert_eq!(tables.len(), 1, "{rest:?}");
     assert_eq!(tables[0].rows, rows, "{tables:?}");
     assert_eq!(rest.len(), outside, "{rest:?}");
@@ -1075,7 +1075,7 @@ fn a_header_does_not_make_a_table_of_a_run_with_enough_rows_that_is_not_one() {
         lines.push(line(text, 72.0, baseline));
         lines.push(line("then take the next one", 327.0, baseline));
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty(), "{tables:?} {rest:?}");
 }
 
@@ -1123,7 +1123,7 @@ fn a_reference_list_cut_into_rows_does_not_grow_a_header_row() {
             "ersational model for open chat",
         ],
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     let rows: usize = tables.iter().map(|table| table.rows).sum();
     assert!(rows == 3, "{} {rows} {}", tables.len(), rest.len());
 }
@@ -1150,7 +1150,7 @@ fn a_run_of_prose_that_continues_across_rows_does_not_grow_a_header_row() {
             "onversational model for chat",
         ],
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     let rows: usize = tables.iter().map(|table| table.rows).sum();
     assert!(rows == 3, "{} {rows} {}", tables.len(), rest.len());
 }
@@ -1190,7 +1190,7 @@ fn a_table_of_long_one_sentence_descriptions_keeps_its_header() {
     ] {
         lines.extend(row(&cells, &xs, baseline));
     }
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows().len(), 4);
@@ -1217,7 +1217,7 @@ fn texts_of(lines: &[Line]) -> Vec<&str> {
 
 #[test]
 fn titles_with_the_page_that_each_starts_on_read_as_lines_not_a_table() {
-    let (tables, rest) = detect(contents(&[
+    let (tables, _, rest) = detect(contents(&[
         ("1. Front Matter", "1"),
         ("2. Introduction to Researching Wicked Problems", "3"),
         ("3. Our Mental Shortcuts", "13"),
@@ -1238,7 +1238,7 @@ fn titles_with_the_page_that_each_starts_on_read_as_lines_not_a_table() {
 
 #[test]
 fn roman_and_arabic_page_numbers_each_run_forward_in_a_table_of_contents() {
-    let (tables, rest) = detect(contents(&[
+    let (tables, _, rest) = detect(contents(&[
         ("About the Publisher", "vii"),
         ("About This Project", "ix"),
         ("Acknowledgments", "xi"),
@@ -1259,7 +1259,7 @@ fn a_wrapped_title_keeps_its_page_number_on_its_own_line() {
     ));
     lines.push(line("Election Administration", 72.0, 640.0));
     lines.extend(row(&["Recommendations", "30"], &[72.0, 400.0], 620.0));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty(), "{tables:?}");
     let texts = texts_of(&rest);
     assert!(texts.contains(&"Legal Framework and the 14"), "{texts:?}");
@@ -1268,7 +1268,7 @@ fn a_wrapped_title_keeps_its_page_number_on_its_own_line() {
 
 #[test]
 fn a_column_of_numbers_that_goes_up_by_one_is_a_table() {
-    let (tables, rest) = detect(contents(&[
+    let (tables, _, rest) = detect(contents(&[
         ("Alpha", "1"),
         ("Bravo", "2"),
         ("Charlie", "3"),
@@ -1280,7 +1280,7 @@ fn a_column_of_numbers_that_goes_up_by_one_is_a_table() {
 
 #[test]
 fn a_column_of_numbers_that_runs_back_is_a_table() {
-    let (tables, rest) = detect(contents(&[
+    let (tables, _, rest) = detect(contents(&[
         ("Alpha", "10"),
         ("Bravo", "30"),
         ("Charlie", "20"),
@@ -1324,7 +1324,7 @@ fn circled_choices_set_in_a_grid_are_not_a_table() {
         2,
         &NEAR,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 6);
 }
@@ -1343,7 +1343,7 @@ fn lettered_choices_set_in_a_grid_are_not_a_table() {
         2,
         &NEAR,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 6);
 }
@@ -1365,7 +1365,7 @@ fn numbered_choices_set_in_three_columns_are_not_a_table() {
         3,
         &XS,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 9);
 }
@@ -1385,7 +1385,7 @@ fn a_stem_above_choices_is_not_taken_in_as_a_header() {
         2,
         &NEAR,
     ));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 7);
 }
@@ -1397,7 +1397,7 @@ fn choices_with_a_short_last_row_are_not_a_table() {
         2,
         &NEAR,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 5);
 }
@@ -1422,7 +1422,7 @@ fn circled_choices_above_lettered_choices_in_one_grid_are_not_a_table() {
         3,
         &XS,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 12);
 }
@@ -1444,7 +1444,7 @@ fn choices_of_three_lanes_in_one_grid_are_not_a_table() {
         3,
         &XS,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 9);
 }
@@ -1466,7 +1466,7 @@ fn a_change_of_lane_in_the_middle_of_a_row_stays_a_table() {
         3,
         &XS,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1490,7 +1490,7 @@ fn a_table_numbered_down_its_first_column_stays_a_table() {
         3,
         &XS,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1508,7 +1508,7 @@ fn a_table_whose_cells_are_marked_but_not_in_one_sequence_stays_a_table() {
         2,
         &NEAR,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1526,21 +1526,21 @@ fn a_table_whose_columns_each_carry_their_own_labels_stays_a_table() {
         2,
         &NEAR,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
 #[test]
 fn consecutive_bare_numbers_alone_in_cells_stay_a_table() {
     let lines = grid_of(&["1", "2", "3", "4", "5", "6", "7", "8", "9"], 3, &XS);
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
 #[test]
 fn two_columns_of_consecutive_bare_numbers_stay_a_table() {
     let lines = grid_of(&["1", "2", "3", "4", "5", "6"], 2, &NEAR);
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1551,7 +1551,7 @@ fn bare_numbered_choices_set_in_a_grid_are_not_a_table() {
         2,
         &NEAR,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 6);
 }
@@ -1570,7 +1570,7 @@ fn bare_numbered_choices_with_a_measure_in_each_are_not_a_table() {
         2,
         &NEAR,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 6);
 }
@@ -1585,7 +1585,7 @@ fn bare_numbered_choices_set_in_three_columns_are_not_a_table() {
         3,
         &XS,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 9);
 }
@@ -1598,7 +1598,7 @@ fn bare_numbered_choices_under_a_stem_are_not_a_table() {
         2,
         &NEAR,
     ));
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 7);
 }
@@ -1610,7 +1610,7 @@ fn bare_numbers_that_do_not_start_at_one_stay_a_table() {
         2,
         &NEAR,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1623,7 +1623,7 @@ fn bare_numbered_choices_with_a_short_last_row_are_not_a_table() {
         2,
         &NEAR,
     );
-    let (tables, rest) = detect(lines);
+    let (tables, _, rest) = detect(lines);
     assert!(tables.is_empty());
     assert_eq!(rest.len(), 7);
 }
@@ -1631,7 +1631,7 @@ fn bare_numbered_choices_with_a_short_last_row_are_not_a_table() {
 #[test]
 fn a_price_list_of_one_unit_stays_a_table() {
     let lines = grid_of(&["1 kg", "2 kg", "3 kg", "4 kg", "5 kg", "6 kg"], 2, &NEAR);
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1644,14 +1644,14 @@ fn a_price_list_under_column_headers_stays_a_table() {
         2,
         &NEAR,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
 #[test]
 fn a_multiplication_table_stays_a_table() {
     let lines = grid_of(&["1", "2", "3", "2", "4", "6", "3", "6", "9"], 3, &XS);
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1664,7 +1664,7 @@ fn a_table_of_years_stays_a_table() {
         3,
         &XS,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1673,7 +1673,7 @@ fn a_calendar_month_stays_a_table() {
     let days: Vec<String> = (1..=21).map(|day| day.to_string()).collect();
     let texts: Vec<&str> = days.iter().map(String::as_str).collect();
     let xs = [72.0, 130.0, 190.0, 250.0, 310.0, 370.0, 430.0];
-    let (tables, _) = detect(grid_of(&texts, 7, &xs));
+    let (tables, _, _) = detect(grid_of(&texts, 7, &xs));
     assert_eq!(tables.len(), 1);
 }
 
@@ -1687,7 +1687,7 @@ fn a_numbered_table_with_data_beside_its_numbers_stays_a_table() {
         3,
         &XS,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1698,7 +1698,7 @@ fn rows_of_a_number_and_a_word_counting_down_the_columns_stay_a_table() {
         2,
         &NEAR,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
 }
 
@@ -1709,6 +1709,197 @@ fn bare_numbers_mixed_with_markers_in_one_grid_stay_a_table() {
         2,
         &NEAR,
     );
-    let (tables, _) = detect(lines);
+    let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
+}
+
+const SIDES: [f64; 2] = [72.0, 300.0];
+
+fn index_page(left: &[(&str, f64)], right: &[(&str, f64)]) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for (side, entries) in [left, right].into_iter().enumerate() {
+        for (at, (text, indent)) in entries.iter().enumerate() {
+            lines.push(line(text, SIDES[side] + indent, 700.0 - 12.0 * at as f64));
+        }
+    }
+    lines
+}
+
+fn panel_texts(panels: &[Panels]) -> Vec<Vec<String>> {
+    panels
+        .iter()
+        .flat_map(|panel| &panel.lines)
+        .map(|entry| entry.iter().map(|line| line.text.clone()).collect())
+        .collect()
+}
+
+const LEFT: [(&str, f64); 6] = [
+    ("Acrobat, 13", 0.0),
+    ("Adobe, 12, 45-47", 0.0),
+    ("Reader, 14", 10.0),
+    ("Algorithms, 101", 0.0),
+    ("Arrays, 7, 9-11", 10.0),
+    ("Atlas, 33", 0.0),
+];
+
+const RIGHT: [(&str, f64); 6] = [
+    ("Bayes, 20, 21", 0.0),
+    ("Binary trees, 88-90", 0.0),
+    ("Bits, 3", 10.0),
+    ("Bytes, 4, 66", 0.0),
+    ("Cache, 51", 0.0),
+    ("Cycles, 17-19", 0.0),
+];
+
+#[test]
+fn two_page_columns_of_entries_that_end_in_page_numbers_read_as_an_index_not_a_table() {
+    let (tables, panels, rest) = detect(index_page(&LEFT, &RIGHT));
+    assert!(tables.is_empty(), "{tables:?}");
+    assert!(rest.is_empty(), "{rest:?}");
+    let entries = panel_texts(&panels);
+    assert_eq!(entries.len(), 12);
+    assert_eq!(entries[0], vec!["Acrobat, 13"]);
+    assert_eq!(entries[5], vec!["Atlas, 33"]);
+    assert_eq!(entries[6], vec!["Bayes, 20, 21"]);
+    assert_eq!(entries[11], vec!["Cycles, 17-19"]);
+}
+
+#[test]
+fn an_entry_that_wraps_with_its_page_numbers_on_a_second_line_stays_one_entry() {
+    let mut left = LEFT.to_vec();
+    left[1] = ("Adobe, 12, 45-47, 51-53, 60,", 0.0);
+    left.insert(2, ("61-63", 10.0));
+    let mut right = RIGHT.to_vec();
+    right.push(("Data, 30", 0.0));
+    let (tables, panels, _) = detect(index_page(&left, &right));
+    assert!(tables.is_empty(), "{tables:?}");
+    let entries = panel_texts(&panels);
+    assert_eq!(
+        entries[1],
+        vec!["Adobe, 12, 45-47, 51-53, 60,", "61-63"],
+        "{entries:?}"
+    );
+    assert_eq!(entries.len(), 13, "{entries:?}");
+}
+
+#[test]
+fn three_page_columns_of_entries_read_as_an_index() {
+    let mut lines = index_page(&LEFT, &RIGHT);
+    for (at, (text, indent)) in RIGHT.iter().enumerate() {
+        let text = text.replace("Bayes", "Dijkstra").replace("Cache", "Eval");
+        lines.push(line(&text, 520.0 + indent, 700.0 - 12.0 * at as f64));
+    }
+    let (tables, panels, _) = detect(lines);
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(panel_texts(&panels).len(), 18);
+}
+
+#[test]
+fn a_term_with_a_page_number_beside_values_stays_a_table() {
+    let right = ["5", "9", "14", "31", "40", "2"];
+    let mut lines = Vec::new();
+    for (at, ((text, _), value)) in LEFT.iter().zip(right).enumerate() {
+        lines.extend(row(&[text, value], &SIDES, 700.0 - 12.0 * at as f64));
+    }
+    let (tables, panels, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+#[test]
+fn a_price_list_stays_a_table() {
+    let items = [
+        ("Widget", "$4.50"),
+        ("Gadget", "$12.00"),
+        ("Gizmo", "$7.25"),
+        ("Sprocket", "$0.99"),
+        ("Cog", "$3.10"),
+    ];
+    let mut lines = Vec::new();
+    for (at, (name, price)) in items.iter().enumerate() {
+        lines.extend(row(&[name, price], &SIDES, 700.0 - 12.0 * at as f64));
+    }
+    let (tables, panels, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+#[test]
+fn a_glossary_of_terms_and_definitions_stays_a_table() {
+    let entries = [
+        ("Index", "A list of terms"),
+        ("Glossary", "A list of words"),
+        ("Table", "Rows and columns"),
+        ("Column", "A vertical set"),
+        ("Row", "A horizontal set"),
+    ];
+    let mut lines = Vec::new();
+    for (at, (term, meaning)) in entries.iter().enumerate() {
+        lines.extend(row(&[term, meaning], &SIDES, 700.0 - 12.0 * at as f64));
+    }
+    let (tables, panels, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+#[test]
+fn a_two_column_table_of_numbers_stays_a_table() {
+    let rows = [
+        ("1990", "12, 14"),
+        ("1991", "15, 16"),
+        ("1992", "17, 18"),
+        ("1993", "19, 20"),
+    ];
+    let mut lines = Vec::new();
+    for (at, (year, values)) in rows.iter().enumerate() {
+        lines.extend(row(&[year, values], &SIDES, 700.0 - 12.0 * at as f64));
+    }
+    let (tables, panels, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}
+
+#[test]
+fn a_table_of_contents_with_a_title_beside_each_page_still_reads_as_lines() {
+    let (tables, panels, rest) = detect(contents(&[
+        ("Acrobat, the reader", "1"),
+        ("Adobe, the maker", "12"),
+        ("Algorithms, the craft", "30"),
+        ("Atlas, the book", "41"),
+    ]));
+    assert!(tables.is_empty());
+    assert!(panels.is_empty());
+    assert_eq!(rest.len(), 4);
+}
+
+fn long_index(count: u32) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for index in 0..count {
+        let baseline = 100_000.0 - 12.0 * f64::from(index);
+        lines.extend(row(&["Acrobat, 13", "Bayes, 20, 21"], &SIDES, baseline));
+    }
+    lines
+}
+
+#[test]
+fn the_work_on_an_index_grows_in_step_with_its_length() {
+    let (found, small) = crate::work::measure(|| detect(long_index(1_000)));
+    let (grown, large) = crate::work::measure(|| detect(long_index(4_000)));
+
+    assert!(found.0.is_empty());
+    assert_eq!(panel_texts(&grown.1).len(), 8_000);
+    assert!(large <= 4 * small + 100, "{small} then {large}");
+}
+
+#[test]
+fn lines_under_a_page_column_that_runs_longer_than_the_other_stay_in_that_column() {
+    let mut left = LEFT.to_vec();
+    left.extend([("Aviation, 9", 0.0), ("Axes, 2, 4", 0.0)]);
+    let (tables, panels, rest) = detect(index_page(&left, &RIGHT));
+    assert!(tables.is_empty(), "{tables:?}");
+    assert!(rest.is_empty(), "{rest:?}");
+    let entries = panel_texts(&panels);
+    assert_eq!(entries.len(), 14, "{entries:?}");
+    assert_eq!(entries[7], vec!["Axes, 2, 4"]);
+    assert_eq!(entries[8], vec!["Bayes, 20, 21"]);
 }
