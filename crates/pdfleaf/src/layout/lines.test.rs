@@ -270,6 +270,28 @@ fn a_hyphenated_word_still_joins_without_the_hyphen() {
     assert_eq!(join_inline(&lines).text, "recognized");
 }
 
+#[test]
+fn a_range_that_ends_a_line_in_a_dash_joins_its_upper_bound_without_a_space() {
+    for dash in ['-', '\u{2013}'] {
+        let lines = [
+            line_of(&format!("advertising, 12, 167{dash}"), 20.0),
+            line_of("68, 90", 10.0),
+        ];
+        assert_eq!(
+            join_inline(&lines).text,
+            format!("advertising, 12, 167{dash}68, 90")
+        );
+    }
+}
+
+#[test]
+fn a_dash_after_a_word_or_before_a_word_keeps_the_space_at_a_line_break() {
+    let lines = [line_of("see 12 \u{2013}", 20.0), line_of("68", 10.0)];
+    assert_eq!(join_inline(&lines).text, "see 12 \u{2013} 68");
+    let lines = [line_of("page 12\u{2013}", 20.0), line_of("and more", 10.0)];
+    assert_eq!(join_inline(&lines).text, "page 12\u{2013} and more");
+}
+
 fn styled_glyph(text: &str, x: f64, bold: bool, italic: bool, link: Option<&str>) -> TextChar {
     let mut char = glyph(text, x, 100.0, 10.0);
     char.font = Arc::new(FontStyle {

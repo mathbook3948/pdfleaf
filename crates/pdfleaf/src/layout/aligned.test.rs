@@ -1981,3 +1981,58 @@ fn headerless_columns_of_names_and_numbers_that_sort_through_both_columns_read_a
     assert!(tables.is_empty());
     assert_eq!(panel_texts(&panels).len(), 8);
 }
+
+#[test]
+fn columns_that_open_with_subentries_that_carry_no_page_number_read_as_an_index() {
+    let left = [
+        ("analysis", 10.0),
+        ("Arrays, 7", 0.0),
+        ("Atlas, 33", 0.0),
+        ("Axes, 2, 4", 0.0),
+    ];
+    let right = [
+        ("sorting", 10.0),
+        ("Bayes, 20, 21", 0.0),
+        ("Bytes, 4, 66", 0.0),
+        ("Cache, 51", 0.0),
+    ];
+    let (tables, panels, _) = detect(index_page(&left, &right));
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(panel_texts(&panels).len(), 8);
+}
+
+#[test]
+fn long_entries_that_wrap_to_three_lines_in_both_columns_read_as_an_index() {
+    let long = "theory and practice of the subject";
+    let more = "as taught in early school years";
+    let heads = ["Bin", "Dat", "Eel", "Gap", "Hip", "Ink"].map(|head| format!("{head}, {long}"));
+    let mut left: Vec<(&str, f64)> = Vec::new();
+    let mut right: Vec<(&str, f64)> = Vec::new();
+    for (at, head) in heads.iter().enumerate() {
+        let side = if at < 3 { &mut left } else { &mut right };
+        side.extend([
+            (head.as_str(), 0.0),
+            (more, 10.0),
+            ("schools, 4, 18, 30", 10.0),
+        ]);
+    }
+    left.push(("Fan, 8", 0.0));
+    right.push(("Jam, 9", 0.0));
+    let (tables, panels, _) = detect(index_page(&left, &right));
+    assert!(tables.is_empty(), "{tables:?}");
+    let entries = panel_texts(&panels);
+    assert_eq!(entries.len(), 8, "{entries:?}");
+    assert_eq!(entries[0].len(), 3);
+}
+
+#[test]
+fn a_header_row_that_sits_flush_with_the_entries_below_it_still_makes_a_table() {
+    let (tables, panels, _) = detect(pairs_page(&[
+        ("Home", "Away"),
+        ("Arsenal, 3", "Fulham, 1"),
+        ("Brighton, 2", "Leeds, 0"),
+        ("Chelsea, 1", "Spurs, 1"),
+    ]));
+    assert_eq!(tables.len(), 1);
+    assert!(panels.is_empty());
+}

@@ -56,6 +56,7 @@ const PAGE_SHARE: (usize, usize) = (1, 2);
 const SKIP_SHARE: (usize, usize) = (1, 2);
 const ENTRY_SHARE: (usize, usize) = (1, 2);
 const ORDER_SHARE: (usize, usize) = (4, 5);
+const JOIN_SHARE: (usize, usize) = (1, 3);
 
 #[derive(Clone, Copy, Debug)]
 struct Band {
@@ -83,6 +84,7 @@ struct Run {
     last_row: usize,
     gap_sum: f64,
     gaps: usize,
+    scanned: std::cell::Cell<usize>,
 }
 
 impl Band {
@@ -209,6 +211,49 @@ impl Run {
             self.settled.clone_from(&self.bands);
         }
         self.entries.push(entry);
+    }
+
+    fn joined_bands(&self, lines: &[Line], next: &[&Line]) -> Option<Vec<Band>> {
+        let count = self.bands.len();
+        let overlap = self.bands.windows(2).any(|pair| pair[1].x0 < pair[0].x1);
+        if !overlap || self.entries.len() < 2 * self.scanned.get() {
+            return None;
+        }
+        self.scanned.set(self.entries.len() + 1);
+        let mut together = vec![false; count];
+        let (mut referring, mut total) = (0, next.len());
+        for line in next {
+            referring += usize::from(reference_kind(&line.text) == Reference::Entry);
+        }
+        for entry in &self.entries {
+            let mut last: Option<usize> = None;
+            for index in &entry.members {
+                work::add(1);
+                total += 1;
+                referring += usize::from(reference_kind(&lines[*index].text) == Reference::Entry);
+                if let Some(col) = band_of(&self.bands, &lines[*index]) {
+                    if last.is_some_and(|last| last + 1 == col) {
+                        together[col - 1] = true;
+                    }
+                    last = Some(col);
+                }
+            }
+        }
+        if referring * JOIN_SHARE.1 < total * JOIN_SHARE.0 {
+            return None;
+        }
+        let mut merged: Vec<Band> = Vec::with_capacity(count);
+        for (col, band) in self.bands.iter().enumerate() {
+            let overlaps = col > 0 && !together[col - 1] && band.x0 < self.bands[col - 1].x1;
+            match merged.last_mut() {
+                Some(last) if overlaps => {
+                    last.x0 = last.x0.min(band.x0);
+                    last.x1 = last.x1.max(band.x1);
+                }
+                _ => merged.push(*band),
+            }
+        }
+        (merged.len() < count).then_some(merged)
     }
 
     fn consolidate(&mut self, lines: &[Line]) {
@@ -847,7 +892,10 @@ fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
         return None;
     }
     let members: Vec<&Line> = entry.members.iter().map(|index| &lines[*index]).collect();
-    let bands = widen(&run.bands, &members)?;
+    let bands = widen(&run.bands, &members).or_else(|| {
+        let joined = run.joined_bands(lines, &members)?;
+        widen(&joined, &members)
+    })?;
     if entry.is_row {
         return Some(bands);
     }
@@ -1014,53 +1062,89 @@ impl Grid {
         })
     }
 
-    fn is_alphabetical(&self, lines: &[Line]) -> bool {
-        let mut letters: Vec<char> = Vec::new();
-        for col in 0..self.cols {
-            let column: Vec<&Line> = self
-                .cells
-                .iter()
-                .flat_map(|row| &row[col])
-                .map(|index| &lines[*index])
-                .collect();
-            let left = column
-                .iter()
-                .map(|line| line.rect.x0)
-                .fold(f64::INFINITY, f64::min);
-            letters.extend(
-                column
+    fn items(&self, lines: &[Line]) -> Vec<Vec<Item>> {
+        let columns: Vec<Vec<&Line>> = (0..self.cols)
+            .map(|col| {
+                let mut column: Vec<&Line> = self
+                    .cells
                     .iter()
-                    .filter(|line| {
-                        line.rect.x0 <= left + SAME_EDGE * line.size
-                            && reference_kind(&line.text) == Reference::Entry
+                    .flat_map(|row| &row[col])
+                    .map(|index| &lines[*index])
+                    .collect();
+                work::add(column.len());
+                column.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+                column
+            })
+            .collect();
+        let marks = mark_entries(&columns);
+        columns
+            .iter()
+            .zip(&marks)
+            .map(|(column, marks)| {
+                let mut heads: Vec<(usize, Option<char>, String)> = Vec::new();
+                for (line, mark) in column.iter().zip(marks) {
+                    match (mark.starts, heads.last_mut()) {
+                        (false, Some((_, _, text))) => {
+                            text.push(' ');
+                            text.push_str(&line.text);
+                        }
+                        _ => heads.push((
+                            mark.rank,
+                            line.text.chars().find(|char| char.is_alphabetic()),
+                            line.text.clone(),
+                        )),
+                    }
+                }
+                heads
+                    .into_iter()
+                    .map(|(rank, initial, text)| Item {
+                        rank,
+                        initial,
+                        kind: reference_kind(&text),
                     })
-                    .filter_map(|line| line.text.chars().find(|char| char.is_alphabetic()))
-                    .flat_map(char::to_lowercase),
-            );
-        }
-        work::add(letters.len());
-        let pairs = letters.len().saturating_sub(1);
-        let rising = letters.windows(2).filter(|pair| pair[0] <= pair[1]).count();
-        rising * ORDER_SHARE.1 >= pairs * ORDER_SHARE.0
+                    .collect()
+            })
+            .collect()
     }
 
     fn reads_as_index(&self, lines: &[Line]) -> bool {
         work::add(self.cells.len() * self.cols);
-        self.cols >= MIN_COLUMNS
-            && !self.has_header_row(lines)
-            && self.is_alphabetical(lines)
-            && (0..self.cols).all(|col| {
-                let (mut entries, mut others) = (0usize, 0usize);
-                for index in self.cells.iter().flat_map(|row| &row[col]) {
-                    match reference_kind(&lines[*index].text) {
-                        Reference::Entry => entries += 1,
-                        Reference::Other => others += 1,
-                        Reference::Only => {}
-                    }
-                }
+        if self.cols < MIN_COLUMNS {
+            return false;
+        }
+        let columns = self.items(lines);
+        let flush = columns
+            .iter()
+            .all(|column| column.first().is_some_and(|item| item.rank == 0));
+        if flush && self.has_header_row(lines) {
+            return false;
+        }
+        let letters: Vec<char> = columns
+            .iter()
+            .flatten()
+            .filter(|item| item.rank == 0 && item.kind == Reference::Entry)
+            .filter_map(|item| item.initial)
+            .flat_map(char::to_lowercase)
+            .collect();
+        work::add(letters.len());
+        let pairs = letters.len().saturating_sub(1);
+        let rising = letters.windows(2).filter(|pair| pair[0] <= pair[1]).count();
+        rising * ORDER_SHARE.1 >= pairs * ORDER_SHARE.0
+            && columns.iter().all(|column| {
+                let entries = column.iter().filter(|item| item.kind == Reference::Entry);
+                let others = column
+                    .iter()
+                    .filter(|item| item.rank == 0 && item.kind == Reference::Other);
+                let (entries, others) = (entries.count(), others.count());
                 entries >= MIN_ROWS && entries * ENTRY_SHARE.1 >= (entries + others) * ENTRY_SHARE.0
             })
     }
+}
+
+struct Item {
+    rank: usize,
+    initial: Option<char>,
+    kind: Reference,
 }
 
 #[derive(Clone, Copy)]
@@ -1136,39 +1220,37 @@ fn read_as_columns(
         let hi = lefts.get(col + 1).copied().unwrap_or(f64::INFINITY);
         pull_tail(column, (lefts[col] - SAME_EDGE * size, hi), slots, order);
     }
+    let marks = {
+        let refs: Vec<Vec<&Line>> = columns
+            .iter()
+            .map(|column| column.iter().collect())
+            .collect();
+        mark_entries(&refs)
+    };
     let mut rect: Option<Rect> = None;
     let mut entries: Vec<Vec<Line>> = Vec::new();
     let mut depths: Vec<usize> = Vec::new();
-    let mut head = 0;
-    for column in columns {
-        let edge = column
-            .iter()
-            .map(|line| line.rect.x1)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let starts = edge_starts(&column);
-        for line in column {
-            rect = Some(rect.map_or(line.rect, |held| held.union(line.rect)));
-            let rank = rank_of(&starts, &line);
-            let continues = entries
-                .last()
-                .and_then(|entry| entry.last())
-                .is_some_and(|above| {
-                    rank > head
-                        && !is_closed(&above.text)
-                        && (reference_kind(&line.text) == Reference::Only
-                            || above.is_full_before(&line, edge))
-                });
-            match (continues, entries.last_mut()) {
-                (true, Some(entry)) => entry.push(line),
-                _ => {
-                    head = rank;
-                    depths.push(rank);
-                    entries.push(vec![line]);
-                }
+    for (line, mark) in columns
+        .into_iter()
+        .flatten()
+        .zip(marks.into_iter().flatten())
+    {
+        rect = Some(rect.map_or(line.rect, |held| held.union(line.rect)));
+        match (mark.starts, entries.last_mut()) {
+            (false, Some(entry)) => entry.push(line),
+            _ => {
+                depths.push(mark.rank);
+                entries.push(vec![line]);
             }
         }
     }
     work::add(entries.len());
+    let leading = depths.iter().take_while(|depth| **depth > 0).count();
+    if let Some(floor) = depths[..leading].iter().copied().min() {
+        for depth in &mut depths[..leading] {
+            *depth -= floor;
+        }
+    }
     rect.map(|rect| Panels {
         rect,
         lines: entries,
@@ -1176,7 +1258,47 @@ fn read_as_columns(
     })
 }
 
-fn edge_starts(column: &[Line]) -> Vec<f64> {
+struct Mark {
+    starts: bool,
+    rank: usize,
+}
+
+fn mark_entries(columns: &[Vec<&Line>]) -> Vec<Vec<Mark>> {
+    let mut head = 0;
+    let mut above: Option<&Line> = None;
+    columns
+        .iter()
+        .map(|column| {
+            let edge = column
+                .iter()
+                .map(|line| line.rect.x1)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let starts = edge_starts(column);
+            column
+                .iter()
+                .map(|line| {
+                    let rank = rank_of(&starts, line);
+                    let continues = above.is_some_and(|above| {
+                        rank > head
+                            && !is_closed(&above.text)
+                            && (reference_kind(&line.text) == Reference::Only
+                                || above.is_full_before(line, edge))
+                    });
+                    if !continues {
+                        head = rank;
+                    }
+                    above = Some(line);
+                    Mark {
+                        starts: !continues,
+                        rank,
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn edge_starts(column: &[&Line]) -> Vec<f64> {
     work::add(column.len());
     let mut edges: Vec<(f64, f64)> = column
         .iter()

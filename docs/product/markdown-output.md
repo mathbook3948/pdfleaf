@@ -100,6 +100,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - The fixture `mixed-choice-lanes.pdf` is a Chrome print of the HTML beside it, made with `google-chrome --headless --print-to-pdf`, and `mixed-choice-lanes-writer.pdf` is the LibreOffice conversion of the `.fodt` beside it.
 - The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
+- A number range that ends a line in a hyphen or an en dash joins the number that starts the next line without a space.
 - A character of running text is escaped only where CommonMark could read it as syntax at that position, in a paragraph, heading, list item, table cell, link text, and emphasis alike, so a page renders as what it says and is not littered with backslashes.
 - Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text, and a thematic break is escaped at its first mark only.
 - A `=` or a `|` at the start of a line is left alone, since a setext underline and a table need a line above that a block never has.
