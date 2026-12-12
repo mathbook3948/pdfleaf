@@ -114,7 +114,9 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A block with a semicolon, a brace, or a backtick, or with a column whose cells open with the same sign, such as an equals sign, a colon, or a comment mark, on every row, is code and not a table.
 - A row whose cells are made only of dashes, equals signs, or underscores is a rule, which takes no part in the channels or the count of rows and is dropped from the table.
 - A block ends where the step to the next row passes two of its own usual steps, the median of the typed rows it sits among, and the slack of the grid.
-- The lines of such a block are cut at its channels and read by the rules of unruled tables, a cell of figures taking the width of its column on the grid, and a line that no table takes in is whole again.
+- The lines of such a block are cut at its channels and read by the rules of unruled tables, a cell of figures taking the width of its column on the grid, and a line that no table takes in is whole again unless the block is columns of prose.
+- A block is columns of prose when every column its channels cut holds lines, at least two columns do, and each flows by the rule of a column of prose.
+- The lines of columns of prose stay cut at the channels, so each column reads as text of its own and reading order takes them one after the other.
 
 - Horizontal rulings alone frame a table when two or more of them have the same extent, since a single rule under a heading, over footnotes, or at the edge of a page proves nothing.
 - The text between the rules of a frame is cut into columns at the gaps that no line crosses, and a gap counts when it is wider than most of an em of the frame's own type size.
@@ -133,7 +135,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A line that spans columns under a wrapped header, as a caption over three columns does, stays a row of its own.
 - A column of an index page that holds fewer than three entries, as the short last column of an index, still reads as text.
 - The tail of a wrapped entry alone on a page, with no entry beside it, reads as text.
-- Two columns of typed prose on one page interleave line by line, as they do on a page of any other font.
+- A column of typed prose beside a column that does not flow, as labels do, still interleaves line by line.
 - A table shaded in alternate cells, or one whose shading covers a strip of it, gives no grid, since the unshaded cells have no edge, and its columns come from the text alone.
 - Shading drawn as an image, or as shapes of no opacity, shows no cells.
 - A frame whose rows each need two cells of text would drop forms with a column left blank to fill in, so a frame still needs only half of its cells held, and a column of free text beside labels that sit on every other row, answers alternating in two languages, still reads as a table.

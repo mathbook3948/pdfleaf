@@ -660,51 +660,61 @@ impl Flow {
     }
 }
 
+fn flow_of(column: &[&Line], cells: impl Iterator<Item = (usize, usize)>) -> Flow {
+    work::add(column.len());
+    let edge = column
+        .iter()
+        .map(|line| line.rect.x1)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let widest = column
+        .iter()
+        .map(|line| line.rect.width())
+        .fold(0.0, f64::max);
+    let mut flow = Flow::default();
+    for line in column {
+        for char in line.text.chars().filter(|char| !char.is_whitespace()) {
+            flow.marks += 1;
+            flow.digits += usize::from(char.is_numeric());
+        }
+    }
+    let mut previous: Option<&Line> = None;
+    for (first, last) in cells {
+        let (first, last) = (column[first], column[last]);
+        if let Some(above) = previous {
+            let pitch = above.baseline - first.baseline;
+            if pitch > 0.0 && pitch <= MAX_LINE_PITCH * above.size.max(first.size) {
+                flow.pairs += 1;
+                let stops = ends_sentence(&above.text);
+                let leads = leads_on(above, first, edge);
+                let full = first.rect.width() * 2.0 >= widest;
+                flow.stops += usize::from(stops);
+                flow.flows += usize::from(leads && full);
+                flow.breaks += usize::from(!stops && !leads);
+            }
+        }
+        previous = Some(last);
+    }
+    flow
+}
+
+/// Whether `column`, lines one under the other from the top, flow into each other as the lines
+/// of a column of prose do.
+pub(super) fn is_prose_column(column: &[&Line]) -> bool {
+    flow_of(column, (0..column.len()).map(|at| (at, at))).is_prose()
+}
+
 impl Grid {
     fn column_flow(&self, col: usize, lines: &[Line]) -> Flow {
-        let column: Vec<&Line> = self
-            .cells
-            .iter()
-            .flat_map(|row| row[col].iter())
-            .map(|index| &lines[*index])
-            .collect();
-        work::add(self.cells.len() + column.len());
-        let edge = column
-            .iter()
-            .map(|line| line.rect.x1)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let widest = column
-            .iter()
-            .map(|line| line.rect.width())
-            .fold(0.0, f64::max);
-        let mut flow = Flow::default();
-        for line in &column {
-            for char in line.text.chars().filter(|char| !char.is_whitespace()) {
-                flow.marks += 1;
-                flow.digits += usize::from(char.is_numeric());
-            }
-        }
-        let mut previous: Option<&Line> = None;
+        let mut column: Vec<&Line> = Vec::new();
+        let mut cells: Vec<(usize, usize)> = Vec::new();
         for cell in self.cells.iter().map(|row| &row[col]) {
-            let (Some(first), Some(last)) = (cell.first(), cell.last()) else {
-                continue;
-            };
-            let (first, last) = (&lines[*first], &lines[*last]);
-            if let Some(above) = previous {
-                let pitch = above.baseline - first.baseline;
-                if pitch > 0.0 && pitch <= MAX_LINE_PITCH * above.size.max(first.size) {
-                    flow.pairs += 1;
-                    let stops = ends_sentence(&above.text);
-                    let leads = leads_on(above, first, edge);
-                    let full = first.rect.width() * 2.0 >= widest;
-                    flow.stops += usize::from(stops);
-                    flow.flows += usize::from(leads && full);
-                    flow.breaks += usize::from(!stops && !leads);
-                }
+            if !cell.is_empty() {
+                cells.push((column.len(), column.len() + cell.len() - 1));
+                column.extend(cell.iter().map(|index| &lines[*index]));
             }
-            previous = Some(last);
         }
-        flow
+        work::add(self.cells.len());
+        flow_of(&column, cells.into_iter())
     }
 
     fn reads_as_prose(&self, lines: &[Line]) -> bool {

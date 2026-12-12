@@ -14,6 +14,7 @@ use std::ops::Range;
 
 const MIN_GAP: usize = 2;
 const MIN_ROWS: usize = 3;
+const MIN_COLUMNS: usize = 2;
 const BLANK_LINES: f64 = 2.0;
 const OPERATORS: &str = "=#/:<>|\\;*~@";
 const RULE: &str = "-=_";
@@ -32,6 +33,7 @@ struct Word {
 }
 
 struct Cut {
+    block: usize,
     line: usize,
     words: Vec<usize>,
     extents: Vec<(f64, f64)>,
@@ -46,14 +48,21 @@ enum Slot {
     Rule(f64, f64),
 }
 
+struct Edges {
+    starts: Vec<f64>,
+    slack: f64,
+}
+
 #[derive(Default)]
 struct Plan {
     cuts: Vec<Cut>,
     slots: Vec<Slot>,
+    blocks: Vec<Edges>,
 }
 
 struct Found {
     cuts: Vec<Cut>,
+    edges: Edges,
     apart: Vec<usize>,
     rules: Vec<usize>,
     band: (f64, f64),
@@ -62,6 +71,7 @@ struct Found {
 struct Original {
     line: Line,
     pieces: usize,
+    block: usize,
 }
 
 fn rows_of(lines: &[Line]) -> Vec<Row> {
@@ -384,6 +394,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
                 }
                 if let (false, Some(first)) = (extents.is_empty(), words.first()) {
                     cuts.push(Cut {
+                        block: 0,
                         line,
                         words: Vec::new(),
                         extents,
@@ -400,6 +411,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
             if found.is_empty() {
                 if let (true, Some(first)) = (single, words.first()) {
                     cuts.push(Cut {
+                        block: 0,
                         line,
                         words: Vec::new(),
                         extents: vec![extent(cell_of(first, &channels))],
@@ -413,6 +425,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
                 .map(|word| extent(cell_of(&words[word], &channels)))
                 .collect();
             cuts.push(Cut {
+                block: 0,
                 line,
                 words: found,
                 extents,
@@ -430,8 +443,16 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
         .flat_map(lines_at)
         .collect();
     let band = (block[block.len() - 1].baseline, block[0].baseline);
+    let edges = Edges {
+        starts: channels
+            .iter()
+            .map(|&(_, end)| origin + end as f64 * pitch)
+            .collect(),
+        slack: pitch / 2.0,
+    };
     Some(Found {
         cuts,
+        edges,
         apart,
         rules,
         band,
@@ -455,7 +476,37 @@ fn owner(line: &Line, order: &[usize], originals: &[Original]) -> Option<usize> 
         .then_some(found)
 }
 
-fn restore(left: Vec<Line>, originals: Vec<Original>) -> Vec<Line> {
+fn in_prose(pieces: &[Vec<Line>], originals: &[Original], blocks: &[Edges]) -> Vec<bool> {
+    let mut columns: Vec<Vec<Vec<&Line>>> = blocks
+        .iter()
+        .map(|edges| vec![Vec::new(); edges.starts.len() + 1])
+        .collect();
+    for (original, lines) in originals.iter().zip(pieces) {
+        let edges = &blocks[original.block];
+        for line in lines {
+            let at = edges
+                .starts
+                .partition_point(|&start| start - edges.slack <= line.rect.x0);
+            columns[original.block][at].push(line);
+        }
+    }
+    columns
+        .into_iter()
+        .map(|block| {
+            let mut held = 0;
+            let mut flowing = 0;
+            for mut column in block.into_iter().filter(|column| !column.is_empty()) {
+                work::add(column.len());
+                column.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+                held += 1;
+                flowing += usize::from(aligned::is_prose_column(&column));
+            }
+            held >= MIN_COLUMNS && flowing == held
+        })
+        .collect()
+}
+
+fn restore(left: Vec<Line>, originals: Vec<Original>, blocks: &[Edges]) -> Vec<Line> {
     work::add(left.len() + originals.len());
     let mut order: Vec<usize> = (0..originals.len()).collect();
     order.sort_unstable_by(|&a, &b| {
@@ -477,22 +528,28 @@ fn restore(left: Vec<Line>, originals: Vec<Original>) -> Vec<Line> {
             None => places.push(Ok(line)),
         }
     }
+    let prose = in_prose(&pieces, &originals, blocks);
     let mut wholes: Vec<Option<Original>> = originals.into_iter().map(Some).collect();
     places
         .into_iter()
-        .filter_map(|place| {
+        .flat_map(|place| {
             let at = match place {
-                Ok(line) => return Some(line),
+                Ok(line) => return vec![line],
                 Err(at) => at,
             };
-            let original = wholes[at].take()?;
+            let Some(original) = wholes[at].take() else {
+                return Vec::new();
+            };
             let taken = std::mem::take(&mut pieces[at]);
-            match taken.len() == original.pieces {
-                true => Some(original.line),
-                false => taken
+            match (taken.len() == original.pieces, prose[original.block]) {
+                (true, true) => taken,
+                (true, false) => vec![original.line],
+                (false, _) => taken
                     .into_iter()
                     .reduce(|line, next| line.joined_with(&next))
-                    .or(Some(original.line)),
+                    .or(Some(original.line))
+                    .into_iter()
+                    .collect(),
             }
         })
         .collect()
@@ -503,13 +560,17 @@ fn plan_for(lines: &[Line]) -> Plan {
     let mut plan = Plan {
         cuts: Vec::new(),
         slots: vec![Slot::Kept; lines.len()],
+        blocks: Vec::new(),
     };
     for block in blocks_of(&rows, lines) {
         work::add(block.len());
         let Some(found) = plan_of(block, lines) else {
             continue;
         };
-        plan.cuts.extend(found.cuts);
+        let id = plan.blocks.len();
+        plan.blocks.push(found.edges);
+        plan.cuts
+            .extend(found.cuts.into_iter().map(|cut| Cut { block: id, ..cut }));
         for at in found.apart {
             plan.slots[at] = Slot::Apart;
         }
@@ -640,6 +701,7 @@ fn cut_by(lines: Vec<Line>, plan: &Plan) -> Cutting {
         };
         done.originals.push(Original {
             pieces: pieces.len(),
+            block: cut_at.block,
             line,
         });
         done.cut.extend(pieces);
@@ -700,7 +762,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
     let done = cut_by(lines, &plan);
     let (mut tables, panels, left) = aligned::detect(done.cut);
     drop_rules(&mut tables);
-    let left = restore(left, done.originals)
+    let left = restore(left, done.originals, &plan.blocks)
         .into_iter()
         .chain(done.held)
         .chain(loose_rules(done.rules, &tables))
