@@ -2193,3 +2193,13 @@ for i = 1, 10 do     -- loop\n  y = y * i          -- scale\nend                
     assert!(markdown.contains(listing), "{markdown}");
     assert!(!markdown.contains('|'), "{markdown}");
 }
+
+#[test]
+fn a_column_of_heading_marks_beside_typed_prose_is_not_a_listing() {
+    let markdown = first_page("typed-heading-marks-beside-prose.pdf");
+    assert!(!markdown.contains("```"), "{markdown}");
+    assert!(
+        markdown.contains("before the fire, which I understand are kept in the basement store"),
+        "{markdown}"
+    );
+}

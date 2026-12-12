@@ -290,7 +290,17 @@ fn cells_of(row: &[Vec<Word>], channels: &[(usize, usize)]) -> Vec<(usize, Optio
     cells
 }
 
-fn tabled(rows: &[&[Vec<Word>]], channels: &[(usize, usize)]) -> Option<Verdict> {
+fn breaks(words: &[Word], channels: &[(usize, usize)]) -> Vec<usize> {
+    (1..words.len())
+        .filter(|&word| cell_of(&words[word], channels) != cell_of(&words[word - 1], channels))
+        .collect()
+}
+
+fn tabled(
+    rows: &[&[Vec<Word>]],
+    channels: &[(usize, usize)],
+    flows: impl Fn(usize, Range<usize>) -> bool,
+) -> Option<Verdict> {
     let cells: Vec<Vec<(usize, Option<char>)>> =
         rows.iter().map(|row| cells_of(row, channels)).collect();
     let cut = |at: usize| {
@@ -331,10 +341,11 @@ fn tabled(rows: &[&[Vec<Word>]], channels: &[(usize, usize)]) -> Option<Verdict>
             columns[cell].push(opener);
         }
     }
-    let code = columns.iter().any(|openers| {
+    let code = columns.iter().enumerate().any(|(cell, openers)| {
         openers.len() >= MIN_ROWS
             && openers[0].is_some()
             && openers.iter().all(|&o| o == openers[0])
+            && !(0..columns.len()).any(|other| other != cell && flows(other, first..last))
     });
     Some(match code {
         true => Verdict::Code,
@@ -384,7 +395,29 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
     }) {
         return None;
     }
-    let kept = match tabled(&words, &channels)? {
+    let flows = |cell: usize, range: Range<usize>| {
+        let mut column: Vec<Line> = Vec::new();
+        for at in range {
+            for (&line, row) in block[body[at]].lines.iter().zip(words[at]) {
+                let (Some(spans), false) = (lines[line].word_spans(), row.is_empty()) else {
+                    continue;
+                };
+                let found = breaks(row, &channels);
+                let starts = std::iter::once(0).chain(found.iter().copied());
+                let pieces = lines[line].split_at_words(&spans, &found);
+                column.extend(
+                    starts
+                        .zip(pieces)
+                        .filter(|&(word, _)| cell_of(&row[word], &channels) == cell)
+                        .map(|(_, piece)| piece),
+                );
+            }
+        }
+        column.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
+        let column: Vec<&Line> = column.iter().collect();
+        !column.is_empty() && matches!(reads_as(&column), Reading::Flows)
+    };
+    let kept = match tabled(&words, &channels, flows)? {
         Verdict::Table(kept) => kept,
         Verdict::Code => {
             return Some(Planned::Code(
@@ -462,11 +495,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
                 }
                 continue;
             }
-            let found: Vec<usize> = (1..words.len())
-                .filter(|&word| {
-                    cell_of(&words[word], &channels) != cell_of(&words[word - 1], &channels)
-                })
-                .collect();
+            let found = breaks(words, &channels);
             if found.is_empty() {
                 if let (true, Some(first)) = (single, words.first()) {
                     cuts.push(Cut {
