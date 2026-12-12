@@ -7,6 +7,8 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - Two columns of prose typed in a fixed font read one after the other, such as a plain-text page set in Courier with a gutter of spaces, where the lines of the two columns came out interleaved, left line one, right line one, left line two, and so on. On such a page the blank cells that run through every row of a block of lines cut it into columns, and when no table takes the block and every column it cuts, at least two, flows like a column of prose, the lines stay cut there and the columns read one after the other. A listing with aligned trailing comments, a fixed-width table, a typed letter, and a column of prose beside a column that does not flow stay as they were.
+- A short column of typed prose beside a long one, such as a three line weather note beside a paragraph, or two columns of three lines each, read one after the other, where their lines came out interleaved because a column too short to show a flow vetoed the cut. A column of more than three lines is judged by its flow, with the lines of the block above and below the cut rows counted, a shorter one by whether it is a run of words that opens with no comment mark or other sign of code, and at least one column must read as prose and none may fail. A column of labels beside prose and a short column of comments stay as they were.
+- A listing with short aligned `--` comments is no longer a Markdown table. A doubled sign such as `--` that opens the cell of a column on every row, with more after it, is a comment mark like `#` and `//`, so the block is code. A column of negative figures and a column of `-` or `--` standing for an empty value stay a table.
 
 ## 0.1.4
 

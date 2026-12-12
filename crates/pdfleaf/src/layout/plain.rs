@@ -29,6 +29,8 @@ struct Word {
     from: usize,
     to: usize,
     lead: char,
+    doubled: bool,
+    bare: bool,
     rule: bool,
 }
 
@@ -44,7 +46,7 @@ struct Cut {
 enum Slot {
     #[default]
     Kept,
-    Apart,
+    Apart(usize),
     Rule(f64, f64),
 }
 
@@ -167,17 +169,45 @@ fn words_of(row: &Row, lines: &[Line], origin: f64, pitch: f64) -> Option<Vec<Ve
             }
             let word = line.text[start..].split_whitespace().next()?;
             let lead = word.chars().next()?;
+            let (doubled, bare) = shape_of(word);
             let rule = word.chars().all(|char| RULE.contains(char));
             words.push(Word {
                 from,
                 to,
                 lead,
+                doubled,
+                bare,
                 rule,
             });
         }
         found.push(words);
     }
     Some(found)
+}
+
+fn shape_of(word: &str) -> (bool, bool) {
+    let mut chars = word.chars();
+    let lead = chars.next();
+    let doubled = lead.is_some_and(|lead| !lead.is_alphanumeric() && chars.next() == Some(lead));
+    (
+        doubled,
+        doubled && word.chars().all(|char| Some(char) == lead),
+    )
+}
+
+fn opener(lead: char, doubled: bool, bare: bool, more: bool) -> Option<char> {
+    (OPERATORS.contains(lead) || (doubled && (more || !bare))).then_some(lead)
+}
+
+fn opens_tail(text: &str) -> bool {
+    let mut words = text.split_whitespace();
+    let Some(word) = words.next() else {
+        return false;
+    };
+    let (doubled, bare) = shape_of(word);
+    word.chars()
+        .next()
+        .is_some_and(|lead| opener(lead, doubled, bare, words.next().is_some()).is_some())
 }
 
 fn gapped(words: &[Vec<Word>]) -> bool {
@@ -233,19 +263,24 @@ fn cell_of(word: &Word, channels: &[(usize, usize)]) -> usize {
     channels.partition_point(|&(_, end)| end <= word.from)
 }
 
-fn cells_of(row: &[Vec<Word>], channels: &[(usize, usize)]) -> Vec<(usize, char)> {
-    let mut cells: Vec<(usize, char)> = Vec::new();
-    for word in row.iter().flatten() {
+fn cells_of(row: &[Vec<Word>], channels: &[(usize, usize)]) -> Vec<(usize, Option<char>)> {
+    let words: Vec<&Word> = row.iter().flatten().collect();
+    let mut cells: Vec<(usize, Option<char>)> = Vec::new();
+    for (at, word) in words.iter().enumerate() {
         let cell = cell_of(word, channels);
         if cells.last().map(|last| last.0) != Some(cell) {
-            cells.push((cell, word.lead));
+            let more = words
+                .get(at + 1)
+                .is_some_and(|next| cell_of(next, channels) == cell);
+            cells.push((cell, opener(word.lead, word.doubled, word.bare, more)));
         }
     }
     cells
 }
 
 fn tabled(rows: &[&[Vec<Word>]], channels: &[(usize, usize)]) -> Option<Range<usize>> {
-    let cells: Vec<Vec<(usize, char)>> = rows.iter().map(|row| cells_of(row, channels)).collect();
+    let cells: Vec<Vec<(usize, Option<char>)>> =
+        rows.iter().map(|row| cells_of(row, channels)).collect();
     let cut = |at: usize| {
         let mut seen: Vec<usize> = cells[at].iter().map(|cell| cell.0).collect();
         seen.sort_unstable();
@@ -278,16 +313,16 @@ fn tabled(rows: &[&[Vec<Word>]], channels: &[(usize, usize)]) -> Option<Range<us
     if !(first + 1..last).all(|at| cuts[at] || continues(at)) {
         return None;
     }
-    let mut columns: Vec<Vec<char>> = vec![Vec::new(); channels.len() + 1];
+    let mut columns: Vec<Vec<Option<char>>> = vec![Vec::new(); channels.len() + 1];
     for at in (first..last).filter(|&at| cuts[at]) {
-        for &(cell, lead) in &cells[at] {
-            columns[cell].push(lead);
+        for &(cell, opener) in &cells[at] {
+            columns[cell].push(opener);
         }
     }
-    let code = columns.iter().any(|leads| {
-        leads.len() >= MIN_ROWS
-            && OPERATORS.contains(leads[0])
-            && leads.iter().all(|&lead| lead == leads[0])
+    let code = columns.iter().any(|openers| {
+        openers.len() >= MIN_ROWS
+            && openers[0].is_some()
+            && openers.iter().all(|&o| o == openers[0])
     });
     (!code).then_some(first..last)
 }
@@ -476,7 +511,41 @@ fn owner(line: &Line, order: &[usize], originals: &[Original]) -> Option<usize> 
         .then_some(found)
 }
 
-fn in_prose(pieces: &[Vec<Line>], originals: &[Original], blocks: &[Edges]) -> Vec<bool> {
+enum Reading {
+    Flows,
+    Fails,
+    Short,
+}
+
+fn reads_as(column: &[&Line]) -> Reading {
+    if column.len() > MIN_ROWS {
+        return match aligned::is_prose_column(column) {
+            true => Reading::Flows,
+            false => Reading::Fails,
+        };
+    }
+    let above = &column[..column.len().saturating_sub(1)];
+    if column.iter().any(|line| opens_tail(&line.text)) {
+        Reading::Fails
+    } else if !above.is_empty() && above.iter().all(|line| aligned::is_wordy(&line.text)) {
+        Reading::Flows
+    } else {
+        Reading::Short
+    }
+}
+
+fn column_at(edges: &Edges, line: &Line) -> usize {
+    edges
+        .starts
+        .partition_point(|&start| start - edges.slack <= line.rect.x0)
+}
+
+fn in_prose(
+    pieces: &[Vec<Line>],
+    originals: &[Original],
+    held: &[(usize, Line)],
+    blocks: &[Edges],
+) -> Vec<bool> {
     let mut columns: Vec<Vec<Vec<&Line>>> = blocks
         .iter()
         .map(|edges| vec![Vec::new(); edges.starts.len() + 1])
@@ -484,29 +553,47 @@ fn in_prose(pieces: &[Vec<Line>], originals: &[Original], blocks: &[Edges]) -> V
     for (original, lines) in originals.iter().zip(pieces) {
         let edges = &blocks[original.block];
         for line in lines {
-            let at = edges
-                .starts
-                .partition_point(|&start| start - edges.slack <= line.rect.x0);
-            columns[original.block][at].push(line);
+            columns[original.block][column_at(edges, line)].push(line);
+        }
+    }
+    for (block, line) in held {
+        let edges = &blocks[*block];
+        let at = column_at(edges, line);
+        if edges
+            .starts
+            .get(at)
+            .is_none_or(|&start| line.rect.x1 <= start)
+        {
+            columns[*block][at].push(line);
         }
     }
     columns
         .into_iter()
         .map(|block| {
-            let mut held = 0;
+            let mut columns = 0;
             let mut flowing = 0;
+            let mut failing = 0;
             for mut column in block.into_iter().filter(|column| !column.is_empty()) {
                 work::add(column.len());
                 column.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
-                held += 1;
-                flowing += usize::from(aligned::is_prose_column(&column));
+                columns += 1;
+                match reads_as(&column) {
+                    Reading::Flows => flowing += 1,
+                    Reading::Fails => failing += 1,
+                    Reading::Short => {}
+                }
             }
-            held >= MIN_COLUMNS && flowing == held
+            columns >= MIN_COLUMNS && flowing >= 1 && failing == 0
         })
         .collect()
 }
 
-fn restore(left: Vec<Line>, originals: Vec<Original>, blocks: &[Edges]) -> Vec<Line> {
+fn restore(
+    left: Vec<Line>,
+    originals: Vec<Original>,
+    held: &[(usize, Line)],
+    blocks: &[Edges],
+) -> Vec<Line> {
     work::add(left.len() + originals.len());
     let mut order: Vec<usize> = (0..originals.len()).collect();
     order.sort_unstable_by(|&a, &b| {
@@ -528,7 +615,7 @@ fn restore(left: Vec<Line>, originals: Vec<Original>, blocks: &[Edges]) -> Vec<L
             None => places.push(Ok(line)),
         }
     }
-    let prose = in_prose(&pieces, &originals, blocks);
+    let prose = in_prose(&pieces, &originals, held, blocks);
     let mut wholes: Vec<Option<Original>> = originals.into_iter().map(Some).collect();
     places
         .into_iter()
@@ -572,7 +659,7 @@ fn plan_for(lines: &[Line]) -> Plan {
         plan.cuts
             .extend(found.cuts.into_iter().map(|cut| Cut { block: id, ..cut }));
         for at in found.apart {
-            plan.slots[at] = Slot::Apart;
+            plan.slots[at] = Slot::Apart(id);
         }
         for at in found.rules {
             plan.slots[at] = Slot::Rule(found.band.0, found.band.1);
@@ -642,7 +729,7 @@ fn drop_rules(tables: &mut [Table]) {
 
 struct Cutting {
     cut: Vec<Line>,
-    held: Vec<Line>,
+    held: Vec<(usize, Line)>,
     rules: Vec<(Line, (f64, f64))>,
     originals: Vec<Original>,
 }
@@ -658,8 +745,8 @@ fn cut_by(lines: Vec<Line>, plan: &Plan) -> Cutting {
     let mut next = plan.cuts.iter().peekable();
     for (at, line) in lines.into_iter().enumerate() {
         match plan.slots[at] {
-            Slot::Apart => {
-                done.held.push(line);
+            Slot::Apart(block) => {
+                done.held.push((block, line));
                 continue;
             }
             Slot::Rule(low, high) => {
@@ -762,9 +849,9 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
     let done = cut_by(lines, &plan);
     let (mut tables, panels, left) = aligned::detect(done.cut);
     drop_rules(&mut tables);
-    let left = restore(left, done.originals, &plan.blocks)
+    let left = restore(left, done.originals, &done.held, &plan.blocks)
         .into_iter()
-        .chain(done.held)
+        .chain(done.held.into_iter().map(|(_, line)| line))
         .chain(loose_rules(done.rules, &tables))
         .collect();
     (tables, panels, left)
