@@ -985,9 +985,14 @@ fn reference(document: &Document, range: Range<usize>) -> String {
         .filter_map(|index| Some((index, document.page(index).ok()?)))
         .collect();
     let indices: Vec<usize> = pages.iter().map(|(index, _)| *index).collect();
+    let mut after_code = false;
     let candidates: Vec<_> = pages
         .iter()
-        .map(|(_, page)| page.furniture_candidates())
+        .map(|(_, page)| {
+            let found = page.furniture_candidates(after_code);
+            after_code = page.ends_in_code();
+            found
+        })
         .collect();
     let kept = |page: &Page, dropped: &HashSet<usize>| -> Vec<Block> {
         page.blocks
