@@ -730,7 +730,8 @@ pub(crate) fn build_with(chars: &[TextChar], siblings: &Siblings) -> Vec<Line> {
 }
 
 /// Joins lines into one text with a space between them, a word hyphenated across two lines
-/// joined without the hyphen, two lines of a script written without spaces joined without
+/// joined without the hyphen, a range that ends a line in a dash joined to its upper bound without
+/// a space, two lines of a script written without spaces joined without
 /// one, and keeps the style of every stretch. A space between two lines takes the style of
 /// the line before it.
 pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inline {
@@ -750,16 +751,36 @@ pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inli
                 .next()
                 .is_some_and(|char| char.is_lowercase())
             && !joined.runs.last().is_some_and(|run| run.style.code);
+        let ranged = is_range_open(&joined.text, &line.text);
         let unspaced = joined.text.chars().next_back().is_some_and(is_unspaced)
             && line.text.chars().next().is_some_and(is_unspaced);
         if hyphenated {
             joined.pop();
-        } else if !joined.text.is_empty() && !unspaced {
+        } else if !joined.text.is_empty() && !unspaced && !ranged {
             joined.push_space();
         }
         joined.append(&line.text, &line.runs);
     }
     joined
+}
+
+fn is_range_open(above: &str, below: &str) -> bool {
+    let Some(head) = above.strip_suffix(['-', '\u{2013}']) else {
+        return false;
+    };
+    let digits = |text: &str| text.chars().take_while(char::is_ascii_digit).count();
+    let lower = head.chars().rev().take_while(char::is_ascii_digit).count();
+    let upper = digits(below);
+    if lower == 0 || upper == 0 {
+        return false;
+    }
+    let opens_item = crate::list::Marker::parse(below).is_some();
+    let descends = || {
+        let low: u64 = head[head.len() - lower..].parse().unwrap_or(0);
+        let high: u64 = below[..upper].parse().unwrap_or(u64::MAX);
+        high < low
+    };
+    !(opens_item && descends())
 }
 
 #[cfg(test)]
