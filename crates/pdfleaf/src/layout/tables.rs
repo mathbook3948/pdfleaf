@@ -540,6 +540,8 @@ pub(crate) struct Panels {
     pub(crate) rect: Rect,
     /// The lines of each panel, row by row and left to right.
     pub(crate) lines: Vec<Vec<Line>>,
+    /// The depth of each panel as an entry of an index, when the panels are entries of one.
+    pub(crate) depths: Option<Vec<usize>>,
 }
 
 enum Claimed {
@@ -867,6 +869,7 @@ fn claim(
                 y1: grid.ys[0],
             },
             lines,
+            depths: None,
         }));
     }
     let mut cells: Vec<Cell> = grid

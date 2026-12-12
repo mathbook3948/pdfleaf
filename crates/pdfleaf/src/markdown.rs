@@ -36,6 +36,7 @@ enum Markup {
     Heading(Level, Inline),
     Paragraph(Inline),
     Item(Item),
+    Entry(usize, Inline),
     Table(Vec<Vec<Inline>>),
     Code(String),
 }
@@ -443,6 +444,7 @@ pub(crate) fn render_marked(
     let mut out = Rendered::default();
     let mut spans = Vec::with_capacity(items.len());
     let mut nesting = Nesting::default();
+    let mut entry: Option<usize> = None;
     for (index, item) in items.iter().enumerate() {
         let placed = match item {
             Markup::Item(item) => Some(nesting.place(item.kind, item.x, item.y, item.size)),
@@ -451,8 +453,14 @@ pub(crate) fn render_marked(
                 None
             }
         };
+        let level = match item {
+            Markup::Entry(depth, _) => Some(entry.map_or(0, |above| above + 1).min(*depth)),
+            _ => None,
+        };
+        let tight = placed.as_ref().is_some_and(|placed| placed.tight)
+            || level.is_some() && entry.is_some();
+        entry = level;
         if index > 0 {
-            let tight = placed.as_ref().is_some_and(|placed| placed.tight);
             out.push_str(if tight { "\n" } else { "\n\n" });
         }
         let start = out.text.len();
@@ -475,6 +483,11 @@ pub(crate) fn render_marked(
                 }
                 let dashes = if item.kind.is_numbered() { 3 } else { 2 };
                 out.append(escape_line_start(render_inline(&item.text, true), dashes));
+            }
+            Markup::Entry(_, text) => {
+                out.push_str(&"  ".repeat(level.unwrap_or(0)));
+                out.push_str("- ");
+                out.append(escape_line_start(render_inline(text, true), 2));
             }
             Markup::Table(rows) => out.append(render_table(rows)),
             Markup::Code(text) => out.push_str(text),
@@ -666,7 +679,10 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
     let mut structure = 0;
     for (at, block) in blocks.iter().enumerate() {
         let Some(text) = block.as_text().filter(|text| {
-            !text.figure && !text.code && levels.get(at).copied().flatten().is_none()
+            !text.figure
+                && !text.code
+                && text.entry.is_none()
+                && levels.get(at).copied().flatten().is_none()
         }) else {
             structure += 1;
             continue;
@@ -715,6 +731,14 @@ fn text_markup(block: &TextBlock, level: Option<Level>, markers: &[Option<Marker
     if block.code {
         work::add(block.lines.len());
         return vec![Markup::Code(fenced(block))];
+    }
+    if let Some(depth) = block.entry {
+        work::add(block.lines.len());
+        let text = join_inline(&block.lines);
+        return vec![Markup::Entry(
+            depth,
+            without_uniform_emphasis(&text.without_blank()),
+        )];
     }
     if block.figure {
         work::add(block.lines.len());

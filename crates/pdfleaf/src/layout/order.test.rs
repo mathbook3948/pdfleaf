@@ -15,6 +15,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
     };
     Block::Text(TextBlock {
         code: false,
+        entry: None,
         lines: vec![Line {
             mono: None,
             annotation: false,
@@ -193,6 +194,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
         direction: crate::text::Direction::Rightward,
         figure: false,
         vertical: false,
+        entry: None,
     })
 }
 

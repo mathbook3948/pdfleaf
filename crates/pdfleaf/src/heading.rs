@@ -667,6 +667,7 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
         figure: number.figure,
         code: false,
         vertical: number.vertical,
+        entry: None,
     })
 }
 
