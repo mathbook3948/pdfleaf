@@ -228,7 +228,7 @@ fn a_block_that_no_table_takes_in_is_whole_again() {
     let done = cut_by(lines.clone(), &plan);
     assert!(done.cut.len() > lines.len());
     assert!(done.held.is_empty() && done.rules.is_empty());
-    assert_eq!(restore(done.cut, done.originals), lines);
+    assert_eq!(restore(done.cut, done.originals, &plan.blocks), lines);
 }
 
 #[test]
@@ -403,5 +403,111 @@ fn many_blocks_cost_in_step_with_their_number() {
     let (grown, large) = work::measure(|| detect(separate_tables(2_000)));
     assert_eq!(found.0.len(), 500);
     assert_eq!(grown.0.len(), 2_000);
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
+}
+
+const LEFT_COLUMN: [&str; 8] = [
+    "The council met on Monday to",
+    "discuss the new road. Members",
+    "agreed that the plan should go",
+    "to the public before any work",
+    "starts, and that the cost should",
+    "be shared by the two towns that",
+    "will use it most. A vote is set",
+    "for next month.",
+];
+
+const RIGHT_COLUMN: [&str; 8] = [
+    "In other news the library will",
+    "open late on Fridays from June.",
+    "The head librarian said the change",
+    "follows many requests from people",
+    "who work during the day and could",
+    "not visit before. Volunteers are",
+    "still needed for the summer.",
+    "",
+];
+
+fn columns(left: &[&str], right: &[&str]) -> Vec<Line> {
+    let rows: Vec<String> = left
+        .iter()
+        .zip(right)
+        .map(|(left, right)| format!("{left:<36}{right}"))
+        .collect();
+    page(&rows.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+fn texts(lines: &[Line]) -> Vec<&str> {
+    lines.iter().map(|line| line.text.as_str()).collect()
+}
+
+#[test]
+fn two_columns_of_typed_prose_are_cut_at_their_channel() {
+    let (tables, _, left) = detect(columns(&LEFT_COLUMN, &RIGHT_COLUMN));
+    assert!(tables.is_empty(), "{tables:?}");
+    let mut expected: Vec<&str> = LEFT_COLUMN.to_vec();
+    expected.extend(RIGHT_COLUMN.iter().filter(|text| !text.is_empty()));
+    let mut found = texts(&left);
+    found.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(found, expected);
+    let gutter = LEFT + 36.0 * PITCH - PITCH;
+    for line in &left {
+        let right = line.rect.x0 > gutter;
+        assert!(right || line.rect.x1 <= gutter, "{line:?}");
+    }
+}
+
+#[test]
+fn a_column_that_runs_out_early_leaves_the_other_to_run_on() {
+    let (tables, _, left) = detect(columns(&LEFT_COLUMN[..5], &RIGHT_COLUMN[..5]));
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(left.len(), 10);
+    let mut lines = columns(&LEFT_COLUMN, &RIGHT_COLUMN);
+    lines.truncate(7);
+    lines.push(typed(
+        &format!("{:<36}{}", "", RIGHT_COLUMN[6]),
+        700.0 - 12.0 * 7.0,
+    ));
+    let (_, _, left) = detect(lines);
+    assert_eq!(left.len(), 15);
+}
+
+#[test]
+fn a_listing_with_aligned_trailing_comments_stays_whole() {
+    let rows = [
+        "total = 0            -- the sum so far of all the items we have seen",
+        "for i in items       -- every item in turn as they come in from the list",
+        "  total += i         -- add it to the sum that we keep for the whole run",
+        "  count += 1         -- keep a count of them in step with that sum above",
+        "return total         -- show the answer to the caller of this routine now",
+    ];
+    let lines = page(&rows);
+    assert!(!plan_for(&lines).cuts.is_empty());
+    let (tables, _, left) = detect(lines.clone());
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(left, lines);
+}
+
+fn many_columns(count: usize) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for block in 0..count {
+        let top = 100_000.0 - 400.0 * block as f64;
+        for (at, line) in columns(&LEFT_COLUMN, &RIGHT_COLUMN).into_iter().enumerate() {
+            lines.push(Line {
+                baseline: top - 12.0 * at as f64,
+                ..line
+            });
+        }
+    }
+    lines
+}
+
+#[test]
+fn many_blocks_of_columns_cost_in_step_with_their_number() {
+    let (found, small) = work::measure(|| detect(many_columns(250)));
+    let (grown, large) = work::measure(|| detect(many_columns(1_000)));
+    assert_eq!(found.2.len(), 250 * 15);
+    assert_eq!(grown.2.len(), 1_000 * 15);
     assert!(large <= 5 * small + 2_000, "{small} then {large}");
 }

@@ -2145,3 +2145,42 @@ fn a_lower_case_row_with_an_empty_cell_is_not_a_wrapped_header() {
     assert!(markdown.contains("| france | paris |"), "{markdown}");
     assert!(!markdown.contains("Country france"), "{markdown}");
 }
+
+#[test]
+fn two_columns_of_plain_text_prose_read_one_after_the_other() {
+    let markdown = first_page("typed-two-columns-plain-text.pdf");
+    let council = markdown.find("A vote is set for next month.").unwrap();
+    let library = markdown.find("In other news the library").unwrap();
+    assert!(council < library, "{markdown}");
+    assert!(
+        markdown.contains("The council met on Monday to discuss the new road."),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("Volunteers are still needed for the summer."),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn two_columns_of_prose_typed_in_a_fixed_font_read_one_after_the_other() {
+    let markdown = first_page("typed-two-columns-writer.pdf");
+    let left = "The council met on Monday to discuss the new road. Members agreed that the plan \
+should go to the public before any work starts, and that the cost should be shared by the two \
+towns that will use it most. A vote is set for next month, and a notice will be posted at the \
+town hall on the first of the week so that every resident may read it.";
+    let right = "In other news the library will open late on Fridays from June.";
+    assert!(markdown.contains(left), "{markdown}");
+    assert!(markdown.find(left) < markdown.find(right), "{markdown}");
+    assert!(!markdown.contains('|'), "{markdown}");
+}
+
+#[test]
+fn a_listing_of_trailing_comments_in_a_fixed_font_keeps_its_lines_whole() {
+    let markdown = first_page("aligned-trailing-comments-code-writer.pdf");
+    assert!(!markdown.contains('|'), "{markdown}");
+    assert!(
+        markdown.contains("total = 0 -- the sum so far of all the items we have seen"),
+        "{markdown}"
+    );
+}

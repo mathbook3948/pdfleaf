@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- Two columns of prose typed in a fixed font read one after the other, such as a plain-text page set in Courier with a gutter of spaces, where the lines of the two columns came out interleaved, left line one, right line one, left line two, and so on. On such a page the blank cells that run through every row of a block of lines cut it into columns, and when no table takes the block and every column it cuts, at least two, flows like a column of prose, the lines stay cut there and the columns read one after the other. A listing with aligned trailing comments, a fixed-width table, a typed letter, and a column of prose beside a column that does not flow stay as they were.
+
 ## 0.1.4
 
 ### Added
