@@ -131,6 +131,7 @@ fn join_row(lines: &[Line], row: &[usize]) -> Vec<Seg> {
                 .extend(std::iter::repeat_n(' ', column - left.cells));
             left.text.push_str(&right.text);
             left.cells = column + right.cells;
+            left.listed |= right.listed;
             last.parts.push(at);
             last.rect = last.rect.union(line.rect);
             continue;
@@ -335,16 +336,24 @@ fn broken_by_choice(group: &Group) -> bool {
     breaks > 0 && chosen * 2 > breaks
 }
 
+fn evident(group: &Group) -> bool {
+    group
+        .segs
+        .iter()
+        .filter_map(|seg| seg.mono.as_ref())
+        .any(|mono| mono.listed)
+}
+
 fn keeps(group: &Group, lines: &[Line], body: f64, contrast: bool) -> bool {
     let single = group.segs.len() == 1;
     let bold = single && lines[group.segs[0].parts[0]].font.bold;
+    let proven = evident(group);
     lettered(group)
-        && coded(group)
-        && (contrast || broken_by_choice(group))
+        && (proven || (coded(group) && (contrast || broken_by_choice(group))))
         && group.size <= MAX_BODY_RATIO * body
         && !listed(group, lines)
         && !(single && (bold || tail_of_paragraph(group)))
-        && !(single && !marked_as_code(group) && !edge_of_column(group, lines))
+        && !(single && !proven && !marked_as_code(group) && !edge_of_column(group, lines))
 }
 
 fn block_of(group: Group, lines: &mut [Option<Line>]) -> TextBlock {
@@ -401,7 +410,9 @@ pub(super) fn has_prose(lines: &[Line]) -> bool {
 /// paragraph above it, and starts at the left edge of the prose it lies across or holds a
 /// semicolon, a brace, a backtick, or a leading dollar sign and space. A page with less than two
 /// lines and sixty characters of other text has a listing only where most of the line breaks
-/// of the block are the writer's, so a page typed in one fixed font reads as prose.
+/// of the block are the writer's, so a page typed in one fixed font reads as prose. A group with
+/// a line that the aligned-column pass marked as code, because a column of it opens with one
+/// comment mark or one operator, is a listing without the symbol, indentation, and prose tests.
 pub(crate) fn detect(lines: Vec<Line>) -> (Vec<TextBlock>, Vec<Line>) {
     if !lines.iter().any(candidate) {
         return (Vec::new(), lines);

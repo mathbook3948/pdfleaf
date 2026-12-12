@@ -975,6 +975,7 @@ fn typed_of(rows: &[(&str, f64)], code: bool) -> Block {
                 pitch: 6.0,
                 cells: text.len(),
                 text: text.to_string(),
+                listed: false,
             })),
             ..template.clone()
         })

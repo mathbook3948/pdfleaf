@@ -35,6 +35,7 @@ fn mono_at(text: &str, x0: f64) -> Mono {
         pitch: PITCH,
         cells: text.chars().count(),
         text: text.into(),
+        listed: false,
     }
 }
 
@@ -75,6 +76,42 @@ fn listing() -> Vec<Line> {
         code("let x = 1;", 50.0 + 4.0 * PITCH, 588.0),
         code("}", 50.0, 576.0),
     ]
+}
+
+fn comments(listed: bool) -> Vec<Line> {
+    let rows = [
+        "local x = 1          -- start",
+        "local y = x + 2      -- add two",
+        "for i = 1, 10 do     -- loop",
+        "  y = y * i          -- scale",
+        "end                  -- done",
+    ];
+    rows.iter()
+        .enumerate()
+        .map(|(at, text)| {
+            let mut found = code(text, 50.0, 600.0 - 12.0 * at as f64);
+            if let Some(mono) = found.mono.as_mut() {
+                mono.listed = listed;
+            }
+            found
+        })
+        .collect()
+}
+
+#[test]
+fn lines_the_column_pass_marked_as_code_are_a_listing_without_symbols_or_indent_tests() {
+    let (blocks, rest) = detect(comments(true));
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].lines.len(), 5);
+    assert!(blocks[0].code);
+    assert!(rest.is_empty());
+}
+
+#[test]
+fn the_same_lines_unmarked_stay_prose() {
+    let (blocks, rest) = detect(comments(false));
+    assert!(blocks.is_empty());
+    assert_eq!(rest.len(), 5);
 }
 
 #[test]

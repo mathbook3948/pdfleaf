@@ -30,6 +30,7 @@ fn typed(text: &str, baseline: f64) -> Line {
             pitch: PITCH,
             cells,
             text: text.trim_end().into(),
+            listed: false,
         })),
         annotation: false,
         runs: plain_runs(&flat),
@@ -163,7 +164,7 @@ fn assignments_padded_to_a_column_are_code() {
     assert!(plan_for(&lines).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
-    assert_eq!(left, lines);
+    assert_eq!(texts(&left), texts(&lines));
 }
 
 #[test]
@@ -177,7 +178,7 @@ fn trailing_comments_in_a_column_are_code() {
     assert!(plan_for(&lines).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
-    assert_eq!(left, lines);
+    assert_eq!(texts(&left), texts(&lines));
 }
 
 #[test]
@@ -489,7 +490,7 @@ fn a_listing_with_aligned_trailing_comments_stays_whole() {
     assert!(plan_for(&lines).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
-    assert_eq!(left, lines);
+    assert_eq!(texts(&left), texts(&lines));
 }
 
 fn padded(left: &[&str], right: &[&str]) -> Vec<Line> {
@@ -540,7 +541,7 @@ fn a_short_column_that_opens_with_operators_keeps_the_block_whole() {
     let lines = padded(&LEFT_COLUMN, &notes);
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
-    assert_eq!(left, lines);
+    assert_eq!(texts(&left), texts(&lines));
 }
 
 #[test]
@@ -570,7 +571,49 @@ fn a_listing_with_short_double_dash_comments_is_no_table() {
     let lines = page(&rows);
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
-    assert_eq!(left, lines);
+    assert_eq!(texts(&left), texts(&lines));
+}
+
+fn marked(lines: &[Line]) -> Vec<bool> {
+    lines
+        .iter()
+        .map(|line| line.mono.as_ref().is_some_and(|mono| mono.listed))
+        .collect()
+}
+
+#[test]
+fn a_column_of_comment_marks_marks_its_lines_as_code() {
+    for mark in ["--", "#", "//"] {
+        let rows: Vec<String> = [
+            "local x = 1",
+            "local y = x + 2",
+            "for i = 1, 10 do",
+            "  y = y * i",
+            "end",
+        ]
+        .iter()
+        .zip(["start", "add two", "loop", "scale", "done"])
+        .map(|(code, note)| format!("{code:<21}{mark} {note}"))
+        .collect();
+        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+        let (tables, _, left) = detect(page(&rows));
+        assert!(tables.is_empty(), "{mark}: {tables:?}");
+        assert_eq!(marked(&left), vec![true; 5], "{mark}");
+    }
+}
+
+#[test]
+fn a_page_of_plain_text_is_not_marked_as_code() {
+    let rows = [
+        "Dear Sir, I write to ask",
+        "if the road is to open",
+        "before the first of June,",
+        "since we plan to travel",
+        "then with the whole family",
+    ];
+    let (tables, _, left) = detect(page(&rows));
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(marked(&left), vec![false; 5]);
 }
 
 #[test]

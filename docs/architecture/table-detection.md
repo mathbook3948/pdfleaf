@@ -112,6 +112,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A row between the cut rows that no channel cuts is kept only as a wrapped cell, whose words lie inside one column's extent under a cell of the row above in that column.
 - A wrapped cell is cut as a piece trimmed to its own ink, as is the first piece of any cut line, so the unruled-table rules judge its wrap by where its words stand and not by the blank cells before them.
 - A block with a semicolon, a brace, or a backtick, or with a column whose cells open with the same sign, such as an equals sign, a colon, or a comment mark, on every row, is code and not a table, and a doubled sign such as `--` counts as a comment mark when more follows it in its cell, so a column of `-5` or of a lone `-` or `--` is still a table.
+- A block that holds such a code column is a listing, so its lines are marked as code and the listing pass keeps them as a fenced block without the tests of symbols, indentation, and prose.
 - A row whose cells are made only of dashes, equals signs, or underscores is a rule, which takes no part in the channels or the count of rows and is dropped from the table.
 - A block ends where the step to the next row passes two of its own usual steps, the median of the typed rows it sits among, and the slack of the grid.
 - The lines of such a block are cut at its channels and read by the rules of unruled tables, a cell of figures taking the width of its column on the grid, and a line that no table takes in is whole again unless the block is columns of prose.
@@ -138,6 +139,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A column of an index page that holds fewer than three entries, as the short last column of an index, still reads as text.
 - The tail of a wrapped entry alone on a page, with no entry beside it, reads as text.
 - A column of typed prose beside a column that does not flow, as labels do, still interleaves line by line.
+- A column of comments on a page that has prose in another font is not marked, so the listing pass still judges it by its symbols and indentation.
 - A column of one or two lines beside a long column of typed prose is not cut, since a block needs three cut rows, so it still interleaves.
 - A table shaded in alternate cells, or one whose shading covers a strip of it, gives no grid, since the unshaded cells have no edge, and its columns come from the text alone.
 - Shading drawn as an image, or as shapes of no opacity, shows no cells.

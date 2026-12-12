@@ -48,6 +48,7 @@ enum Slot {
     Kept,
     Apart(usize),
     Rule(f64, f64),
+    Listed,
 }
 
 struct Edges {
@@ -60,6 +61,17 @@ struct Plan {
     cuts: Vec<Cut>,
     slots: Vec<Slot>,
     blocks: Vec<Edges>,
+    listed: bool,
+}
+
+enum Verdict {
+    Table(Range<usize>),
+    Code,
+}
+
+enum Planned {
+    Table(Found),
+    Code(Vec<usize>),
 }
 
 struct Found {
@@ -278,7 +290,7 @@ fn cells_of(row: &[Vec<Word>], channels: &[(usize, usize)]) -> Vec<(usize, Optio
     cells
 }
 
-fn tabled(rows: &[&[Vec<Word>]], channels: &[(usize, usize)]) -> Option<Range<usize>> {
+fn tabled(rows: &[&[Vec<Word>]], channels: &[(usize, usize)]) -> Option<Verdict> {
     let cells: Vec<Vec<(usize, Option<char>)>> =
         rows.iter().map(|row| cells_of(row, channels)).collect();
     let cut = |at: usize| {
@@ -324,10 +336,13 @@ fn tabled(rows: &[&[Vec<Word>]], channels: &[(usize, usize)]) -> Option<Range<us
             && openers[0].is_some()
             && openers.iter().all(|&o| o == openers[0])
     });
-    (!code).then_some(first..last)
+    Some(match code {
+        true => Verdict::Code,
+        false => Verdict::Table(first..last),
+    })
 }
 
-fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
+fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
     let pitch = pitch_of(&lines[block[0].lines[0]]);
     let origin = block
         .iter()
@@ -369,7 +384,16 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
     }) {
         return None;
     }
-    let kept = tabled(&words, &channels)?;
+    let kept = match tabled(&words, &channels)? {
+        Verdict::Table(kept) => kept,
+        Verdict::Code => {
+            return Some(Planned::Code(
+                body.iter()
+                    .flat_map(|&at| block[at].lines.clone())
+                    .collect(),
+            ));
+        }
+    };
     let (top, bottom) = (body[kept.start], body[kept.end - 1]);
     let first = words[kept.clone()]
         .iter()
@@ -485,13 +509,13 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Found> {
             .collect(),
         slack: pitch / 2.0,
     };
-    Some(Found {
+    Some(Planned::Table(Found {
         cuts,
         edges,
         apart,
         rules,
         band,
-    })
+    }))
 }
 
 fn owner(line: &Line, order: &[usize], originals: &[Original]) -> Option<usize> {
@@ -648,11 +672,20 @@ fn plan_for(lines: &[Line]) -> Plan {
         cuts: Vec::new(),
         slots: vec![Slot::Kept; lines.len()],
         blocks: Vec::new(),
+        listed: false,
     };
     for block in blocks_of(&rows, lines) {
         work::add(block.len());
-        let Some(found) = plan_of(block, lines) else {
-            continue;
+        let found = match plan_of(block, lines) {
+            Some(Planned::Table(found)) => found,
+            Some(Planned::Code(listed)) => {
+                plan.listed = true;
+                for at in listed {
+                    plan.slots[at] = Slot::Listed;
+                }
+                continue;
+            }
+            None => continue,
         };
         let id = plan.blocks.len();
         plan.blocks.push(found.edges);
@@ -753,6 +786,14 @@ fn cut_by(lines: Vec<Line>, plan: &Plan) -> Cutting {
                 done.rules.push((line, (low, high)));
                 continue;
             }
+            Slot::Listed => {
+                let mut line = line;
+                if let Some(mono) = line.mono.as_mut() {
+                    mono.listed = true;
+                }
+                done.cut.push(line);
+                continue;
+            }
             Slot::Kept => {}
         }
         let Some(cut_at) = next.next_if(|cut| cut.line == at) else {
@@ -843,7 +884,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
         return aligned::detect(lines);
     }
     let plan = plan_for(&lines);
-    if plan.cuts.is_empty() {
+    if plan.cuts.is_empty() && !plan.listed {
         return aligned::detect(lines);
     }
     let done = cut_by(lines, &plan);
