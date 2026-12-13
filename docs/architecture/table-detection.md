@@ -103,6 +103,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Lines join one header row only when their sizes agree, and a wrapped line set bolder than the line it wraps under is a heading and stays outside, so a heading between a row and a table does not become a header cell.
 - A header cell that reads as prose is not a header: a line of several words that runs on into the line below it in the same column of the rows, as a column of a page does, stays text.
 - A header cell that reads as data is not a header: two numbers in one cell, or a row of numbers set over numbers in the same columns, is a row of the table or of a table next to it.
+- A column holds figures for a wrapped header when every non-empty cell below the header rows holds a number or is one word without a digit, and its numbers outnumber the distinct words, so a placeholder such as `n/a` or a repeated `-` does not keep the header from joining.
 - Header rows are looked for above runs that are tables, and above runs that are short of rows only when one header row, set over every column, makes them a table, so a run with enough rows that is not a table stays text whatever is set over it.
 - No header rows are looked for above a run whose cells carry a sentence on from one row into the next within a column, as prose cut into rows does, so a list of references set in columns keeps its first entry as a row and a table whose cells each end within their row keeps its header.
 - Looking for header rows costs a fixed number of lines for each run, whatever the page holds.
@@ -134,6 +135,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 ## Open
 
 - A row of text with a missing value under a header cell, in a column of figures, as `Total` and `n/a` under `Year`, `Q1` and `Q2`, still reads as the rest of the header.
+- A first body row of placeholders under an empty first cell, as `pending`, `n/a` and `-`, joins a wrapped header the same way a units row such as `USD`, `pct` and `USD` does, since the layout of the two is the same.
 - A header that wraps over lines that hold a number, or that sits at the pitch of the rows of a ruled band, still reads as one row for each line.
 - A line that spans columns under a wrapped header, as a caption over three columns does, stays a row of its own.
 - A column of an index page that holds fewer than three entries, as the short last column of an index, still reads as text.
