@@ -714,6 +714,7 @@ fn hanging_item(pitch: f64) -> Vec<Line> {
             9.0,
         ),
     ];
+    lines[0].words = vec![(85.0, 90.0), (97.0, 120.0)];
     for (at, text) in BODY.iter().enumerate() {
         lines.push(line(text, 97.0, 307.0, 200.0 - 14.0 * at as f64, 9.0));
     }
@@ -740,6 +741,22 @@ fn a_line_hanging_under_a_marker_line_still_breaks_beyond_any_leading() {
 fn a_flush_line_below_a_marker_line_at_a_loose_pitch_stays_apart() {
     let mut lines = hanging_item(15.0);
     lines[1].rect.x0 = 85.0;
+    let blocks = build(lines);
+    assert_eq!(first_block(&blocks).len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_hanging_short_of_the_item_text_stays_apart() {
+    let mut lines = hanging_item(15.0);
+    lines[1].rect.x0 = 90.0;
+    let blocks = build(lines);
+    assert_eq!(first_block(&blocks).len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_hanging_under_a_marker_with_unknown_word_positions_stays_apart() {
+    let mut lines = hanging_item(15.0);
+    lines[0].words.clear();
     let blocks = build(lines);
     assert_eq!(first_block(&blocks).len(), 1, "{:?}", texts(&blocks));
 }

@@ -202,9 +202,10 @@ impl TextBlock {
     fn hangs_under_marker(&self, last: &Line, line: &Line, leading: &Leading, limit: f64) -> bool {
         let size = last.size.max(line.size).max(1.0);
         self.lines.first().is_some_and(|first| {
-            starts_item(first)
-                && !starts_item(line)
-                && line.rect.x0 > first.rect.x0 + SAME_EDGE * size
+            !starts_item(line)
+                && first
+                    .item_text_start()
+                    .is_some_and(|start| (line.rect.x0 - start).abs() <= SAME_EDGE * size)
                 && last.baseline - line.baseline <= (limit + LEADING_SLACK) * size
         }) && leading
             .margin(last)
