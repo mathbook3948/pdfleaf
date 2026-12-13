@@ -440,12 +440,18 @@ fn wraps_header_row(
     below: &[Vec<usize>],
     lines: &[Line],
     figures: &[bool],
+    over_words: bool,
 ) -> bool {
     work::add(below.len());
     let held = |row: &[Vec<usize>]| row.iter().filter(|cell| !cell.is_empty()).count();
     if held(below) == 0 || held(below) >= held(above) {
         return false;
     }
+    let reaches_figures = over_words
+        && figures
+            .iter()
+            .zip(below)
+            .all(|(figure, cell)| !figure || !cell.is_empty());
     above
         .iter()
         .zip(below)
@@ -466,7 +472,7 @@ fn wraps_header_row(
                 && pitch <= MAX_LINE_PITCH * high
                 && high <= MAX_SIZE_RATIO * low
                 && number_count(&line.text) == 0
-                && figures[col]
+                && (figures[col] || reaches_figures)
                 && !(line.font.bold && !top.font.bold)
         })
 }
@@ -503,6 +509,18 @@ fn figure_columns(body: &[Vec<Vec<usize>>], lines: &[Line], cols: usize) -> Vec<
         .collect()
 }
 
+fn filled_shape(row: &[Vec<usize>]) -> Vec<bool> {
+    row.iter().map(|cell| !cell.is_empty()).collect()
+}
+
+fn body_shapes(body: &[Vec<Vec<usize>>], lines: &[Line]) -> HashSet<Vec<bool>> {
+    work::add(body.len());
+    body.iter()
+        .filter(|row| is_text_row(row, lines))
+        .map(|row| filled_shape(row))
+        .collect()
+}
+
 fn single_token<'a>(cell: &[usize], lines: &'a [Line]) -> Option<&'a str> {
     let [only] = cell else { return None };
     let mut words = lines[*only].text.split_whitespace();
@@ -518,13 +536,21 @@ fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usi
         return;
     }
     let figures = figure_columns(&cells[text_rows..], lines, cols);
+    let over_words = figures.contains(&true) && cells.len() - text_rows > text_rows;
+    let shapes = body_shapes(&cells[text_rows..], lines);
+    work::add(text_rows);
+    let sections: Vec<bool> = cells[..text_rows]
+        .iter()
+        .map(|row| shapes.contains(&filled_shape(row)))
+        .collect();
     let mut joined: Vec<Vec<Vec<usize>>> = Vec::with_capacity(cells.len());
     let mut previous: Option<Vec<Vec<usize>>> = None;
     for (at, row) in cells.drain(..).enumerate() {
         let wraps = at < text_rows
+            && !sections[at]
             && previous
                 .as_ref()
-                .is_some_and(|above| wraps_header_row(above, &row, lines, &figures));
+                .is_some_and(|above| wraps_header_row(above, &row, lines, &figures, over_words));
         match joined.last_mut() {
             Some(top) if wraps => {
                 for (cell, more) in top.iter_mut().zip(&row) {
