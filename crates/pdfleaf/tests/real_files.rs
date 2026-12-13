@@ -2183,6 +2183,30 @@ fn a_wrapped_header_joins_over_columns_with_different_placeholder_words() {
 }
 
 #[test]
+fn a_wrapped_header_joins_over_a_column_of_names() {
+    let markdown = first_page("table-header-wrap-over-a-column-of-names-writer.pdf");
+    assert!(
+        markdown.contains(
+            "| Code | Mission name | Launch year | Crew size |\n| --- | --- | --- | --- |\n\
+| A1 | Mercury | 1961 | 1 |\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_wrapped_header_joins_over_a_column_of_status_words() {
+    let markdown = first_page("table-header-wrap-over-a-column-of-status-words-writer.pdf");
+    assert!(
+        markdown.contains(
+            "| Region | Net sales | Audit done | Unit cost |\n| --- | --- | --- | --- |\n\
+| North | 1204 | yes | 8.4 |\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
 fn two_columns_of_plain_text_prose_read_one_after_the_other() {
     let markdown = first_page("typed-two-columns-plain-text.pdf");
     let council = markdown.find("A vote is set for next month.").unwrap();
