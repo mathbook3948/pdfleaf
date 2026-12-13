@@ -21,7 +21,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A word belongs to the cell that holds the center of its box, and the glyphs the page sets one after another with less than a word gap between them are one word, so a ruling or an edge that passes between them never cuts it, and words outside every cell stay in the page's text.
 - A grid reaches past its outer rulings where the horizontal rulings run beyond the outer verticals, or the verticals beyond the last horizontal, and only over a strip that holds text, so a ruling that overshoots a table over empty space adds nothing.
 - A row of at least two cells directly above a ruled grid, nearer than the grid's first row is tall, each cell within one column of the grid and none over another, is the header row of the table, so a header set above the rules stays with its columns.
-- A grid whose first row is text with no figure, over a column whose cells all hold figures, already has its header row and takes none from above.
+- A grid takes a header row from above only when its first row is a body row, meaning some column holds figures in every cell including the first row, so a grid with a header row of its own, or one made only of words, takes none.
 - Such a row is no header when a line sits above it within one line pitch and over one of its cells, as it is then the last line of a wrapped header, and a line across several columns is a caption and stays text.
 - A grid is not a table when most of its cells that hold text hold glyphs taller than the cell, since staff lines and gauges are not cells.
 - A band of a grid whose lines share baselines in every column, in at least three rows with no line of wrapped prose in it, or in two rows when every row has a line that ends in dot leaders, is read as one row for each baseline.
@@ -74,7 +74,6 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A first row whose cells are fused into one line is split at the gaps the following rows show, and the same split mends a later row whose cells fuse.
 - A line is cut in one pass over its words and the columns it crosses, however many cells fused into it.
 - A run is read again with the lines cut at a gap that a later row shows between two cells in one column, when every line of the run across that gap has a word starting at the right edge of that gap, since a justified line has no such shared edge.
-- Where no word starts at the right edge of such a gap, the cut falls at the one word gap that spans it when no word of the line lies over it, so a justified line, which has a word over the gap, is never cut.
 - A cut or a join that no table keeps is undone, so text that is not a table reads as it was set.
 - A grid of two columns is a table only when its rows are uneven and its columns are set apart or one is short, and a column of list markers never makes one.
 - A grid whose every cell starts with a list marker of one lane that is not a bare number, with values that count on by one in row-major order across at least three cells, is an enumeration and not a table, so choices set in rows stay lines.

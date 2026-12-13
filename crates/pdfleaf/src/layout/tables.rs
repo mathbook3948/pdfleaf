@@ -874,10 +874,10 @@ fn claim(
             depths: None,
         }));
     }
-    let head = if has_header(grid, &built) {
-        None
-    } else {
+    let head = if starts_with_body_row(grid, &built) {
         header_above(grid, siblings, index, slots, tests)
+    } else {
+        None
     };
     let shift = usize::from(head.is_some());
     let mut cells: Vec<Cell> = head.iter().flat_map(|head| head.cells.clone()).collect();
@@ -905,25 +905,20 @@ fn claim(
     }))
 }
 
-fn has_header(grid: &Grid, built: &[Vec<Line>]) -> bool {
-    let figures = |lines: &Vec<Line>| lines.iter().any(|line| number_count(&line.text) > 0);
-    let mut first = built
-        .iter()
-        .zip(&grid.regions)
-        .filter(|(_, region)| region.row == 0)
-        .map(|(lines, _)| lines)
-        .peekable();
-    if first.peek().is_none() || first.any(figures) {
-        return false;
-    }
+fn starts_with_body_row(grid: &Grid, built: &[Vec<Line>]) -> bool {
     (0..grid.cols()).any(|col| {
-        let mut cells = built
+        let cells: Vec<(usize, bool)> = built
             .iter()
             .zip(&grid.regions)
-            .filter(|(lines, region)| region.row > 0 && region.col == col && !lines.is_empty())
-            .map(|(lines, _)| lines)
-            .peekable();
-        cells.peek().is_some() && cells.all(figures)
+            .filter(|(lines, region)| region.col == col && !lines.is_empty())
+            .map(|(lines, region)| {
+                (
+                    region.row,
+                    lines.iter().any(|line| number_count(&line.text) > 0),
+                )
+            })
+            .collect();
+        cells.iter().any(|(row, _)| *row == 0) && cells.iter().all(|(_, figures)| *figures)
     })
 }
 

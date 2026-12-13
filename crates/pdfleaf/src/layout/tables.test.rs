@@ -796,7 +796,17 @@ fn three_tight_lines_over_loose_ones_in_a_band_are_not_a_header() {
 
 fn two_by_three_under(above: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
     let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[100.0, 150.0, 200.0]);
-    let mut chars = two_by_three_chars();
+    let mut chars = Vec::new();
+    for (text, x, y) in [
+        ("Alpha", 10.0, 160.0),
+        ("Beta", 110.0, 160.0),
+        ("31", 210.0, 160.0),
+        ("Delta", 10.0, 110.0),
+        ("Epsilon", 110.0, 110.0),
+        ("28", 210.0, 110.0),
+    ] {
+        chars.extend(word(text, x, y));
+    }
     chars.extend(above);
     detect(&rulings, chars)
 }
@@ -813,10 +823,23 @@ fn a_row_of_cells_above_the_grid_each_within_one_column_is_its_header_row() {
         texts(&tables[0]),
         vec![
             vec!["Name", "", "Price"],
-            vec!["Alpha", "Beta", "Gamma"],
-            vec!["Delta", "Epsilon", "Zeta"]
+            vec!["Alpha", "Beta", "31"],
+            vec!["Delta", "Epsilon", "28"]
         ]
     );
+}
+
+#[test]
+fn a_grid_of_words_alone_takes_no_header_row_from_above() {
+    let mut above = word("Table", 10.0, 215.0);
+    above.extend(word("Staff", 110.0, 215.0));
+    let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[100.0, 150.0, 200.0]);
+    let mut chars = two_by_three_chars();
+    chars.extend(above);
+    let (tables, rest) = detect(&rulings, chars);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 2);
+    assert_eq!(rest.len(), 10);
 }
 
 fn figures_under_a_header_row_under(above: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {

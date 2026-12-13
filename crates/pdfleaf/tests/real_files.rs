@@ -2358,3 +2358,19 @@ fn a_ruled_table_with_its_own_header_takes_no_header_from_a_key_and_value_above(
     );
     assert!(!markdown.contains("| Date:"), "{markdown}");
 }
+
+#[test]
+fn a_ruled_table_of_words_takes_no_header_from_a_caption_row_above() {
+    let document = pdfleaf::Document::open(fixture(
+        "ruled-word-table-under-a-caption-row-with-its-own-header.pdf",
+    ))
+    .unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(
+        markdown.ends_with(
+            "| Name | City | Role |\n| --- | --- | --- |\n| Ann | Oslo | Lead |\n| Bob | Rome | Clerk |\n| Cid | Lima | Chief |\n"
+        ),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("| Table 4"), "{markdown}");
+}
