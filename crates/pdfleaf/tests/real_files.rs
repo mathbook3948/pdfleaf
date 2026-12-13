@@ -2315,3 +2315,14 @@ fn a_column_of_heading_marks_beside_typed_prose_is_not_a_listing() {
         "{markdown}"
     );
 }
+
+#[test]
+fn a_form_answer_below_its_label_is_not_pulled_into_the_label() {
+    let markdown = first_page("form-answer-below-label.pdf");
+    assert!(markdown.contains("Jane Smith"), "{markdown}");
+    assert!(!markdown.contains("signed Jane Smith"), "{markdown}");
+    assert!(
+        !markdown.contains("district where it lies 12 High"),
+        "{markdown}"
+    );
+}

@@ -169,8 +169,9 @@ impl TextBlock {
         let ratio = last.size.max(line.size) / last.size.min(line.size).max(0.01);
         let limit = leading.limit(last);
         pitch > 0.0
-            && pitch <= limit * size
+            && (pitch <= limit * size || self.hangs_under_marker(last, line, leading, limit))
             && (pitch <= MAX_LINE_PITCH * size
+                || self.hangs_under_marker(last, line, leading, limit)
                 || (!last.ends_in_set_apart_cell()
                     && !starts_item(line)
                     && leading
@@ -196,6 +197,19 @@ impl TextBlock {
             && style_of(last) == style_of(first)
             && same_size(last.size, first.size)
             && last.rect.horizontal_overlap(&first.rect) > 0.0
+    }
+
+    fn hangs_under_marker(&self, last: &Line, line: &Line, leading: &Leading, limit: f64) -> bool {
+        let size = last.size.max(line.size).max(1.0);
+        self.lines.first().is_some_and(|first| {
+            !starts_item(line)
+                && first
+                    .item_text_start()
+                    .is_some_and(|start| (line.rect.x0 - start).abs() <= SAME_EDGE * size)
+                && last.baseline - line.baseline <= (limit + LEADING_SLACK) * size
+        }) && leading
+            .margin(last)
+            .is_some_and(|margin| wraps_onto(last, line, margin))
     }
 
     fn starts_paragraph(&self, last: &Line, line: &Line, size: f64) -> bool {

@@ -689,3 +689,74 @@ fn a_line_ending_in_a_set_apart_cell_still_joins_the_next_at_usual_pitch() {
     lines[2].text = "pack my box with five dozen . . . . \u{25b6}".into();
     assert_eq!(build(lines).len(), 1);
 }
+
+fn hanging_item(pitch: f64) -> Vec<Line> {
+    let mut lines = vec![
+        line(
+            "• What the sources suggest about the level of",
+            85.0,
+            293.0,
+            420.0,
+            9.0,
+        ),
+        line(
+            "research. Do sources like Wikipedia and Pinterest",
+            97.0,
+            307.0,
+            420.0 - pitch,
+            9.0,
+        ),
+        line(
+            "indicate a deep engagement with the topic? What",
+            97.0,
+            307.0,
+            406.25 - pitch,
+            9.0,
+        ),
+    ];
+    lines[0].words = vec![(85.0, 90.0), (97.0, 120.0)];
+    for (at, text) in BODY.iter().enumerate() {
+        lines.push(line(text, 97.0, 307.0, 200.0 - 14.0 * at as f64, 9.0));
+    }
+    lines
+}
+
+fn first_block(blocks: &[TextBlock]) -> Vec<&str> {
+    texts(blocks).swap_remove(0)
+}
+
+#[test]
+fn a_line_hanging_under_a_marker_line_continues_the_item_at_a_loose_pitch() {
+    let blocks = build(hanging_item(15.0));
+    assert_eq!(first_block(&blocks).len(), 3, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_hanging_under_a_marker_line_still_breaks_beyond_any_leading() {
+    let blocks = build(hanging_item(26.0));
+    assert_eq!(first_block(&blocks).len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_flush_line_below_a_marker_line_at_a_loose_pitch_stays_apart() {
+    let mut lines = hanging_item(15.0);
+    lines[1].rect.x0 = 85.0;
+    let blocks = build(lines);
+    assert_eq!(first_block(&blocks).len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_hanging_short_of_the_item_text_stays_apart() {
+    let mut lines = hanging_item(15.0);
+    lines[1].rect.x0 = 90.0;
+    let blocks = build(lines);
+    assert_eq!(first_block(&blocks).len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_line_hanging_under_a_marker_with_unknown_word_positions_stays_apart() {
+    let mut lines = hanging_item(15.0);
+    lines[0].words.clear();
+    let blocks = build(lines);
+    assert_eq!(first_block(&blocks).len(), 1, "{:?}", texts(&blocks));
+}

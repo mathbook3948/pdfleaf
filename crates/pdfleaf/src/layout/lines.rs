@@ -130,6 +130,20 @@ impl Line {
         self
     }
 
+    /// Where the text of a list item starts, which is the left edge of the first word after the
+    /// marker, when the line opens with a marker set apart from its text and the position of each
+    /// word is known.
+    pub(crate) fn item_text_start(&self) -> Option<f64> {
+        let marker = crate::list::Marker::parse(&self.text)?;
+        let head = &self.text[..marker.len()];
+        if !head.ends_with(char::is_whitespace) {
+            return None;
+        }
+        self.words
+            .get(head.split_whitespace().count())
+            .map(|&(x0, _)| x0)
+    }
+
     /// How far right this line would reach with a space and the first word of `next` set after it.
     pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
         self.rect.x1 + SPACE * self.size + next.first_word
