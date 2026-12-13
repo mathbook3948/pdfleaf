@@ -442,6 +442,7 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
         || text.chars().filter(|char| char.is_alphabetic()).count() < MIN_LETTERS
         || is_caption(&text)
         || block.lines.last().is_some_and(Line::ends_in_page_number)
+        || block.lines.last().is_some_and(Line::ends_in_set_apart_part)
         || Marker::parse(&text).is_some_and(|marker| marker.kind() == Kind::Bullet)
     {
         return None;

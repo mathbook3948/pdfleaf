@@ -836,6 +836,22 @@ fn a_short_token_after_leader_dots_or_a_wide_gap_is_a_set_apart_cell() {
     assert!(!close.ends_in_set_apart_cell());
 }
 
+#[test]
+fn a_part_of_any_length_after_a_wide_gap_and_two_words_is_a_set_apart_part() {
+    let far = spaced(
+        "North Valley College ENG101",
+        &[(0.0, 40.0), (45.0, 80.0), (85.0, 130.0), (300.0, 340.0)],
+    );
+    assert!(far.ends_in_set_apart_part());
+    let near = spaced(
+        "North Valley College ENG101",
+        &[(0.0, 40.0), (45.0, 80.0), (85.0, 130.0), (135.0, 175.0)],
+    );
+    assert!(!near.ends_in_set_apart_part());
+    let two = spaced("Index ENG101", &[(0.0, 30.0), (300.0, 340.0)]);
+    assert!(!two.ends_in_set_apart_part());
+}
+
 fn courier() -> Arc<FontStyle> {
     Arc::new(FontStyle {
         name: "Courier".to_string(),

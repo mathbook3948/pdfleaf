@@ -2326,3 +2326,13 @@ fn a_form_answer_below_its_label_is_not_pulled_into_the_label() {
         "{markdown}"
     );
 }
+
+#[test]
+fn a_line_with_a_code_set_far_from_its_words_is_not_a_heading() {
+    let markdown = first_page("running-header-with-a-far-code.pdf");
+    assert!(
+        markdown.starts_with("RIVERSIDE COMMUNITY COLLEGE ENG101\n"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("# Household survey\n"), "{markdown}");
+}
