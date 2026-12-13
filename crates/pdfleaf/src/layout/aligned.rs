@@ -509,6 +509,16 @@ fn figure_columns(body: &[Vec<Vec<usize>>], lines: &[Line], cols: usize) -> Vec<
         .collect()
 }
 
+fn filled_shape(row: &[Vec<usize>]) -> Vec<bool> {
+    row.iter().map(|cell| !cell.is_empty()).collect()
+}
+
+fn repeats_in_body(row: &[Vec<usize>], body: &[Vec<Vec<usize>>], lines: &[Line]) -> bool {
+    let shape = filled_shape(row);
+    body.iter()
+        .any(|other| is_text_row(other, lines) && filled_shape(other) == shape)
+}
+
 fn single_token<'a>(cell: &[usize], lines: &'a [Line]) -> Option<&'a str> {
     let [only] = cell else { return None };
     let mut words = lines[*only].text.split_whitespace();
@@ -525,10 +535,15 @@ fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usi
     }
     let figures = figure_columns(&cells[text_rows..], lines, cols);
     let over_words = figures.contains(&true) && cells.len() - text_rows > text_rows;
+    let sections: Vec<bool> = cells[..text_rows]
+        .iter()
+        .map(|row| repeats_in_body(row, &cells[text_rows..], lines))
+        .collect();
     let mut joined: Vec<Vec<Vec<usize>>> = Vec::with_capacity(cells.len());
     let mut previous: Option<Vec<Vec<usize>>> = None;
     for (at, row) in cells.drain(..).enumerate() {
         let wraps = at < text_rows
+            && !sections[at]
             && previous
                 .as_ref()
                 .is_some_and(|above| wraps_header_row(above, &row, lines, &figures, over_words));

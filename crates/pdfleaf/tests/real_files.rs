@@ -2207,6 +2207,22 @@ fn a_wrapped_header_joins_over_a_column_of_status_words() {
 }
 
 #[test]
+fn the_section_rows_of_a_grouped_table_stay_body_rows() {
+    let markdown = first_page("table-header-wrap-over-grouped-sections-writer.pdf");
+    assert!(
+        markdown.contains(
+            "| Region | Sales | Margin | Cost |\n| --- | --- | --- | --- |\n\
+| | Europe | Europe | Europe |\n| North | 1204 | 31 | 8.4 |\n"
+        ),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("| | Asia | Asia | Asia |\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
 fn two_columns_of_plain_text_prose_read_one_after_the_other() {
     let markdown = first_page("typed-two-columns-plain-text.pdf");
     let council = markdown.find("A vote is set for next month.").unwrap();
