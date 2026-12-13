@@ -480,18 +480,33 @@ fn is_text_row(row: &[Vec<usize>], lines: &[Line]) -> bool {
 fn figure_columns(body: &[Vec<Vec<usize>>], lines: &[Line], cols: usize) -> Vec<bool> {
     (0..cols)
         .map(|col| {
-            let mut cells = body
+            let mut stand_ins: HashSet<&str> = HashSet::new();
+            let (mut figures, mut others) = (0usize, 0usize);
+            for cell in body
                 .iter()
                 .filter_map(|row| row.get(col))
                 .filter(|cell| !cell.is_empty())
-                .peekable();
-            cells.peek().is_some()
-                && cells.all(|cell| {
-                    cell.iter()
-                        .any(|index| number_count(&lines[*index].text) > 0)
-                })
+            {
+                if cell
+                    .iter()
+                    .any(|index| number_count(&lines[*index].text) > 0)
+                {
+                    figures += 1;
+                } else if let Some(token) = single_token(cell, lines) {
+                    stand_ins.insert(token);
+                } else {
+                    others += 1;
+                }
+            }
+            others == 0 && figures > stand_ins.len()
         })
         .collect()
+}
+
+fn single_token<'a>(cell: &[usize], lines: &'a [Line]) -> Option<&'a str> {
+    let [only] = cell else { return None };
+    let mut words = lines[*only].text.split_whitespace();
+    words.next().filter(|_| words.next().is_none())
 }
 
 fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usize) {
