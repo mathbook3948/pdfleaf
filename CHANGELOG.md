@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- The last line of a wrapped cell in the last row of a table typed in a fixed font stays in its row, such as `working day, with the area code.` under `Phone`, where it came out as a paragraph after the table. A line under the last cut row that lies inside one column's extent and carries on a cell of the row above is judged as the wrapped lines between rows are, and a note at the left edge of the table or across its columns stays text.
+
 ## 0.1.5
 
 ### Fixed

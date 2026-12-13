@@ -1,4 +1,5 @@
 use crate::layout::Line;
+use crate::layout::Mono;
 use crate::layout::Rect;
 use crate::layout::Run;
 use crate::layout::aligned;
@@ -40,6 +41,7 @@ struct Cut {
     words: Vec<usize>,
     extents: Vec<(f64, f64)>,
     rule: Option<char>,
+    wraps: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -298,6 +300,7 @@ fn breaks(words: &[Word], channels: &[(usize, usize)]) -> Vec<usize> {
 
 fn tabled(
     rows: &[&[Vec<Word>]],
+    owned: usize,
     channels: &[(usize, usize)],
     flows: impl Fn(usize, Range<usize>) -> bool,
 ) -> Option<Verdict> {
@@ -309,12 +312,13 @@ fn tabled(
         seen.dedup();
         seen.len() >= 2
     };
-    let cuts: Vec<bool> = (0..rows.len()).map(cut).collect();
+    let cuts: Vec<bool> = (0..rows.len()).map(|at| at < owned && cut(at)).collect();
     let first = cuts.iter().position(|&cut| cut)?;
-    let last = cuts.iter().rposition(|&cut| cut)? + 1;
+    let mut last = cuts.iter().rposition(|&cut| cut)? + 1;
     if cuts[first..last].iter().filter(|&&cut| cut).count() < MIN_ROWS {
         return None;
     }
+
     let mut extents = vec![(usize::MAX, 0usize); channels.len() + 1];
     for at in (first..last).filter(|&at| cuts[at]) {
         for word in rows[at].iter().flatten() {
@@ -332,6 +336,9 @@ fn tabled(
                 .flatten()
                 .all(|word| extents[*cell].0 <= word.from && word.to <= extents[*cell].1)
     };
+    while last < rows.len() && continues(last) {
+        last += 1;
+    }
     if !(first + 1..last).all(|at| cuts[at] || continues(at)) {
         return None;
     }
@@ -382,11 +389,16 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
     }
     let words: Vec<&[Vec<Word>]> = body.iter().map(|&at| all[at].as_slice()).collect();
     let channels = channels_of(&words);
+    let owned = body.len();
+    let trailing = (all.len() - tail..all.len()).take_while(|&at| !rule[at]);
+    let body: Vec<usize> = body.into_iter().chain(trailing).collect();
+    let words: Vec<&[Vec<Word>]> = body.iter().map(|&at| all[at].as_slice()).collect();
     if channels.is_empty() {
         return None;
     }
     let members = || {
         body.iter()
+            .take(owned)
             .flat_map(|&at| &block[at].lines)
             .map(|&at| &lines[at])
     };
@@ -417,7 +429,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
         let column: Vec<&Line> = column.iter().collect();
         !column.is_empty() && matches!(reads_as(&column), Reading::Flows)
     };
-    let kept = match tabled(&words, &channels, flows)? {
+    let kept = match tabled(&words, owned, &channels, flows)? {
         Verdict::Table(kept) => kept,
         Verdict::Code => {
             return Some(Planned::Code(
@@ -491,6 +503,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
                         words: Vec::new(),
                         extents,
                         rule: Some(first.lead),
+                        wraps: false,
                     });
                 }
                 continue;
@@ -504,6 +517,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
                         words: Vec::new(),
                         extents: vec![extent(cell_of(first, &channels))],
                         rule: None,
+                        wraps: at > top,
                     });
                 }
                 continue;
@@ -518,6 +532,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
                 words: found,
                 extents,
                 rule: None,
+                wraps: false,
             });
         }
     }
@@ -840,6 +855,7 @@ fn cut_by(lines: Vec<Line>, plan: &Plan) -> Cutting {
                     done.cut.push(line);
                     continue;
                 };
+                let pitch = line.mono.as_ref().map(|mono| mono.pitch);
                 let mut pieces = line.split_at_words(&spans, &cut_at.words);
                 if let (Some(piece), Some(&(_, x0, x1))) = (pieces.first_mut(), spans.first())
                     && x0 > piece.rect.x0
@@ -852,6 +868,17 @@ fn cut_by(lines: Vec<Line>, plan: &Plan) -> Cutting {
                         piece.rect.x0 = *x0;
                         piece.rect.x1 = *x1;
                     }
+                }
+                if let (true, Some(pitch), Some(piece)) = (cut_at.wraps, pitch, pieces.first_mut())
+                {
+                    piece.mono = Some(Box::new(Mono {
+                        x0: piece.rect.x0,
+                        pitch,
+                        cells: piece.text.chars().count(),
+                        text: piece.text.clone(),
+                        listed: false,
+                        wraps: true,
+                    }));
                 }
                 pieces
             }

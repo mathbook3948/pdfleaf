@@ -36,6 +36,7 @@ fn mono_at(text: &str, x0: f64) -> Mono {
         cells: text.chars().count(),
         text: text.into(),
         listed: false,
+        wraps: false,
     }
 }
 

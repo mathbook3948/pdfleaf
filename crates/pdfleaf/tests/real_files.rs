@@ -1962,6 +1962,18 @@ fn a_cell_wrapped_in_the_first_row_of_a_plain_text_table_stays_in_its_row() {
 }
 
 #[test]
+fn a_cell_wrapped_in_the_last_row_of_a_plain_text_table_stays_in_its_row() {
+    let markdown = first_page("plain-text-table-with-a-wrapped-last-row.pdf");
+    assert!(
+        markdown.contains(
+            "| Phone | A number where the office may reach you in the working day, with the area code. |\n"
+        ),
+        "{markdown}"
+    );
+    assert!(markdown.trim_end().ends_with("area code. |"), "{markdown}");
+}
+
+#[test]
 fn a_cell_wrapped_in_the_middle_of_a_plain_text_table_stays_in_its_row() {
     let markdown = first_page("plain-text-table-with-a-wrapped-middle-row-writer.pdf");
     assert!(
