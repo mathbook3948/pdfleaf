@@ -135,6 +135,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 ## Open
 
 - A row of text with a missing value under a header cell, in a column of figures, as `Total` and `n/a` under `Year`, `Q1` and `Q2`, still reads as the rest of the header.
+- A first body row of placeholders under an empty first cell, as `pending`, `n/a` and `-`, joins a wrapped header the same way a units row such as `USD`, `pct` and `USD` does, since the layout of the two is the same.
 - A header that wraps over lines that hold a number, or that sits at the pitch of the rows of a ruled band, still reads as one row for each line.
 - A line that spans columns under a wrapped header, as a caption over three columns does, stays a row of its own.
 - A column of an index page that holds fewer than three entries, as the short last column of an index, still reads as text.
