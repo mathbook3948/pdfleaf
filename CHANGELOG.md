@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- The first column of an unruled table is no longer fused with the second when the rows under a header show a gap that the body cells fuse across, such as `Merge v1 Average (0.5, 0.5)` under `Model` and `Merge Method`, where the header cells read as one. A line that no word starts at the right edge of such a gap is cut at its widest word gap inside it when that gap is more than twice the tightest of the line, so a justified line stays whole.
 - A list item whose wrapped lines are set a little looser than the page leading stays one item, such as the bullets of a discussion list whose second line sat 14.25 points below the first, where each item came out as a short item and a paragraph. A line that starts where the text of the first line of its block starts, after the marker, joins the block up to one slack above the learned leading, when the line above was full, so the answer of a form set under its label stays apart.
 - The last line of a wrapped cell in the last row of a table typed in a fixed font stays in its row, such as `working day, with the area code.` under `Phone`, where it came out as a paragraph after the table. A line under the last cut row that lies inside one column's extent and carries on a cell of the row above is judged as the wrapped lines between rows are, and a note at the left edge of the table or across its columns stays text.
 

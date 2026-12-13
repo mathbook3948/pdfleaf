@@ -71,6 +71,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A first row whose cells are fused into one line is split at the gaps the following rows show, and the same split mends a later row whose cells fuse.
 - A line is cut in one pass over its words and the columns it crosses, however many cells fused into it.
 - A run is read again with the lines cut at a gap that a later row shows between two cells in one column, when every line of the run across that gap has a word starting at the right edge of that gap, since a justified line has no such shared edge.
+- Where no word starts at the right edge of such a gap, the cut falls at the widest word gap inside it when that gap is wider than twice the tightest gap of the line, so a justified line, whose gaps are alike, is never cut.
 - A cut or a join that no table keeps is undone, so text that is not a table reads as it was set.
 - A grid of two columns is a table only when its rows are uneven and its columns are set apart or one is short, and a column of list markers never makes one.
 - A grid whose every cell starts with a list marker of one lane that is not a bare number, with values that count on by one in row-major order across at least three cells, is an enumeration and not a table, so choices set in rows stay lines.

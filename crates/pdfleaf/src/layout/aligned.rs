@@ -2146,8 +2146,16 @@ fn cut_at_gaps(line: &Line, gaps: &[(f64, f64)]) -> Option<Vec<Line>> {
     let spans = line.word_spans()?;
     let slack = SPACE_SLACK * line.size;
     let mut cuts = Vec::with_capacity(covering.len());
-    for (_, to) in covering {
-        let word = (1..spans.len()).find(|word| (spans[*word].1 - to).abs() <= slack)?;
+    let gap = |word: usize| spans[word].1 - spans[word - 1].2;
+    let tightest = (1..spans.len()).map(gap).fold(f64::INFINITY, f64::min);
+    for (from, to) in covering {
+        let at_edge = (1..spans.len()).find(|word| (spans[*word].1 - to).abs() <= slack);
+        let word = at_edge.or_else(|| {
+            (1..spans.len())
+                .filter(|word| spans[*word - 1].2 < *to && spans[*word].1 > *from)
+                .filter(|word| gap(*word) > WIDE_GAP * tightest)
+                .max_by(|a, b| gap(*a).total_cmp(&gap(*b)))
+        })?;
         cuts.push(word);
     }
     cuts.sort_unstable();
