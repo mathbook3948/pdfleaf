@@ -17,6 +17,7 @@ const MAX_SIZE_RATIO: f64 = 1.08;
 const SHORT_LINE: f64 = 0.15;
 const INDENT: f64 = 0.8;
 const SAME_EDGE: f64 = 0.1;
+const MARGIN_SLACK: f64 = 0.5;
 const SAME_CENTER: f64 = 0.5;
 const OPEN_BLOCKS_SCANNED: usize = 32;
 
@@ -26,7 +27,8 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 /// a diagram. Neither is a heading, page furniture, or a footnote. A `vertical` block is set in
 /// vertical writing mode, its glyphs upright in columns that advance down the page. A block with
 /// an `entry` is one entry of a back-of-book index, at that depth under the main entries, which
-/// are at depth 0, and no heading, page furniture, or footnote either.
+/// are at depth 0, and no heading, page furniture, or footnote either. The `right_margin` is the
+/// edge where the text of the column of the last line wraps, when the page showed one.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
@@ -37,6 +39,7 @@ pub(crate) struct TextBlock {
     pub(crate) code: bool,
     pub(crate) vertical: bool,
     pub(crate) entry: Option<usize>,
+    pub(crate) right_margin: Option<f64>,
 }
 
 /// One unit of reading order: a block of text or a table.
@@ -142,6 +145,15 @@ impl TextBlock {
         }
     }
 
+    /// Whether the last line closes with a part set apart from the words before it that ends at
+    /// the right margin of its column, as the code at the far end of a running header does.
+    pub(crate) fn closes_with_part_at_margin(&self) -> bool {
+        let (Some(last), Some(margin)) = (self.lines.last(), self.right_margin) else {
+            return false;
+        };
+        last.ends_in_set_apart_part() && last.rect.x1 >= margin - MARGIN_SLACK * last.size.max(1.0)
+    }
+
     /// The lines of a figure block cut into the rows they were set in.
     pub(crate) fn rows(&self) -> Vec<&[Line]> {
         super::figures::rows(&self.lines)
@@ -157,6 +169,7 @@ impl TextBlock {
             code: false,
             vertical: false,
             entry: None,
+            right_margin: None,
         }
     }
 
@@ -506,6 +519,17 @@ impl Leading {
             .and_then(|kind| kind.margin(line))
     }
 
+    fn right_edge(&self, line: &Line) -> Option<f64> {
+        self.margin(line)
+            .or_else(|| {
+                self.kinds
+                    .iter()
+                    .filter_map(|kind| kind.margin(line))
+                    .max_by(|a, b| a.edge.total_cmp(&b.edge))
+            })
+            .map(|margin| margin.edge)
+    }
+
     fn limit(&self, line: &Line) -> f64 {
         self.kinds
             .iter()
@@ -548,6 +572,9 @@ pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
             Some(block) => block.push(line),
             None => blocks.push(TextBlock::new(line)),
         }
+    }
+    for block in &mut blocks {
+        block.right_margin = block.lines.last().and_then(|last| leading.right_edge(last));
     }
     blocks
 }

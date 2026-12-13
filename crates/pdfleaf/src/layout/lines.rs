@@ -28,7 +28,6 @@ const SCRIPT_RISE: f64 = 0.06;
 const MAX_SCRIPT_SHIFT: f64 = 0.6;
 const MAX_PAGE_NUMBER_CHARS: usize = 4;
 const LEADER_DOTS: usize = 4;
-const MIN_WORDS_BEFORE_PART: usize = 2;
 const SET_APART: f64 = 2.0;
 const WORD_SPACE: f64 = 0.5;
 const MAX_COLUMNS: usize = 512;
@@ -269,9 +268,9 @@ impl Line {
 
     /// Whether the line closes with a part of any length set apart from the words before it by a
     /// gap at least twice the widest of the other gaps, as the course code at the far end of a
-    /// running header is, with at least two words before the gap.
+    /// running header is.
     pub(crate) fn ends_in_set_apart_part(&self) -> bool {
-        self.words.len() > MIN_WORDS_BEFORE_PART && self.last_gap_set_apart()
+        self.last_gap_set_apart()
     }
 
     fn last_gap_set_apart(&self) -> bool {

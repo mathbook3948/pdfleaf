@@ -59,6 +59,7 @@ fn block(lines: Vec<Line>) -> Block {
         figure: false,
         vertical: false,
         entry: None,
+        right_margin: None,
     })
 }
 
