@@ -76,6 +76,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A level keeps at most 16 marker positions and records no more past that, so the scan per item stays constant.
 - A line indented past a list item's marker joins that item.
 - A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
+- A line that hangs to the right of the marker of the first line of its block joins the block up to one slack above the learned leading of its style, when the learned right margin of the page says the line above was full.
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
 - A line that starts at the item's marker after a line it would have fitted on ends the list, and so does a line clearly left of the marker.
 - A line is never a marker when it carries on the line above, meaning the line above was full and does not end a sentence, so initials and numbers inside wrapped prose stay text.
