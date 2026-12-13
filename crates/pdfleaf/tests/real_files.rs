@@ -2223,6 +2223,18 @@ fn the_section_rows_of_a_grouped_table_stay_body_rows() {
 }
 
 #[test]
+fn two_neighbouring_columns_fused_in_the_first_rows_stay_two_columns() {
+    let markdown = first_page("table-fused-columns-under-a-wrapped-header-writer.pdf");
+    assert!(
+        markdown.contains(
+            "| Code | Mission Mercury | Year early | Crew solo |\n| --- | --- | --- | --- |\n\
+| A1 | Gemini | 1965 | 2 |\n| A2 | Apollo | 1967 | 3 |\n"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
 fn two_columns_of_plain_text_prose_read_one_after_the_other() {
     let markdown = first_page("typed-two-columns-plain-text.pdf");
     let council = markdown.find("A vote is set for next month.").unwrap();

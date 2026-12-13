@@ -2120,6 +2120,102 @@ fn mend(page: &mut Page, run: &Run, entry: &Entry) -> Option<(Entry, Vec<Band>)>
     }
 }
 
+fn fused_gaps(run: &Run, entry: &Entry, lines: &[Line]) -> Vec<(f64, f64)> {
+    let mut gaps = Vec::new();
+    for pair in entry.members.windows(2) {
+        let (left, right) = (&lines[pair[0]], &lines[pair[1]]);
+        let (a, b) = (band_of(&run.bands, left), band_of(&run.bands, right));
+        if a.is_some() && a == b {
+            gaps.push((left.rect.x1, right.rect.x0));
+        }
+    }
+    gaps
+}
+
+fn cut_at_gaps(line: &Line, gaps: &[(f64, f64)]) -> Option<Vec<Line>> {
+    let covering: Vec<&(f64, f64)> = gaps
+        .iter()
+        .filter(|(from, to)| line.rect.x0 <= *from && line.rect.x1 >= *to)
+        .collect();
+    if covering.is_empty() {
+        return Some(vec![line.clone()]);
+    }
+    let spans = line.word_spans()?;
+    let slack = SPACE_SLACK * line.size;
+    let mut cuts = Vec::with_capacity(covering.len());
+    for (_, to) in covering {
+        let word = (1..spans.len()).find(|word| (spans[*word].1 - to).abs() <= slack)?;
+        cuts.push(word);
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    Some(line.split_at_words(&spans, &cuts))
+}
+
+fn reopen(page: &mut Page, run: &Run, entry: &Entry) -> Option<Run> {
+    let gaps = fused_gaps(run, entry, &page.lines);
+    if gaps.is_empty() {
+        return None;
+    }
+    let mut cut: Vec<Option<Vec<Line>>> = Vec::with_capacity(run.entries.len());
+    for earlier in &run.entries {
+        work::add(earlier.members.len());
+        let mut pieces: Vec<Line> = Vec::with_capacity(earlier.members.len());
+        for index in &earlier.members {
+            pieces.extend(cut_at_gaps(&page.lines[*index], &gaps)?);
+        }
+        let changed = pieces.len() != earlier.members.len();
+        cut.push(changed.then_some(pieces));
+    }
+    let start = page.lines.len();
+    let mut entries: Vec<Entry> = Vec::with_capacity(run.entries.len());
+    let mut swaps: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (at, (earlier, pieces)) in run.entries.iter().zip(cut).enumerate() {
+        match pieces {
+            Some(pieces) => {
+                let made = page.put(earlier, pieces);
+                swaps.push((at, made.members.clone()));
+                entries.push(made);
+            }
+            None => entries.push(earlier.clone()),
+        }
+    }
+    let first = entries.first()?;
+    let members: Vec<&Line> = first
+        .members
+        .iter()
+        .map(|index| &page.lines[*index])
+        .collect();
+    let mut rebuilt = Run::default();
+    let opened = match widen(&[], &members) {
+        Some(bands) if first.is_row => {
+            rebuilt.push(first.clone(), bands);
+            true
+        }
+        _ => false,
+    };
+    let kept = opened
+        && entries
+            .iter()
+            .skip(1)
+            .chain(std::iter::once(entry))
+            .all(|next| match continues(&rebuilt, next, &page.lines) {
+                Some(bands) => {
+                    rebuilt.push(next.clone(), bands);
+                    true
+                }
+                None => false,
+            });
+    if !kept {
+        page.lines.truncate(start);
+        return None;
+    }
+    for (at, made) in swaps {
+        page.replace(&run.entries[at], made);
+    }
+    Some(rebuilt)
+}
+
 fn rebuilt(orphan: Entry, run: &Run, lines: &[Line]) -> Option<Run> {
     let members: Vec<&Line> = orphan.members.iter().map(|index| &lines[*index]).collect();
     let mut rebuilt = Run::default();
@@ -2165,6 +2261,12 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
         let is_row = group.len() >= 2;
         let mut entry = entry_of(ordinal, group.clone(), &page.lines, is_row);
         let mut bands = continues(&run, &entry, &page.lines);
+        if bands.is_none()
+            && let Some(reopened) = reopen(&mut page, &run, &entry)
+        {
+            run = reopened;
+            continue;
+        }
         if bands.is_none()
             && let Some((fixed, fixed_bands)) = mend(&mut page, &run, &entry)
         {
