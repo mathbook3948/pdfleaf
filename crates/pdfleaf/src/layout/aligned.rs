@@ -602,6 +602,9 @@ fn wraps_after(others: f64, cell: &[usize], next: &Line, lines: &[Line], tight: 
     let Some(above) = cell.last().map(|index| &lines[*index]) else {
         return false;
     };
+    if next.mono.as_ref().is_some_and(|mono| mono.wraps) {
+        return true;
+    }
     if tight && leads_on(above, next, others.max(next.rect.x1)) {
         return true;
     }

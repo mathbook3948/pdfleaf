@@ -38,7 +38,9 @@ const MAX_COLUMNS: usize = 512;
 /// and `text` holds the line from that glyph to the last that shows ink with one space for each
 /// column that no glyph fills. `cells` is how many columns the text spans. `listed` is set when
 /// the aligned-column pass found the line in a column of code, such as a column of comments, so
-/// the listing pass takes its block for code without judging it again.
+/// the listing pass takes its block for code without judging it again. `wraps` is set when the
+/// fixed-width table pass found the line to carry on a cell of the row above, so the aligned-column
+/// pass joins it to that row whatever the width of the rows before it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Mono {
     pub(crate) x0: f64,
@@ -46,6 +48,7 @@ pub(crate) struct Mono {
     pub(crate) cells: usize,
     pub(crate) text: String,
     pub(crate) listed: bool,
+    pub(crate) wraps: bool,
 }
 
 /// A run of glyphs on one baseline, read left to right.
@@ -605,6 +608,7 @@ fn mono_of(chars: &[TextChar]) -> Option<Box<Mono>> {
         cells: kept.1,
         text,
         listed: false,
+        wraps: false,
     }))
 }
 

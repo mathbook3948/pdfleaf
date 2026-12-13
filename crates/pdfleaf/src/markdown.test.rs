@@ -1853,6 +1853,7 @@ fn code_block(rows: &[(&str, f64, f64)], size: f64) -> Block {
                 cells: text.len(),
                 text: text.to_string(),
                 listed: false,
+                wraps: false,
             }));
             line
         })

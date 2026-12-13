@@ -31,6 +31,7 @@ fn typed(text: &str, baseline: f64) -> Line {
             cells,
             text: text.trim_end().into(),
             listed: false,
+            wraps: false,
         })),
         annotation: false,
         runs: plain_runs(&flat),
@@ -668,4 +669,76 @@ fn many_blocks_of_columns_cost_in_step_with_their_number() {
     assert_eq!(found.2.len(), 250 * 15);
     assert_eq!(grown.2.len(), 1_000 * 15);
     assert!(large <= 5 * small + 2_000, "{small} then {large}");
+}
+
+const DEFINITIONS: [&str; 6] = [
+    "Name      The applicant should give the full legal name as it appears",
+    "          on the passport, with no initials.",
+    "Address   The current home address, where letters will be sent during",
+    "          the review.",
+    "Phone     A number where the office may reach you in the working day,",
+    "          with the area code.",
+];
+
+#[test]
+fn the_last_wrapped_line_of_a_table_stays_in_its_row() {
+    let (tables, _, left) = detect(page(&DEFINITIONS));
+    assert!(left.is_empty(), "{left:?}");
+    let [table] = tables.as_slice() else {
+        panic!("{tables:?}");
+    };
+    let rows = grid(table);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        rows[2],
+        [
+            "Phone",
+            "A number where the office may reach you in the working day, with the area code."
+        ]
+    );
+}
+
+#[test]
+fn a_note_that_would_have_fit_on_the_line_above_is_not_its_wrap() {
+    let mut rows = DEFINITIONS[..4].to_vec();
+    rows.extend([
+        "Reason    State why the visit is needed and which records are to be",
+        "          read.",
+        "Phone     A number.",
+        "          Note: all fields are required.",
+    ]);
+    let (tables, _, left) = detect(page(&rows));
+    assert_eq!(tables.len(), 1, "{left:?}");
+    assert_eq!(tables[0].rows, 4);
+    let texts: Vec<&str> = left.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["Note: all fields are required."]);
+}
+
+#[test]
+fn a_note_under_a_table_that_starts_at_its_left_edge_stays_text() {
+    let mut rows = DEFINITIONS.to_vec();
+    rows.push("Call early.");
+    let (tables, _, left) = detect(page(&rows));
+    assert_eq!(tables[0].rows, 3);
+    let texts: Vec<&str> = left.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["Call early."]);
+}
+
+#[test]
+fn a_note_under_a_table_that_spans_its_columns_stays_text() {
+    let mut rows = DEFINITIONS.to_vec();
+    rows.push("Phone is optional, so leave it blank when you have none to give.");
+    let (tables, _, left) = detect(page(&rows));
+    assert_eq!(tables[0].rows, 3);
+    assert_eq!(left.len(), 1, "{left:?}");
+}
+
+#[test]
+fn a_title_over_a_table_stays_text() {
+    let mut rows = vec!["Contact details for the visit"];
+    rows.extend(DEFINITIONS);
+    let (tables, _, left) = detect(page(&rows));
+    assert_eq!(tables[0].rows, 3);
+    let texts: Vec<&str> = left.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["Contact details for the visit"]);
 }
