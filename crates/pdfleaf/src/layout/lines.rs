@@ -36,13 +36,16 @@ const MAX_COLUMNS: usize = 512;
 ///
 /// `x0` is where the first glyph that shows ink starts, `pitch` is the advance of every glyph,
 /// and `text` holds the line from that glyph to the last that shows ink with one space for each
-/// column that no glyph fills. `cells` is how many columns the text spans.
+/// column that no glyph fills. `cells` is how many columns the text spans. `listed` is set when
+/// the aligned-column pass found the line in a column of code, such as a column of comments, so
+/// the listing pass takes its block for code without judging it again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Mono {
     pub(crate) x0: f64,
     pub(crate) pitch: f64,
     pub(crate) cells: usize,
     pub(crate) text: String,
+    pub(crate) listed: bool,
 }
 
 /// A run of glyphs on one baseline, read left to right.
@@ -601,6 +604,7 @@ fn mono_of(chars: &[TextChar]) -> Option<Box<Mono>> {
         pitch,
         cells: kept.1,
         text,
+        listed: false,
     }))
 }
 

@@ -1852,6 +1852,7 @@ fn code_block(rows: &[(&str, f64, f64)], size: f64) -> Block {
                 pitch: 6.0,
                 cells: text.len(),
                 text: text.to_string(),
+                listed: false,
             }));
             line
         })

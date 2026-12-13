@@ -2180,7 +2180,26 @@ fn a_listing_of_trailing_comments_in_a_fixed_font_keeps_its_lines_whole() {
     let markdown = first_page("aligned-trailing-comments-code-writer.pdf");
     assert!(!markdown.contains('|'), "{markdown}");
     assert!(
-        markdown.contains("total = 0 -- the sum so far of all the items we have seen"),
+        markdown.contains("```\ntotal = 0            -- the sum so far of all the items we have seen\nfor i in items"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_listing_of_aligned_double_dash_comments_keeps_every_line_in_a_fence() {
+    let markdown = first_page("typed-listing-with-double-dash-comments.pdf");
+    let listing = "```\nlocal x = 1          -- start\nlocal y = x + 2      -- add two\n\
+for i = 1, 10 do     -- loop\n  y = y * i          -- scale\nend                  -- done\n```\n";
+    assert!(markdown.contains(listing), "{markdown}");
+    assert!(!markdown.contains('|'), "{markdown}");
+}
+
+#[test]
+fn a_column_of_heading_marks_beside_typed_prose_is_not_a_listing() {
+    let markdown = first_page("typed-heading-marks-beside-prose.pdf");
+    assert!(!markdown.contains("```"), "{markdown}");
+    assert!(
+        markdown.contains("before the fire, which I understand are kept in the basement store"),
         "{markdown}"
     );
 }

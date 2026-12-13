@@ -98,6 +98,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - The fixture `choice-grids.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `circled-choice-grids.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `mixed-choice-lanes.pdf` is a Chrome print of the HTML beside it, made with `google-chrome --headless --print-to-pdf`, and `mixed-choice-lanes-writer.pdf` is the LibreOffice conversion of the `.fodt` beside it.
+- The fixture `typed-heading-marks-beside-prose.pdf` is written by hand, one page of Courier at 10 pt whose lines hold a column of `## Intro`, `## Method`, and `## Results` at the left and a paragraph of prose wrapped at 40 characters beside it, as a single text object of `Tj` and `T*` operators.
 - The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
 - A word hyphenated across a line break is joined without the hyphen.
 - A number range that ends a line in a hyphen or an en dash joins the number that starts the next line without a space, unless that line opens with a list marker whose number is below the number that ends the line above.

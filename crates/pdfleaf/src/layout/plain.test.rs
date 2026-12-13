@@ -30,6 +30,7 @@ fn typed(text: &str, baseline: f64) -> Line {
             pitch: PITCH,
             cells,
             text: text.trim_end().into(),
+            listed: false,
         })),
         annotation: false,
         runs: plain_runs(&flat),
@@ -163,7 +164,7 @@ fn assignments_padded_to_a_column_are_code() {
     assert!(plan_for(&lines).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
-    assert_eq!(left, lines);
+    assert_eq!(texts(&left), texts(&lines));
 }
 
 #[test]
@@ -177,7 +178,7 @@ fn trailing_comments_in_a_column_are_code() {
     assert!(plan_for(&lines).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
-    assert_eq!(left, lines);
+    assert_eq!(texts(&left), texts(&lines));
 }
 
 #[test]
@@ -228,7 +229,10 @@ fn a_block_that_no_table_takes_in_is_whole_again() {
     let done = cut_by(lines.clone(), &plan);
     assert!(done.cut.len() > lines.len());
     assert!(done.held.is_empty() && done.rules.is_empty());
-    assert_eq!(restore(done.cut, done.originals, &plan.blocks), lines);
+    assert_eq!(
+        restore(done.cut, done.originals, &done.held, &plan.blocks),
+        lines
+    );
 }
 
 #[test]
@@ -483,10 +487,164 @@ fn a_listing_with_aligned_trailing_comments_stays_whole() {
         "return total         -- show the answer to the caller of this routine now",
     ];
     let lines = page(&rows);
-    assert!(!plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines).cuts.is_empty());
+    let (tables, _, left) = detect(lines.clone());
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(texts(&left), texts(&lines));
+}
+
+fn padded(left: &[&str], right: &[&str]) -> Vec<Line> {
+    let mut right = right.to_vec();
+    right.resize(left.len(), "");
+    columns(left, &right)
+}
+
+fn cut_apart(lines: Vec<Line>, count: usize) {
+    let (tables, _, left) = detect(lines);
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(left.len(), count, "{:?}", texts(&left));
+    let gutter = LEFT + 36.0 * PITCH - PITCH;
+    for line in &left {
+        let right = line.rect.x0 > gutter;
+        assert!(right || line.rect.x1 <= gutter, "{line:?}");
+    }
+}
+
+#[test]
+fn a_short_column_beside_a_long_one_is_cut_apart() {
+    let weather = [
+        "Weather: sunny, light wind",
+        "from the west in the",
+        "afternoon.",
+    ];
+    cut_apart(padded(&LEFT_COLUMN, &weather), 11);
+}
+
+#[test]
+fn two_columns_of_three_lines_are_cut_apart() {
+    let left = [
+        "The council met on Monday to",
+        "discuss the new road. Members",
+        "agreed that the plan shoul",
+    ];
+    let right = [
+        "In other news the library will",
+        "open late on Fridays from",
+        "June. The head librarian sai",
+    ];
+    cut_apart(columns(&left, &right), 6);
+}
+
+#[test]
+fn a_short_column_that_opens_with_operators_keeps_the_block_whole() {
+    let notes = ["# the sum so far", "# every item", "# add it"];
+    let lines = padded(&LEFT_COLUMN, &notes);
+    let (tables, _, left) = detect(lines.clone());
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(texts(&left), texts(&lines));
+}
+
+#[test]
+fn a_label_column_beside_a_sentence_keeps_the_block_whole() {
+    let labels = ["Name:", "Address:", "Reason for visit:", "Signed:"];
+    let reason = [
+        "I would like to visit the archive",
+        "to read the parish records for the",
+        "years before the fire, which I",
+        "understand are kept in the store.",
+    ];
+    let lines = columns(&labels, &reason);
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
     assert_eq!(left, lines);
+}
+
+#[test]
+fn a_listing_with_short_double_dash_comments_is_no_table() {
+    let rows = [
+        "local x = 1          -- start",
+        "local y = x + 2      -- add two",
+        "for i = 1, 10 do     -- loop",
+        "  y = y * i          -- scale",
+        "end                  -- done",
+    ];
+    let lines = page(&rows);
+    let (tables, _, left) = detect(lines.clone());
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(texts(&left), texts(&lines));
+}
+
+fn marked(lines: &[Line]) -> Vec<bool> {
+    lines
+        .iter()
+        .map(|line| line.mono.as_ref().is_some_and(|mono| mono.listed))
+        .collect()
+}
+
+#[test]
+fn a_column_of_comment_marks_marks_its_lines_as_code() {
+    for mark in ["--", "#", "//"] {
+        let rows: Vec<String> = [
+            "local x = 1",
+            "local y = x + 2",
+            "for i = 1, 10 do",
+            "  y = y * i",
+            "end",
+        ]
+        .iter()
+        .zip(["start", "add two", "loop", "scale", "done"])
+        .map(|(code, note)| format!("{code:<21}{mark} {note}"))
+        .collect();
+        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+        let (tables, _, left) = detect(page(&rows));
+        assert!(tables.is_empty(), "{mark}: {tables:?}");
+        assert_eq!(marked(&left), vec![true; 5], "{mark}");
+    }
+}
+
+#[test]
+fn a_page_of_plain_text_is_not_marked_as_code() {
+    let rows = [
+        "Dear Sir, I write to ask",
+        "if the road is to open",
+        "before the first of June,",
+        "since we plan to travel",
+        "then with the whole family",
+    ];
+    let (tables, _, left) = detect(page(&rows));
+    assert!(tables.is_empty(), "{tables:?}");
+    assert_eq!(marked(&left), vec![false; 5]);
+}
+
+#[test]
+fn a_column_of_negative_figures_is_still_a_table() {
+    let rows = [
+        "Year   Change   Total",
+        "1960      -5      100",
+        "1961     -12       88",
+        "1962      -7       81",
+        "1963     -20       61",
+    ];
+    let (tables, _, _) = detect(page(&rows));
+    assert_eq!(tables.len(), 1);
+    assert_eq!(grid(&tables[0])[2], ["1961", "-12", "88"]);
+}
+
+#[test]
+fn a_column_of_dash_placeholders_is_still_a_table() {
+    for dash in ["-", "--"] {
+        let rows = [
+            "Year   Extra   Total".to_string(),
+            format!("1960     {dash}      100"),
+            format!("1961     {dash}       88"),
+            format!("1962     {dash}       81"),
+            format!("1963     {dash}       61"),
+        ];
+        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+        let (tables, _, _) = detect(page(&rows));
+        assert_eq!(tables.len(), 1, "{dash}");
+        assert_eq!(grid(&tables[0])[1], ["1960", dash, "100"]);
+    }
 }
 
 fn many_columns(count: usize) -> Vec<Line> {
