@@ -1,6 +1,7 @@
 use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::aligned::MAX_LINE_PITCH;
 use crate::layout::join_inline;
 use crate::layout::lines;
 use crate::layout::lines::LineCount;
@@ -872,20 +873,18 @@ fn claim(
             depths: None,
         }));
     }
-    let mut cells: Vec<Cell> = grid
-        .regions
-        .iter()
-        .zip(built)
-        .map(|(region, lines)| Cell {
-            row: region.row,
-            col: region.col,
-            row_span: region.row_span,
-            col_span: region.col_span,
-            lines,
-        })
-        .collect();
+    let head = header_above(grid, siblings, index, slots, tests);
+    let shift = usize::from(head.is_some());
+    let mut cells: Vec<Cell> = head.iter().flat_map(|head| head.cells.clone()).collect();
+    cells.extend(grid.regions.iter().zip(built).map(|(region, lines)| Cell {
+        row: region.row + shift,
+        col: region.col,
+        row_span: region.row_span,
+        col_span: region.col_span,
+        lines,
+    }));
     cells.sort_by_key(|cell| (cell.row, cell.col));
-    let (rows, cells) = unstack(grid.rows(), cells, &grid.xs);
+    let (rows, cells) = unstack(grid.rows() + shift, cells, &grid.xs);
     let (rows, cells) = merge_empty_rows(rows, cells);
     let (cols, cells) = drop_empty_columns(grid.cols(), cells);
     Some(Claimed::Table(Table {
@@ -893,12 +892,118 @@ fn claim(
             x0: left,
             y0: grid.ys[grid.rows()],
             x1: right,
-            y1: grid.ys[0],
+            y1: head.map_or(grid.ys[0], |head| head.top),
         },
         rows,
         cols,
         cells,
     }))
+}
+
+struct Head {
+    cells: Vec<Cell>,
+    top: f64,
+}
+
+fn column_of(grid: &Grid, line: &Line) -> Option<usize> {
+    let col = grid
+        .xs
+        .partition_point(|edge| *edge <= line.rect.x0 + TOLERANCE);
+    let col = col.checked_sub(1).filter(|col| *col < grid.cols())?;
+    (line.rect.x1 <= grid.xs[col + 1] + TOLERANCE).then_some(col)
+}
+
+fn lines_above(
+    top: f64,
+    reach: f64,
+    siblings: &Siblings,
+    index: &GlyphIndex,
+    slots: &[Option<TextChar>],
+    tests: &mut usize,
+) -> (Vec<usize>, Vec<Line>) {
+    let window = Window {
+        left: f64::NEG_INFINITY,
+        right: f64::INFINITY,
+        bottom: top,
+        top: top + reach,
+    };
+    let mut above: Vec<usize> = Vec::new();
+    index.walk(&window, Wanted::Any, tests, &mut |glyph| {
+        above.push(glyph);
+        true
+    });
+    above.sort_unstable();
+    let chars: Vec<TextChar> = above
+        .iter()
+        .filter_map(|glyph| slots[*glyph].clone())
+        .filter(|char| !char.is_bullet())
+        .collect();
+    (above, lines::build_with(&chars, siblings))
+}
+
+fn header_above(
+    grid: &Grid,
+    siblings: &Siblings,
+    index: &mut GlyphIndex,
+    slots: &mut [Option<TextChar>],
+    tests: &mut usize,
+) -> Option<Head> {
+    let top = grid.ys[0];
+    let reach = top - grid.ys[1];
+    let (above, lines) = lines_above(top, reach, siblings, index, slots, tests);
+    let nearest = lines
+        .iter()
+        .map(|line| line.baseline)
+        .fold(f64::INFINITY, f64::min);
+    let mut row: Vec<&Line> = lines
+        .iter()
+        .filter(|line| (line.baseline - nearest).abs() <= SAME_LINE * line.size)
+        .collect();
+    row.sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
+    let cols: Vec<usize> = row
+        .iter()
+        .map(|line| column_of(grid, line))
+        .collect::<Option<_>>()?;
+    if row.len() < 2 || cols.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return None;
+    }
+    let size = row.iter().map(|line| line.size).fold(0.0, f64::max);
+    let wider = reach + MAX_LINE_PITCH * size;
+    let (_, taller) = lines_above(top, wider, siblings, index, slots, tests);
+    let wraps = taller.iter().any(|line| {
+        let pitch = line.baseline - nearest;
+        pitch > 0.0
+            && pitch <= MAX_LINE_PITCH * line.size
+            && row
+                .iter()
+                .any(|cell| cell.rect.horizontal_overlap(&line.rect) > 0.0)
+    });
+    if wraps {
+        return None;
+    }
+    for glyph in above {
+        let (x, y) = index.center_of(glyph);
+        let inside = row.iter().any(|line| {
+            (line.rect.x0..=line.rect.x1).contains(&x) && (line.rect.y0..=line.rect.y1).contains(&y)
+        });
+        if inside {
+            slots[glyph] = None;
+            index.remove(glyph);
+        }
+    }
+    let height = row.iter().map(|line| line.rect.y1).fold(top, f64::max);
+    let cells = row
+        .into_iter()
+        .zip(cols)
+        .map(|(line, col)| Cell {
+            row: 0,
+            col,
+            row_span: 1,
+            col_span: 1,
+            lines: vec![line.clone()],
+        })
+        .collect();
+    Some(Head { cells, top: height })
 }
 
 fn merge_empty_rows(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {

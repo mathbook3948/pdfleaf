@@ -793,3 +793,71 @@ fn three_tight_lines_over_loose_ones_in_a_band_are_not_a_header() {
     assert_eq!(tables[0].rows, 7);
     assert_eq!(texts(&tables[0])[1], vec!["r1x0", "r1x1", "r1x2"]);
 }
+
+fn two_by_three_under(above: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[100.0, 150.0, 200.0]);
+    let mut chars = two_by_three_chars();
+    chars.extend(above);
+    detect(&rulings, chars)
+}
+
+#[test]
+fn a_row_of_cells_above_the_grid_each_within_one_column_is_its_header_row() {
+    let mut above = word("Name", 10.0, 215.0);
+    above.extend(word("Price", 210.0, 215.0));
+    let (tables, rest) = two_by_three_under(above);
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+    assert_eq!((tables[0].rows, tables[0].cols), (3, 3));
+    assert_eq!(
+        texts(&tables[0]),
+        vec![
+            vec!["Name", "", "Price"],
+            vec!["Alpha", "Beta", "Gamma"],
+            vec!["Delta", "Epsilon", "Zeta"]
+        ]
+    );
+}
+
+#[test]
+fn one_line_across_several_columns_above_the_grid_is_a_caption_and_stays_text() {
+    let (tables, rest) = two_by_three_under(word("Table1", 40.0, 215.0));
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 2);
+    assert_eq!(rest.len(), 6);
+}
+
+#[test]
+fn a_lone_cell_above_the_grid_is_not_a_header_row() {
+    let (tables, rest) = two_by_three_under(word("Name", 10.0, 215.0));
+    assert_eq!(tables[0].rows, 2);
+    assert_eq!(rest.len(), 4);
+}
+
+#[test]
+fn a_row_with_a_cell_across_two_columns_above_the_grid_is_not_a_header_row() {
+    let mut above = word("Name", 10.0, 215.0);
+    above.extend(word("Priceslist", 150.0, 215.0));
+    let (tables, rest) = two_by_three_under(above);
+    assert_eq!(tables[0].rows, 2);
+    assert_eq!(rest.len(), 14);
+}
+
+#[test]
+fn a_row_set_farther_above_the_grid_than_its_first_row_is_tall_is_not_a_header_row() {
+    let mut above = word("Name", 10.0, 280.0);
+    above.extend(word("Price", 210.0, 280.0));
+    let (tables, rest) = two_by_three_under(above);
+    assert_eq!(tables[0].rows, 2);
+    assert_eq!(rest.len(), 9);
+}
+
+#[test]
+fn a_row_whose_cells_wrap_onto_lines_above_it_is_not_a_header_row() {
+    let mut above = word("Name", 10.0, 215.0);
+    above.extend(word("Price", 210.0, 215.0));
+    above.extend(word("Total", 210.0, 227.0));
+    let (tables, rest) = two_by_three_under(above);
+    assert_eq!(tables[0].rows, 2);
+    assert_eq!(rest.len(), 14);
+}
