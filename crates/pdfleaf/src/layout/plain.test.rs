@@ -676,8 +676,8 @@ const DEFINITIONS: [&str; 6] = [
     "          on the passport, with no initials.",
     "Address   The current home address, where letters will be sent during",
     "          the review.",
-    "Phone     A number where the office may reach you in the",
-    "          working day, with the area code.",
+    "Phone     A number where the office may reach you in the working day,",
+    "          with the area code.",
 ];
 
 #[test]
@@ -696,6 +696,22 @@ fn the_last_wrapped_line_of_a_table_stays_in_its_row() {
             "A number where the office may reach you in the working day, with the area code."
         ]
     );
+}
+
+#[test]
+fn a_note_that_would_have_fit_on_the_line_above_is_not_its_wrap() {
+    let mut rows = DEFINITIONS[..4].to_vec();
+    rows.extend([
+        "Reason    State why the visit is needed and which records are to be",
+        "          read.",
+        "Phone     A number.",
+        "          Note: all fields are required.",
+    ]);
+    let (tables, _, left) = detect(page(&rows));
+    assert_eq!(tables.len(), 1, "{left:?}");
+    assert_eq!(tables[0].rows, 4);
+    let texts: Vec<&str> = left.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["Note: all fields are required."]);
 }
 
 #[test]

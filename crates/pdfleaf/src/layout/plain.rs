@@ -326,20 +326,29 @@ fn tabled(
             *extent = (extent.0.min(word.from), extent.1.max(word.to));
         }
     }
-    let continues = |at: usize| {
+    let continues = |at: usize, strict: bool| {
         let [(cell, _)] = cells[at].as_slice() else {
             return false;
         };
-        cells[at - 1].iter().any(|above| above.0 == *cell)
+        let (Some(next), Some(above)) = (
+            rows[at].iter().flatten().next(),
+            rows[at - 1]
+                .iter()
+                .flatten()
+                .rfind(|word| cell_of(word, channels) == *cell),
+        ) else {
+            return false;
+        };
+        (!strict || above.to + 1 + (next.to - next.from) > extents[*cell].1)
             && rows[at]
                 .iter()
                 .flatten()
                 .all(|word| extents[*cell].0 <= word.from && word.to <= extents[*cell].1)
     };
-    while last < rows.len() && continues(last) {
+    while last < rows.len() && continues(last, true) {
         last += 1;
     }
-    if !(first + 1..last).all(|at| cuts[at] || continues(at)) {
+    if !(first + 1..last).all(|at| cuts[at] || continues(at, false)) {
         return None;
     }
     let mut columns: Vec<Vec<Option<char>>> = vec![Vec::new(); channels.len() + 1];
