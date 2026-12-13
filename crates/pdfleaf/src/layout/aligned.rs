@@ -513,10 +513,12 @@ fn filled_shape(row: &[Vec<usize>]) -> Vec<bool> {
     row.iter().map(|cell| !cell.is_empty()).collect()
 }
 
-fn repeats_in_body(row: &[Vec<usize>], body: &[Vec<Vec<usize>>], lines: &[Line]) -> bool {
-    let shape = filled_shape(row);
+fn body_shapes(body: &[Vec<Vec<usize>>], lines: &[Line]) -> HashSet<Vec<bool>> {
+    work::add(body.len());
     body.iter()
-        .any(|other| is_text_row(other, lines) && filled_shape(other) == shape)
+        .filter(|row| is_text_row(row, lines))
+        .map(|row| filled_shape(row))
+        .collect()
 }
 
 fn single_token<'a>(cell: &[usize], lines: &'a [Line]) -> Option<&'a str> {
@@ -535,9 +537,11 @@ fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usi
     }
     let figures = figure_columns(&cells[text_rows..], lines, cols);
     let over_words = figures.contains(&true) && cells.len() - text_rows > text_rows;
+    let shapes = body_shapes(&cells[text_rows..], lines);
+    work::add(text_rows);
     let sections: Vec<bool> = cells[..text_rows]
         .iter()
-        .map(|row| repeats_in_body(row, &cells[text_rows..], lines))
+        .map(|row| shapes.contains(&filled_shape(row)))
         .collect();
     let mut joined: Vec<Vec<Vec<usize>>> = Vec::with_capacity(cells.len());
     let mut previous: Option<Vec<Vec<usize>>> = None;
