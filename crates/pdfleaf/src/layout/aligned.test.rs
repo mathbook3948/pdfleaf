@@ -2180,18 +2180,18 @@ fn scores(values: [&str; 6], baseline: f64) -> Vec<Line> {
         .collect()
 }
 
-fn fused_pair(label: &str, values: [&str; 6], baseline: f64) -> Vec<Line> {
+fn fused_pair(label: &str, values: [&str; 6], baseline: f64, shift: f64) -> Vec<Line> {
     let text = format!("{label} Average (0.5, 0.5)");
     let mut cells = vec![with_words(
         line(&text, 72.0, baseline),
         &[
             (72.0, 97.0),
             (99.0, 109.0),
-            (120.0, 155.0),
-            (157.0, 177.0),
-            (179.0, 199.0),
+            (120.0 + shift, 155.0 + shift),
+            (157.0 + shift, 177.0 + shift),
+            (179.0 + shift, 199.0 + shift),
         ],
-        199.0,
+        199.0 + shift,
     )];
     cells.extend(scores(values, baseline));
     cells
@@ -2205,19 +2205,19 @@ const SCORES: [[&str; 6]; 4] = [
 ];
 
 #[test]
-fn rows_fused_across_a_gutter_a_later_row_shows_are_cut_at_the_word_gap_inside_it() {
+fn rows_fused_across_a_gutter_a_later_row_shows_are_cut_at_the_one_word_gap_across_it() {
     let heads = ["H6", "ARC", "Hella", "MMLU", "Truth", "Wino"];
     let spans: Vec<(f64, f64)> = (0..6)
         .map(|at| (300.0 + 45.0 * at as f64, 320.0 + 45.0 * at as f64))
         .collect();
     let mut lines = vec![
         line("Model", 72.0, 700.0),
-        line("Merge Method", 130.0, 700.0),
+        line("Merge Method", 150.0, 700.0),
         with_words(line(&heads.join(" "), 300.0, 700.0), &spans, spans[5].1),
     ];
-    lines.extend(fused_pair("Merge v1", SCORES[0], 685.0));
-    lines.extend(fused_pair("Merge v2", SCORES[1], 670.0));
-    lines.extend(fused_pair("Merge v3", SCORES[2], 655.0));
+    lines.extend(fused_pair("Merge v1", SCORES[0], 685.0, 30.0));
+    lines.extend(fused_pair("Merge v2", SCORES[1], 670.0, 30.0));
+    lines.extend(fused_pair("Merge v3", SCORES[2], 655.0, 30.0));
     lines.extend(row(&["Merge v4", "SLERP"], &[72.0, 140.0], 640.0));
     lines.extend(scores(SCORES[3], 640.0));
     let (tables, _, rest) = detect(lines);

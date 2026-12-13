@@ -2,6 +2,7 @@ use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::aligned::MAX_LINE_PITCH;
+use crate::layout::aligned::number_count;
 use crate::layout::join_inline;
 use crate::layout::lines;
 use crate::layout::lines::LineCount;
@@ -873,7 +874,11 @@ fn claim(
             depths: None,
         }));
     }
-    let head = header_above(grid, siblings, index, slots, tests);
+    let head = if has_header(grid, &built) {
+        None
+    } else {
+        header_above(grid, siblings, index, slots, tests)
+    };
     let shift = usize::from(head.is_some());
     let mut cells: Vec<Cell> = head.iter().flat_map(|head| head.cells.clone()).collect();
     cells.extend(grid.regions.iter().zip(built).map(|(region, lines)| Cell {
@@ -898,6 +903,28 @@ fn claim(
         cols,
         cells,
     }))
+}
+
+fn has_header(grid: &Grid, built: &[Vec<Line>]) -> bool {
+    let figures = |lines: &Vec<Line>| lines.iter().any(|line| number_count(&line.text) > 0);
+    let mut first = built
+        .iter()
+        .zip(&grid.regions)
+        .filter(|(_, region)| region.row == 0)
+        .map(|(lines, _)| lines)
+        .peekable();
+    if first.peek().is_none() || first.any(figures) {
+        return false;
+    }
+    (0..grid.cols()).any(|col| {
+        let mut cells = built
+            .iter()
+            .zip(&grid.regions)
+            .filter(|(lines, region)| region.row > 0 && region.col == col && !lines.is_empty())
+            .map(|(lines, _)| lines)
+            .peekable();
+        cells.peek().is_some() && cells.all(figures)
+    })
 }
 
 struct Head {

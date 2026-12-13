@@ -2326,3 +2326,35 @@ fn a_form_answer_below_its_label_is_not_pulled_into_the_label() {
         "{markdown}"
     );
 }
+
+#[test]
+fn a_ruled_table_with_its_own_header_takes_no_header_from_a_caption_row_above() {
+    let document = pdfleaf::Document::open(fixture(
+        "ruled-table-under-a-caption-row-with-its-own-header.pdf",
+    ))
+    .unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(
+        markdown.ends_with(
+            "| Region | Sales | Margin |\n| --- | --- | --- |\n| North | 1204 | 31 |\n| South | 980 | 28 |\n| East | 1415 | 29 |\n"
+        ),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("| Table 3"), "{markdown}");
+}
+
+#[test]
+fn a_ruled_table_with_its_own_header_takes_no_header_from_a_key_and_value_above() {
+    let document = pdfleaf::Document::open(fixture(
+        "ruled-table-under-a-key-and-value-with-its-own-header.pdf",
+    ))
+    .unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(
+        markdown.ends_with(
+            "| Region | Sales | Margin |\n| --- | --- | --- |\n| North | 1204 | 31 |\n| South | 980 | 28 |\n| East | 1415 | 29 |\n"
+        ),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("| Date:"), "{markdown}");
+}

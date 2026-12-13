@@ -819,6 +819,48 @@ fn a_row_of_cells_above_the_grid_each_within_one_column_is_its_header_row() {
     );
 }
 
+fn figures_under_a_header_row_under(above: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
+    let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[100.0, 150.0, 200.0]);
+    let mut chars = Vec::new();
+    for (text, x) in [("Name", 10.0), ("Sales", 110.0), ("Margin", 210.0)] {
+        chars.extend(word(text, x, 160.0));
+    }
+    for (text, x) in [("Delta", 10.0), ("1204", 110.0), ("31", 210.0)] {
+        chars.extend(word(text, x, 110.0));
+    }
+    chars.extend(above);
+    detect(&rulings, chars)
+}
+
+#[test]
+fn a_grid_whose_first_row_is_text_over_figures_takes_no_header_row_from_above() {
+    let mut above = word("Table", 10.0, 215.0);
+    above.extend(word("Results", 110.0, 215.0));
+    let (tables, rest) = figures_under_a_header_row_under(above);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 2);
+    assert_eq!(rest.len(), 12);
+}
+
+#[test]
+fn a_grid_whose_first_row_holds_figures_takes_the_row_above_as_its_header() {
+    let mut above = word("Name", 10.0, 215.0);
+    above.extend(word("Sales", 110.0, 215.0));
+    let rulings = grid_lines(&[0.0, 100.0, 200.0, 300.0], &[100.0, 150.0, 200.0]);
+    let mut chars = Vec::new();
+    for (text, x) in [("Alpha", 10.0), ("1204", 110.0), ("31", 210.0)] {
+        chars.extend(word(text, x, 160.0));
+    }
+    for (text, x) in [("Delta", 10.0), ("980", 110.0), ("28", 210.0)] {
+        chars.extend(word(text, x, 110.0));
+    }
+    chars.extend(above);
+    let (tables, rest) = detect(&rulings, chars);
+    assert!(rest.is_empty());
+    assert_eq!(tables[0].rows, 3);
+    assert_eq!(texts(&tables[0])[0], vec!["Name", "Sales", ""]);
+}
+
 #[test]
 fn one_line_across_several_columns_above_the_grid_is_a_caption_and_stays_text() {
     let (tables, rest) = two_by_three_under(word("Table1", 40.0, 215.0));
