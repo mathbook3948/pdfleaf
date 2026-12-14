@@ -267,6 +267,23 @@ fn tm_scale_sets_the_effective_size_and_a_quarter_turn_sets_the_direction() {
 }
 
 #[test]
+fn a_negative_font_size_turns_the_glyphs_upside_down_and_runs_them_leftward() {
+    let chars = run("BT /F1 -10 Tf 100 50 Td (AB) Tj 4 Ts (C) Tj ET");
+    assert_eq!(text_of(&chars), "ABC");
+    assert!(
+        chars
+            .iter()
+            .all(|char| char.direction == Direction::Leftward)
+    );
+    assert!(chars.iter().all(|char| close(char.size, 10.0)));
+    assert!(close(chars[0].x0, 95.0) && close(chars[0].x1, 100.0));
+    assert!(close(chars[1].x0, 90.0) && close(chars[1].x1, 95.0));
+    assert!(close(chars[0].y0, 42.0) && close(chars[0].y1, 52.0));
+    assert!(close(chars[2].origin_y, 54.0) && close(chars[2].x1, 90.0));
+    assert!(close(chars[2].y0, 46.0) && close(chars[2].y1, 56.0));
+}
+
+#[test]
 fn form_xobject_applies_matrix_and_own_resources() {
     let matrix = Object::Array(vec![
         Object::Integer(2),
