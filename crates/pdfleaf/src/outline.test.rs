@@ -336,9 +336,9 @@ fn a_block_whose_words_equal_the_title_takes_the_depth_as_a_heading_tag() {
         tags(&blocks),
         vec![
             Some(LineTag::None),
-            Some(LineTag::Heading(2)),
+            Some(LineTag::Bookmarked(2)),
             Some(LineTag::None),
-            Some(LineTag::Heading(3)),
+            Some(LineTag::Bookmarked(3)),
         ]
     );
 }
@@ -403,9 +403,9 @@ fn two_candidates_are_told_apart_by_the_top_and_each_is_taken_once() {
     assert_eq!(
         tags(&blocks),
         vec![
-            Some(LineTag::Heading(2)),
-            Some(LineTag::Heading(1)),
-            Some(LineTag::Heading(3)),
+            Some(LineTag::Bookmarked(2)),
+            Some(LineTag::Bookmarked(1)),
+            Some(LineTag::Bookmarked(3)),
         ]
     );
 }
@@ -416,7 +416,7 @@ fn an_entry_without_a_top_takes_the_first_block_in_reading_order() {
     apply(&mut blocks, &[entry("Summary", 1, None)], &geometry());
     assert_eq!(
         tags(&blocks),
-        vec![Some(LineTag::Heading(1)), Some(LineTag::None)]
+        vec![Some(LineTag::Bookmarked(1)), Some(LineTag::None)]
     );
 }
 
@@ -430,7 +430,7 @@ fn the_top_is_mapped_through_the_rotation_and_the_crop_box() {
     apply(&mut blocks, &[entry("Summary", 1, Some(790.0))], &turned);
     assert_eq!(
         tags(&blocks),
-        vec![Some(LineTag::Heading(1)), Some(LineTag::None)]
+        vec![Some(LineTag::Bookmarked(1)), Some(LineTag::None)]
     );
 }
 
@@ -469,6 +469,14 @@ fn a_body_size_line_an_entry_points_at_is_a_heading_and_the_same_text_on_another
         "{text}"
     );
     assert!(rest.contains("# Methods"), "{text}");
+}
+
+#[test]
+fn a_line_smaller_than_the_body_that_an_entry_points_at_is_a_heading() {
+    let second = format!("BT /F1 8 Tf 72 700 Td (METHODS) Tj ET\n{BODY}{BODY}");
+    let text = end_to_end(&second, "", &[]);
+    let (_, rest) = text.split_once("<!-- page 2 -->").unwrap();
+    assert!(rest.contains("# METHODS"), "{text}");
 }
 
 #[test]

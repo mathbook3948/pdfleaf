@@ -378,7 +378,7 @@ pub(crate) fn apply(blocks: &mut [Block], entries: &[Entry], geometry: &PageGeom
             block
                 .lines
                 .iter_mut()
-                .for_each(|line| line.tag = LineTag::Heading(entry.depth));
+                .for_each(|line| line.tag = LineTag::Bookmarked(entry.depth));
         }
     }
 }

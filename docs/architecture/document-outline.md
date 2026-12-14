@@ -27,9 +27,9 @@ Many untagged PDFs, such as those from LaTeX with hyperref or from Word, carry b
 - A block matches an entry when both word sequences are equal, and a block with extra words does not match.
 - Only blocks of upright text that may be a heading take part, and a block that the structure tree already tags still takes its entry but keeps its own tags.
 - Of several matching blocks an entry with a top takes the one whose top edge is nearest to the top mapped onto the displayed page, and an entry without a top takes the first in reading order.
-- A block is taken by one entry only, and every line of it then carries the heading tag of the depth of that entry.
+- A block is taken by one entry only, and every line of it then carries a bookmark heading tag of the depth of that entry, kept apart from the heading tags of the structure tree.
 - The blocks of a page are indexed once by their words, and no block is compared with every entry.
-- The heading rules read an outline heading as a tagged heading, which must be at body size or larger and pass the same caption, bullet, and sentence checks.
+- The heading rules read an outline heading as a tagged heading that passes the same caption, bullet, and sentence checks, at any size.
 
 ## Open
 
