@@ -34,6 +34,7 @@ fn typed(text: &str, baseline: f64) -> Line {
             wraps: false,
         })),
         annotation: false,
+        tag: crate::text::Tag::None,
         runs: plain_runs(&flat),
         text: flat,
         rect: Rect {

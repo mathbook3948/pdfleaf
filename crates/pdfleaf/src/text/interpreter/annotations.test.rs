@@ -1,4 +1,5 @@
 use super::super::PageGeometry;
+use super::super::PageMarks;
 use super::super::extract_page;
 use super::*;
 use crate::Document;
@@ -256,7 +257,7 @@ fn placed(widget: &str, appearance: Option<(&str, &str)>, rotate: i64) -> PageCo
         &[Arc::from(&b""[..])],
         &Dictionary::new(),
         &geometry,
-        &OptionalContent::default(),
+        &PageMarks::untagged(&OptionalContent::default()),
         Some(&forms),
         Vec::new(),
     )
@@ -403,7 +404,12 @@ fn parents_that_loop_are_followed_a_bounded_number_of_steps() {
     };
     let optional = OptionalContent::default();
     let resolver = Objects(objects);
-    let interpreter = Interpreter::new(&resolver, &optional, &geometry, Vec::new());
+    let interpreter = Interpreter::new(
+        &resolver,
+        PageMarks::untagged(&optional),
+        &geometry,
+        Vec::new(),
+    );
     let mut nodes = HashMap::new();
     let found = interpreter.attributes_of(annotation.as_dictionary().unwrap(), &mut nodes);
     assert!(found.field.is_none());
@@ -423,7 +429,12 @@ fn a_parent_shared_by_many_widgets_is_read_once() {
     };
     let optional = OptionalContent::default();
     let resolver = Objects(objects);
-    let interpreter = Interpreter::new(&resolver, &optional, &geometry, Vec::new());
+    let interpreter = Interpreter::new(
+        &resolver,
+        PageMarks::untagged(&optional),
+        &geometry,
+        Vec::new(),
+    );
     let mut nodes = HashMap::new();
     let widget = parsed("<< /Subtype /Widget /Parent 8 0 R >>");
     let first = interpreter.attributes_of(widget.as_dictionary().unwrap(), &mut nodes);
@@ -450,7 +461,12 @@ fn read_each(objects: &[(u32, &str)], widgets: &[&str]) -> Vec<Inherited> {
     };
     let optional = OptionalContent::default();
     let resolver = Objects(objects);
-    let interpreter = Interpreter::new(&resolver, &optional, &geometry, Vec::new());
+    let interpreter = Interpreter::new(
+        &resolver,
+        PageMarks::untagged(&optional),
+        &geometry,
+        Vec::new(),
+    );
     let mut nodes = HashMap::new();
     widgets
         .iter()

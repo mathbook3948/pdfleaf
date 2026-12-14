@@ -17,6 +17,7 @@ pub(super) fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
         mono: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         text: text.to_string(),
         runs: uniform_runs(text, bold),
         rect: Rect {

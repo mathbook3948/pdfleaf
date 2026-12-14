@@ -19,6 +19,7 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
         apart: false,
         cell: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         clipped: false,
         clip: None,
         fixed: false,

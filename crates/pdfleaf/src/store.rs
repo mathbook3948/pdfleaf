@@ -560,6 +560,13 @@ impl Resolve for Store {
         }
     }
 
+    fn peek_object(&self, object: &Object) -> Result<Arc<Object>> {
+        match object {
+            Object::Reference(reference) => self.peek(*reference),
+            direct => Ok(Arc::new(direct.clone())),
+        }
+    }
+
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
         self.decode_within(stream, MAX_DECODED_STREAM)
     }

@@ -20,6 +20,7 @@ use crate::text::Orientation;
 use crate::text::PageContent;
 use crate::text::Pic;
 use crate::text::PicId;
+use crate::text::Tag;
 use crate::text::TextChar;
 use crate::text::clip::Clip;
 use crate::text::clip::GlyphClip;
@@ -32,6 +33,24 @@ use crate::text::path::Rulings;
 use crate::work;
 
 pub(crate) mod annotations;
+
+/// What a page's marked content is read against: the optional content groups the file hides,
+/// and the tag of each marked-content id from the structure tree, when the page has tags.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PageMarks<'a> {
+    pub(crate) optional: &'a OptionalContent,
+    pub(crate) tags: Option<&'a HashMap<u32, Tag>>,
+}
+
+impl<'a> PageMarks<'a> {
+    #[cfg(test)]
+    pub(crate) fn untagged(optional: &'a OptionalContent) -> PageMarks<'a> {
+        PageMarks {
+            optional,
+            tags: None,
+        }
+    }
+}
 
 const MAX_STACK: usize = 64;
 const MAX_FORM_DEPTH: usize = 12;
@@ -276,9 +295,15 @@ impl GraphicsState {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Open {
+    hidden: bool,
+    mcid: Option<u32>,
+}
+
 #[derive(Default)]
 struct Marks {
-    open: Vec<bool>,
+    open: Vec<Open>,
     overflow: usize,
 }
 
@@ -304,6 +329,8 @@ struct Interpreter<'a> {
     optional: &'a OptionalContent,
     hidden: usize,
     hidden_by_reference: HashMap<ObjRef, bool>,
+    tags: Option<&'a HashMap<u32, Tag>>,
+    mcid: Option<u32>,
     chars: Vec<TextChar>,
     inks: Vec<Ink>,
     run: usize,
@@ -353,15 +380,18 @@ fn set_number(slot: &mut f64, values: &[f64]) {
 impl<'a> Interpreter<'a> {
     fn new(
         resolver: &'a dyn Resolve,
-        optional: &'a OptionalContent,
+        marks: PageMarks<'a>,
         geometry: &PageGeometry,
         chars: Vec<TextChar>,
     ) -> Self {
+        let PageMarks { optional, tags } = marks;
         Interpreter {
             resolver,
             optional,
             hidden: 0,
             hidden_by_reference: HashMap::new(),
+            tags,
+            mcid: None,
             chars,
             inks: Vec::new(),
             run: 0,
@@ -424,7 +454,7 @@ impl<'a> Interpreter<'a> {
             }
             pending = parser.pending();
         }
-        let still_hidden = scope.marks.open.iter().filter(|hidden| **hidden).count();
+        let still_hidden = scope.marks.open.iter().filter(|open| open.hidden).count();
         self.hidden -= still_hidden;
     }
 
@@ -441,31 +471,61 @@ impl<'a> Interpreter<'a> {
     }
 
     fn begin_marked(&mut self, operands: &[Object], resources: &Dictionary, scope: &mut Scope) {
-        let hidden = match operands {
-            [Object::Name(tag), properties] if tag.is("OC") => {
-                let entry = match properties {
-                    Object::Name(name) => {
-                        let table = scope.properties.get_or_insert_with(|| {
-                            dictionary_of(self.resolver, resources, "Properties")
-                        });
-                        let key = String::from_utf8_lossy(name.as_bytes()).into_owned();
-                        table.as_ref().and_then(|table| table.get(&key)).cloned()
-                    }
-                    other => Some(other.clone()),
-                };
-                entry.is_some_and(|entry| self.is_hidden(&entry))
-            }
-            _ => false,
+        let [Object::Name(tag), properties] = operands else {
+            self.open_mark(&mut scope.marks, false, None);
+            return;
         };
-        self.open_mark(&mut scope.marks, hidden);
+        let hidden = tag.is("OC") && {
+            let entry = match properties {
+                Object::Name(name) => {
+                    let table = scope.properties.get_or_insert_with(|| {
+                        dictionary_of(self.resolver, resources, "Properties")
+                    });
+                    let key = String::from_utf8_lossy(name.as_bytes()).into_owned();
+                    table.as_ref().and_then(|table| table.get(&key)).cloned()
+                }
+                other => Some(other.clone()),
+            };
+            entry.is_some_and(|entry| self.is_hidden(&entry))
+        };
+        let mcid = match self.tags.is_some() && !tag.is("OC") {
+            true => self.mcid_of(properties, resources, scope),
+            false => None,
+        };
+        self.open_mark(&mut scope.marks, hidden, mcid);
     }
 
-    fn open_mark(&mut self, marks: &mut Marks, hidden: bool) {
+    fn mcid_of(
+        &mut self,
+        properties: &Object,
+        resources: &Dictionary,
+        scope: &mut Scope,
+    ) -> Option<u32> {
+        let found;
+        let entry = match properties {
+            Object::Name(name) => {
+                let table = scope
+                    .properties
+                    .get_or_insert_with(|| dictionary_of(self.resolver, resources, "Properties"));
+                let key = String::from_utf8_lossy(name.as_bytes()).into_owned();
+                found = table.as_ref().and_then(|table| table.get(&key)).cloned()?;
+                &found
+            }
+            other => other,
+        };
+        let value = resolved(self.resolver, entry);
+        let mcid = resolved(self.resolver, value.as_dictionary()?.get("MCID")?);
+        u32::try_from(mcid.as_integer()?).ok()
+    }
+
+    fn open_mark(&mut self, marks: &mut Marks, hidden: bool, mcid: Option<u32>) {
         if marks.open.len() >= MAX_MARKS {
             marks.overflow += 1;
             return;
         }
-        marks.open.push(hidden);
+        let mcid = mcid.or(self.mcid);
+        marks.open.push(Open { hidden, mcid });
+        self.mcid = mcid;
         if hidden {
             self.hidden += 1;
         }
@@ -474,8 +534,11 @@ impl<'a> Interpreter<'a> {
     fn close_mark(&mut self, marks: &mut Marks) {
         if marks.overflow > 0 {
             marks.overflow -= 1;
-        } else if marks.open.pop() == Some(true) {
-            self.hidden -= 1;
+        } else if let Some(closed) = marks.open.pop() {
+            self.mcid = marks.open.last().and_then(|open| open.mcid);
+            if closed.hidden {
+                self.hidden -= 1;
+            }
         }
     }
 
@@ -593,7 +656,7 @@ impl<'a> Interpreter<'a> {
                     }
                 }
             }
-            b"BMC" => self.open_mark(&mut scope.marks, false),
+            b"BMC" => self.open_mark(&mut scope.marks, false, None),
             b"BDC" => self.begin_marked(operands, resources, scope),
             b"EMC" => self.close_mark(&mut scope.marks),
             b"Do" => {
@@ -847,6 +910,10 @@ impl<'a> Interpreter<'a> {
                         && !state
                             .clip
                             .touches(placed.x0, placed.y0, placed.x1, placed.y1),
+                    tag: self
+                        .mcid
+                        .and_then(|mcid| self.tags?.get(&mcid).copied())
+                        .unwrap_or_default(),
                     clip: state
                         .clip
                         .edges_cutting(placed.x0, placed.y0, placed.x1, placed.y1)
@@ -1052,7 +1119,9 @@ impl<'a> Interpreter<'a> {
             self.state.clip = self.state.clip.narrowed(bounds);
         }
         self.forms_open.extend(reference);
+        let saved_mcid = self.mcid.take();
         self.run(&content, form_resources, depth + 1);
+        self.mcid = saved_mcid;
         if reference.is_some() {
             self.forms_open.pop();
         }
@@ -1171,12 +1240,12 @@ pub(crate) fn extract_page(
     contents: &[Arc<[u8]>],
     resources: &Dictionary,
     geometry: &PageGeometry,
-    optional: &OptionalContent,
+    marks: &PageMarks<'_>,
     forms: Option<&PageForms<'_>>,
     chars: Vec<TextChar>,
 ) -> Result<PageContent> {
     let chunks: Vec<&[u8]> = contents.iter().map(|content| &content[..]).collect();
-    let mut interpreter = Interpreter::new(resolver, optional, geometry, chars);
+    let mut interpreter = Interpreter::new(resolver, *marks, geometry, chars);
     interpreter.run_chunks(&chunks, resources, 0);
     if let Some(forms) = forms {
         interpreter.draw_annotations(forms);

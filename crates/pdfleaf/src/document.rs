@@ -26,14 +26,16 @@ use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::interpreter::MAX_CONTENT_BYTES;
 use crate::text::interpreter::PageGeometry;
+use crate::text::interpreter::PageMarks;
 use crate::text::interpreter::annotations::AcroForm;
 use crate::text::interpreter::annotations::PageForms;
 use crate::text::interpreter::extract_page;
 use crate::text::links;
 use crate::text::optional::OptionalContent;
+use crate::text::structure::Structure;
 use crate::work;
 
-const MAX_TREE_DEPTH: usize = 64;
+pub(crate) const MAX_TREE_DEPTH: usize = 64;
 const MAX_PAGES: usize = 1 << 20;
 const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
 const KEPT_GLYPHS: usize = 1 << 14;
@@ -115,6 +117,8 @@ pub struct Document {
     pages: Vec<PageEntry>,
     optional: OptionalContent,
     form: AcroForm,
+    tree_root: Option<Object>,
+    structure: OnceLock<Structure>,
     headings: OnceLock<HeadingModel>,
     scratch: Mutex<Option<Scratch>>,
 }
@@ -153,11 +157,17 @@ impl Document {
             .as_dictionary()
             .map(|catalog| AcroForm::read(&store, catalog))
             .unwrap_or_default();
+        let tree_root = catalog
+            .as_dictionary()
+            .and_then(|catalog| catalog.get("StructTreeRoot"))
+            .cloned();
         Ok(Document {
             store,
             pages,
             optional,
             form,
+            tree_root,
+            structure: OnceLock::new(),
             headings: OnceLock::new(),
             scratch: Mutex::new(None),
         })
@@ -289,12 +299,22 @@ impl Document {
             .take()
             .unwrap_or_default();
         let held = std::mem::take(&mut scratch.glyphs);
+        let tags = match (&self.tree_root, &entry.page) {
+            (Some(root), PageRef::Indirect(page)) => self
+                .structure
+                .get_or_init(|| Structure::read(&self.store, root))
+                .page(*page),
+            _ => None,
+        };
         let mut content = extract_page(
             &reader,
             &contents,
             resources,
             &geometry,
-            &self.optional,
+            &PageMarks {
+                optional: &self.optional,
+                tags,
+            },
             Some(&PageForms {
                 annotations: page.get("Annots"),
                 form: &self.form,

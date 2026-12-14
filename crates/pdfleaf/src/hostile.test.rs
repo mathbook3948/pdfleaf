@@ -1360,3 +1360,82 @@ pub fn widget_nested_under_parents(depth: usize) -> Vec<u8> {
         objects.push(b"<< /FT /Tx >>".to_vec());
     })
 }
+
+fn tagged_pdf(content: &str, tree: Vec<Vec<u8>>) -> Vec<u8> {
+    with_objects(|objects| {
+        objects[0] =
+            b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R /MarkInfo << /Marked true >> >>"
+                .to_vec();
+        objects[3] = stream_object("", content);
+        objects.extend(tree);
+    })
+}
+
+fn struct_root(kids: &str) -> Vec<u8> {
+    format!("<< /Type /StructTreeRoot /K {kids} >>").into_bytes()
+}
+
+fn struct_element(kind: &str, kids: &str) -> Vec<u8> {
+    format!("<< /Type /StructElem /S /{kind} /P 6 0 R /Pg 3 0 R /K {kids} >>").into_bytes()
+}
+
+pub fn wide_structure(count: usize) -> Vec<u8> {
+    let kids: String = (0..count)
+        .map(|index| format!("{} 0 R ", 7 + index))
+        .collect();
+    let mut tree = vec![struct_root(&format!("[{kids}]"))];
+    tree.extend((0..count).map(|index| struct_element("H1", &index.to_string())));
+    tagged_pdf(CONTENT, tree)
+}
+
+pub fn deep_structure(depth: usize) -> Vec<u8> {
+    let mut tree = vec![struct_root("7 0 R")];
+    tree.extend((0..depth).map(|level| match level + 1 == depth {
+        true => struct_element("Div", "0"),
+        false => struct_element("Div", &format!("[{} 0 R]", 8 + level)),
+    }));
+    tagged_pdf(CONTENT, tree)
+}
+
+pub fn cyclic_structure(count: usize) -> Vec<u8> {
+    let mut tree = vec![struct_root("7 0 R")];
+    tree.extend((0..count).map(|index| {
+        let next = 7 + (index + 1) % count;
+        let own = 7 + index;
+        struct_element("Div", &format!("[{next} 0 R 7 0 R {own} 0 R {index}]"))
+    }));
+    tagged_pdf(CONTENT, tree)
+}
+
+pub fn repeated_kid(count: usize) -> Vec<u8> {
+    let kids = "8 0 R ".repeat(count);
+    let tree = vec![
+        struct_root("7 0 R"),
+        struct_element("Div", &format!("[{kids}]")),
+        struct_element("H1", "0"),
+    ];
+    tagged_pdf(CONTENT, tree)
+}
+
+pub fn many_tagged_marks(count: usize) -> Vec<u8> {
+    let marks: String = (0..count)
+        .map(|index| format!("/P << /MCID {index} >> BDC EMC "))
+        .collect();
+    let content = format!("{CONTENT}\n{marks}");
+    tagged_pdf(
+        &content,
+        vec![struct_root("7 0 R"), struct_element("H1", "0")],
+    )
+}
+
+pub fn nested_tagged_marks(depth: usize) -> Vec<u8> {
+    let content = format!(
+        "BT /F1 12 Tf 72 700 Td {}(Hello) Tj {}ET",
+        "/Span << /MCID 0 >> BDC ".repeat(depth),
+        "EMC ".repeat(depth)
+    );
+    tagged_pdf(
+        &content,
+        vec![struct_root("7 0 R"), struct_element("H1", "0")],
+    )
+}

@@ -10,6 +10,7 @@ pub(crate) mod links;
 pub(crate) mod optional;
 mod path;
 mod shade;
+pub(crate) mod structure;
 
 /// How a font looks, as far as layout cares: its name and style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -151,6 +152,19 @@ impl Direction {
     }
 }
 
+/// What the logical structure of a tagged document says a glyph is part of.
+///
+/// `Heading` holds the number of the heading type, 0 for `H` and 1 to 6 for `H1` to `H6`.
+/// `Paragraph` is the standard type `P`. A glyph the structure does not mention, or places in
+/// any other type, has `None`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Tag {
+    #[default]
+    None,
+    Heading(u8),
+    Paragraph,
+}
+
 /// One shown glyph, placed on the page.
 ///
 /// `direction` is the way the glyphs of its line follow one another. For horizontal text it is
@@ -172,7 +186,8 @@ impl Direction {
 /// `clip` holds the edges of the clipping path in force on a glyph whose box reaches past them,
 /// and the layout pulls such a glyph back onto them. `fixed` is set by the layout on an upright
 /// glyph whose font is monospace and keeps one advance on every glyph of the page, so a stretch
-/// of such glyphs is inline code.
+/// of such glyphs is inline code. `tag` is what the logical structure of a tagged document makes
+/// of the marked content the glyph is drawn in.
 ///
 /// A glyph whose baseline is tilted has in `cell` the box it fills in the frame of its baseline,
 /// where it stands upright: its left, lower, right, and upper edges, as offsets from its origin
@@ -199,6 +214,7 @@ pub(crate) struct TextChar {
     pub(crate) clipped: bool,
     pub(crate) clip: Option<[f64; 4]>,
     pub(crate) fixed: bool,
+    pub(crate) tag: Tag,
 }
 
 /// Which way a ruling runs on the displayed page.

@@ -523,6 +523,7 @@ fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
     Line {
         mono: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         text: text.to_string(),
         runs: Vec::new(),
         rect: Rect {

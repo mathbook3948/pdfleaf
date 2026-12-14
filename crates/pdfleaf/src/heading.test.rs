@@ -6,6 +6,7 @@ use crate::layout::Script;
 use crate::layout::Style;
 use crate::layout::uniform_runs;
 use crate::text::FontStyle;
+use crate::text::Tag;
 use std::sync::Arc;
 
 const BODY: &str =
@@ -15,6 +16,7 @@ fn line(text: &str, size: f64, bold: bool, x0: f64, baseline: f64) -> Line {
     Line {
         mono: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         text: text.to_string(),
         runs: uniform_runs(text, bold),
         rect: Rect {
@@ -735,4 +737,108 @@ fn a_title_in_vertical_writing_beside_upright_text_is_still_a_heading() {
         ..title
     });
     assert_eq!(level_of_last(vec![page_of(vec![vertical])]), Some(1));
+}
+
+fn tagged(mut block: Block, tag: Tag) -> Block {
+    if let Block::Text(text) = &mut block {
+        text.lines.iter_mut().for_each(|line| line.tag = tag);
+    }
+    block
+}
+
+#[test]
+fn a_block_at_the_body_size_that_the_tags_make_a_heading_is_one() {
+    let heading = tagged(at("CHAPTER 7.", 10.0, false, 80.0), Tag::Heading(3));
+    assert_eq!(level_of_last(vec![page_of(vec![heading])]), Some(1));
+    let untagged = at("CHAPTER 7.", 10.0, false, 80.0);
+    assert_eq!(level_of_last(vec![page_of(vec![untagged])]), None);
+}
+
+#[test]
+fn a_tagged_heading_that_ends_like_a_statement_or_stands_beside_one_is_a_heading() {
+    let page = page_of(vec![
+        tagged(at("CHAPTER 7.", 10.0, false, 80.0), Tag::Heading(1)),
+        tagged(at("CALIFORNIA", 10.0, false, 70.0), Tag::Heading(1)),
+        tagged(
+            at("Methods of the study.", 14.0, false, 40.0),
+            Tag::Heading(2),
+        ),
+    ]);
+    let levels = levels_of(vec![page]);
+    assert!(levels[0][6..].iter().all(Option::is_some), "{levels:?}");
+}
+
+#[test]
+fn a_tagged_heading_that_is_a_paragraph_long_is_no_heading() {
+    let long = "A sentence of body text that a careless tagger put in a heading element, which runs on over the limit.";
+    let page = page_of(vec![tagged(at(long, 10.0, false, 80.0), Tag::Heading(1))]);
+    assert_eq!(level_of_last(vec![page]), None);
+    let two_lines = block_of(vec![
+        line("First line of the tagged text", 10.0, false, 50.0, 80.0),
+        line("second line of it", 10.0, false, 50.0, 68.0),
+        line("third line of it", 10.0, false, 50.0, 56.0),
+    ]);
+    let page = page_of(vec![tagged(two_lines, Tag::Heading(1))]);
+    assert_eq!(level_of_last(vec![page]), None);
+}
+
+#[test]
+fn a_block_only_partly_tagged_as_a_heading_is_no_heading() {
+    let mixed = block_of(vec![
+        Line {
+            tag: Tag::Heading(1),
+            ..line("Tagged part", 10.0, false, 50.0, 80.0)
+        },
+        line("Untagged part", 10.0, false, 50.0, 68.0),
+    ]);
+    assert_eq!(level_of_last(vec![page_of(vec![mixed])]), None);
+}
+
+#[test]
+fn a_tag_never_turns_a_caption_or_a_bullet_into_a_heading() {
+    let caption = tagged(
+        at("Figure 3. Enrolment by campus", 10.0, false, 80.0),
+        Tag::Heading(2),
+    );
+    assert_eq!(level_of_last(vec![page_of(vec![caption])]), None);
+    let bullet = tagged(
+        at("\u{2022} First finding of the survey", 10.0, false, 80.0),
+        Tag::Heading(2),
+    );
+    assert_eq!(level_of_last(vec![page_of(vec![bullet])]), None);
+}
+
+#[test]
+fn tagged_heading_numbers_rank_below_every_size_and_bold() {
+    let page = page_of(vec![
+        at("Report", 20.0, false, 120.0),
+        at("Section", 10.0, true, 100.0),
+        tagged(at("Methods", 10.0, false, 80.0), Tag::Heading(1)),
+        tagged(at("Findings by campus", 10.0, false, 60.0), Tag::Heading(2)),
+    ]);
+    let levels = levels_of(vec![page]);
+    assert_eq!(levels[0][6..], [Some(1), Some(2), Some(3), Some(4)]);
+}
+
+#[test]
+fn a_larger_block_stays_a_heading_when_its_tags_say_paragraph() {
+    let block = tagged(at("Findings", 14.0, false, 80.0), Tag::Paragraph);
+    assert_eq!(level_of_last(vec![page_of(vec![block])]), Some(1));
+}
+
+#[test]
+fn a_tagged_heading_at_the_body_size_takes_the_level_of_larger_headings_with_its_tag() {
+    let page = page_of(vec![
+        tagged(at("Report", 20.0, false, 120.0), Tag::Heading(1)),
+        tagged(at("Chapter", 14.0, false, 100.0), Tag::Heading(3)),
+        tagged(at("Some other part", 10.0, true, 80.0), Tag::Heading(5)),
+        tagged(at("CHAPTER 7.", 10.0, false, 60.0), Tag::Heading(3)),
+        tagged(at("Methods", 10.0, false, 40.0), Tag::Heading(5)),
+        tagged(at("Findings", 10.0, false, 20.0), Tag::Heading(6)),
+    ]);
+    let levels = levels_of(vec![page]);
+    assert_eq!(
+        levels[0][6..],
+        [Some(1), Some(2), Some(3), Some(2), Some(3), Some(4)]
+    );
 }

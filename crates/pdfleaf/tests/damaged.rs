@@ -663,6 +663,16 @@ fn hostile_optional_content_is_survived() {
 }
 
 #[test]
+fn hostile_structure_trees_are_survived() {
+    survives(hostile::wide_structure(100_000));
+    survives(hostile::deep_structure(100_000));
+    survives(hostile::cyclic_structure(100_000));
+    survives(hostile::repeated_kid(100_000));
+    survives(hostile::many_tagged_marks(100_000));
+    survives(hostile::nested_tagged_marks(100_000));
+}
+
+#[test]
 fn a_line_fused_from_very_many_cells_is_survived() {
     survives(hostile::fused_cells(16_000));
     survives(hostile::fused_cells(32_000));

@@ -11,6 +11,7 @@ use crate::text::Orientation;
 use crate::text::Pic;
 use crate::text::PicId;
 use crate::text::Ruling;
+use crate::text::Tag;
 use crate::text::TextChar;
 use crate::text::ink::Ink;
 use crate::work;
@@ -468,6 +469,7 @@ pub(crate) fn insert(
                 apart: false,
                 cell: None,
                 annotation: char.annotation,
+                tag: Tag::None,
                 clipped: false,
                 clip: None,
                 fixed: false,

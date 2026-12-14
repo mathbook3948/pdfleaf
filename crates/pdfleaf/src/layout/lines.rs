@@ -12,6 +12,7 @@ use crate::layout::kinsoku;
 use crate::layout::median;
 use crate::list::Kind;
 use crate::text::FontStyle;
+use crate::text::Tag;
 use crate::text::TextChar;
 use crate::work;
 
@@ -56,7 +57,9 @@ pub(crate) struct Mono {
 /// `runs` cover `text` from end to end and say which stretches are bold, italic, raised,
 /// lowered, or a link. `baseline` and `size` are those of the body glyphs, so raised and lowered
 /// glyphs of a smaller size do not move them. `annotation` is set on a line of glyphs drawn from
-/// annotation appearances, which a heading is never made of. `mono` is set when every glyph that
+/// annotation appearances, which a heading is never made of. `tag` is what the logical structure
+/// of a tagged document makes of the glyphs of the line, or `Tag::None` when it makes of them
+/// no one thing. `mono` is set when every glyph that
 /// shows ink is in a monospace font and all have the same advance.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Line {
@@ -70,6 +73,7 @@ pub(crate) struct Line {
     pub(crate) bullet: usize,
     pub(crate) words: Vec<(f64, f64)>,
     pub(crate) annotation: bool,
+    pub(crate) tag: Tag,
     pub(crate) mono: Option<Box<Mono>>,
 }
 
@@ -198,6 +202,7 @@ impl Line {
                 bullet: if first == 0 { self.bullet } else { 0 },
                 words: self.words[first..end].to_vec(),
                 annotation: self.annotation,
+                tag: self.tag,
                 mono: None,
             });
             first = end;
@@ -219,6 +224,10 @@ impl Line {
             rect: self.rect.union(next.rect),
             words: self.words.iter().chain(&next.words).copied().collect(),
             annotation: self.annotation && next.annotation,
+            tag: match self.tag == next.tag {
+                true => self.tag,
+                false => Tag::None,
+            },
             mono: None,
             ..self.clone()
         }
@@ -582,8 +591,20 @@ impl Builder<'_> {
             bullet,
             words,
             annotation: first.annotation,
+            tag: tag_of(self.chars),
             mono: mono_of(self.chars),
         })
+    }
+}
+
+fn tag_of(chars: &[TextChar]) -> Tag {
+    let mut inked = chars.iter().filter(|char| !char.text.trim().is_empty());
+    let Some(first) = inked.next() else {
+        return Tag::None;
+    };
+    match inked.all(|char| char.tag == first.tag) {
+        true => first.tag,
+        false => Tag::None,
     }
 }
 
