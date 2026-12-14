@@ -1834,7 +1834,14 @@ pub fn outline_item(title: &str, links: &str) -> String {
     format!("<< /Title ({title}) {links} >>")
 }
 
-fn crowded_outline(count: usize, same_title: bool, string_dests: bool) -> Vec<u8> {
+#[derive(Clone, Copy, PartialEq)]
+enum Dests {
+    Arrays,
+    NameTree,
+    Catalog,
+}
+
+fn crowded_outline(count: usize, same_title: bool, dests: Dests) -> Vec<u8> {
     let height = 60 + 30 * count;
     let mut content = String::from("BT /F1 11 Tf\n");
     for index in 0..count {
@@ -1857,9 +1864,10 @@ fn crowded_outline(count: usize, same_title: bool, string_dests: bool) -> Vec<u8
         } else {
             String::new()
         };
-        let dest = match string_dests {
-            true => format!("/Dest (d{index})"),
-            false => format!("/Dest [3 0 R /XYZ 0 {} null]", 40 + 30 * index),
+        let dest = match dests {
+            Dests::NameTree => format!("/Dest (d{index})"),
+            Dests::Catalog => format!("/Dest /d{index}"),
+            Dests::Arrays => format!("/Dest [3 0 R /XYZ 0 {} null]", 40 + 30 * index),
         };
         let word = if same_title {
             String::new()
@@ -1872,7 +1880,15 @@ fn crowded_outline(count: usize, same_title: bool, string_dests: bool) -> Vec<u8
         ));
     }
     let mut extra = format!("/Outlines {base} 0 R");
-    if string_dests {
+    if dests == Dests::Catalog {
+        let held = base + count + 1;
+        extra.push_str(&format!(" /Dests {held} 0 R"));
+        let names: String = (0..count)
+            .map(|index| format!("/d{index} [3 0 R /XYZ 0 {} null] ", 40 + 30 * index))
+            .collect();
+        objects.push(format!("<< {names}>>"));
+    }
+    if dests == Dests::NameTree {
         let tree = base + count + 1;
         extra.push_str(&format!(" /Names << /Dests {tree} 0 R >>"));
         let kids: String = (0..count)
@@ -1889,13 +1905,17 @@ fn crowded_outline(count: usize, same_title: bool, string_dests: bool) -> Vec<u8
 }
 
 pub fn crowded_outline_pdf(count: usize) -> Vec<u8> {
-    crowded_outline(count, false, false)
+    crowded_outline(count, false, Dests::Arrays)
 }
 
 pub fn same_title_outline_pdf(count: usize) -> Vec<u8> {
-    crowded_outline(count, true, false)
+    crowded_outline(count, true, Dests::Arrays)
+}
+
+pub fn catalog_dests_outline_pdf(count: usize) -> Vec<u8> {
+    crowded_outline(count, false, Dests::Catalog)
 }
 
 pub fn name_tree_outline_pdf(count: usize) -> Vec<u8> {
-    crowded_outline(count, false, true)
+    crowded_outline(count, false, Dests::NameTree)
 }

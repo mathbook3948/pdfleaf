@@ -793,6 +793,11 @@ fn many_outline_items_with_one_title_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_names_in_one_catalog_destination_dictionary_cost_in_step_with_their_number() {
+    assert_scales("catalog dests", 300, hostile::catalog_dests_outline_pdf);
+}
+
+#[test]
 fn many_string_destinations_in_a_wide_name_tree_cost_in_step_with_their_number() {
     assert_scales("name tree", 300, hostile::name_tree_outline_pdf);
 }

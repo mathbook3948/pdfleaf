@@ -613,6 +613,7 @@ fn outlines_with_many_items_and_a_wide_name_tree_are_survived() {
     survives(hostile::crowded_outline_pdf(5000));
     survives(hostile::same_title_outline_pdf(5000));
     survives(hostile::name_tree_outline_pdf(5000));
+    survives(hostile::catalog_dests_outline_pdf(5000));
 }
 
 #[test]

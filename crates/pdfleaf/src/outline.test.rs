@@ -242,6 +242,11 @@ fn labels_are_left_out_of_the_words_a_title_matches_by() {
     assert_ne!(key("Results"), key("Results and Discussion"));
     assert_eq!(key("IV").as_deref(), Some("iv"));
     assert_eq!(key("Mix").as_deref(), Some("mix"));
+    assert_eq!(key("Civil Procedure").as_deref(), Some("civil procedure"));
+    assert_eq!(key("Mild Dim Did").as_deref(), Some("mild dim did"));
+    assert_eq!(key("XIV Results"), key("Results"));
+    assert_eq!(key("MCMXCIV Results"), key("Results"));
+    assert_eq!(key("IIII Results").as_deref(), Some("iiii results"));
     assert_eq!(key("2 Mix"), key("Mix"));
     assert_eq!(key("2.1"), None);
     assert_eq!(key("..."), None);

@@ -19,7 +19,21 @@ use crate::work;
 
 const MAX_NODES: usize = 1 << 21;
 const MAX_DEPTH: u8 = 6;
-const ROMAN: &str = "ivxlcdm";
+const ROMAN: [(&str, usize); 13] = [
+    ("m", 1000),
+    ("cm", 900),
+    ("d", 500),
+    ("cd", 400),
+    ("c", 100),
+    ("xc", 90),
+    ("l", 50),
+    ("xl", 40),
+    ("x", 10),
+    ("ix", 9),
+    ("v", 5),
+    ("iv", 4),
+    ("i", 1),
+];
 
 /// The catalog entries an outline is read from, kept as the file wrote them.
 #[derive(Debug)]
@@ -52,6 +66,7 @@ impl Outline {
             resolver,
             roots,
             names: None,
+            dests: None,
             pages: HashMap::new(),
         };
         walk.run();
@@ -83,6 +98,7 @@ struct Walk<'a> {
     resolver: &'a dyn Resolve,
     roots: &'a Roots,
     names: Option<HashMap<Vec<u8>, Object>>,
+    dests: Option<Option<Dictionary>>,
     pages: HashMap<ObjRef, Vec<Entry>>,
 }
 
@@ -154,10 +170,8 @@ impl Walk<'_> {
         match &wanted {
             Object::Array(items) => self.place(items),
             Object::Name(name) => {
-                let found = looked_at(self.resolver, self.roots.dests.as_ref()?, |dests| {
-                    let key = std::str::from_utf8(name.as_bytes()).ok()?;
-                    dests.as_dictionary()?.get(key).cloned()
-                })?;
+                let key = std::str::from_utf8(name.as_bytes()).ok()?;
+                let found = self.dests().as_ref()?.get(key).cloned()?;
                 self.found(&found)
             }
             Object::String(key) => {
@@ -194,6 +208,15 @@ impl Walk<'_> {
         };
         let top = items.get(at).and_then(|top| number(self.resolver, top));
         Some((page, top))
+    }
+
+    fn dests(&mut self) -> &Option<Dictionary> {
+        let resolver = self.resolver;
+        let roots = self.roots;
+        self.dests.get_or_insert_with(|| {
+            let dests = roots.dests.as_ref()?;
+            looked_at(resolver, dests, |dests| dests.as_dictionary().cloned())
+        })
     }
 
     fn names(&mut self) -> &HashMap<Vec<u8>, Object> {
@@ -259,9 +282,29 @@ fn flatten_names(resolver: &dyn Resolve, roots: &Roots) -> HashMap<Vec<u8>, Obje
 }
 
 fn is_label(word: &str) -> bool {
-    word.chars().any(char::is_numeric)
-        || word.chars().count() == 1
-        || word.chars().all(|char| ROMAN.contains(char))
+    word.chars().any(char::is_numeric) || word.chars().count() == 1 || is_roman(word)
+}
+
+fn is_roman(word: &str) -> bool {
+    let mut value: usize = 0;
+    let mut rest = word;
+    for (letters, worth) in ROMAN {
+        while let Some(after) = rest.strip_prefix(letters) {
+            rest = after;
+            value += worth;
+        }
+    }
+    if word.is_empty() || !rest.is_empty() {
+        return false;
+    }
+    let mut written = String::with_capacity(word.len());
+    for (letters, worth) in ROMAN {
+        while value >= worth {
+            written.push_str(letters);
+            value -= worth;
+        }
+    }
+    written == word
 }
 
 /// The words of `text` in lower case, split at every character that is not alphanumeric, with
