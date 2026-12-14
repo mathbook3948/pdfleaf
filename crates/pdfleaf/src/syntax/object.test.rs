@@ -60,3 +60,8 @@ fn two_dictionaries_with_the_same_entries_are_equal() {
     assert_eq!(filled(40), filled(40));
     assert_ne!(filled(40), filled(41));
 }
+
+#[test]
+fn an_object_is_no_wider_than_a_vector_and_a_tag() {
+    assert_eq!(std::mem::size_of::<Object>(), 32);
+}

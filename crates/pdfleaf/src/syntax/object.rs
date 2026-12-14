@@ -25,9 +25,16 @@ impl Name {
 const INDEXED_FROM: usize = 16;
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Dictionary {
+struct Body {
     entries: Vec<(Name, Object)>,
     slots: HashMap<Vec<u8>, usize>,
+}
+
+/// A dictionary object, one pointer wide so an `Object` stays small and an empty one allocates
+/// nothing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Dictionary {
+    body: Option<Box<Body>>,
 }
 
 impl Dictionary {
@@ -35,30 +42,37 @@ impl Dictionary {
         Self::default()
     }
 
+    fn entries(&self) -> &[(Name, Object)] {
+        self.body.as_ref().map_or(&[], |body| &body.entries)
+    }
+
     fn position(&self, key: &[u8]) -> Option<usize> {
-        if self.slots.is_empty() {
-            work::add(self.entries.len());
-            self.entries
+        let body = self.body.as_ref()?;
+        if body.slots.is_empty() {
+            work::add(body.entries.len());
+            body.entries
                 .iter()
                 .position(|(name, _)| name.as_bytes() == key)
         } else {
             work::add(1);
-            self.slots.get(key).copied()
+            body.slots.get(key).copied()
         }
     }
 
     pub(crate) fn insert(&mut self, key: Name, value: Object) {
         if let Some(at) = self.position(key.as_bytes()) {
-            self.entries[at].1 = value;
+            let body = self.body.get_or_insert_default();
+            body.entries[at].1 = value;
             return;
         }
-        let at = self.entries.len();
-        if !self.slots.is_empty() {
-            self.slots.insert(key.0.clone(), at);
+        let body = self.body.get_or_insert_default();
+        let at = body.entries.len();
+        if !body.slots.is_empty() {
+            body.slots.insert(key.0.clone(), at);
         }
-        self.entries.push((key, value));
-        if self.slots.is_empty() && self.entries.len() >= INDEXED_FROM {
-            self.slots = self
+        body.entries.push((key, value));
+        if body.slots.is_empty() && body.entries.len() >= INDEXED_FROM {
+            body.slots = body
                 .entries
                 .iter()
                 .enumerate()
@@ -67,36 +81,61 @@ impl Dictionary {
         }
     }
 
+    /// Gives back the memory a finished dictionary does not use.
+    pub(crate) fn settle(&mut self) {
+        if let Some(body) = self.body.as_mut() {
+            body.entries.shrink_to_fit();
+        }
+    }
+
     pub(crate) fn get(&self, key: &str) -> Option<&Object> {
         let at = self.position(key.as_bytes())?;
-        self.entries.get(at).map(|(_, value)| value)
+        self.entries().get(at).map(|(_, value)| value)
     }
 
     pub(crate) fn weight(&self) -> usize {
-        self.entries
+        self.entries()
             .iter()
-            .fold(self.entries.len(), |sum, (_, value)| {
+            .fold(self.entries().len(), |sum, (_, value)| {
                 sum.saturating_add(value.weight())
             })
     }
 
     #[cfg(test)]
+    fn reserved(&self) -> usize {
+        self.body.as_ref().map_or(0, |body| {
+            let kept = body
+                .entries
+                .iter()
+                .map(|(name, value)| name.0.capacity().saturating_add(value.reserved()));
+            let slots = std::mem::size_of::<Body>()
+                + body.entries.capacity() * std::mem::size_of::<(Name, Object)>();
+            kept.fold(slots, usize::saturating_add)
+        })
+    }
+
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.entries.len()
+        self.entries().len()
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Name, &Object)> {
-        self.entries.iter().map(|(name, value)| (name, value))
+        self.entries().iter().map(|(name, value)| (name, value))
     }
 
     pub(crate) fn map_values(self, mut change: impl FnMut(Object) -> Object) -> Dictionary {
+        let Some(body) = self.body else {
+            return Dictionary::new();
+        };
+        let Body { entries, slots } = *body;
         Dictionary {
-            entries: self
-                .entries
-                .into_iter()
-                .map(|(name, value)| (name, change(value)))
-                .collect(),
-            slots: self.slots,
+            body: Some(Box::new(Body {
+                entries: entries
+                    .into_iter()
+                    .map(|(name, value)| (name, change(value)))
+                    .collect(),
+                slots,
+            })),
         }
     }
 }
@@ -130,6 +169,23 @@ impl Object {
             Object::Dictionary(dict) => dict.weight(),
             Object::Stream(stream) => stream.dict.weight(),
             Object::String(bytes) => bytes.len(),
+            _ => 0,
+        }
+    }
+
+    /// The bytes the buffers of this object and of everything inside it have reserved.
+    #[cfg(test)]
+    pub(crate) fn reserved(&self) -> usize {
+        match self {
+            Object::Array(items) => items
+                .iter()
+                .map(Object::reserved)
+                .sum::<usize>()
+                .saturating_add(items.capacity() * std::mem::size_of::<Object>()),
+            Object::Dictionary(dict) => dict.reserved(),
+            Object::Stream(stream) => stream.dict.reserved(),
+            Object::String(bytes) => bytes.capacity(),
+            Object::Name(name) => name.0.capacity(),
             _ => 0,
         }
     }

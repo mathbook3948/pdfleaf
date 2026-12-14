@@ -337,6 +337,13 @@ pub fn huge_object_references(count: usize) -> Vec<u8> {
     })
 }
 
+pub fn inline_array_catalog(count: usize) -> Vec<u8> {
+    let entries = "[1] ".repeat(count);
+    with_objects(|objects| {
+        objects[0] = format!("<< /Type /Catalog /Pages 2 0 R /Junk [{entries}] >>").into_bytes();
+    })
+}
+
 pub fn xref_claiming(count: usize) -> Vec<u8> {
     let valid = valid_pdf();
     let text = String::from_utf8(valid.clone()).unwrap();

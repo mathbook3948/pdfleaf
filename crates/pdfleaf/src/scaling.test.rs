@@ -131,6 +131,11 @@ fn references_to_huge_object_numbers_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn a_catalog_holding_a_long_inline_array_costs_in_step_with_its_entries() {
+    assert_scales("inline array", 2_000, hostile::inline_array_catalog);
+}
+
+#[test]
 fn an_xref_section_claiming_many_entries_costs_in_step_with_its_claim() {
     assert_scales("xref claim", 10_000, hostile::xref_claiming);
 }
