@@ -69,4 +69,4 @@ procedure that pads its head with kilobytes of white space loses its box.
 
 ## Open
 
-- None.
+None
