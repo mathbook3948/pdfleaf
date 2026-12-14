@@ -16,6 +16,7 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
+use crate::text::alt;
 use crate::work;
 
 const MAX_ANNOTATIONS: usize = 16_384;
@@ -146,7 +147,7 @@ struct Cache {
     resources: Option<Option<Dictionary>>,
 }
 
-pub(super) fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
+pub(crate) fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
     let entry = dict.get(key)?;
     let value = resolved(resolver, entry);
     let items = value.as_array()?;
@@ -166,26 +167,7 @@ pub(super) fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) ->
 }
 
 fn decode_text(bytes: &[u8]) -> String {
-    let bytes = &bytes[..bytes.len().min(MAX_VALUE_BYTES)];
-    let units = |rest: &[u8], big: bool| -> String {
-        let (pairs, _) = rest.as_chunks::<2>();
-        let units = pairs.iter().map(|[first, second]| {
-            if big {
-                u16::from_be_bytes([*first, *second])
-            } else {
-                u16::from_le_bytes([*first, *second])
-            }
-        });
-        char::decode_utf16(units)
-            .map(|unit| unit.unwrap_or('\u{fffd}'))
-            .collect()
-    };
-    match bytes {
-        [0xfe, 0xff, rest @ ..] => units(rest, true),
-        [0xff, 0xfe, rest @ ..] => units(rest, false),
-        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        _ => bytes.iter().map(|byte| char::from(*byte)).collect(),
-    }
+    alt::decode(&bytes[..bytes.len().min(MAX_VALUE_BYTES)])
 }
 
 fn font_bytes(text: &str) -> Vec<u8> {

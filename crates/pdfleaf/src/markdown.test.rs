@@ -2033,3 +2033,35 @@ fn a_continuation_that_is_a_whole_page_leaves_its_fence_to_be_taken_back_again()
     let next = Open::at_end(&out, seams.end(Some(&open)).unwrap()).unwrap();
     assert_eq!(next, open);
 }
+
+fn picture(alt: &str) -> Block {
+    Block::Image(crate::layout::Picture {
+        rect: Rect::default(),
+        alt: alt.to_string(),
+    })
+}
+
+#[test]
+fn a_picture_is_an_image_with_no_target_between_its_blocks() {
+    let page = [
+        text_block(BODY, 10.0),
+        picture("A chart"),
+        text_block(BODY, 10.0),
+    ];
+    let (out, _) = render_page(&page, &[None, None, None], &[], 1);
+    assert_eq!(out, format!("{BODY}\n\n![A chart]()\n\n{BODY}\n"));
+}
+
+#[test]
+fn text_that_starts_like_an_image_is_still_escaped_beside_a_picture() {
+    let page = [picture("A chart"), text_block("![a](b) and more", 10.0)];
+    let (out, _) = render_page(&page, &[None, None], &[], 1);
+    assert_eq!(out, "![A chart]()\n\n!\\[a\\](b) and more\n");
+}
+
+#[test]
+fn a_picture_never_takes_a_heading_level_or_a_list_marker() {
+    let page = [picture("1. first"), picture("# title")];
+    let (out, _) = render_page(&page, &[None, None], &[], 1);
+    assert_eq!(out, "![1. first]()\n\n![# title]()\n");
+}

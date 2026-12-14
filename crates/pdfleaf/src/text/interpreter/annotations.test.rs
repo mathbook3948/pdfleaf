@@ -389,6 +389,14 @@ fn the_value_of_a_field_is_read_as_utf_16_when_it_says_so() {
 }
 
 #[test]
+fn the_value_of_a_field_without_a_mark_is_read_as_pdf_doc_encoding() {
+    assert_eq!(
+        decode_text(&[0x80, 0x20, 0xE9, 0x18, 0xAD]),
+        "\u{2022} \u{E9}\u{2D8}\u{FFFD}"
+    );
+}
+
+#[test]
 fn parents_that_loop_are_followed_a_bounded_number_of_steps() {
     let widget = "<< /Subtype /Widget /Rect [100 50 200 70] /Parent 7 0 R >>";
     let objects: HashMap<u32, Object> = [

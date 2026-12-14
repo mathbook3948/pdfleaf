@@ -9,6 +9,8 @@ use crate::syntax::resolve::Resolve;
 use crate::text::CellId;
 use crate::text::TableCell;
 use crate::text::Tag;
+use crate::text::alt;
+use crate::text::interpreter::annotations::rectangle;
 use crate::work;
 
 const MAX_ELEMENTS: usize = 1 << 21;
@@ -78,6 +80,9 @@ const OTHER_STANDARD: [&[u8]; 29] = [
 /// as `Span` and `Link` take the tag of the element around them. A sequence in any other
 /// element, and a sequence no element names, has no entry.
 ///
+/// A `Figure` element with alternative text is kept with the ids of the sequences it holds, on
+/// the page of the first reference that reaches it.
+///
 /// Nothing the structure tree says is trusted to be well formed. An element is visited once,
 /// the depth and the number of elements are bounded, and a reference to a page that does not
 /// exist is a tag no glyph carries.
@@ -85,6 +90,29 @@ const OTHER_STANDARD: [&[u8]; 29] = [
 pub(crate) struct Structure {
     pages: HashMap<ObjRef, HashMap<u32, Tag>>,
     cells: Vec<TableCell>,
+    figures: HashMap<ObjRef, PageFigures>,
+}
+
+/// A `Figure` element that has alternative text: the text on one line, and the box the element
+/// names in its `/A` attribute, as left, bottom, right, and top in default user space.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Figure {
+    pub(crate) alt: String,
+    pub(crate) bbox: Option<[f64; 4]>,
+}
+
+/// The figures a page shows, and the figure each of its marked-content ids paints, by index.
+#[derive(Debug, Default)]
+pub(crate) struct PageFigures {
+    pub(crate) list: Vec<Figure>,
+    pub(crate) marks: HashMap<u32, usize>,
+}
+
+struct Placed {
+    figure: Figure,
+    page: Option<ObjRef>,
+    fallback: Option<ObjRef>,
+    mcids: Vec<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -103,15 +131,12 @@ struct Context {
     depth: usize,
     nesting: usize,
     slot: u32,
+    figure: Option<usize>,
 }
 
 struct Pending {
     reference: ObjRef,
-    page: Option<ObjRef>,
-    tag: Tag,
-    place: Place,
-    depth: usize,
-    slot: u32,
+    context: Context,
 }
 
 const NO_SLOT: u32 = u32::MAX;
@@ -304,6 +329,8 @@ struct Walk<'a> {
     slots: Vec<Slot>,
     roots: Vec<u32>,
     held: Vec<Held>,
+    placed: Vec<Placed>,
+    spoken: HashSet<ObjRef>,
     stack: Vec<Pending>,
     budget: usize,
 }
@@ -351,11 +378,7 @@ impl Walk<'_> {
         match object {
             Object::Reference(reference) => self.stack.push(Pending {
                 reference: *reference,
-                page: context.page,
-                tag: context.tag,
-                place: context.place,
-                depth: context.depth,
-                slot: context.slot,
+                context,
             }),
             Object::Integer(mcid) => self.add(context.page, *mcid, context),
             Object::Array(items) => {
@@ -405,7 +428,11 @@ impl Walk<'_> {
                 true => None,
                 false => {
                     let standard = standard_type(roles, kind);
-                    Some((tag_under(standard, context.tag), part_of(standard)))
+                    Some((
+                        tag_under(standard, context.tag),
+                        part_of(standard),
+                        standard == b"Figure",
+                    ))
                 }
             }
         });
@@ -419,9 +446,13 @@ impl Walk<'_> {
             }
             return;
         };
-        if let Some((tag, part)) = element
+        if let Some((tag, part, figure)) = element
             && let Some(kids) = dict.get("K")
         {
+            let figure = match figure {
+                true => self.figure_of(dict, page, context),
+                false => context.figure,
+            };
             let place = self.place_of(dict, part, context, tag);
             let slot = match place {
                 Place::Table(_) | Place::Row(..) => self.reserve(1),
@@ -440,8 +471,64 @@ impl Walk<'_> {
                     depth: context.depth + 1,
                     nesting: context.nesting + 1,
                     slot,
+                    figure,
                 },
             );
+        }
+    }
+
+    fn figure_of(
+        &mut self,
+        dict: &Dictionary,
+        page: Option<ObjRef>,
+        context: Context,
+    ) -> Option<usize> {
+        let held =
+            !matches!(context.place, Place::Outside) || matches!(context.tag, Tag::Heading(_));
+        let alt = match held {
+            true => None,
+            false => self.alt_of(dict),
+        };
+        let figure = Figure {
+            alt: alt.filter(|alt| !alt.is_empty())?,
+            bbox: self.box_of(dict),
+        };
+        self.placed.push(Placed {
+            figure,
+            page: None,
+            fallback: page,
+            mcids: Vec::new(),
+        });
+        Some(self.placed.len() - 1)
+    }
+
+    fn alt_of(&mut self, dict: &Dictionary) -> Option<String> {
+        ["Alt", "ActualText"].iter().find_map(|key| {
+            let entry = dict.get(key)?;
+            if let Object::Reference(reference) = entry
+                && !self.spoken.insert(*reference)
+            {
+                return None;
+            }
+            let value = resolved(self.resolver, entry);
+            let text = alt::one_line(value.as_string()?);
+            (!text.is_empty()).then_some(text)
+        })
+    }
+
+    fn box_of(&self, dict: &Dictionary) -> Option<[f64; 4]> {
+        let attributes = resolved(self.resolver, dict.get("A")?);
+        let found = |attribute: &Object| {
+            let attribute = resolved(self.resolver, attribute);
+            let [x0, y0, x1, y1] = rectangle(self.resolver, attribute.as_dictionary()?, "BBox")?;
+            (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
+        };
+        match &attributes {
+            Object::Array(items) => {
+                work::add(items.len());
+                items.iter().find_map(found)
+            }
+            single => found(single),
         }
     }
 
@@ -529,6 +616,26 @@ impl Walk<'_> {
             }),
             _ => self.structure.add(page, mcid, context.tag),
         }
+        if let Some(figure) = context.figure {
+            let placed = &mut self.placed[figure];
+            if *placed.page.get_or_insert(page) == page {
+                placed.mcids.push(mcid);
+            }
+        }
+    }
+
+    fn place_figures(&mut self) {
+        for placed in std::mem::take(&mut self.placed) {
+            let Some(page) = placed.page.or(placed.fallback) else {
+                continue;
+            };
+            let figures = self.structure.figures.entry(page).or_default();
+            let index = figures.list.len();
+            figures.list.push(placed.figure);
+            for mcid in placed.mcids {
+                figures.marks.entry(mcid).or_insert(index);
+            }
+        }
     }
 }
 
@@ -553,6 +660,8 @@ impl Structure {
             slots: Vec::new(),
             roots: Vec::new(),
             held: Vec::new(),
+            placed: Vec::new(),
+            spoken: HashSet::new(),
             stack: Vec::new(),
             budget: MAX_ELEMENTS,
         };
@@ -563,6 +672,7 @@ impl Structure {
             depth: 0,
             nesting: 0,
             slot: NO_SLOT,
+            figure: None,
         };
         walk.visit(kids, start);
         walk.stack.reverse();
@@ -575,12 +685,8 @@ impl Structure {
                 continue;
             }
             let context = Context {
-                page: pending.page,
-                tag: pending.tag,
-                place: pending.place,
-                depth: pending.depth,
                 nesting: 0,
-                slot: pending.slot,
+                ..pending.context
             };
             let below = walk.stack.len();
             looked_at(resolver, &Object::Reference(pending.reference), |value| {
@@ -589,6 +695,7 @@ impl Structure {
             walk.stack[below..].reverse();
         }
         walk.number();
+        walk.place_figures();
         let Walk {
             mut structure,
             tables,
@@ -618,6 +725,14 @@ impl Structure {
         if tag != Tag::None {
             self.pages.entry(page).or_default().insert(mcid, tag);
         }
+    }
+
+    /// The figures with alternative text that `page` shows.
+    ///
+    /// A figure is shown on the page of the first marked-content reference that reaches it,
+    /// else on the page of the element.
+    pub(crate) fn figures(&self, page: ObjRef) -> Option<&PageFigures> {
+        self.figures.get(&page)
     }
 
     /// The cells the tags of every page name, by their `CellId`.

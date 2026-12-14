@@ -590,6 +590,16 @@ fn many_tagged_marks_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_figures_cost_in_step_with_their_number() {
+    assert_scales("figures", 500, hostile::many_figures);
+}
+
+#[test]
+fn one_huge_alt_costs_in_step_with_its_length() {
+    assert_scales("long alt", 20_000, hostile::one_long_alt);
+}
+
+#[test]
 fn nested_tagged_marks_cost_in_step_with_their_depth() {
     assert_scales("nested tagged marks", 2_000, hostile::nested_tagged_marks);
 }

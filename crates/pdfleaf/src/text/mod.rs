@@ -1,8 +1,10 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::syntax::object::ObjRef;
 use crate::text::ink::Ink;
 
+mod alt;
 mod clip;
 pub(crate) mod ink;
 pub(crate) mod interpreter;
@@ -356,6 +358,9 @@ pub(crate) struct Pic {
 /// since it is weaker evidence of one.
 ///
 /// `inks` holds the color of each glyph of `chars`, in the same order.
+///
+/// `figure_boxes` holds, for each figure of the page's structure by index, the box of what its
+/// marked content paints, as left, bottom, right, and top.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PageContent {
     pub(crate) chars: Vec<TextChar>,
@@ -365,4 +370,5 @@ pub(crate) struct PageContent {
     pub(crate) dots: Vec<Dot>,
     pub(crate) pics: Vec<Pic>,
     pub(crate) drawings: Vec<Drawing>,
+    pub(crate) figure_boxes: HashMap<usize, [f64; 4]>,
 }

@@ -49,11 +49,22 @@ pub(crate) struct RightMargin {
     pub(crate) band: Option<f64>,
 }
 
-/// One unit of reading order: a block of text or a table.
+/// A picture that a tagged document describes, read as its alternative text on one line.
+///
+/// `rect` is the top edge of the box the picture covers, with no height, so the picture reads
+/// before whatever sits under that edge.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Picture {
+    pub(crate) rect: Rect,
+    pub(crate) alt: String,
+}
+
+/// One unit of reading order: a block of text, a table, or a described picture.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Block {
     Text(TextBlock),
     Table(Table),
+    Image(Picture),
 }
 
 impl Block {
@@ -62,6 +73,7 @@ impl Block {
         match self {
             Block::Text(block) => block.rect,
             Block::Table(table) => table.rect,
+            Block::Image(picture) => picture.rect,
         }
     }
 
@@ -69,7 +81,7 @@ impl Block {
     pub(crate) fn as_text(&self) -> Option<&TextBlock> {
         match self {
             Block::Text(block) => Some(block),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::Image(_) => None,
         }
     }
 
@@ -91,6 +103,7 @@ impl Block {
                         .map(Line::weight)
                         .sum::<usize>()
             }
+            Block::Image(picture) => std::mem::size_of::<Picture>() + picture.alt.capacity(),
         }
     }
 
@@ -110,6 +123,7 @@ impl Block {
                     .flat_map(|cell| cell.lines.iter_mut())
                     .for_each(Line::slim);
             }
+            Block::Image(picture) => picture.alt.shrink_to_fit(),
         }
     }
 
@@ -118,6 +132,7 @@ impl Block {
         match self {
             Block::Text(block) => block.lines.iter().collect(),
             Block::Table(table) => table.cells.iter().flat_map(|cell| &cell.lines).collect(),
+            Block::Image(_) => Vec::new(),
         }
     }
 }

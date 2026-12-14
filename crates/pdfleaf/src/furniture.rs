@@ -428,6 +428,7 @@ pub(crate) fn upright_span(blocks: &[Block]) -> Option<(f64, f64)> {
         let direction = match block {
             Block::Text(text) => text.direction,
             Block::Table(_) => Direction::Rightward,
+            Block::Image(_) => continue,
         };
         if direction.is_turned() {
             turned += block.lines().len();

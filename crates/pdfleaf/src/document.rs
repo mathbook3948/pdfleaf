@@ -15,6 +15,9 @@ use crate::error::Result;
 use crate::furniture;
 use crate::heading::HeadingModel;
 use crate::layout;
+use crate::layout::Block;
+use crate::layout::Picture;
+use crate::layout::Rect;
 use crate::layout::Scratch;
 use crate::page::Page;
 use crate::plan::Plan;
@@ -32,6 +35,7 @@ use crate::text::interpreter::annotations::PageForms;
 use crate::text::interpreter::extract_page;
 use crate::text::links;
 use crate::text::optional::OptionalContent;
+use crate::text::structure::PageFigures;
 use crate::text::structure::Structure;
 use crate::work;
 
@@ -302,15 +306,17 @@ impl Document {
             .take()
             .unwrap_or_default();
         let held = std::mem::take(&mut scratch.glyphs);
-        let (tags, cells) = match (&self.tree_root, &entry.page) {
-            (Some(root), PageRef::Indirect(page)) => {
-                let structure = self
-                    .structure
-                    .get_or_init(|| Structure::read(&self.store, root));
-                (structure.page(*page), structure.cells())
-            }
-            _ => (None, &[][..]),
+        let structure = match (&self.tree_root, &entry.page) {
+            (Some(root), PageRef::Indirect(page)) => Some((
+                self.structure
+                    .get_or_init(|| Structure::read(&self.store, root)),
+                *page,
+            )),
+            _ => None,
         };
+        let tags = structure.and_then(|(structure, page)| structure.page(page));
+        let figures = structure.and_then(|(structure, page)| structure.figures(page));
+        let cells = structure.map_or(&[][..], |(structure, _)| structure.cells());
         let mut content = extract_page(
             &reader,
             &contents,
@@ -319,6 +325,7 @@ impl Document {
             &PageMarks {
                 optional: &self.optional,
                 tags,
+                figures: figures.map(|figures| &figures.marks),
             },
             Some(&PageForms {
                 annotations: page.get("Annots"),
@@ -341,11 +348,15 @@ impl Document {
             drawings: &content.drawings,
             page: displayed,
         };
-        let blocks = layout::lay_out(
+        let pictures = figures.map_or_else(Vec::new, |figures| {
+            pictures_of(figures, &content.figure_boxes, &geometry, displayed)
+        });
+        let blocks = layout::lay_out_with(
             &mut chars,
             &content.rulings,
             &content.shading,
             &drawn,
+            pictures,
             cells,
             &mut scratch.memo,
         );
@@ -530,6 +541,36 @@ fn skip_damage<T>(result: Result<T>) -> Result<Option<T>> {
         Err(error) if error.kind() == ErrorKind::LimitExceeded => Err(error),
         Err(_) => Ok(None),
     }
+}
+
+fn pictures_of(
+    figures: &PageFigures,
+    painted: &HashMap<usize, [f64; 4]>,
+    geometry: &PageGeometry,
+    displayed: Rect,
+) -> Vec<Block> {
+    work::add(figures.list.len());
+    figures
+        .list
+        .iter()
+        .enumerate()
+        .filter_map(|(index, figure)| {
+            let [x0, y0, x1, y1] = painted
+                .get(&index)
+                .copied()
+                .or_else(|| figure.bbox.map(|bbox| geometry.displayed_box(bbox)))?;
+            let on_page = x0 <= displayed.x1
+                && x1 >= displayed.x0
+                && y0 <= displayed.y1
+                && y1 >= displayed.y0;
+            on_page.then(|| {
+                Block::Image(Picture {
+                    rect: Rect { x0, y0: y1, x1, y1 },
+                    alt: figure.alt.clone(),
+                })
+            })
+        })
+        .collect()
 }
 
 fn intersect(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {

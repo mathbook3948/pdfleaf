@@ -27,6 +27,17 @@ A tagged PDF names the heading and the paragraph of its text in a structure tree
 - A tagged heading must also be at the body size or larger, pass the checks that rule out a caption, a bullet, a block of numbers, and a block with hardly any letters, and not end as a statement longer than one short sentence, with no limit of its own on lines or characters.
 - A tagged block ranks as the size or bold style it already has, and a tagged block with neither takes the level of the larger or bold headings that carry the same heading number, or sits below every other style by its number when no such heading exists.
 - A paragraph tag never vetoes a heading that size or boldness sets apart.
+- A `Figure` element, resolved through the `/RoleMap`, that has alternative text becomes an image block `![alt]()` with no address, and one with none, or with text that is empty after it is set on one line, becomes nothing.
+- The alternative text is the `/Alt` of the element, else its `/ActualText`, decoded as a PDF text string in PDFDocEncoding, UTF-16 with a byte order mark, or UTF-8 with its mark.
+- The text is set on one line by turning every run of white space and control characters into one space and trimming the ends, and the escaper of the page text escapes it for image text, so it is never cut short.
+- An `/Alt` or `/ActualText` that is an indirect object shared by several figures is read for the first figure only, so a repeated reference cannot repeat a long text.
+- A figure is shown on the page of the first marked-content reference that reaches it, else on the page of the element, and the references it holds on other pages count for nothing.
+- The place of a figure is the union of the boxes of what its marked-content ids paint on that page, which are placed images, painted paths, and glyphs, form XObjects drawn inside its sequence included, else the box of the `/BBox` in its `/A` attribute when that is a rectangle with area, else the figure is left out.
+- A figure whose box lies wholly outside the displayed page is left out.
+- The image block takes the top edge of its box as a box with no height, so it reads before the text that sits under that edge in the order of the largest group of upright text, and after every block when the page has no such text.
+- The text a figure paints, such as the labels of a chart, is replaced by its image, and its glyphs still count toward the box of the figure.
+- A figure inside a heading or a table is left out, so its image never splits that heading or that table, and a figure inside a paragraph is an image block of its own.
+- Content painted by a form XObject keeps the marked-content id around the form for the figure box only, never for tags.
 - A `Table` element numbers its `TR` rows in the order the walk reaches them, through `THead`, `TBody`, and `TFoot`, and a `TH` or `TD` in a row takes the sum of the column spans of the cells before it as its column, so a cell is marked as table, row, column, and the spans it names.
 - A span is read only from an `/A` that is one attribute dictionary or an array of them, as the integers `ColSpan` and `RowSpan`, and any other value, or an integer below one, counts as one.
 - Everything inside a cell, a paragraph and a table nested in it included, belongs to the cell, and a `TD` outside a row or a `TR` outside a table is no cell.

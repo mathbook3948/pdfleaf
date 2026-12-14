@@ -39,6 +39,7 @@ enum Markup {
     Entry(usize, Inline),
     Table(Vec<Vec<Inline>>),
     Code(String),
+    Image(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -491,6 +492,7 @@ pub(crate) fn render_marked(
             }
             Markup::Table(rows) => out.append(render_table(rows)),
             Markup::Code(text) => out.push_str(text),
+            Markup::Image(alt) => out.push_str(&image_markup(alt)),
         }
         spans.push(start..out.text.len());
     }
@@ -661,7 +663,12 @@ fn block_markup(block: &Block, level: Option<Level>, markers: &[Option<Marker>])
     match block {
         Block::Text(block) => text_markup(block, level, markers),
         Block::Table(table) => table_markup(table),
+        Block::Image(picture) => vec![Markup::Image(picture.alt.clone())],
     }
+}
+
+fn image_markup(alt: &str) -> String {
+    escape_with_ends([("![", true), (alt, false), ("]()", true)], false).0
 }
 
 fn table_markup(table: &Table) -> Vec<Markup> {

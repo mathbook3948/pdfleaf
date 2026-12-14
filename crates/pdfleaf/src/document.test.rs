@@ -1366,3 +1366,150 @@ fn a_word_a_clip_hides_anchors_no_bullet() {
     assert_eq!(text.lines().count(), 2, "{text:?}");
     assert!(text.ends_with("Two"), "{text:?}");
 }
+
+fn read_figure_in(content: &str, figures: &[&str]) -> String {
+    let figures: Vec<String> = figures.iter().map(ToString::to_string).collect();
+    let document = Document::from_bytes(crate::hostile::figure_pdf(content, &figures)).unwrap();
+    let text = document.markdown(..).unwrap();
+    text.strip_prefix("<!-- page 1 -->\n\n")
+        .unwrap_or(&text)
+        .to_string()
+}
+
+fn read_figure(figures: &[&str]) -> String {
+    read_figure_in(crate::hostile::FIGURE_CONTENT, figures)
+}
+
+const AROUND: &str = "Above the figure\n\n{}\n\nBelow the figure\n";
+
+fn around(image: &str) -> String {
+    AROUND.replace("{}", image)
+}
+
+#[test]
+fn a_figure_with_alternative_text_reads_between_the_paragraphs_around_it() {
+    assert_eq!(
+        read_figure(&["/Alt (A chart of sales) /K 0"]),
+        around("![A chart of sales]()")
+    );
+}
+
+#[test]
+fn actual_text_stands_in_for_a_missing_alt() {
+    assert_eq!(
+        read_figure(&["/ActualText (Logo) /K 0"]),
+        around("![Logo]()")
+    );
+    assert_eq!(
+        read_figure(&["/Alt (Chart) /ActualText (Logo) /K 0"]),
+        around("![Chart]()")
+    );
+    assert_eq!(
+        read_figure(&["/Alt () /ActualText (Logo) /K 0"]),
+        around("![Logo]()")
+    );
+}
+
+#[test]
+fn alternative_text_in_utf_16_is_decoded() {
+    assert_eq!(
+        read_figure(&["/Alt <FEFF004800694E2D> /K 0"]),
+        around("![Hi\u{4E2D}]()")
+    );
+}
+
+#[test]
+fn alternative_text_is_one_line() {
+    assert_eq!(
+        read_figure(&["/Alt (see\\n\\r\\n  line\\t two) /K 0"]),
+        around("![see line two]()")
+    );
+}
+
+#[test]
+fn alternative_text_is_escaped_so_it_cannot_end_the_image_early() {
+    assert_eq!(
+        read_figure(&["/Alt (a] b[ c\\\\) /K 0"]),
+        around("![a\\] b\\[ c\\\\]()")
+    );
+    assert_eq!(
+        read_figure(&["/Alt (x](http://a.b) y) /K 0"]),
+        around("![x\\](http://a.b) y]()")
+    );
+}
+
+#[test]
+fn a_figure_with_no_usable_alternative_text_reads_as_nothing() {
+    let plain = "Above the figure\n\nBelow the figure\n";
+    assert_eq!(read_figure(&["/K 0"]), plain);
+    assert_eq!(read_figure(&["/Alt () /K 0"]), plain);
+    assert_eq!(read_figure(&["/Alt (  \\n ) /K 0"]), plain);
+}
+
+#[test]
+fn a_figure_whose_marked_content_paints_nothing_is_placed_by_its_box() {
+    let content = "BT /F1 12 Tf 72 700 Td (Above the figure) Tj ET\n/Figure << /MCID 0 >> BDC EMC\nBT /F1 12 Tf 72 400 Td (Below the figure) Tj ET";
+    assert_eq!(
+        read_figure_in(
+            content,
+            &["/Alt (Placed) /A << /O /Layout /BBox [72 500 272 600] >> /K 0"]
+        ),
+        around("![Placed]()")
+    );
+    assert_eq!(
+        read_figure_in(
+            content,
+            &[
+                "/Alt (Placed) /A [<< /O /Layout /Placement /Block >> << /BBox [72 600 272 500] >>] /K 0"
+            ]
+        ),
+        around("![Placed]()")
+    );
+}
+
+#[test]
+fn a_figure_with_no_geometry_is_dropped() {
+    let content = "BT /F1 12 Tf 72 700 Td (Above the figure) Tj ET\n/Figure << /MCID 0 >> BDC EMC\nBT /F1 12 Tf 72 400 Td (Below the figure) Tj ET";
+    let plain = "Above the figure\n\nBelow the figure\n";
+    assert_eq!(read_figure_in(content, &["/Alt (Lost) /K 0"]), plain);
+    assert_eq!(
+        read_figure_in(content, &["/Alt (Lost) /A << /BBox [0 0 0 10] >> /K 0"]),
+        plain
+    );
+}
+
+const LABELLED: &str = "BT /F1 12 Tf 72 700 Td (Above the figure) Tj ET\n/Figure << /MCID 0 >> BDC BT /F1 12 Tf 72 500 Td (Label) Tj ET q 200 0 0 100 72 500 cm /Im1 Do Q EMC\nBT /F1 12 Tf 72 400 Td (Below the figure) Tj ET";
+
+#[test]
+fn the_text_a_figure_paints_is_replaced_by_its_image() {
+    assert_eq!(
+        read_figure_in(LABELLED, &["/Alt (Chart) /K 0"]),
+        around("![Chart]()")
+    );
+}
+
+#[test]
+fn the_text_of_a_figure_with_no_other_geometry_places_its_image() {
+    let content = "BT /F1 12 Tf 72 700 Td (Above the figure) Tj ET\n/Figure << /MCID 0 >> BDC BT /F1 12 Tf 72 500 Td (Label) Tj ET EMC\nBT /F1 12 Tf 72 400 Td (Below the figure) Tj ET";
+    assert_eq!(
+        read_figure_in(content, &["/Alt (Chart) /K 0"]),
+        around("![Chart]()")
+    );
+}
+
+#[test]
+fn the_text_of_a_figure_that_is_left_out_is_still_read() {
+    for figure in ["/K 0", "/Alt () /K 0", "/Alt (  ) /ActualText () /K 0"] {
+        let text = read_figure_in(LABELLED, &[figure]);
+        assert!(!text.contains("!["), "{text}");
+        assert!(text.contains("Label"), "{text}");
+    }
+}
+
+#[test]
+fn an_untagged_figure_reads_as_before() {
+    let document =
+        Document::from_bytes(crate::hostile::with_content(crate::hostile::FIGURE_CONTENT)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert!(!text.contains("!["), "{text}");
+}

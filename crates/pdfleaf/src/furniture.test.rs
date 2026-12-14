@@ -787,7 +787,7 @@ fn a_turned_block_beside_a_wider_upright_block_is_no_candidate() {
         },
         ..match text_body() {
             Block::Text(block) => block,
-            Block::Table(_) => unreachable!(),
+            Block::Table(_) | Block::Image(_) => unreachable!(),
         }
     });
     assert!(page_of(vec![wide, stamp(20.0, 32.0, Direction::Upward)]).is_empty());
@@ -814,7 +814,7 @@ fn upright_columns_are_never_candidates_at_the_side() {
             },
             ..block
         }),
-        Block::Table(_) => unreachable!(),
+        Block::Table(_) | Block::Image(_) => unreachable!(),
     };
     assert!(page_of(vec![column(40.0, 280.0), column(330.0, 570.0)]).is_empty());
 }

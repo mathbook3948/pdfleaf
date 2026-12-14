@@ -2106,6 +2106,7 @@ fn tagged_run(content: &str, tags: &[(u32, Tag)]) -> Vec<(String, Tag)> {
         &PageMarks {
             optional: &OptionalContent::default(),
             tags: Some(&tags),
+            figures: None,
         },
         None,
         Vec::new(),
@@ -2170,6 +2171,7 @@ fn an_id_looked_up_in_the_properties_resource_tags_its_glyphs() {
         &PageMarks {
             optional: &OptionalContent::default(),
             tags: Some(&tags),
+            figures: None,
         },
         None,
         Vec::new(),
@@ -2200,6 +2202,7 @@ fn a_form_does_not_take_the_id_of_the_sequence_it_is_drawn_in() {
         &PageMarks {
             optional: &OptionalContent::default(),
             tags: Some(&tags),
+            figures: None,
         },
         None,
         Vec::new(),
