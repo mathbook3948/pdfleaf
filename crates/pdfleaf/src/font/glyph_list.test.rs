@@ -27,6 +27,25 @@ fn finds_names_in_the_adobe_glyph_list() {
 }
 
 #[test]
+fn variant_names_listed_in_the_private_use_area_read_as_their_plain_letter() {
+    assert_eq!(unicode("Asmall").as_deref(), Some("A"));
+    assert_eq!(unicode("oneoldstyle").as_deref(), Some("1"));
+    assert_eq!(unicode("dollarsuperior").as_deref(), Some("$"));
+    assert_eq!(unicode("commainferior").as_deref(), Some(","));
+}
+
+#[test]
+fn other_names_listed_in_the_private_use_area_keep_their_listed_code_point() {
+    assert_eq!(unicode("Acutesmall").as_deref(), Some("\u{F7B4}"));
+    assert_eq!(unicode("radicalex").as_deref(), Some("\u{F8E5}"));
+}
+
+#[test]
+fn spelled_out_private_use_code_points_stay_as_written() {
+    assert_eq!(unicode("uniF761").as_deref(), Some("\u{F761}"));
+}
+
+#[test]
 fn finds_names_with_several_code_points() {
     assert_eq!(
         unicode("dalethatafpatah").as_deref(),

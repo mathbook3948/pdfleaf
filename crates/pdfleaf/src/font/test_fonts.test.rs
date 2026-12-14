@@ -184,22 +184,29 @@ pub(super) fn cff(spec: &CffSpec) -> Vec<u8> {
         .iter()
         .map(|name| name.as_bytes().to_vec())
         .collect();
-    let glyph_count = spec.glyph_names.len() + 1;
+    let sids: Vec<u16> = (0..spec.glyph_names.len())
+        .map(|index| (391 + index) as u16)
+        .collect();
+    cff_with_sids(&sids, &custom, spec.encoding)
+}
+
+pub(super) fn cff_with_sids(sids: &[u16], custom: &[Vec<u8>], codes: &[u8]) -> Vec<u8> {
+    let glyph_count = sids.len() + 1;
     let top_len = 5 * 3 + 3;
     let prefix = [
         vec![1, 0, 4, 2],
         cff_index(&[b"Test".to_vec()]),
         cff_index(&[vec![0; top_len]]),
-        cff_index(&custom),
+        cff_index(custom),
         cff_index(&[]),
     ]
     .concat();
     let mut charset = vec![0u8];
-    for index in 0..spec.glyph_names.len() {
-        charset.extend(be16((391 + index) as u16));
+    for sid in sids {
+        charset.extend(be16(*sid));
     }
-    let mut encoding = vec![0u8, spec.encoding.len() as u8];
-    encoding.extend_from_slice(spec.encoding);
+    let mut encoding = vec![0u8, codes.len() as u8];
+    encoding.extend_from_slice(codes);
     let char_strings = cff_index(&vec![vec![14u8]; glyph_count]);
     let charset_at = prefix.len();
     let encoding_at = charset_at + charset.len();
@@ -215,7 +222,7 @@ pub(super) fn cff(spec: &CffSpec) -> Vec<u8> {
         vec![1, 0, 4, 2],
         cff_index(&[b"Test".to_vec()]),
         cff_index(&[top]),
-        cff_index(&custom),
+        cff_index(custom),
         cff_index(&[]),
     ]
     .concat();
