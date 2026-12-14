@@ -15,6 +15,7 @@ use crate::font::predefined::Collection;
 use crate::font::program::Program;
 use crate::font::unicode::expand_ligature;
 use crate::hash::Seeded;
+use crate::syntax::content::ContentParser;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
@@ -257,6 +258,49 @@ impl<'a> Iterator for Shown<'a> {
     }
 }
 
+/// The vertical extent of one glyph, for a 1 pt font.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Extent {
+    pub(crate) ascent: f64,
+    pub(crate) descent: f64,
+    /// How many whole ems tall the glyph stands, at least 1, for a Type3 glyph that declares a
+    /// box taller than its font matrix makes an em, and 1 for every other glyph.
+    pub(crate) em: f64,
+}
+
+#[derive(Debug)]
+struct Type3 {
+    procs: Vec<Option<Object>>,
+    scale_y: f64,
+    boxes: Mutex<HashMap<u8, Option<(f64, f64)>>>,
+}
+
+impl Type3 {
+    fn glyph_box(&self, resolver: &dyn Resolve, code: u8) -> Option<(f64, f64)> {
+        let proc = self.procs.get(usize::from(code))?.as_ref()?;
+        let mut boxes = self.boxes.lock().unwrap_or_else(PoisonError::into_inner);
+        *boxes
+            .entry(code)
+            .or_insert_with(|| declared_box(resolver, proc, self.scale_y))
+    }
+}
+
+fn declared_box(resolver: &dyn Resolve, proc: &Object, scale_y: f64) -> Option<(f64, f64)> {
+    let Object::Stream(stream) = resolver.resolve(proc).ok()? else {
+        return None;
+    };
+    let data = resolver.decode(&stream).ok()?;
+    let first = ContentParser::resuming(&data, Vec::new()).next()?;
+    work::add(first.operands.len() + 1);
+    if first.operator != b"d1" || first.operands.len() != 6 {
+        return None;
+    }
+    let corner = |index: usize| first.operands.get(index)?.as_number();
+    let (low, high) = (corner(3)? * scale_y, corner(5)? * scale_y);
+    let (low, high) = (low.min(high), low.max(high));
+    (low.is_finite() && high.is_finite() && high > low).then_some((high, low))
+}
+
 #[derive(Debug)]
 enum Kind {
     Simple(Vec<Glyph>),
@@ -272,6 +316,7 @@ pub(crate) struct Font {
     descent: f64,
     vertical: bool,
     measured: bool,
+    type3: Option<Type3>,
     retained_bytes: usize,
 }
 
@@ -786,6 +831,23 @@ fn type3_extents(resolver: &dyn Resolve, dict: &Dictionary, scale_y: f64) -> (f6
     }
 }
 
+fn type3_procs(
+    resolver: &dyn Resolve,
+    dict: &Dictionary,
+    source: &SimpleSource,
+) -> Vec<Option<Object>> {
+    let Some(procs) = dictionary_entry(resolver, dict, "CharProcs") else {
+        return Vec::new();
+    };
+    glyph_names(source)
+        .iter()
+        .map(|name| {
+            work::add(1);
+            procs.get(name.as_deref()?).cloned()
+        })
+        .collect()
+}
+
 impl Font {
     /// Reads a font dictionary; whatever cannot be read falls back to a default.
     pub(crate) fn load(resolver: &dyn Resolve, dict: &Dictionary) -> Font {
@@ -842,6 +904,11 @@ impl Font {
         } else {
             read_extents(resolver, descriptor.as_ref())
         };
+        let type3 = (subtype == b"Type3").then(|| Type3 {
+            procs: type3_procs(resolver, dict, &source),
+            scale_y,
+            boxes: Mutex::new(HashMap::new()),
+        });
         Font {
             kind: Kind::Simple(glyphs),
             style: Arc::new(read_style(&base_font, descriptor.as_ref(), resolver)),
@@ -849,6 +916,7 @@ impl Font {
             descent,
             vertical: false,
             measured,
+            type3,
             retained_bytes: FONT_OVERHEAD_BYTES,
         }
     }
@@ -917,6 +985,7 @@ impl Font {
             descent,
             vertical,
             measured: true,
+            type3: None,
             retained_bytes,
         }
     }
@@ -946,14 +1015,27 @@ impl Font {
         Arc::clone(&self.style)
     }
 
-    /// The height above the baseline, for a 1 pt font.
-    pub(crate) fn ascent(&self) -> f64 {
-        self.ascent
-    }
-
-    /// The depth below the baseline, for a 1 pt font; negative.
-    pub(crate) fn descent(&self) -> f64 {
-        self.descent
+    /// The vertical extent of the glyph of `code`.
+    ///
+    /// A Type3 glyph whose procedure opens with `d1` has the box that it declares, read once and
+    /// kept, and every other glyph has the extent of the font.
+    pub(crate) fn extent(&self, resolver: &dyn Resolve, code: u32) -> Extent {
+        let declared = self.type3.as_ref().and_then(|type3| {
+            let code = u8::try_from(code).ok()?;
+            type3.glyph_box(resolver, code)
+        });
+        match declared {
+            Some((ascent, descent)) => Extent {
+                ascent,
+                descent,
+                em: (ascent - descent).floor().max(1.0),
+            },
+            None => Extent {
+                ascent: self.ascent,
+                descent: self.descent,
+                em: 1.0,
+            },
+        }
     }
 
     /// Whether the advance of each glyph comes from the font's own widths, so that a glyph

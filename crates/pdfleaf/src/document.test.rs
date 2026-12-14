@@ -1671,3 +1671,22 @@ fn an_untagged_figure_reads_as_before() {
     let text = document.markdown(..).unwrap();
     assert!(!text.contains("!["), "{text}");
 }
+
+fn read_text(bytes: Vec<u8>) -> String {
+    Document::from_bytes(bytes).unwrap().markdown(..).unwrap()
+}
+
+#[test]
+fn type3_words_read_whole_from_the_boxes_the_glyphs_declare_whatever_the_font_box_says() {
+    for bbox in ["[0 0 0 0]", "[-32768 -32768 32767 32767]", "[0 -14 64 58]"] {
+        let text = read_text(crate::hostile::type3_words(16, bbox));
+        assert_eq!(text.matches("ab").count(), 16, "{bbox}: {text}");
+        assert!(!text.contains("a b"), "{bbox}: {text}");
+    }
+}
+
+#[test]
+fn damaged_type3_procedures_leave_the_other_glyphs_readable() {
+    let text = read_text(crate::hostile::type3_damaged(100_000));
+    assert!(text.contains('a'), "{text}");
+}

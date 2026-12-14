@@ -928,6 +928,7 @@ impl<'a> Interpreter<'a> {
                     0.0
                 };
             let matrix = self.text_matrix.then(state.ctm);
+            let mut extent_em = 1.0;
             let placed = match glyph.vertical {
                 Some(vertical) => {
                     let cell = [
@@ -941,8 +942,10 @@ impl<'a> Interpreter<'a> {
                 }
                 None => {
                     let advance = glyph.width * size * scale;
-                    let low = font.descent() * size + state.rise;
-                    let high = font.ascent() * size + state.rise;
+                    let extent = font.extent(self.resolver, glyph.code);
+                    let low = extent.descent * size + state.rise;
+                    let high = extent.ascent * size + state.rise;
+                    extent_em = extent.em;
                     Placed::new(
                         &matrix,
                         [(0.0, low), (advance, high)],
@@ -974,7 +977,7 @@ impl<'a> Interpreter<'a> {
                     y1: placed.y1,
                     origin_x: placed.origin_x,
                     origin_y: placed.origin_y,
-                    size: (size * matrix.c.hypot(matrix.d)).abs(),
+                    size: (size * extent_em * matrix.c.hypot(matrix.d)).abs(),
                     direction,
                     vertical: placed.vertical,
                     font: Arc::clone(&style),

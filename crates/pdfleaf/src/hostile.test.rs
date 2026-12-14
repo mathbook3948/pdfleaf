@@ -1702,3 +1702,65 @@ pub fn huge_spans(count: usize) -> Vec<u8> {
         .collect();
     tagged_tables(&[(rows, 0)])
 }
+
+pub fn type3_font(procs: &[(&str, Vec<u8>)], bbox: &str) -> Vec<Vec<u8>> {
+    let names: String = procs
+        .iter()
+        .enumerate()
+        .map(|(index, (name, _))| format!("{} /{name} ", 97 + index))
+        .collect();
+    let refs: String = procs
+        .iter()
+        .enumerate()
+        .map(|(index, (name, _))| format!("/{name} {} 0 R ", 7 + index))
+        .collect();
+    let widths: String = procs.iter().map(|_| "40 ").collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        PAGE.as_bytes().to_vec(),
+        stream_object("", CONTENT),
+        format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox {bbox} /FontMatrix [1 0 0 1 0 0] /FirstChar 97 /LastChar {} /Widths [{widths}] /Encoding << /Type /Encoding /Differences [{names}] >> /CharProcs 6 0 R >>",
+            96 + procs.len()
+        )
+        .into_bytes(),
+        format!("<< {refs}>>").into_bytes(),
+    ];
+    objects.extend(procs.iter().map(|(_, data)| data.clone()));
+    objects
+}
+
+pub fn type3_words(words: usize, bbox: &str) -> Vec<u8> {
+    let tall = stream_object("", "40 0 0 -14 38 58 d1 q 0 0 40 72 re f Q");
+    let procs = [("a", tall.clone()), ("b", tall)];
+    let mut objects = type3_font(&procs, bbox);
+    let mut page = String::from("BT /F1 0.24 Tf\n");
+    for word in 0..words {
+        let column = word % 8;
+        let row = word / 8;
+        let x = 20.0 + 70.0 * column as f64;
+        let y = 780.0 - 20.0 * row as f64;
+        page.push_str(&format!(
+            "1 0 0 1 {x} {y} Tm (a) Tj 1 0 0 1 {} {y} Tm (b) Tj\n",
+            x + 10.3
+        ));
+    }
+    page.push_str("ET");
+    objects[3] = stream_object("", &page);
+    assemble(&objects)
+}
+
+pub fn type3_damaged(endless: usize) -> Vec<u8> {
+    let tall = stream_object("", "40 0 0 -14 38 58 d1 q 0 0 40 72 re f Q");
+    let endless = stream_object("", &"1 ".repeat(endless));
+    let procs = [
+        ("a", tall),
+        ("b", b"12".to_vec()),
+        ("c", endless),
+        ("missing", b"null".to_vec()),
+    ];
+    let mut objects = type3_font(&procs, "[0 0 0 0]");
+    objects[3] = stream_object("", "BT /F1 0.24 Tf 10 700 Td (abcd) Tj ET");
+    assemble(&objects)
+}
