@@ -251,6 +251,55 @@ fn type0_identity_h_reads_two_byte_codes_with_widths() {
 }
 
 #[test]
+fn a_to_unicode_that_is_the_name_identity_reads_each_code_as_its_own_text() {
+    for to_unicode in ["Identity-H", "Identity-V"] {
+        let font = load(&[
+            ("Subtype", name("Type0")),
+            ("BaseFont", name("Foo")),
+            ("Encoding", name("Identity-H")),
+            (
+                "DescendantFonts",
+                Object::Array(vec![Object::Dictionary(dict(&[]))]),
+            ),
+            ("ToUnicode", name(to_unicode)),
+        ]);
+        let found = texts(&font, &[0, 0x41, 0x01, 0x1B]);
+        assert_eq!(found, ["A", "\u{11B}"], "{to_unicode}");
+    }
+    let other = load(&[
+        ("Subtype", name("Type0")),
+        ("Encoding", name("Identity-H")),
+        (
+            "DescendantFonts",
+            Object::Array(vec![Object::Dictionary(dict(&[]))]),
+        ),
+        ("ToUnicode", name("Other")),
+    ]);
+    assert_eq!(texts(&other, &[0, 0x41]), [""]);
+}
+
+#[test]
+fn a_type0_font_with_neither_a_descendant_nor_an_encoding_reads_as_a_simple_font() {
+    for descendants in [
+        None,
+        Some(Object::Array(Vec::new())),
+        Some(Object::Integer(3)),
+    ] {
+        let mut entries = vec![("Subtype", name("Type0")), ("BaseFont", name("Helvetica"))];
+        entries.extend(descendants.map(|found| ("DescendantFonts", found)));
+        let font = load(&entries);
+        assert_eq!(texts(&font, b"Go"), ["G", "o"]);
+        assert!(font.glyphs(b"Go").iter().all(|glyph| glyph.width > 0.0));
+    }
+    let coded = load(&[
+        ("Subtype", name("Type0")),
+        ("Encoding", name("Identity-H")),
+        ("ToUnicode", stream("1 beginbfchar <0047> <0058> endbfchar")),
+    ]);
+    assert_eq!(texts(&coded, b"\0G"), ["X"]);
+}
+
+#[test]
 fn type0_odd_trailing_byte_still_makes_progress() {
     let font = identity_font();
     assert_eq!(font.glyphs(&[0, 1, 0]).len(), 2);
@@ -370,6 +419,34 @@ fn type3_names_that_carry_their_own_code_read_as_that_character() {
         texts(&font, b" I\xe9BA\x07"),
         [" ", "I", "\u{E9}", "\u{2748}", "A", "\u{271E}"]
     );
+}
+
+#[test]
+fn a_type3_glyph_that_a_name_cannot_read_reads_as_its_printable_code() {
+    let font = type3(&[(
+        "Encoding",
+        differences(&[(97, "square"), (98, "triangle"), (80, "C50"), (1, "square")]),
+    )]);
+    assert_eq!(texts(&font, b"abP\x01\x7f"), ["a", "b", "P", "", ""]);
+    let cmap = "1 begincodespacerange <00> <FF> endcodespacerange
+        1 beginbfchar <63> <000D> endbfchar";
+    let controls = type3(&[("ToUnicode", stream(cmap))]);
+    assert_eq!(texts(&controls, b"c"), ["c"]);
+}
+
+#[test]
+fn a_type3_code_above_ascii_has_no_reading_of_its_own() {
+    let font = type3(&[(
+        "Encoding",
+        differences(&[(166, "LW010000"), (97, "square")]),
+    )]);
+    assert_eq!(texts(&font, b"a\xa6"), ["a", ""]);
+}
+
+#[test]
+fn a_font_that_is_not_type3_does_not_read_a_code_it_has_no_name_for() {
+    let font = type1(&[("Encoding", differences(&[(97, "square")]))]);
+    assert_eq!(texts(&font, b"a"), [""]);
 }
 
 #[test]

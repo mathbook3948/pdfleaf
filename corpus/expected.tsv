@@ -207,7 +207,7 @@ pdfjs	test/pdfs/bug1538111.pdf	ok
 pdfjs	test/pdfs/bug1539074.1.pdf	ok
 pdfjs	test/pdfs/bug1539074.pdf	ok
 pdfjs	test/pdfs/bug1552113.pdf	ok
-pdfjs	test/pdfs/bug1606566.pdf	NotPdf
+pdfjs	test/pdfs/bug1606566.pdf	ok
 pdfjs	test/pdfs/bug1627427_reduced.pdf	ok
 pdfjs	test/pdfs/bug1650302_reduced.pdf	ok
 pdfjs	test/pdfs/bug1669097.pdf	ok
@@ -1205,7 +1205,7 @@ pdfplumber	tests/pdfs/from-oss-fuzz/load/5809779695484928.pdf	ok
 pdfplumber	tests/pdfs/from-oss-fuzz/load/5903429863538688.pdf	ok
 pdfplumber	tests/pdfs/from-oss-fuzz/load/5914823472250880.pdf	ok
 pdfplumber	tests/pdfs/from-oss-fuzz/load/6013812888633344.pdf	Damaged
-pdfplumber	tests/pdfs/from-oss-fuzz/load/6085913544818688.pdf	NotPdf
+pdfplumber	tests/pdfs/from-oss-fuzz/load/6085913544818688.pdf	ok
 pdfplumber	tests/pdfs/from-oss-fuzz/load/6400141380878336.pdf	NotPdf
 pdfplumber	tests/pdfs/from-oss-fuzz/load/6515565732102144.pdf	ok
 pdfplumber	tests/pdfs/hello_structure.pdf	ok

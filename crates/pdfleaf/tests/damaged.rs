@@ -120,6 +120,51 @@ fn a_header_alone_gives_no_document() {
 }
 
 #[test]
+fn a_file_with_no_header_is_read_when_it_holds_a_catalog() {
+    let valid = valid_pdf();
+    let body = &valid[b"%PDF-1.7\n".len()..];
+    recovers(body.to_vec());
+    let mut spliced = b"%\xe2\xe3\xcf\xd3\n".to_vec();
+    spliced.extend_from_slice(body);
+    recovers(spliced);
+    let mut without_table = body.to_vec();
+    let at = String::from_utf8_lossy(&without_table)
+        .rfind("\nxref\n")
+        .unwrap();
+    without_table.truncate(at);
+    recovers(without_table);
+}
+
+#[test]
+fn a_file_with_no_header_and_no_catalog_or_page_is_not_a_pdf() {
+    for bytes in [
+        &b"1 0 obj\n<< /A 1 >>\nendobj\n"[..],
+        b"1 0 obj\n(text)\nendobj\ntrailer\n<< /Size 2 >>\n",
+    ] {
+        match survives(bytes.to_vec()) {
+            Outcome::Refused(kind) => assert_eq!(kind, ErrorKind::NotPdf, "{bytes:?}"),
+            Outcome::Read(text) => panic!("read {text:?} from {bytes:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_type0_font_with_no_descendant_shows_its_text_as_a_simple_font() {
+    let bytes = with_objects(|objects| {
+        objects[4] = b"<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica >>".to_vec();
+    });
+    recovers(bytes);
+}
+
+#[test]
+fn a_keyword_in_the_dictionary_of_a_font_does_not_lose_the_font() {
+    let bytes = with_objects(|objects| {
+        objects[4] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica MS >>".to_vec();
+    });
+    recovers(bytes);
+}
+
+#[test]
 fn the_control_file_parses_and_gives_its_text() {
     match survives(valid_pdf()) {
         Outcome::Read(text) => assert!(text.contains(GREETING), "{text}"),

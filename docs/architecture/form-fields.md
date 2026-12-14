@@ -25,8 +25,9 @@ A filled form keeps what its fields hold in widget annotations, and a page's con
 - A `/DA` size of 0 is 12 points for a field of several lines and the box height less its padding, from 4 to 12 points, for one line.
 - A value is encoded to the font's codes from its Latin-1 range, so characters beyond it are left out, and a value with no font to draw it in is left out.
 - A value follows `/Q` for its alignment and the widget's `/MK /R` for its quarter turn, and a field of several lines wraps its words to the width of the box and breaks at the line breaks of the value.
-- A password field draws nothing, a push button draws nothing, and a check box or a radio button draws only what its appearance draws and never gets text from `/V`.
-- Annotation `/Contents` and pop-up text are not text of the page and are not read.
+- A password field draws nothing, and a check box or a radio button draws only what its appearance draws and never gets text from `/V`.
+- Annotation `/Contents` and pop-up text are not text of the page and are not read, so a free text annotation with no appearance draws nothing.
+- A push button is a control that acts and is not text of the page, so its appearance and its `/MK /CA` caption are never read, whether the button has an appearance or not.
 
 ## Open
 

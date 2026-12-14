@@ -302,7 +302,8 @@ impl CMap {
         }
     }
 
-    fn ucs2(vertical: bool) -> CMap {
+    /// Two-byte codes that are their own Unicode text, as a Unicode-coded UCS-2 CMap has them.
+    pub(crate) fn ucs2(vertical: bool) -> CMap {
         let mut cmap = CMap::identity(vertical);
         cmap.cids = Spans::default();
         cmap.cids.insert(0, 0xFFFF, UNKNOWN_CID_BASE);

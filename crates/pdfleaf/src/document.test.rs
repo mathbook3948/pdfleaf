@@ -457,6 +457,22 @@ fn a_file_with_page_objects_but_no_catalog_and_no_index_is_read() {
     assert_eq!(page_text(&document.page(0).unwrap()), "Orphan");
 }
 
+#[test]
+fn a_file_with_no_header_opens_only_when_it_holds_a_page() {
+    let content = showing("Orphan");
+    let page = format!(
+        "3 0 obj\n<< /Type /Page /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n4 0 obj\n{content}\nendobj\n5 0 obj\n{HELVETICA}\nendobj\n"
+    );
+    let document = Document::from_bytes(page.into_bytes()).unwrap();
+    assert_eq!(page_text(&document.page(0).unwrap()), "Orphan");
+
+    let notes = b"Notes: 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj, and\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n".to_vec();
+    assert_eq!(
+        Document::from_bytes(notes).unwrap_err().kind(),
+        ErrorKind::NotPdf
+    );
+}
+
 fn blank_contents_file(contents: &str, length: usize) -> Document {
     let blank = " ".repeat(length);
     let stream = format!("<< /Length {length} >>\nstream\n{blank}\nendstream");
