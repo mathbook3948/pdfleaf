@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Text shown at a negative font size, which draws it turned a half turn, reads in order as one line, where each glyph came out on a line of its own.
 - A free text annotation with no normal appearance stream, such as a `Hello World` note in `/Contents` with only a `/DA`, shows its text inside its `/Rect`, in the size of its default appearance and at the place of the annotation among the text of the page, where the page came out without it. Its lines break only at the line breaks of the text, an annotation that has an appearance is read from it alone, and a hidden one shows nothing.
 - Text whose codes map to the two halves of a character beyond the Basic Multilingual Plane, such as an emoji written as two UCS-2 codes through a `/ToUnicode /Identity-H`, shows that character, where it came out as two replacement characters.
 

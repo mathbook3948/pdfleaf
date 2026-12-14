@@ -121,6 +121,15 @@ impl Matrix {
         f: 0.0,
     };
 
+    const HALF_TURN: Matrix = Matrix {
+        a: -1.0,
+        b: 0.0,
+        c: 0.0,
+        d: -1.0,
+        e: 0.0,
+        f: 0.0,
+    };
+
     fn translation(x: f64, y: f64) -> Matrix {
         Matrix {
             e: x,
@@ -919,7 +928,9 @@ impl<'a> Interpreter<'a> {
                 return;
             }
             let state = &self.state;
-            let size = state.size;
+            let turned = state.size < 0.0;
+            let size = state.size.abs();
+            let rise = if turned { -state.rise } else { state.rise };
             let scale = state.horizontal_scale;
             let spacing = state.char_space
                 + if glyph.is_word_space {
@@ -927,27 +938,33 @@ impl<'a> Interpreter<'a> {
                 } else {
                     0.0
                 };
+            let step = match glyph.vertical {
+                Some(vertical) => (0.0, vertical.advance * state.size + spacing),
+                None => (glyph.width * state.size * scale + spacing * scale, 0.0),
+            };
             let matrix = self.text_matrix.then(state.ctm);
+            let matrix = if turned {
+                Matrix::HALF_TURN.then(matrix)
+            } else {
+                matrix
+            };
             let placed = match glyph.vertical {
                 Some(vertical) => {
                     let cell = [
-                        (
-                            -vertical.origin_x * size,
-                            vertical.advance * size + state.rise,
-                        ),
-                        ((glyph.width - vertical.origin_x) * size, state.rise),
+                        (-vertical.origin_x * size, vertical.advance * size + rise),
+                        ((glyph.width - vertical.origin_x) * size, rise),
                     ];
-                    Placed::new(&matrix, cell, (0.0, state.rise), (0.0, -1.0), true)
+                    Placed::new(&matrix, cell, (0.0, rise), (0.0, -1.0), true)
                 }
                 None => {
                     let advance = glyph.width * size * scale;
                     let extent = font.extent(self.resolver, glyph.code);
-                    let low = extent.descent * size + state.rise;
-                    let high = extent.ascent * size + state.rise;
+                    let low = extent.descent * size + rise;
+                    let high = extent.ascent * size + rise;
                     Placed::new(
                         &matrix,
                         [(0.0, low), (advance, high)],
-                        (0.0, state.rise),
+                        (0.0, rise),
                         (1.0, 0.0),
                         false,
                     )
@@ -1001,10 +1018,6 @@ impl<'a> Interpreter<'a> {
                 self.inks.push(state.fill);
                 self.grow_figure([placed.x0, placed.y0, placed.x1, placed.y1]);
             }
-            let step = match glyph.vertical {
-                Some(vertical) => (0.0, vertical.advance * size + spacing),
-                None => (glyph.width * size * scale + spacing * scale, 0.0),
-            };
             self.text_matrix = Matrix::translation(step.0, step.1).then(self.text_matrix);
         }
     }
