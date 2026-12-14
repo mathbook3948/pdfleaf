@@ -1542,10 +1542,75 @@ fn read_as_lines(grid: &Grid, slots: &mut [Option<Line>]) -> Vec<Line> {
     out
 }
 
-fn finish(mut run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usize) -> Option<Grid> {
+impl Run {
+    fn header_rows(&self, lines: &[Line]) -> usize {
+        if self.header > 0 {
+            return 0;
+        }
+        let mut only: Vec<Option<usize>> = vec![None; self.bands.len()];
+        let mut shared = vec![false; self.bands.len()];
+        for (at, entry) in self.entries.iter().enumerate() {
+            for index in &entry.members {
+                work::add(1);
+                if let Some(col) = band_of(&self.bands, &lines[*index]) {
+                    match only[col] {
+                        Some(first) if first != at => shared[col] = true,
+                        _ => only[col] = Some(at),
+                    }
+                }
+            }
+        }
+        let total = self.entries.len();
+        only.into_iter()
+            .zip(shared)
+            .filter_map(|(at, shared)| at.filter(|_| !shared))
+            .filter(|at| at + 1 < total - (at + 1))
+            .max()
+            .map_or(0, |at| at + 1)
+    }
+
+    fn below(&self, lead: usize, lines: &[Line]) -> Option<Run> {
+        let mut body = Run::default();
+        body.spans.clone_from(&self.spans);
+        for entry in &self.entries[lead..] {
+            let members: Vec<&Line> = entry.members.iter().map(|index| &lines[*index]).collect();
+            let bands = widen(&body.bands, &members)?;
+            body.push(entry.clone(), bands);
+        }
+        body.entries.first().filter(|first| first.is_row)?;
+        Some(body)
+    }
+}
+
+fn finish(run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usize) -> Option<Grid> {
     if run.entries.is_empty() {
         return None;
     }
+    let lead = run.header_rows(&page.lines);
+    if lead > 0
+        && let Some(mut body) = run.below(lead, &page.lines)
+    {
+        body.consolidate(&page.lines);
+        let end = body.entries.last().map_or(0, |entry| entry.group + 1);
+        let mark = (page.lines.len(), page.swaps.len());
+        if grow_upward(page, &mut body, groups, *floor, MAX_GROWN_ROWS) {
+            let grown = body.grid(&page.lines);
+            if grown.is_kept(&page.lines) {
+                *floor = end;
+                return Some(grown);
+            }
+        }
+        page.rewind(mark);
+    }
+    finish_run(run, page, groups, floor)
+}
+
+fn finish_run(
+    mut run: Run,
+    page: &mut Page,
+    groups: &[Vec<usize>],
+    floor: &mut usize,
+) -> Option<Grid> {
     run.consolidate(&page.lines);
     let grid = run.grid(&page.lines);
     if grid.is_choices(&page.lines) {
@@ -1603,6 +1668,18 @@ fn cut_wide(line: &Line, bands: &[Band], pieces: &mut Vec<Line>) {
     }
 }
 
+fn most_overlapped(bands: &[Band], line: &Line) -> Option<usize> {
+    let center = (line.rect.x0 + line.rect.x1) / 2.0;
+    bands_around(bands, center)
+        .map(|index| {
+            let band = &bands[index];
+            (index, line.rect.x1.min(band.x1) - line.rect.x0.max(band.x0))
+        })
+        .filter(|(_, shared)| *shared > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(index, _)| index)
+}
+
 fn pieces_in_bands(
     group: &[usize],
     lines: &[Line],
@@ -1621,7 +1698,10 @@ fn pieces_in_bands(
     let mut last: Option<usize> = None;
     for line in cut {
         let crossed = hits(bands, line.rect.x0, line.rect.x1);
-        let col = (!crossed.is_empty()).then_some(crossed.start);
+        let col = match crossed.is_empty() {
+            false => Some(crossed.start),
+            true => most_overlapped(bands, &line),
+        };
         if let Some(col) = col {
             if last.is_some_and(|last| col < last) {
                 return None;
@@ -1709,6 +1789,7 @@ struct Above {
     piece: Piece,
     baseline: f64,
     size: f64,
+    row: bool,
 }
 
 fn above_cluster(
@@ -1772,6 +1853,7 @@ fn above_cluster(
         piece: Piece { lines, cols },
         baseline,
         size,
+        row: false,
     })
 }
 
@@ -1851,6 +1933,22 @@ fn wraps_in_style(wraps: &[Above], top: &Above) -> bool {
     })
 }
 
+fn completes(rows: &[Above], above: &Above, bands: usize) -> bool {
+    work::add(bands);
+    let mut covered = vec![false; bands];
+    for row in rows.iter().chain(std::iter::once(above)) {
+        let mut cols = row.piece.cols.clone();
+        cols.dedup();
+        if cols.len() < MIN_COLUMNS {
+            return false;
+        }
+        for col in cols {
+            covered[col] = true;
+        }
+    }
+    !rows.is_empty() && covered.iter().all(|col| *col)
+}
+
 fn grow_upward(
     page: &mut Page,
     run: &mut Run,
@@ -1904,6 +2002,15 @@ fn grow_upward(
         cursor = above.groups.start;
         below = (above.baseline, above.size);
         if !is_spread(&above.piece, &run.settled, !accepted.is_empty()) {
+            if completes(&pending, &above, run.settled.len()) {
+                accepted.extend(
+                    pending
+                        .drain(..)
+                        .map(|row| vec![Above { row: true, ..row }]),
+                );
+                accepted.push(vec![Above { row: true, ..above }]);
+                continue;
+            }
             pending.push(above);
             if pending.len() > MAX_HEADER_WRAPS {
                 break;
@@ -1943,7 +2050,7 @@ fn grow_upward(
                 .flat_map(|at| groups[at].iter().copied())
                 .collect();
             members.extend(&above.seed);
-            let is_row = is_spread(&above.piece, &run.settled, true);
+            let is_row = above.row || is_spread(&above.piece, &run.settled, true);
             let old = Entry {
                 group: above.groups.start,
                 members,
@@ -2076,6 +2183,16 @@ impl Page {
             members,
             ..entry.clone()
         }
+    }
+
+    fn rewind(&mut self, (lines, swaps): (usize, usize)) {
+        for (_, old) in self.swaps.drain(swaps..) {
+            for index in old {
+                self.dead[index] = false;
+            }
+        }
+        self.lines.truncate(lines);
+        self.dead.truncate(lines);
     }
 
     fn replace(&mut self, old: &Entry, made: Vec<usize>) {
