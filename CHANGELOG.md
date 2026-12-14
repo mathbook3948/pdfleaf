@@ -8,6 +8,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - A tagged PDF's `Figure` with alternative text reads as an image with no address, `![alt]()`, at the place of the figure in the reading order. The text is the `/Alt` of the element, else its `/ActualText`, decoded as a PDF text string, written on one line, and escaped for image text. The figure sits where its marked content paints, the box of the images, paths, and glyphs under its marked-content ids, else where its `/A` `/BBox` puts it, and a figure with no box is left out. The text the figure paints is still read, after the image. A figure with no alternative text, a figure inside a heading or a table, and an untagged file read as before.
 
+### Fixed
+
+- A table whose header rows set their labels wider than the figures below, such as `Foreign` and `Domestic` centered over right-aligned counts under a `SHIPCALLS` label that spans both, keeps the columns of its figures, where a label opened a column of its own and the table came out with an extra, almost empty column. When a leading row of a table is the only row that fills a column, and the rows above it are fewer than the rows below, the columns are learned from the rows below and the leading rows are laid onto them as header rows, each label in the column it overlaps most. A table whose header lines up with its columns, and a column of data that ends early, stay as they were.
+
 ## 0.1.6
 
 ### Added
