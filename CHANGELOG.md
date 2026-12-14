@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Added
+
+- The document outline, the bookmarks of the catalog's `/Outlines`, now counts as evidence for headings, as the structure tree of a tagged PDF does. A text block on the page an entry points at whose words equal the words of its title is a heading of the depth of that entry, where a section heading set at body size in italic or small caps came out as a plain paragraph. The words are compared in lower case and without punctuation, after the leading numbers, single letters, and Roman numerals that label a section are left out, so `III-A Google DeepDream` finds `A. Google DeepDream`. A destination may be an array, a name in the catalog's `/Dests`, a string in the `/Names` name tree, or a `GoTo` action, and when several blocks match, the one whose top edge is nearest to the destination's top is taken. A block the structure tree tags, and a block that is no upright text, are never taken, and a file with no outline reads as before.
+
 ## 0.1.8
 
 ### Fixed

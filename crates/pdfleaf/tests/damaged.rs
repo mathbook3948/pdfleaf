@@ -609,6 +609,28 @@ fn many_heading_candidates_are_survived() {
 }
 
 #[test]
+fn outlines_with_many_items_and_a_wide_name_tree_are_survived() {
+    survives(hostile::crowded_outline_pdf(5000));
+    survives(hostile::same_title_outline_pdf(5000));
+    survives(hostile::name_tree_outline_pdf(5000));
+}
+
+#[test]
+fn an_outline_that_loops_through_next_and_first_is_survived() {
+    let objects = [
+        "<< /Type /Outlines /First 7 0 R >>".to_string(),
+        hostile::outline_item("Loop", "/Dest [3 0 R /Fit] /Next 8 0 R /First 8 0 R"),
+        hostile::outline_item("Back", "/Dest [3 0 R /Fit] /Next 7 0 R /First 7 0 R"),
+    ];
+    survives(hostile::outline_pdf(
+        &[hostile::CONTENT],
+        792,
+        "/Outlines 6 0 R",
+        &objects,
+    ));
+}
+
+#[test]
 fn many_vertical_columns_are_survived() {
     survives(hostile::many_vertical_columns(5000));
 }

@@ -1802,3 +1802,100 @@ pub fn type3_shared_stream(blank: usize) -> Vec<u8> {
     ];
     assemble(&objects)
 }
+
+pub fn outline_base(pages: usize) -> usize {
+    4 + 2 * pages
+}
+
+pub fn outline_pdf(contents: &[&str], height: usize, extra: &str, objects: &[String]) -> Vec<u8> {
+    let count = contents.len();
+    let kids: Vec<String> = (0..count)
+        .map(|page| format!("{} 0 R", 3 + 2 * page))
+        .collect();
+    let font = 3 + 2 * count;
+    let mut all = vec![
+        format!("<< /Type /Catalog /Pages 2 0 R {extra} >>").into_bytes(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {count} >>",
+            kids.join(" ")
+        )
+        .into_bytes(),
+    ];
+    for (page, content) in contents.iter().enumerate() {
+        all.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {height}] /Contents {} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >>", 4 + 2 * page).into_bytes());
+        all.push(stream_object("", content));
+    }
+    all.push(HELVETICA.as_bytes().to_vec());
+    all.extend(objects.iter().map(|object| object.clone().into_bytes()));
+    assemble(&all)
+}
+
+pub fn outline_item(title: &str, links: &str) -> String {
+    format!("<< /Title ({title}) {links} >>")
+}
+
+fn crowded_outline(count: usize, same_title: bool, string_dests: bool) -> Vec<u8> {
+    let height = 60 + 30 * count;
+    let mut content = String::from("BT /F1 11 Tf\n");
+    for index in 0..count {
+        let word = if same_title {
+            String::new()
+        } else {
+            format!(" {index}")
+        };
+        content.push_str(&format!(
+            "1 0 0 1 72 {} Tm (Heading{word}) Tj\n",
+            30 + 30 * index
+        ));
+    }
+    content.push_str("ET\n");
+    let base = outline_base(1);
+    let mut objects = vec![format!("<< /Type /Outlines /First {} 0 R >>", base + 1)];
+    for index in 0..count {
+        let next = if index + 1 < count {
+            format!("/Next {} 0 R", base + 2 + index)
+        } else {
+            String::new()
+        };
+        let dest = match string_dests {
+            true => format!("/Dest (d{index})"),
+            false => format!("/Dest [3 0 R /XYZ 0 {} null]", 40 + 30 * index),
+        };
+        let word = if same_title {
+            String::new()
+        } else {
+            format!(" {index}")
+        };
+        objects.push(outline_item(
+            &format!("Heading{word}"),
+            &format!("{dest} {next}"),
+        ));
+    }
+    let mut extra = format!("/Outlines {base} 0 R");
+    if string_dests {
+        let tree = base + count + 1;
+        extra.push_str(&format!(" /Names << /Dests {tree} 0 R >>"));
+        let kids: String = (0..count)
+            .map(|index| format!("{} 0 R ", tree + 1 + index))
+            .collect();
+        objects.push(format!("<< /Kids [{kids}] >>"));
+        for index in 0..count {
+            objects.push(format!(
+                "<< /Limits [(d{index}) (d{index})] /Names [(d{index}) [3 0 R /Fit]] >>"
+            ));
+        }
+    }
+    outline_pdf(&[&content], height, &extra, &objects)
+}
+
+pub fn crowded_outline_pdf(count: usize) -> Vec<u8> {
+    crowded_outline(count, false, false)
+}
+
+pub fn same_title_outline_pdf(count: usize) -> Vec<u8> {
+    crowded_outline(count, true, false)
+}
+
+pub fn name_tree_outline_pdf(count: usize) -> Vec<u8> {
+    crowded_outline(count, false, true)
+}

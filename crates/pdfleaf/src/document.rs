@@ -19,6 +19,8 @@ use crate::layout::Block;
 use crate::layout::Picture;
 use crate::layout::Rect;
 use crate::layout::Scratch;
+use crate::outline;
+use crate::outline::Outline;
 use crate::page::Page;
 use crate::plan::Plan;
 use crate::store::PageReader;
@@ -122,6 +124,8 @@ pub struct Document {
     optional: OptionalContent,
     form: AcroForm,
     tree_root: Option<Object>,
+    outline_roots: Option<outline::Roots>,
+    outline: OnceLock<Outline>,
     structure: OnceLock<Structure>,
     headings: OnceLock<HeadingModel>,
     scratch: Mutex<Option<Scratch>>,
@@ -168,12 +172,21 @@ impl Document {
             .as_dictionary()
             .and_then(|catalog| catalog.get("StructTreeRoot"))
             .cloned();
+        let outline_roots = catalog.as_dictionary().and_then(|catalog| {
+            Some(outline::Roots {
+                outlines: catalog.get("Outlines")?.clone(),
+                dests: catalog.get("Dests").cloned(),
+                names: catalog.get("Names").cloned(),
+            })
+        });
         Ok(Document {
             store,
             pages,
             optional,
             form,
             tree_root,
+            outline_roots,
+            outline: OnceLock::new(),
             structure: OnceLock::new(),
             headings: OnceLock::new(),
             scratch: Mutex::new(None),
@@ -352,7 +365,7 @@ impl Document {
         let pictures = figures.map_or_else(Vec::new, |figures| {
             pictures_of(figures, &content.figure_boxes, &geometry, displayed)
         });
-        let blocks = layout::lay_out_with(
+        let mut blocks = layout::lay_out_with(
             &mut chars,
             &content.rulings,
             &content.shading,
@@ -361,6 +374,12 @@ impl Document {
             cells,
             &mut scratch.memo,
         );
+        if let (Some(roots), PageRef::Indirect(page)) = (&self.outline_roots, &entry.page) {
+            let outline = self
+                .outline
+                .get_or_init(|| Outline::read(&self.store, roots));
+            outline::apply(&mut blocks, outline.page(*page), &geometry);
+        }
         chars.clear();
         chars.shrink_to(KEPT_GLYPHS);
         scratch.glyphs = chars;
