@@ -68,6 +68,20 @@ fn a_charset_that_names_glyphs_by_expert_string_ids_gives_their_names() {
 }
 
 #[test]
+fn a_charset_that_names_small_caps_and_old_style_figures_gives_their_names() {
+    let data = cff_with_sids(&[274, 240, 232], &[], &[11, 14, 15]);
+    let font = Cff::parse(&data).expect("a font");
+    let names: Vec<Option<&str>> = [11, 14, 15]
+        .into_iter()
+        .map(|code| font.glyph_name(font.glyph_for_code(code)?))
+        .collect();
+    assert_eq!(
+        names,
+        [Some("Asmall"), Some("oneoldstyle"), Some("dollarsuperior")]
+    );
+}
+
+#[test]
 fn standard_strings_follow_the_standard_encoding_order() {
     let names: Vec<&str> = (0..=255u8)
         .filter_map(|code| BaseEncoding::Standard.glyph_name(code))

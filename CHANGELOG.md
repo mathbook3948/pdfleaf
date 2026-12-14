@@ -7,6 +7,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - Glyphs of a CFF font that its charset names by one of the expert standard strings, such as the `ffi` and `ffl` ligatures of TeX fonts, old style figures, and small capitals, read as their text, where `efficient` came out as `e cient`.
+- Small capitals, old style figures, superior and inferior figures named the Adobe way, such as `Asmall` and `oneoldstyle`, read as their plain letters and digits instead of invisible private use characters.
 
 ## 0.1.8
 

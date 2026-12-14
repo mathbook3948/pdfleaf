@@ -25,6 +25,7 @@ procedure that pads its head with kilobytes of white space loses its box.
 - A symbolic TrueType simple font finds a glyph through the `(3,0)` subtable in the private use page, or the `(1,0)` subtable, before its text is read backwards.
 - A CFF charset that is a predefined one names no glyphs.
 - A CFF string identifier below 391 names one of the 391 standard strings of the CFF specification, the expert names such as `ff`, `ffi`, and `zerooldstyle` included, and a higher one names a string of the font's own string index.
+- A glyph name that the Adobe Glyph List maps into the private use area U+E000 to U+F8FF reads as the listed text of its stem when it ends in `small`, `oldstyle`, `superior`, or `inferior` and that stem is listed outside the private use area, and as the listed code point otherwise.
 - A CID-keyed CFF font gives glyphs by identifier and no names.
 - A simple font with no named base encoding takes the built-in encoding of its Type 1 or CFF font file as the base, and falls back to StandardEncoding for the codes the file leaves out.
 - A glyph name resolves through the Adobe Glyph List first, then through the ZapfDingbats list, whatever the font is called, in the encoding and in the font file.
