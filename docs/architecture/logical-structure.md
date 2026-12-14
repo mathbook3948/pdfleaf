@@ -34,8 +34,14 @@ A tagged PDF names the heading and the paragraph of its text in a structure tree
 - A figure is shown on the page of the first marked-content reference that reaches it, else on the page of the element, and the references it holds on other pages count for nothing.
 - The place of a figure is the union of the boxes of what its marked-content ids paint on that page, which are placed images, painted paths, and glyphs, form XObjects drawn inside its sequence included, else the box of the `/BBox` in its `/A` attribute when that is a rectangle with area, else the figure is left out.
 - A figure whose box lies wholly outside the displayed page is left out.
-- The image block takes the top edge of its box as a box with no height, so it reads before the text that sits under that edge in the order of the largest group of upright text, and after every block when the page has no such text.
+- The image block takes the top edge of its box as a box with no height, and it is placed into the finished reading order of the text and never takes part in ordering it, so an image never moves a block of text.
+- An image goes before the first block of the finished order that overlaps its columns and starts at or below its top, else after the last block that overlaps its columns, else at the end.
 - The text a figure paints, such as the labels of a chart, is replaced by its image, and its glyphs still count toward the box of the figure.
+- A figure that reaches an annotation through an object reference, an `OBJR` entry whose `/Obj` is a stamp or other annotation, adds the `/Rect` of that annotation to its box, mapped through the crop box and the rotation like a `/BBox`.
+- An object reference counts only when `/Obj` is a dictionary that is an annotation by its `/Type`, if it has one, and its `/Subtype`, whose `/Rect` has area, and whose flags do not hide it or keep it from view.
+- The page of an annotation is the `/Pg` of the object reference, else the `/P` of the annotation, else the page of the element, and a figure that holds marked content is shown on the page of that content, so its annotations on other pages count for nothing.
+- The appearance text of an annotation a figure reaches is replaced by the image and counts toward the box of the figure, and an annotation reached from an element that is not a figure, or from a figure that is left out, changes nothing.
+- A figure whose annotation sits in a layer that is off still takes the `/Rect` for its box, as the layer is read from the page and not from the structure tree.
 - A figure inside a heading or a table is left out, so its image never splits that heading or that table, and a figure inside a paragraph is an image block of its own.
 - Content painted by a form XObject keeps the marked-content id around the form for the figure box only, never for tags.
 - A `Table` element numbers its `TR` rows in the order the walk reaches them, through `THead`, `TBody`, and `TFoot`, and a `TH` or `TD` in a row takes the sum of the column spans of the cells before it as its column, so a cell is marked as table, row, column, and the spans it names.
