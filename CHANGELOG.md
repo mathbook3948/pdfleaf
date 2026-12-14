@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- Glyphs of a CFF font that its charset names by one of the expert standard strings, such as the `ffi` and `ffl` ligatures of TeX fonts, old style figures, and small capitals, read as their text, where `efficient` came out as `e cient`.
+
 ## 0.1.8
 
 ### Fixed

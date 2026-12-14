@@ -1,6 +1,7 @@
 use super::*;
 use crate::font::test_fonts::CffSpec;
 use crate::font::test_fonts::cff;
+use crate::font::test_fonts::cff_with_sids;
 use crate::font::test_fonts::cid_keyed_cff;
 
 fn font() -> Cff {
@@ -41,6 +42,29 @@ fn standard_strings_cover_the_isoadobe_names() {
     assert_eq!(STANDARD_STRINGS[1], "space");
     assert_eq!(STANDARD_STRINGS[34], "A");
     assert_eq!(STANDARD_STRINGS[228], "zcaron");
+}
+
+#[test]
+fn standard_strings_go_on_through_the_expert_names_to_the_last_sid() {
+    assert_eq!(STANDARD_STRINGS.len(), 391);
+    assert_eq!(STANDARD_STRINGS[229], "exclamsmall");
+    assert_eq!(STANDARD_STRINGS[239], "zerooldstyle");
+    assert_eq!(STANDARD_STRINGS[266], "ff");
+    assert_eq!(STANDARD_STRINGS[267], "ffi");
+    assert_eq!(STANDARD_STRINGS[268], "ffl");
+    assert_eq!(STANDARD_STRINGS[379], "001.000");
+    assert_eq!(STANDARD_STRINGS[390], "Semibold");
+}
+
+#[test]
+fn a_charset_that_names_glyphs_by_expert_string_ids_gives_their_names() {
+    let data = cff_with_sids(&[266, 267, 268, 109], &[], &[11, 14, 15, 12]);
+    let font = Cff::parse(&data).expect("a font");
+    let names: Vec<Option<&str>> = [11, 14, 15, 12]
+        .into_iter()
+        .map(|code| font.glyph_name(font.glyph_for_code(code)?))
+        .collect();
+    assert_eq!(names, [Some("ff"), Some("ffi"), Some("ffl"), Some("fi")]);
 }
 
 #[test]

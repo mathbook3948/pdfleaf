@@ -24,6 +24,7 @@ procedure that pads its head with kilobytes of white space loses its box.
 - The reverse `cmap` skips control codes and private use code points, and keeps the lowest code of a glyph that several codes share.
 - A symbolic TrueType simple font finds a glyph through the `(3,0)` subtable in the private use page, or the `(1,0)` subtable, before its text is read backwards.
 - A CFF charset that is a predefined one names no glyphs.
+- A CFF string identifier below 391 names one of the 391 standard strings of the CFF specification, the expert names such as `ff`, `ffi`, and `zerooldstyle` included, and a higher one names a string of the font's own string index.
 - A CID-keyed CFF font gives glyphs by identifier and no names.
 - A simple font with no named base encoding takes the built-in encoding of its Type 1 or CFF font file as the base, and falls back to StandardEncoding for the codes the file leaves out.
 - A glyph name resolves through the Adobe Glyph List first, then through the ZapfDingbats list, whatever the font is called, in the encoding and in the font file.
