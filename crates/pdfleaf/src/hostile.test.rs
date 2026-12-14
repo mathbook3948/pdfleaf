@@ -1455,3 +1455,137 @@ pub fn nested_tagged_marks(depth: usize) -> Vec<u8> {
         vec![struct_root("7 0 R"), struct_element("H1", "0")],
     )
 }
+
+pub struct Spot {
+    pub kind: &'static str,
+    pub text: String,
+    pub attributes: String,
+    pub at: (f64, f64),
+}
+
+pub fn spot(kind: &'static str, text: &str, at: (f64, f64)) -> Spot {
+    Spot {
+        kind,
+        text: text.to_string(),
+        attributes: String::new(),
+        at,
+    }
+}
+
+pub fn spanning(mut spot: Spot, spans: &str) -> Spot {
+    spot.attributes = format!("/A << /O /Table {spans} >>");
+    spot
+}
+
+fn allocate(objects: &mut Vec<Vec<u8>>) -> usize {
+    objects.push(Vec::new());
+    5 + objects.len()
+}
+
+/// A page whose tagged tables are the given ones: each is its rows of cells and how many of the
+/// first rows are set under a `THead`, the rest then going under a `TBody`.
+pub fn tagged_tables(tables: &[(Vec<Vec<Spot>>, usize)]) -> Vec<u8> {
+    let mut objects: Vec<Vec<u8>> = vec![Vec::new()];
+    let mut content = String::new();
+    let mut mcid = 0;
+    let mut table_refs = String::new();
+    for (rows, head_rows) in tables {
+        let table = allocate(&mut objects);
+        table_refs.push_str(&format!("{table} 0 R "));
+        let mut groups = Vec::new();
+        if *head_rows > 0 {
+            groups.push(("THead", 0..*head_rows, allocate(&mut objects)));
+            groups.push(("TBody", *head_rows..rows.len(), allocate(&mut objects)));
+        }
+        let mut row_refs = Vec::new();
+        for row in rows {
+            let number = allocate(&mut objects);
+            row_refs.push(number);
+            let mut kids = String::new();
+            for spot in row {
+                let cell = allocate(&mut objects);
+                content.push_str(&format!(
+                    "/{} << /MCID {mcid} >> BDC BT /F1 12 Tf {} {} Td ({}) Tj ET EMC\n",
+                    spot.kind, spot.at.0, spot.at.1, spot.text
+                ));
+                kids.push_str(&format!("{cell} 0 R "));
+                objects[cell - 6] = format!(
+                    "<< /S /{} /Pg 3 0 R /K {mcid} {} >>",
+                    spot.kind, spot.attributes
+                )
+                .into_bytes();
+                mcid += 1;
+            }
+            objects[number - 6] = struct_element("TR", &format!("[{kids}]"));
+        }
+        let refs = |range: std::ops::Range<usize>| -> String {
+            range.map(|at| format!("{} 0 R ", row_refs[at])).collect()
+        };
+        match groups.is_empty() {
+            true => {
+                objects[table - 6] = struct_element("Table", &format!("[{}]", refs(0..rows.len())))
+            }
+            false => {
+                let heads: String = groups
+                    .iter()
+                    .map(|(_, _, at)| format!("{at} 0 R "))
+                    .collect();
+                objects[table - 6] = struct_element("Table", &format!("[{heads}]"));
+                for (kind, range, at) in groups {
+                    objects[at - 6] = struct_element(kind, &format!("[{}]", refs(range)));
+                }
+            }
+        }
+    }
+    objects[0] = struct_root(&format!("[{table_refs}]"));
+    tagged_pdf(&content, objects)
+}
+
+pub fn many_tagged_tables(count: usize) -> Vec<u8> {
+    let tables: Vec<(Vec<Vec<Spot>>, usize)> = (0..count)
+        .map(|table| {
+            let (x, y) = (20.0, 780.0 - 40.0 * table as f64);
+            let rows = (0..2)
+                .map(|row| {
+                    (0..2)
+                        .map(|col| {
+                            let at = (x + 110.0 * col as f64, y - 16.0 * row as f64);
+                            spot("TD", "a", at)
+                        })
+                        .collect()
+                })
+                .collect();
+            (rows, 0)
+        })
+        .collect();
+    tagged_tables(&tables)
+}
+
+pub fn one_huge_row_over_many_tiny_ones(count: usize) -> Vec<u8> {
+    let mut rows: Vec<Vec<Spot>> = vec![
+        (0..count)
+            .map(|col| spot("TD", "a", (110.0 * col as f64, 780.0)))
+            .collect(),
+    ];
+    rows.extend((0..count).map(|row| {
+        vec![
+            spot("TD", "b", (0.0, 760.0 - 16.0 * row as f64)),
+            spot("TD", "c", (110.0, 760.0 - 16.0 * row as f64)),
+        ]
+    }));
+    tagged_tables(&[(rows, 0)])
+}
+
+pub fn huge_spans(count: usize) -> Vec<u8> {
+    let rows: Vec<Vec<Spot>> = (0..count)
+        .map(|row| {
+            (0..2)
+                .map(|col| {
+                    let at = (110.0 * col as f64, 780.0 - 16.0 * row as f64);
+                    spanning(spot("TD", "a", at), "/ColSpan 1000000 /RowSpan 1000000")
+                })
+                .collect()
+        })
+        .collect();
+    tagged_tables(&[(rows, 0)])
+}

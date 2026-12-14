@@ -155,14 +155,33 @@ impl Direction {
 /// What the logical structure of a tagged document says a glyph is part of.
 ///
 /// `Heading` holds the number of the heading type, 0 for `H` and 1 to 6 for `H1` to `H6`.
-/// `Paragraph` is the standard type `P`. A glyph the structure does not mention, or places in
-/// any other type, has `None`.
+/// `Paragraph` is the standard type `P`. `Cell` is a cell of a table, named by its place in the
+/// cells the structure holds. A glyph the structure does not mention, or places in any other
+/// type, has `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Tag {
     #[default]
     None,
     Heading(u8),
     Paragraph,
+    Cell(CellId),
+}
+
+/// The place of a cell of a table in the cells that the structure holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CellId(pub(crate) u32);
+
+/// A cell of a table of the logical structure: the `table` it is in, counted in the order the
+/// file's structure tree reaches the tables, its `row` in that table, and its `col`, which is
+/// the sum of the column spans of the cells before it in its row. `row_span` and `col_span` are
+/// the number of rows and columns it says it covers, 1 when it says none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TableCell {
+    pub(crate) table: u32,
+    pub(crate) row: u32,
+    pub(crate) col: u32,
+    pub(crate) row_span: u32,
+    pub(crate) col_span: u32,
 }
 
 /// One shown glyph, placed on the page.

@@ -9,7 +9,7 @@ fn line(text: &str, x: f64, baseline: f64, size: f64, bold: bool) -> Line {
     Line {
         mono: None,
         annotation: false,
-        tag: crate::text::Tag::None,
+        tag: crate::layout::LineTag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {

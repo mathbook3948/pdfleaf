@@ -572,7 +572,7 @@ fn label(x: f64, baseline: f64, size: f64, words: &str) -> Line {
     Line {
         mono: None,
         annotation: false,
-        tag: crate::text::Tag::None,
+        tag: crate::layout::LineTag::None,
         text: words.to_string(),
         runs: plain_runs(words),
         rect: Rect {

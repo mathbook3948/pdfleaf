@@ -55,6 +55,7 @@ fn lines(mut chars: Vec<TextChar>) -> Vec<String> {
         &[],
         &Default::default(),
         &Default::default(),
+        &[],
         &mut Default::default(),
     )
     .iter()
@@ -307,6 +308,7 @@ fn paragraphs(mut chars: Vec<TextChar>) -> Vec<String> {
         &[],
         &Default::default(),
         &Default::default(),
+        &[],
         &mut Default::default(),
     )
     .iter()

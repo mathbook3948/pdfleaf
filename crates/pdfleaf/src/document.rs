@@ -302,12 +302,14 @@ impl Document {
             .take()
             .unwrap_or_default();
         let held = std::mem::take(&mut scratch.glyphs);
-        let tags = match (&self.tree_root, &entry.page) {
-            (Some(root), PageRef::Indirect(page)) => self
-                .structure
-                .get_or_init(|| Structure::read(&self.store, root))
-                .page(*page),
-            _ => None,
+        let (tags, cells) = match (&self.tree_root, &entry.page) {
+            (Some(root), PageRef::Indirect(page)) => {
+                let structure = self
+                    .structure
+                    .get_or_init(|| Structure::read(&self.store, root));
+                (structure.page(*page), structure.cells())
+            }
+            _ => (None, &[][..]),
         };
         let mut content = extract_page(
             &reader,
@@ -344,6 +346,7 @@ impl Document {
             &content.rulings,
             &content.shading,
             &drawn,
+            cells,
             &mut scratch.memo,
         );
         chars.clear();

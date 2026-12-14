@@ -722,3 +722,22 @@ fn ten_times_the_kids_of_one_parent_cost_the_same_per_widget() {
         "{small} for 200, {large} for 2000"
     );
 }
+
+#[test]
+fn many_tagged_tables_cost_in_step_with_their_number() {
+    assert_scales("tagged tables", 300, hostile::many_tagged_tables);
+}
+
+#[test]
+fn one_huge_tagged_row_over_many_tiny_rows_costs_in_step_with_its_cells() {
+    assert_scales(
+        "tagged grid",
+        300,
+        hostile::one_huge_row_over_many_tiny_ones,
+    );
+}
+
+#[test]
+fn tagged_cells_with_huge_spans_cost_in_step_with_their_number() {
+    assert_scales("tagged spans", 300, hostile::huge_spans);
+}

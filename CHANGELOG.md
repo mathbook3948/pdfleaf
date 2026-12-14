@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- A tagged PDF's structure tree now counts as evidence for tables. A table the file marks with `Table`, `TR`, `TH`, and `TD` that no geometric reader found, such as a key figures table whose cells are set far apart or whose header row lacks the cell over its first column, comes out as a Markdown table with the rows and columns of the tags, where it came out as loose paragraphs. The table is read only when its cells stand left to right in column order and each row lies under the one before, a `ColSpan` or `RowSpan` leaves the slots it covers empty, and a table with a heading in a cell, a line that mixes cells, other text in the blocks of its cells, or more empty slots than cells stays text as it was.
+
 ### Fixed
 
 - A table whose header rows set their labels wider than the figures below, such as `Foreign` and `Domestic` centered over right-aligned counts under a `SHIPCALLS` label that spans both, keeps the columns of its figures, where a label opened a column of its own and the table came out with an extra, almost empty column. When a leading row of a table is the only row that fills a column, and the rows above it are fewer than the rows below, the columns are learned from the rows below and the leading rows are laid onto them as header rows, each label in the column it overlaps most. A table whose header lines up with its columns, and a column of data that ends early, stay as they were.

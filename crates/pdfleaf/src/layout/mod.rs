@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::text::Direction;
 use crate::text::Ruling;
 use crate::text::Shading;
+use crate::text::TableCell;
 use crate::text::TextChar;
 use crate::work;
 use order::Item;
@@ -29,6 +30,7 @@ mod panels;
 mod plain;
 mod ruled;
 mod tables;
+mod tagged;
 mod tilted;
 mod weave;
 
@@ -46,6 +48,7 @@ pub(crate) use inline::plain_runs;
 #[cfg(test)]
 pub(crate) use inline::uniform_runs;
 pub(crate) use lines::Line;
+pub(crate) use lines::LineTag;
 pub(crate) use lines::Mono;
 pub(crate) use lines::join_inline;
 #[cfg(test)]
@@ -77,6 +80,7 @@ pub(crate) fn lay_out(
     rulings: &[Ruling],
     shading: &Shading,
     drawn: &Drawn,
+    cells: &[TableCell],
     memo: &mut overprint::Memo,
 ) -> Vec<Block> {
     work::add(chars.len() + rulings.len() + shading.grids.len() + shading.bands.len());
@@ -103,7 +107,7 @@ pub(crate) fn lay_out(
     order.sort_by_key(|&slot| std::cmp::Reverse(keys[slot].1));
     if let [slot] = order[..] {
         let ((direction, vertical), _) = keys[slot];
-        return lay_out_group(direction, vertical, chars, (rulings, shading, drawn));
+        return lay_out_group(direction, vertical, chars, (rulings, shading, drawn, cells));
     }
     let mut rank = vec![0; keys.len()];
     for (at, &slot) in order.iter().enumerate() {
@@ -121,7 +125,12 @@ pub(crate) fn lay_out(
         .zip(groups)
         .flat_map(|(slot, mut group)| {
             let ((direction, vertical), _) = keys[slot];
-            lay_out_group(direction, vertical, &mut group, (rulings, shading, drawn))
+            lay_out_group(
+                direction,
+                vertical,
+                &mut group,
+                (rulings, shading, drawn, cells),
+            )
         })
         .collect()
 }
@@ -130,7 +139,7 @@ fn lay_out_group(
     direction: Direction,
     vertical: bool,
     group: &mut Vec<TextChar>,
-    (rulings, shading, drawn): (&[Ruling], &Shading, &Drawn),
+    (rulings, shading, drawn, cells): (&[Ruling], &Shading, &Drawn, &[TableCell]),
 ) -> Vec<Block> {
     let horizontal = direction == Direction::Rightward && !vertical;
     if vertical {
@@ -149,6 +158,7 @@ fn lay_out_group(
             rulings,
             &shading.bands,
             drawn,
+            cells,
         );
     }
     let mut shaded = group.clone();
@@ -159,6 +169,7 @@ fn lay_out_group(
         rulings,
         &shading.bands,
         drawn,
+        cells,
     );
     let with_grids: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
     let richer = read_group(
@@ -168,6 +179,7 @@ fn lay_out_group(
         &with_grids,
         &shading.bands,
         drawn,
+        cells,
     );
     match adds_only_tables(&plain, &richer) {
         true => richer,
@@ -190,15 +202,20 @@ fn read_group(
     rulings: &[Ruling],
     bands: &[Ruling],
     drawn: &Drawn,
+    cells: &[TableCell],
 ) -> Vec<Block> {
     let siblings = lines::Siblings::of(group);
     let found = match horizontal {
-        true => tables::detect(rulings, group, &siblings),
+        true => tables::detect(rulings, group, &siblings, cells),
         false => tables::Found::default(),
     };
     let tables = found.tables;
-    let mut lines = lines::build_with(group, &siblings);
+    let mut lines = lines::build_with(group, &siblings, cells);
     fixed::settle(&mut lines);
+    let held_cells = match horizontal {
+        true => tagged::count(&lines),
+        false => HashMap::new(),
+    };
     let (sectioned, lines) = match horizontal {
         true => ruled::detect(rulings, lines, ruled::Framing::Sectioned, &held(&tables)),
         false => (Vec::new(), lines),
@@ -232,7 +249,9 @@ fn read_group(
         true => code::detect(lines),
         false => (Vec::new(), lines),
     };
-    let text = blocks::build(lines).into_iter().chain(listings);
+    let (text, read) = tagged::detect(blocks::build(lines), &held_cells, cells);
+    let tables = tables.chain(read);
+    let text = text.into_iter().chain(listings);
     let marks = panels.iter().enumerate().map(|(at, panels)| Item::Panels {
         at,
         rect: panels.rect,
