@@ -24,8 +24,8 @@ const MAX_DRAWN: usize = 4096;
 const MAX_PARENTS: usize = 32;
 const MAX_VALUE_BYTES: usize = 1 << 16;
 const MAX_VALUE_LINES: usize = 512;
-const HIDDEN: i64 = 1 << 1;
-const NO_VIEW: i64 = 1 << 5;
+pub(crate) const HIDDEN: i64 = 1 << 1;
+pub(crate) const NO_VIEW: i64 = 1 << 5;
 const MULTILINE: i64 = 1 << 12;
 const PASSWORD: i64 = 1 << 13;
 const PUSH_BUTTON: i64 = 1 << 16;
@@ -271,12 +271,16 @@ impl Interpreter<'_> {
             }
             drawn += 1;
             work::add(1);
+            self.annotation_figure = entry
+                .as_reference()
+                .and_then(|reference| self.annotations?.get(&reference).copied());
             self.draw_annotation(annotation, (kind, rect), forms.form, &mut cache);
             if self.stopped.take().is_some() {
                 break;
             }
         }
         self.annotating = false;
+        self.annotation_figure = None;
     }
 
     fn kind_of(&self, annotation: &Dictionary) -> Option<Kind> {

@@ -1506,6 +1506,148 @@ fn the_text_of_a_figure_that_is_left_out_is_still_read() {
     }
 }
 
+fn read_stamps_as(
+    kind: &str,
+    appearance: Option<&str>,
+    annotations: &[&str],
+    figures: &[&str],
+) -> String {
+    let annotations: Vec<String> = annotations.iter().map(ToString::to_string).collect();
+    let figures: Vec<String> = figures.iter().map(ToString::to_string).collect();
+    let file = crate::hostile::stamp_pdf(kind, appearance, &annotations, &figures);
+    let text = Document::from_bytes(file).unwrap().markdown(..).unwrap();
+    text.strip_prefix("<!-- page 1 -->\n\n")
+        .unwrap_or(&text)
+        .to_string()
+}
+
+fn read_stamps(annotations: &[&str], figures: &[&str]) -> String {
+    read_stamps_as("Figure", None, annotations, figures)
+}
+
+const STAMPED: &str = "/Alt (An elephant) /K << /Type /OBJR /Pg 3 0 R /Obj 7 0 R >>";
+
+#[test]
+fn a_figure_reaching_an_annotation_is_placed_at_its_rect() {
+    assert_eq!(
+        read_stamps(&["/Rect [72 500 272 600]"], &[STAMPED]),
+        around("![An elephant]()")
+    );
+}
+
+#[test]
+fn a_figure_reaching_an_annotation_from_inside_an_array_is_placed() {
+    assert_eq!(
+        read_stamps(
+            &["/Rect [72 500 272 600]"],
+            &["/Alt (An elephant) /K [<< /Type /OBJR /Obj 7 0 R >>]"]
+        ),
+        around("![An elephant]()")
+    );
+}
+
+#[test]
+fn a_hidden_annotation_gives_a_figure_no_box() {
+    let plain = "Above the figure\n\nBelow the figure\n";
+    for flags in ["2", "32", "34"] {
+        let rect = format!("/F {flags} /Rect [72 500 272 600]");
+        assert_eq!(read_stamps(&[&rect], &[STAMPED]), plain);
+    }
+}
+
+#[test]
+fn an_object_reference_to_something_else_than_an_annotation_is_ignored() {
+    let plain = "Above the figure\n\nBelow the figure\n";
+    assert_eq!(
+        read_stamps(
+            &["/Rect [72 500 272 600]"],
+            &["/Alt (Lost) /K << /Type /OBJR /Obj 4 0 R >>"]
+        ),
+        plain
+    );
+    assert_eq!(
+        read_stamps(
+            &["/Rect [72 500 272 600]"],
+            &["/Alt (Lost) /K << /Type /OBJR /Obj 99 0 R >>"]
+        ),
+        plain
+    );
+    assert_eq!(
+        read_stamps(
+            &["/Rect [72 500 272 600]"],
+            &["/Alt (Lost) /K << /Type /OBJR /Obj 6 0 R >>"]
+        ),
+        plain
+    );
+}
+
+#[test]
+fn an_annotation_reached_from_an_element_that_is_no_figure_changes_nothing() {
+    let text = read_stamps_as("Div", None, &["/Rect [72 500 272 600]"], &[STAMPED]);
+    assert_eq!(text, "Above the figure\n\nBelow the figure\n");
+}
+
+#[test]
+fn a_degenerate_annotation_rect_gives_a_figure_no_box() {
+    let plain = "Above the figure\n\nBelow the figure\n";
+    for rect in ["/Rect [72 500 72 600]", "/Rect [1 2 3]", "/Rect (x)"] {
+        assert_eq!(read_stamps(&[rect], &[STAMPED]), plain);
+    }
+}
+
+fn two_columns() -> String {
+    let mut content = String::new();
+    for (side, x) in [("left", 72), ("right", 330)] {
+        for row in 0..8 {
+            let y = 700 - 14 * row;
+            content.push_str(&format!(
+                "BT /F1 12 Tf {x} {y} Td (The {side} column line {row} runs on) Tj ET\n"
+            ));
+        }
+    }
+    content
+}
+
+fn read_columns(figures: &[&str], annotations: &[&str]) -> String {
+    let annotations: Vec<String> = annotations.iter().map(ToString::to_string).collect();
+    let figures: Vec<String> = figures.iter().map(ToString::to_string).collect();
+    let file = crate::hostile::stamp_pdf_on(&two_columns(), "Figure", None, &annotations, &figures);
+    Document::from_bytes(file).unwrap().markdown(..).unwrap()
+}
+
+#[test]
+fn a_figure_over_both_columns_does_not_change_the_order_of_their_text() {
+    let plain = read_columns(&[], &[]);
+    for rect in [
+        "/Rect [72 595 540 640]",
+        "/Rect [72 500 540 560]",
+        "/Rect [72 20 540 60]",
+    ] {
+        let with = read_columns(&[STAMPED], &[rect]);
+        assert!(with.contains("![An elephant]()"), "{with}");
+        let without: String = with
+            .lines()
+            .filter(|line| *line != "![An elephant]()")
+            .collect::<Vec<_>>()
+            .join("\n");
+        let squeezed = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(squeezed(&without), squeezed(&plain), "{with}");
+    }
+}
+
+#[test]
+fn the_appearance_text_of_an_annotation_a_figure_reaches_is_replaced_by_its_image() {
+    let stamp = "BT /F1 20 Tf 10 40 Td (APPROVED) Tj ET";
+    let rect = ["/Rect [72 500 272 600]"];
+    assert_eq!(
+        read_stamps_as("Figure", Some(stamp), &rect, &[STAMPED]),
+        around("![An elephant]()")
+    );
+    let text = read_stamps_as("Div", Some(stamp), &rect, &[STAMPED]);
+    assert!(text.contains("APPROVED"), "{text}");
+    assert!(!text.contains("!["), "{text}");
+}
+
 #[test]
 fn an_untagged_figure_reads_as_before() {
     let document =

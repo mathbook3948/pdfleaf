@@ -27,6 +27,7 @@ mod margin;
 mod order;
 mod overprint;
 mod panels;
+mod pictures;
 mod plain;
 mod ruled;
 mod tables;
@@ -317,10 +318,10 @@ fn read_group(
         })
         .chain(figures.into_iter().map(figures::Figure::into_block))
         .chain(tables.map(Block::Table))
-        .chain(pictures.iter().cloned())
         .map(Item::Block)
         .chain(marks);
     let ordered = order::reading_order(items.collect(), horizontal);
+    let ordered = pictures::insert(ordered, pictures.to_vec());
     let mut held: Vec<Option<tables::Panels>> = panels.into_iter().map(Some).collect();
     let mut spread = Vec::with_capacity(ordered.len());
     for item in ordered {

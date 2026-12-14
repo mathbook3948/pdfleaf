@@ -590,6 +590,11 @@ fn many_tagged_marks_cost_in_step_with_their_number() {
 }
 
 #[test]
+fn many_figures_reaching_annotations_cost_in_step_with_their_number() {
+    assert_scales("stamps", 500, hostile::many_stamps);
+}
+
+#[test]
 fn many_figures_cost_in_step_with_their_number() {
     assert_scales("figures", 500, hostile::many_figures);
 }
