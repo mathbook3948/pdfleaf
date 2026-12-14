@@ -5,10 +5,10 @@ use std::collections::BinaryHeap;
 
 /// Puts each picture into a finished reading order without moving anything in it.
 ///
-/// A picture goes before the first item of the order that lies in its column band, which is the
-/// span its left and right edges cover, and that starts at or below the top of the picture. Where
-/// no item does, it goes after the last item in its band, and where the band holds none, at the
-/// end. Pictures that fall at one place keep the order of their tops, and then of their left
+/// A picture goes after the last item that holds both its left edge and its top. Else it goes
+/// before the first item of the order that lies in its column band, which is the span its left
+/// and right edges cover, and that starts at or below the top of the picture. Where no item does,
+/// it goes after the last item in its band, and where the band holds none, at the end. Pictures that fall at one place keep the order of their tops, and then of their left
 /// edges.
 pub(crate) fn insert(ordered: Vec<Item>, pictures: Vec<Block>) -> Vec<Item> {
     work::add(ordered.len() + pictures.len());
