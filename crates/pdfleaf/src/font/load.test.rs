@@ -435,6 +435,15 @@ fn a_type3_glyph_that_a_name_cannot_read_reads_as_its_printable_code() {
 }
 
 #[test]
+fn a_type3_code_above_ascii_has_no_reading_of_its_own() {
+    let font = type3(&[(
+        "Encoding",
+        differences(&[(166, "LW010000"), (97, "square")]),
+    )]);
+    assert_eq!(texts(&font, b"a\xa6"), ["a", ""]);
+}
+
+#[test]
 fn a_font_that_is_not_type3_does_not_read_a_code_it_has_no_name_for() {
     let font = type1(&[("Encoding", differences(&[(97, "square")]))]);
     assert_eq!(texts(&font, b"a"), [""]);

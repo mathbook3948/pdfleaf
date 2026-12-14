@@ -631,6 +631,10 @@ fn code_named_text(name: &str, code: u8) -> Option<String> {
         .then(|| char::from(code).to_string())
 }
 
+fn is_printable_ascii(code: u8) -> bool {
+    matches!(code, 0x20..=0x7E)
+}
+
 fn is_printable_latin1(code: u8) -> bool {
     matches!(code, 0x20..=0x7E | 0xA0..=0xFF)
 }
@@ -724,8 +728,12 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 Some(clean_text(&text)).filter(|text| !text.is_empty())
             };
             let from_latin1 = || {
-                ((latin1_fallback || type3) && is_printable_latin1(byte))
-                    .then(|| clean_text(&char::from(byte).to_string()))
+                let readable = if type3 {
+                    is_printable_ascii(byte)
+                } else {
+                    latin1_fallback && is_printable_latin1(byte)
+                };
+                readable.then(|| clean_text(&char::from(byte).to_string()))
             };
             let text = from_cmap
                 .or_else(from_name)

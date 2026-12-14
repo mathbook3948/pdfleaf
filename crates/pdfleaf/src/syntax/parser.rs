@@ -29,19 +29,39 @@ const KNOWN_KEYWORDS: [&[u8]; 10] = [
     b"trailer",
 ];
 
-fn is_stray(token: &Token) -> bool {
-    matches!(token, Token::Keyword(word) if !KNOWN_KEYWORDS.contains(&word.as_slice()))
+const SHOW_ARRAY_STATE_OPERATORS: [&[u8]; 5] = [b"Tc", b"Tw", b"Tz", b"TL", b"Ts"];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Syntax {
+    File,
+    Content,
+}
+
+impl Syntax {
+    fn is_stray(self, token: &Token, in_array: bool) -> bool {
+        let Token::Keyword(word) = token else {
+            return false;
+        };
+        match self {
+            Syntax::File => !KNOWN_KEYWORDS.contains(&word.as_slice()),
+            Syntax::Content => in_array && SHOW_ARRAY_STATE_OPERATORS.contains(&word.as_slice()),
+        }
+    }
+
+    fn references(self) -> bool {
+        self == Syntax::File
+    }
 }
 
 /// Parses one object, including indirect references, from the lexer position.
 pub(crate) fn parse_object(lexer: &mut Lexer<'_>) -> Result<Object> {
     let token = next_required_token(lexer)?;
-    object_from_token(lexer, token, 0, true)
+    object_from_token(lexer, token, 0, Syntax::File)
 }
 
 /// Parses an object that cannot be an indirect reference, starting with an already read token.
 pub(crate) fn parse_direct_object(lexer: &mut Lexer<'_>, token: Token) -> Result<Object> {
-    object_from_token(lexer, token, 0, false)
+    object_from_token(lexer, token, 0, Syntax::Content)
 }
 
 /// Parses `n g obj`, the object after it, and the stream data when the object is a stream.
@@ -136,11 +156,13 @@ fn object_from_token(
     lexer: &mut Lexer<'_>,
     token: Token,
     depth: usize,
-    references: bool,
+    syntax: Syntax,
 ) -> Result<Object> {
     match token {
         Token::Integer(value) => {
-            if references && let Some(reference) = reference_after(lexer, value) {
+            if syntax.references()
+                && let Some(reference) = reference_after(lexer, value)
+            {
                 return Ok(Object::Reference(reference));
             }
             Ok(Object::Integer(value))
@@ -154,8 +176,8 @@ fn object_from_token(
             b"null" => Ok(Object::Null),
             _ => Err(Error::damaged("unexpected keyword where an object belongs")),
         },
-        Token::ArrayStart => parse_array(lexer, depth, references),
-        Token::DictStart => parse_dictionary(lexer, depth, references),
+        Token::ArrayStart => parse_array(lexer, depth, syntax),
+        Token::DictStart => parse_dictionary(lexer, depth, syntax),
         Token::ArrayEnd | Token::DictEnd | Token::ProcStart | Token::ProcEnd => Err(
             Error::damaged("unexpected delimiter where an object belongs"),
         ),
@@ -189,17 +211,16 @@ fn enter_container(depth: usize) -> Result<usize> {
     Ok(depth + 1)
 }
 
-fn parse_array(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Result<Object> {
+fn parse_array(lexer: &mut Lexer<'_>, depth: usize, syntax: Syntax) -> Result<Object> {
     let inner = enter_container(depth)?;
     let mut resume = None;
-    read_array(lexer, inner, references, &mut resume)
-        .map_err(|error| backtrack(lexer, resume, error))
+    read_array(lexer, inner, syntax, &mut resume).map_err(|error| backtrack(lexer, resume, error))
 }
 
 fn read_array(
     lexer: &mut Lexer<'_>,
     inner: usize,
-    references: bool,
+    syntax: Syntax,
     resume: &mut Option<usize>,
 ) -> Result<Object> {
     let mut items = Vec::new();
@@ -209,11 +230,11 @@ fn read_array(
             items.shrink_to_fit();
             return Ok(Object::Array(items));
         }
-        if is_stray(&token) {
+        if syntax.is_stray(&token, true) {
             skip_stray(lexer, resume);
             continue;
         }
-        let item = object_from_token(lexer, token, inner, references)?;
+        let item = object_from_token(lexer, token, inner, syntax)?;
         if items.is_empty() {
             items.reserve_exact(1);
         }
@@ -221,17 +242,17 @@ fn read_array(
     }
 }
 
-fn parse_dictionary(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Result<Object> {
+fn parse_dictionary(lexer: &mut Lexer<'_>, depth: usize, syntax: Syntax) -> Result<Object> {
     let inner = enter_container(depth)?;
     let mut resume = None;
-    read_dictionary(lexer, inner, references, &mut resume)
+    read_dictionary(lexer, inner, syntax, &mut resume)
         .map_err(|error| backtrack(lexer, resume, error))
 }
 
 fn read_dictionary(
     lexer: &mut Lexer<'_>,
     inner: usize,
-    references: bool,
+    syntax: Syntax,
     resume: &mut Option<usize>,
 ) -> Result<Object> {
     let mut dict = Dictionary::new();
@@ -241,14 +262,14 @@ fn read_dictionary(
             dict.settle();
             return Ok(Object::Dictionary(dict));
         }
-        if is_stray(&key_token) {
+        if syntax.is_stray(&key_token, false) {
             skip_stray(lexer, resume);
             continue;
         }
         let key = match key_token {
             Token::Name(name) => Some(name),
             other => {
-                object_from_token(lexer, other, inner, references)?;
+                object_from_token(lexer, other, inner, syntax)?;
                 None
             }
         };
@@ -257,11 +278,11 @@ fn read_dictionary(
             dict.settle();
             return Ok(Object::Dictionary(dict));
         }
-        if is_stray(&value_token) {
+        if syntax.is_stray(&value_token, false) {
             skip_stray(lexer, resume);
             continue;
         }
-        let value = object_from_token(lexer, value_token, inner, references)?;
+        let value = object_from_token(lexer, value_token, inner, syntax)?;
         if let Some(key) = key
             && value != Object::Null
         {

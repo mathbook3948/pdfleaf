@@ -83,6 +83,29 @@ fn an_operator_inside_a_show_array_is_skipped_and_the_array_still_shows() {
 }
 
 #[test]
+fn another_operator_inside_an_array_ends_it_and_the_rest_is_read() {
+    let found =
+        operations(b"[(Hello) TJ 0 -20 Td (Lost line) Tj 0 -20 Td [(x)] TJ ET ] BT (Tail) Tj ET");
+    let names: Vec<&[u8]> = found.iter().map(|operation| operation.operator).collect();
+    assert_eq!(
+        names,
+        [&b"Td"[..], b"Tj", b"Td", b"TJ", b"ET", b"BT", b"Tj", b"ET"]
+    );
+}
+
+#[test]
+fn only_the_one_number_text_state_operators_are_skipped_inside_an_array() {
+    for operator in ["Tc", "Tw", "Tz", "TL", "Ts"] {
+        let source = format!("[(a) 1 {operator} (b)] TJ");
+        let found = operations(source.as_bytes());
+        assert_eq!(found.len(), 1, "{operator}");
+        assert_eq!(found[0].operator, b"TJ", "{operator}");
+    }
+    let found = operations(b"[(a) 1 Td (b)] TJ");
+    assert_eq!(found[0].operands, [Object::String(b"b".to_vec())]);
+}
+
+#[test]
 fn skips_stray_closers_and_procedures() {
     let found = operations(b"1 ] 2 >> 3 } 4 { Tj");
     assert_eq!(found.len(), 1);

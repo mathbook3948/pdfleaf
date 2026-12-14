@@ -21,8 +21,8 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - A simple font with no named base encoding takes the built-in encoding of its Type 1 or CFF font file as the base, and falls back to StandardEncoding for the codes the file leaves out.
 - A glyph name resolves through the Adobe Glyph List first, then through the ZapfDingbats list, whatever the font is called, in the encoding and in the font file.
 - A Type3 glyph name that is letters followed by the character code itself reads as that character, for printable Latin-1 codes, after the Adobe Glyph List and before the ZapfDingbats list.
-- A Type3 glyph that no source above gives text reads as its character code, for printable Latin-1 codes.
-- A `/ToUnicode` that is the name `Identity-H` or `Identity-V` reads every code as its own UCS-2 text,.
+- A Type3 glyph that no source above gives text reads as its character code, for printable ASCII codes only, since codes above ASCII carry no agreed text.
+- A `/ToUnicode` that is the name `Identity-H` or `Identity-V` reads every code as its own UCS-2 text.
 - A Type0 font that has neither a usable `/DescendantFonts` nor an `/Encoding` is read as a simple Type1 font of its dictionary.
 - A font that an indirect object names is loaded once per file and shared by every page, up to a cap on the memory the kept fonts hold.
 - A font file, an encoding CMap, or a `/ToUnicode` map that an indirect stream holds is read once per file and shared by every font that names it, whether or not the font dictionary is direct, within the same memory cap, where each kept item counts once.
