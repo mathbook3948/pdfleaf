@@ -11,6 +11,11 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A file whose first bytes are not a `%PDF-` header, such as a catalog and its objects with the header line cut off, is read when it holds a catalog or a page, where it was refused as `NotPdf`. A file with no header and no catalog or page is still refused.
+- A keyword where an array item, a dictionary key, or a dictionary value belongs no longer ruins the object, such as `0.0 Tc` set between the strings of a `TJ` array, which dropped the whole line, or `MS` after a `/BaseFont` name with a space in it, which dropped the whole font dictionary. The keyword is skipped, and a container that never closes still ends at its first keyword, as before.
+- A font whose `/ToUnicode` is the name `Identity-H` or `Identity-V`, which some producers write for a font they do not embed, reads each code as its own text, such as `Arial` set in codes `0041 0072 0069 0061 006c`, where the text was left out.
+- The text of a Type3 font whose glyph names tell nothing, such as `square` for the code of `a` or `C50` for `P`, is read as its codes when they are printable, where the page came out empty. A `/ToUnicode` that maps a code to a control character gives way to the same reading.
+- A Type0 font that names neither a descendant font nor an encoding, such as `/BaseFont /Helvetica` alone, is read as a simple font, where its text was left out.
 - A table whose header rows set their labels wider than the figures below, such as `Foreign` and `Domestic` centered over right-aligned counts under a `SHIPCALLS` label that spans both, keeps the columns of its figures, where a label opened a column of its own and the table came out with an extra, almost empty column. When a leading row of a table is the only row that fills a column, and the rows above it are fewer than the rows below, the columns are learned from the rows below and the leading rows are laid onto them as header rows, each label in the column it overlaps most. A table whose header lines up with its columns, and a column of data that ends early, stay as they were.
 
 ## 0.1.6

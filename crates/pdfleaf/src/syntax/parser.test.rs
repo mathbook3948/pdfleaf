@@ -80,7 +80,10 @@ fn does_not_read_a_reference_that_does_not_fit() {
         Object::Integer(4294967296)
     );
     assert_eq!(parse("5 70000 R").unwrap(), Object::Integer(5));
-    assert!(parse("[5 70000 R]").is_err());
+    assert_eq!(
+        parse("[5 70000 R]").unwrap(),
+        Object::Array(vec![Object::Integer(5), Object::Integer(70000)])
+    );
 }
 
 #[test]
@@ -115,6 +118,68 @@ fn dictionary_skips_non_name_keys_and_null_values() {
 fn dictionary_key_without_value_is_dropped() {
     let object = parse("<< /A 1 /B >>").unwrap();
     assert_eq!(object.as_dictionary().unwrap().len(), 1);
+}
+
+#[test]
+fn an_array_skips_a_keyword_among_its_items() {
+    let object = parse("[(a) 0.0 Tc -250 (b) foo]").unwrap();
+    assert_eq!(
+        object,
+        Object::Array(vec![
+            Object::String(b"a".to_vec()),
+            Object::Real(0.0),
+            Object::Integer(-250),
+            Object::String(b"b".to_vec()),
+        ])
+    );
+}
+
+#[test]
+fn a_dictionary_skips_a_keyword_where_a_key_or_a_value_belongs() {
+    let object = parse("<< /BaseFont /Foo MS /Next 1 /Lost bar /Last 2 >>").unwrap();
+    let dict = object.as_dictionary().unwrap();
+    assert_eq!(dict.len(), 3);
+    assert_eq!(dict.get("BaseFont"), Some(&Object::Name(name("Foo"))));
+    assert_eq!(dict.get("Next"), Some(&Object::Integer(1)));
+    assert_eq!(dict.get("Last"), Some(&Object::Integer(2)));
+}
+
+#[test]
+fn a_keyword_of_the_file_still_ends_an_unclosed_container() {
+    for source in [
+        "[1 2 endobj",
+        "<< /A 1 endobj",
+        "<< /A endobj",
+        "[1 stream",
+        "<< /A 1 trailer << /Root 1 0 R >>",
+    ] {
+        assert_eq!(
+            parse(source).unwrap_err().kind(),
+            ErrorKind::Damaged,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_container_that_never_closes_ends_at_its_first_keyword() {
+    for (source, next) in [
+        ("[1 foo 2", Token::Integer(2)),
+        ("<< /A 1 foo /B 2", Token::Name(name("B"))),
+    ] {
+        let mut lexer = Lexer::new(source.as_bytes(), 0);
+        assert!(parse_object(&mut lexer).is_err(), "{source}");
+        assert_eq!(lexer.next_token(), Some(next), "{source}");
+    }
+}
+
+#[test]
+fn skipped_keywords_cost_in_step_with_their_number() {
+    let cost = |count: usize| {
+        let source = format!("[{}]", "foo ".repeat(count));
+        work::measure(|| parse(&source).unwrap()).1
+    };
+    assert!(cost(4_000) <= 5 * cost(1_000) + 100);
 }
 
 #[test]

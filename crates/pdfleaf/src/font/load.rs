@@ -303,6 +303,13 @@ fn dictionary_entry(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Opt
     entry(resolver, dict, key)?.as_dictionary().cloned()
 }
 
+fn descendant_of(resolver: &dyn Resolve, dict: &Dictionary) -> Option<Dictionary> {
+    entry(resolver, dict, "DescendantFonts")
+        .and_then(|object| object.as_array().and_then(|items| items.first().cloned()))
+        .map(|item| resolved(resolver, &item))
+        .and_then(|object| object.as_dictionary().cloned())
+}
+
 fn clean_text(text: &str) -> String {
     work::add(text.len());
     let mut cleaned = String::new();
@@ -350,6 +357,11 @@ fn cmap_bytes(decoded: usize) -> usize {
 }
 
 fn read_to_unicode(resolver: &dyn Resolve, dict: &Dictionary) -> Option<Shared<CMap>> {
+    if let Some(Object::Name(name)) = dict.get("ToUnicode").map(|raw| resolved(resolver, raw))
+        && matches!(name.as_bytes(), b"Identity-H" | b"Identity-V")
+    {
+        return Some(Shared::private(CMap::ucs2(false), 0));
+    }
     shared_cmap(resolver, dict.get("ToUnicode"), |stream| {
         let bytes = resolver.decode(stream).ok()?;
         let cmap = CMap::parse(&bytes).ok()?;
@@ -712,7 +724,7 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 Some(clean_text(&text)).filter(|text| !text.is_empty())
             };
             let from_latin1 = || {
-                (latin1_fallback && is_printable_latin1(byte))
+                ((latin1_fallback || type3) && is_printable_latin1(byte))
                     .then(|| clean_text(&char::from(byte).to_string()))
             };
             let text = from_cmap
@@ -780,9 +792,21 @@ impl Font {
             })
             .unwrap_or_default();
         let base_font = strip_subset_prefix(&base_font).to_string();
-        if subtype == b"Type0" {
-            return Font::load_composite(resolver, dict, &base_font);
+        let descendant = descendant_of(resolver, dict);
+        let codeless = descendant.is_none() && entry(resolver, dict, "Encoding").is_none();
+        if subtype == b"Type0" && !codeless {
+            return Font::load_composite(
+                resolver,
+                dict,
+                &base_font,
+                descendant.unwrap_or_default(),
+            );
         }
+        let subtype = if subtype == b"Type0" {
+            b"Type1".to_vec()
+        } else {
+            subtype
+        };
         let descriptor = dictionary_entry(resolver, dict, "FontDescriptor");
         let (scale, scale_y) = if subtype == b"Type3" {
             type3_matrix(resolver, dict)
@@ -821,12 +845,12 @@ impl Font {
         }
     }
 
-    fn load_composite(resolver: &dyn Resolve, dict: &Dictionary, base_font: &str) -> Font {
-        let descendant = entry(resolver, dict, "DescendantFonts")
-            .and_then(|object| object.as_array().and_then(|items| items.first().cloned()))
-            .map(|item| resolved(resolver, &item))
-            .and_then(|object| object.as_dictionary().cloned())
-            .unwrap_or_default();
+    fn load_composite(
+        resolver: &dyn Resolve,
+        dict: &Dictionary,
+        base_font: &str,
+        descendant: Dictionary,
+    ) -> Font {
         let descriptor = dictionary_entry(resolver, &descendant, "FontDescriptor")
             .or_else(|| dictionary_entry(resolver, dict, "FontDescriptor"));
         let encoding = read_encoding_cmap(resolver, dict);

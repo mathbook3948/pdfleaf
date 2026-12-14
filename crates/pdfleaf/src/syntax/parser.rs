@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::error::Error;
+use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::syntax::lexer::Lexer;
 use crate::syntax::lexer::Token;
@@ -15,6 +16,22 @@ use crate::work;
 pub(crate) const MAX_NESTING: usize = 64;
 
 const END_STREAM: &[u8] = b"endstream";
+const KNOWN_KEYWORDS: [&[u8]; 10] = [
+    b"true",
+    b"false",
+    b"null",
+    b"obj",
+    b"endobj",
+    b"stream",
+    b"endstream",
+    b"startxref",
+    b"xref",
+    b"trailer",
+];
+
+fn is_stray(token: &Token) -> bool {
+    matches!(token, Token::Keyword(word) if !KNOWN_KEYWORDS.contains(&word.as_slice()))
+}
 
 /// Parses one object, including indirect references, from the lexer position.
 pub(crate) fn parse_object(lexer: &mut Lexer<'_>) -> Result<Object> {
@@ -174,12 +191,27 @@ fn enter_container(depth: usize) -> Result<usize> {
 
 fn parse_array(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Result<Object> {
     let inner = enter_container(depth)?;
+    let mut resume = None;
+    read_array(lexer, inner, references, &mut resume)
+        .map_err(|error| backtrack(lexer, resume, error))
+}
+
+fn read_array(
+    lexer: &mut Lexer<'_>,
+    inner: usize,
+    references: bool,
+    resume: &mut Option<usize>,
+) -> Result<Object> {
     let mut items = Vec::new();
     loop {
         let token = next_required_token(lexer)?;
         if token == Token::ArrayEnd {
             items.shrink_to_fit();
             return Ok(Object::Array(items));
+        }
+        if is_stray(&token) {
+            skip_stray(lexer, resume);
+            continue;
         }
         let item = object_from_token(lexer, token, inner, references)?;
         if items.is_empty() {
@@ -191,12 +223,27 @@ fn parse_array(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Result<
 
 fn parse_dictionary(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Result<Object> {
     let inner = enter_container(depth)?;
+    let mut resume = None;
+    read_dictionary(lexer, inner, references, &mut resume)
+        .map_err(|error| backtrack(lexer, resume, error))
+}
+
+fn read_dictionary(
+    lexer: &mut Lexer<'_>,
+    inner: usize,
+    references: bool,
+    resume: &mut Option<usize>,
+) -> Result<Object> {
     let mut dict = Dictionary::new();
     loop {
         let key_token = next_required_token(lexer)?;
         if key_token == Token::DictEnd {
             dict.settle();
             return Ok(Object::Dictionary(dict));
+        }
+        if is_stray(&key_token) {
+            skip_stray(lexer, resume);
+            continue;
         }
         let key = match key_token {
             Token::Name(name) => Some(name),
@@ -210,6 +257,10 @@ fn parse_dictionary(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Re
             dict.settle();
             return Ok(Object::Dictionary(dict));
         }
+        if is_stray(&value_token) {
+            skip_stray(lexer, resume);
+            continue;
+        }
         let value = object_from_token(lexer, value_token, inner, references)?;
         if let Some(key) = key
             && value != Object::Null
@@ -217,6 +268,20 @@ fn parse_dictionary(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Re
             dict.insert(key, value);
         }
     }
+}
+
+fn skip_stray(lexer: &Lexer<'_>, resume: &mut Option<usize>) {
+    work::add(1);
+    resume.get_or_insert(lexer.position());
+}
+
+fn backtrack(lexer: &mut Lexer<'_>, resume: Option<usize>, error: Error) -> Error {
+    if error.kind() == ErrorKind::Damaged
+        && let Some(at) = resume
+    {
+        lexer.set_position(at);
+    }
+    error
 }
 
 fn skip_one_line_break(bytes: &[u8], position: usize) -> usize {

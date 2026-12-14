@@ -70,6 +70,19 @@ fn reads_quote_and_star_operators() {
 }
 
 #[test]
+fn an_operator_inside_a_show_array_is_skipped_and_the_array_still_shows() {
+    let found = operations(b"[(Grandes) 0.0 Tc -250.0 (Client) 0.0 Tc (les)] TJ 5 Tz");
+    assert_eq!(operator_names(b"[(a) 0.0 Tc (b)] TJ 5 Tz"), ["TJ", "Tz"]);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].operator, b"TJ");
+    let Some(Object::Array(items)) = found[0].operands.first() else {
+        panic!("no array operand");
+    };
+    let strings: Vec<&[u8]> = items.iter().filter_map(Object::as_string).collect();
+    assert_eq!(strings, [&b"Grandes"[..], b"Client", b"les"]);
+}
+
+#[test]
 fn skips_stray_closers_and_procedures() {
     let found = operations(b"1 ] 2 >> 3 } 4 { Tj");
     assert_eq!(found.len(), 1);

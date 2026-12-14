@@ -160,17 +160,21 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    /// Checks the header, reads the cross-reference index, and opens an encrypted file when the
-    /// empty user password does.
+    /// Reads the cross-reference index, which a file with no header must also give, and opens an
+    /// encrypted file when the empty user password does.
     pub(crate) fn open(bytes: Box<[u8]>) -> Result<Store> {
         let window = bytes.get(..HEADER_WINDOW).unwrap_or(&bytes);
-        if !window.windows(5).any(|candidate| candidate == b"%PDF-") {
-            return Err(Error::new(
-                ErrorKind::NotPdf,
-                "the file has no %PDF- header",
-            ));
-        }
-        let xref = Xref::read(&bytes)?;
+        let headed = window.windows(5).any(|candidate| candidate == b"%PDF-");
+        let xref = match Xref::read(&bytes) {
+            Ok(xref) => xref,
+            Err(error) if headed => return Err(error),
+            Err(_) => {
+                return Err(Error::new(
+                    ErrorKind::NotPdf,
+                    "the file has no %PDF- header and no catalog or page object",
+                ));
+            }
+        };
         let encrypt = xref.trailer().get("Encrypt").cloned();
         let plain = Store::plain(bytes, xref);
         let Some(encrypt) = encrypt else {
