@@ -103,3 +103,4 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A vertical column whose advance runs more than 10 degrees off the vertical, as a sheared vertical column does, is dropped whole instead of read as a leaning column.
 - Choices of a grid set with tight cell padding, such as `(A)` above `(C)` under a narrow stem, can join into one block and read as one line.
 - A text set in two parallel columns that number their lines 1, 2, 3 in plain digits on both sides reads column by column.
+- A block of short lines with no confirmed right margin on the page, such as four lines of opening hours, takes the end of its longest line as its right edge, so each line looks full against it and the lines join into one paragraph.
