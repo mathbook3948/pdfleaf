@@ -41,7 +41,10 @@ fn component_unicode(component: &str, dingbats: bool) -> Option<String> {
             .flatten()
     });
     if let Some(text) = listed {
-        return Some(text.to_owned());
+        let stem = is_private_use(text)
+            .then(|| variant_stem(component))
+            .flatten();
+        return Some(stem.unwrap_or_else(|| text.to_owned()));
     }
     if let Some(digits) = component.strip_prefix("uni") {
         return uni_groups(digits);
@@ -52,6 +55,22 @@ fn component_unicode(component: &str, dingbats: bool) -> Option<String> {
     }
     parse_hex_scalar(digits).map(String::from)
 }
+
+fn is_private_use(text: &str) -> bool {
+    text.chars()
+        .any(|char| ('\u{E000}'..='\u{F8FF}').contains(&char))
+}
+
+fn variant_stem(component: &str) -> Option<String> {
+    let stem = VARIANT_SUFFIXES
+        .iter()
+        .find_map(|suffix| component.strip_suffix(suffix))?;
+    lookup(&AGL, stem)
+        .filter(|text| !is_private_use(text))
+        .map(str::to_owned)
+}
+
+const VARIANT_SUFFIXES: [&str; 4] = ["small", "oldstyle", "superior", "inferior"];
 
 fn name_unicode(name: &str, dingbats: bool) -> Option<String> {
     let base = name.split('.').next().unwrap_or_default();
