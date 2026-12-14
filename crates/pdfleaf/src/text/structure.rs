@@ -92,7 +92,7 @@ enum Place {
     Outside,
     Table(u32),
     Row(u32, u32),
-    Cell(TableCell),
+    Cell(u32),
 }
 
 #[derive(Clone, Copy)]
@@ -102,6 +102,7 @@ struct Context {
     place: Place,
     depth: usize,
     nesting: usize,
+    slot: usize,
 }
 
 struct Pending {
@@ -110,18 +111,38 @@ struct Pending {
     tag: Tag,
     place: Place,
     depth: usize,
+    slot: usize,
 }
 
 struct TableState {
     rows: u32,
-    cols: u32,
     heading: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Mark {
+    Unmarked,
+    Row(u32),
+    Cell(u32),
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    start: usize,
+    len: usize,
+    mark: Mark,
+}
+
+struct RowState {
+    table: u32,
+    index: u32,
+    cols: u32,
 }
 
 struct Held {
     page: ObjRef,
     mcid: u32,
-    cell: TableCell,
+    cell: u32,
     inner: Tag,
 }
 
@@ -267,12 +288,30 @@ struct Walk<'a> {
     roles: HashMap<Vec<u8>, Vec<u8>>,
     structure: Structure,
     tables: Vec<TableState>,
+    rows: Vec<RowState>,
+    cells: Vec<TableCell>,
+    cell_rows: Vec<u32>,
+    slots: Vec<Slot>,
     held: Vec<Held>,
     stack: Vec<Pending>,
     budget: usize,
 }
 
 impl Walk<'_> {
+    fn reserve(&mut self, len: usize) -> usize {
+        work::add(len);
+        let start = self.slots.len();
+        self.slots.resize(
+            start + len,
+            Slot {
+                start: 0,
+                len: 0,
+                mark: Mark::Unmarked,
+            },
+        );
+        start
+    }
+
     fn visit(&mut self, object: &Object, context: Context) {
         work::add(1);
         self.budget = self.budget.saturating_sub(1);
@@ -286,14 +325,19 @@ impl Walk<'_> {
                 tag: context.tag,
                 place: context.place,
                 depth: context.depth,
+                slot: context.slot,
             }),
             Object::Integer(mcid) => self.add(context.page, *mcid, context),
             Object::Array(items) => {
-                let inside = Context {
-                    nesting: context.nesting + 1,
-                    ..context
-                };
-                for item in items {
+                let start = self.reserve(items.len());
+                self.slots[context.slot].start = start;
+                self.slots[context.slot].len = items.len();
+                for (index, item) in items.iter().enumerate() {
+                    let inside = Context {
+                        nesting: context.nesting + 1,
+                        slot: start + index,
+                        ..context
+                    };
                     self.visit(item, inside);
                 }
             }
@@ -334,7 +378,10 @@ impl Walk<'_> {
         if let Some((tag, part)) = element
             && let Some(kids) = dict.get("K")
         {
-            let place = self.place_of(dict, part, context.place, tag);
+            let place = self.place_of(dict, part, context, tag);
+            let slot = self.reserve(1);
+            self.slots[context.slot].start = slot;
+            self.slots[context.slot].len = 1;
             self.visit(
                 kids,
                 Context {
@@ -343,15 +390,18 @@ impl Walk<'_> {
                     place,
                     depth: context.depth + 1,
                     nesting: context.nesting + 1,
+                    slot,
                 },
             );
         }
     }
 
-    fn place_of(&mut self, dict: &Dictionary, part: Part, outer: Place, tag: Tag) -> Place {
+    fn place_of(&mut self, dict: &Dictionary, part: Part, context: Context, tag: Tag) -> Place {
+        let outer = context.place;
         if let Place::Cell(cell) = outer {
             if matches!(tag, Tag::Heading(_)) {
-                self.tables[cell.table as usize].heading = true;
+                let table = self.cells[cell as usize].table;
+                self.tables[table as usize].heading = true;
             }
             return outer;
         }
@@ -360,32 +410,60 @@ impl Walk<'_> {
                 let table = u32::try_from(self.tables.len()).unwrap_or(u32::MAX);
                 self.tables.push(TableState {
                     rows: 0,
-                    cols: 0,
                     heading: false,
                 });
                 Place::Table(table)
             }
             (Part::Row, Place::Table(table) | Place::Row(table, _)) => {
-                let state = &mut self.tables[table as usize];
-                let row = state.rows;
-                state.rows = state.rows.saturating_add(1);
-                state.cols = 0;
+                let row = u32::try_from(self.rows.len()).unwrap_or(u32::MAX);
+                self.rows.push(RowState {
+                    table,
+                    index: 0,
+                    cols: 0,
+                });
+                self.slots[context.slot].mark = Mark::Row(row);
                 Place::Row(table, row)
             }
             (Part::Cell, Place::Row(table, row)) => {
                 let (row_span, col_span) = spans_of(self.resolver, dict);
-                let state = &mut self.tables[table as usize];
-                let col = state.cols;
-                state.cols = state.cols.saturating_add(col_span);
-                Place::Cell(TableCell {
+                let cell = u32::try_from(self.cells.len()).unwrap_or(u32::MAX);
+                self.cells.push(TableCell {
                     table,
-                    row,
-                    col,
+                    row: 0,
+                    col: 0,
                     row_span,
                     col_span,
-                })
+                });
+                self.cell_rows.push(row);
+                self.slots[context.slot].mark = Mark::Cell(cell);
+                Place::Cell(cell)
             }
             _ => outer,
+        }
+    }
+
+    fn number(&mut self) {
+        let mut stack = vec![0usize];
+        while let Some(at) = stack.pop() {
+            work::add(1);
+            let slot = self.slots[at];
+            match slot.mark {
+                Mark::Unmarked => {}
+                Mark::Row(row) => {
+                    let row = &mut self.rows[row as usize];
+                    let table = &mut self.tables[row.table as usize];
+                    row.index = table.rows;
+                    table.rows = table.rows.saturating_add(1);
+                }
+                Mark::Cell(cell) => {
+                    let row = &mut self.rows[self.cell_rows[cell as usize] as usize];
+                    let cell = &mut self.cells[cell as usize];
+                    cell.row = row.index;
+                    cell.col = row.cols;
+                    row.cols = row.cols.saturating_add(cell.col_span);
+                }
+            }
+            stack.extend((slot.start..slot.start + slot.len).rev());
         }
     }
 
@@ -420,6 +498,10 @@ impl Structure {
             roles: read_roles(resolver, root),
             structure: Structure::default(),
             tables: Vec::new(),
+            rows: Vec::new(),
+            cells: Vec::new(),
+            cell_rows: Vec::new(),
+            slots: Vec::new(),
             held: Vec::new(),
             stack: Vec::new(),
             budget: MAX_ELEMENTS,
@@ -430,6 +512,7 @@ impl Structure {
             place: Place::Outside,
             depth: 0,
             nesting: 0,
+            slot: walk.reserve(1),
         };
         walk.visit(kids, start);
         walk.stack.reverse();
@@ -447,6 +530,7 @@ impl Structure {
                 place: pending.place,
                 depth: pending.depth,
                 nesting: 0,
+                slot: pending.slot,
             };
             let below = walk.stack.len();
             looked_at(resolver, &Object::Reference(pending.reference), |value| {
@@ -454,21 +538,24 @@ impl Structure {
             });
             walk.stack[below..].reverse();
         }
+        walk.number();
         let Walk {
             mut structure,
             tables,
+            cells,
             held,
             ..
         } = walk;
         work::add(held.len());
         let mut ids: HashMap<TableCell, CellId> = HashMap::new();
         for held in held {
-            let layout = tables[held.cell.table as usize].heading;
+            let cell = cells[held.cell as usize];
+            let layout = tables[cell.table as usize].heading;
             let tag = match layout {
                 true => held.inner,
-                false => Tag::Cell(*ids.entry(held.cell).or_insert_with(|| {
+                false => Tag::Cell(*ids.entry(cell).or_insert_with(|| {
                     let id = CellId(u32::try_from(structure.cells.len()).unwrap_or(u32::MAX));
-                    structure.cells.push(held.cell);
+                    structure.cells.push(cell);
                     id
                 })),
             };

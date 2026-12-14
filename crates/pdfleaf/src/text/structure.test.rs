@@ -456,3 +456,60 @@ fn a_cell_outside_a_row_and_a_row_outside_a_table_are_no_cells() {
     let structure = read(&[("K", Object::Array(vec![stray, row]))], Vec::new());
     assert!(tags_of(&structure, 10).is_empty());
 }
+
+fn grid_of(rows: Vec<Object>, objects: Vec<(u32, Object)>) -> Vec<(u32, TableCell)> {
+    let tree = element("Table", Object::Array(rows), Some(10));
+    cells_at(&read(&[("K", tree)], objects), 10)
+}
+
+fn td(mcid: i64) -> Object {
+    element("TD", Object::Integer(mcid), None)
+}
+
+fn grid_of_two_by_two() -> Vec<(u32, TableCell)> {
+    vec![
+        (0, cell_of(0, 0, 0)),
+        (1, cell_of(0, 0, 1)),
+        (2, cell_of(0, 1, 0)),
+        (3, cell_of(0, 1, 1)),
+    ]
+}
+
+#[test]
+fn direct_rows_with_cells_reached_by_reference_are_numbered_like_direct_cells() {
+    let row = |a: u32, b: u32| element("TR", Object::Array(vec![reference(a), reference(b)]), None);
+    let cells = grid_of(
+        vec![row(30, 31), row(32, 33)],
+        vec![(30, td(0)), (31, td(1)), (32, td(2)), (33, td(3))],
+    );
+    assert_eq!(cells, grid_of_two_by_two());
+}
+
+#[test]
+fn a_row_mixing_direct_and_referenced_cells_keeps_the_order_of_its_kids() {
+    let first = element("TR", Object::Array(vec![reference(30), td(1)]), None);
+    let second = element("TR", Object::Array(vec![td(2), reference(33)]), None);
+    let cells = grid_of(vec![first, second], vec![(30, td(0)), (33, td(3))]);
+    assert_eq!(cells, grid_of_two_by_two());
+}
+
+#[test]
+fn a_table_mixing_direct_and_referenced_rows_keeps_the_order_of_its_kids() {
+    let cell_row = |a: i64, b: i64| element("TR", Object::Array(vec![td(a), td(b)]), None);
+    let head = element("THead", Object::Array(vec![reference(20)]), None);
+    let cells = grid_of(
+        vec![reference(21), head, cell_row(2, 3)],
+        vec![(20, cell_row(0, 1)), (21, cell_row(4, 5))],
+    );
+    assert_eq!(
+        cells,
+        [
+            (0, cell_of(0, 1, 0)),
+            (1, cell_of(0, 1, 1)),
+            (2, cell_of(0, 2, 0)),
+            (3, cell_of(0, 2, 1)),
+            (4, cell_of(0, 0, 0)),
+            (5, cell_of(0, 0, 1)),
+        ]
+    );
+}
