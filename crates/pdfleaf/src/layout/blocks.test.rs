@@ -760,3 +760,66 @@ fn a_line_hanging_under_a_marker_with_unknown_word_positions_stays_apart() {
     let blocks = build(lines);
     assert_eq!(first_block(&blocks).len(), 1, "{:?}", texts(&blocks));
 }
+
+const WRAPPED: &str = "alpha bravo charlie delta echo foxtrot golf";
+
+fn header(x1: f64) -> Line {
+    let mut header = line("MOHAVE COLLEGE BIO181", 72.0, x1, 100.0, 10.0);
+    header.words = vec![(72.0, 120.0), (124.0, 180.0), (x1 - 40.0, x1)];
+    header
+}
+
+fn header_block(lines: Vec<Line>) -> TextBlock {
+    build(lines)
+        .into_iter()
+        .find(|block| block.lines[0].text.starts_with("MOHAVE"))
+        .unwrap()
+}
+
+#[test]
+fn a_set_apart_part_inside_the_band_of_full_lines_is_at_the_margin() {
+    let mut lines = vec![header(535.3)];
+    for (at, x1) in [540.7, 538.0, 540.7, 534.0, 540.7, 300.0]
+        .into_iter()
+        .enumerate()
+    {
+        lines.push(line(WRAPPED, 72.0, x1, 700.0 - 12.0 * at as f64, 10.0));
+    }
+    let block = header_block(lines);
+    let margin = block.right_margin.unwrap();
+    assert_eq!(margin.edge, 540.7);
+    assert_eq!(margin.band, Some(534.0));
+    assert!(535.3 < margin.edge - SAME_EDGE * 10.0);
+    assert!(block.closes_with_part_at_margin());
+}
+
+#[test]
+fn a_set_apart_part_short_of_the_band_of_full_lines_is_not_at_the_margin() {
+    let mut lines = vec![header(520.0)];
+    for (at, x1) in [540.7, 538.0, 540.7, 534.0, 540.7, 300.0]
+        .into_iter()
+        .enumerate()
+    {
+        lines.push(line(WRAPPED, 72.0, x1, 700.0 - 12.0 * at as f64, 10.0));
+    }
+    assert!(!header_block(lines).closes_with_part_at_margin());
+}
+
+#[test]
+fn with_no_full_line_known_a_set_apart_part_is_never_at_the_margin() {
+    let mut lines = vec![header(300.0)];
+    for at in 0..3 {
+        lines.push(line(
+            WRAPPED,
+            112.0 + 40.0 * at as f64,
+            300.0,
+            700.0 - 12.0 * at as f64,
+            10.0,
+        ));
+    }
+    let block = header_block(lines);
+    let margin = block.right_margin.unwrap();
+    assert_eq!(margin.edge, 300.0);
+    assert_eq!(margin.band, None);
+    assert!(!block.closes_with_part_at_margin());
+}

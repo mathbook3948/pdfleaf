@@ -26,7 +26,8 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 /// a diagram. Neither is a heading, page furniture, or a footnote. A `vertical` block is set in
 /// vertical writing mode, its glyphs upright in columns that advance down the page. A block with
 /// an `entry` is one entry of a back-of-book index, at that depth under the main entries, which
-/// are at depth 0, and no heading, page furniture, or footnote either.
+/// are at depth 0, and no heading, page furniture, or footnote either. The `right_margin` is where
+/// the text of the column of the last line wraps, when the page showed one.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
@@ -37,6 +38,15 @@ pub(crate) struct TextBlock {
     pub(crate) code: bool,
     pub(crate) vertical: bool,
     pub(crate) entry: Option<usize>,
+    pub(crate) right_margin: Option<RightMargin>,
+}
+
+/// Where the text of a column wraps: the `edge` its lines are judged full against, and the
+/// `band`, the leftmost end of the lines judged full, when the page showed one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RightMargin {
+    pub(crate) edge: f64,
+    pub(crate) band: Option<f64>,
 }
 
 /// One unit of reading order: a block of text or a table.
@@ -142,6 +152,20 @@ impl TextBlock {
         }
     }
 
+    /// Whether the last line closes with a part set apart from the words before it that ends at
+    /// the band where the full lines of its column end, as the code at the far end of a running
+    /// header does.
+    pub(crate) fn closes_with_part_at_margin(&self) -> bool {
+        let Some(last) = self.lines.last() else {
+            return false;
+        };
+        last.ends_in_set_apart_part()
+            && self
+                .right_margin
+                .and_then(|margin| margin.band)
+                .is_some_and(|band| last.rect.x1 >= band)
+    }
+
     /// The lines of a figure block cut into the rows they were set in.
     pub(crate) fn rows(&self) -> Vec<&[Line]> {
         super::figures::rows(&self.lines)
@@ -157,6 +181,7 @@ impl TextBlock {
             code: false,
             vertical: false,
             entry: None,
+            right_margin: None,
         }
     }
 
@@ -254,6 +279,7 @@ fn wraps_onto(last: &Line, line: &Line, margin: Margin) -> bool {
 #[derive(Clone, Copy, Debug)]
 struct Margin {
     edge: f64,
+    band: Option<f64>,
     spaced: bool,
 }
 
@@ -273,6 +299,7 @@ struct Type {
     steps: Vec<(i64, u32)>,
     limit: f64,
     spans: Vec<(f64, f64)>,
+    fulls: Vec<(f64, f64)>,
     columns: Vec<Column>,
     tolerance: f64,
     spaced: bool,
@@ -292,6 +319,7 @@ impl Type {
             steps: Vec::new(),
             limit: MAX_LINE_PITCH,
             spans: Vec::new(),
+            fulls: Vec::new(),
             columns: Vec::new(),
             tolerance: 0.0,
             spaced: false,
@@ -363,17 +391,36 @@ impl Type {
         agrees(count).then_some(step)
     }
 
+    fn column_at(&self, center: f64) -> Option<usize> {
+        let at = self.columns.partition_point(|column| column.x1 <= center);
+        self.columns.get(at).filter(|column| column.x0 <= center)?;
+        Some(at)
+    }
+
+    fn settle_band(&mut self) {
+        work::add(self.fulls.len());
+        for (center, x1) in std::mem::take(&mut self.fulls) {
+            let Some(at) = self.column_at(center) else {
+                continue;
+            };
+            let column = &mut self.columns[at];
+            if x1 + self.tolerance >= column.x1 {
+                column.band = Some(column.band.map_or(x1, |seen| seen.min(x1)));
+            }
+        }
+    }
+
     fn margin(&self, line: &Line) -> Option<Margin> {
         work::add(1);
         let center = (line.rect.x0 + line.rect.x1) / 2.0;
-        let at = self.columns.partition_point(|column| column.x1 <= center);
-        let column = self.columns.get(at).filter(|column| column.x0 <= center)?;
+        let column = &self.columns[self.column_at(center)?];
         let from = column
             .ends
             .partition_point(|end| *end < line.rect.x1 - self.tolerance);
         let anchor = *column.anchors.get(from)?;
         Some(Margin {
             edge: *column.reach.get(anchor)?,
+            band: column.band,
             spaced: self.spaced,
         })
     }
@@ -386,6 +433,7 @@ struct Column {
     ends: Vec<f64>,
     anchors: Vec<usize>,
     reach: Vec<f64>,
+    band: Option<f64>,
 }
 
 impl Column {
@@ -396,6 +444,7 @@ impl Column {
             ends: vec![x1],
             anchors: Vec::new(),
             reach: Vec::new(),
+            band: None,
         }
     }
 
@@ -463,7 +512,6 @@ impl Leading {
             let above = window.iter().rev().find(|above| {
                 let pitch = above.baseline - line.baseline;
                 pitch > 0.0
-                    && pitch <= MAX_LOOSE_PITCH * size
                     && style_of(above) == style_of(line)
                     && same_size(above.size, line.size)
                     && above.rect.horizontal_overlap(&line.rect) > 0.0
@@ -479,6 +527,18 @@ impl Leading {
             {
                 continue;
             }
+            let center = (above.rect.x0 + above.rect.x1) / 2.0;
+            let adjacent = window.iter().rev().find(|over| {
+                over.baseline > line.baseline && over.rect.horizontal_overlap(&line.rect) > 0.0
+            });
+            if adjacent.is_some_and(|over| std::ptr::eq(over, above))
+                && let Some(kind) = leading.kinds.iter().position(|kind| kind.is(above))
+            {
+                leading.kinds[kind].fulls.push((center, above.rect.x1));
+            }
+            if above.baseline - line.baseline > MAX_LOOSE_PITCH * size {
+                continue;
+            }
             let step = ((above.baseline - line.baseline) / size / LEADING_STEP).round() as i64;
             let Some(kind) = leading.kinds.iter().position(|kind| kind.is(line)) else {
                 continue;
@@ -490,6 +550,7 @@ impl Leading {
             }
         }
         for kind in &mut leading.kinds {
+            kind.settle_band();
             if let Some(step) = kind.agreed_step() {
                 let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
                 kind.limit = pitch.clamp(MAX_LINE_PITCH, MAX_LOOSE_PITCH);
@@ -504,6 +565,20 @@ impl Leading {
             .iter()
             .find(|kind| kind.is(line))
             .and_then(|kind| kind.margin(line))
+    }
+
+    fn right_margin(&self, line: &Line) -> Option<RightMargin> {
+        self.margin(line)
+            .or_else(|| {
+                self.kinds
+                    .iter()
+                    .filter_map(|kind| kind.margin(line))
+                    .max_by(|a, b| a.edge.total_cmp(&b.edge))
+            })
+            .map(|margin| RightMargin {
+                edge: margin.edge,
+                band: margin.band,
+            })
     }
 
     fn limit(&self, line: &Line) -> f64 {
@@ -548,6 +623,12 @@ pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
             Some(block) => block.push(line),
             None => blocks.push(TextBlock::new(line)),
         }
+    }
+    for block in &mut blocks {
+        block.right_margin = block
+            .lines
+            .last()
+            .and_then(|last| leading.right_margin(last));
     }
     blocks
 }

@@ -109,6 +109,7 @@ impl Figure {
             figure: true,
             code: false,
             entry: None,
+            right_margin: None,
             vertical: false,
         })
     }

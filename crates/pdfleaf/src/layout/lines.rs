@@ -263,7 +263,18 @@ impl Line {
         if dots >= LEADER_DOTS {
             return true;
         }
-        if self.words.len() != text.split_whitespace().count() {
+        self.last_gap_set_apart()
+    }
+
+    /// Whether the line closes with a part of any length set apart from the words before it by a
+    /// gap at least twice the widest of the other gaps, as the course code at the far end of a
+    /// running header is.
+    pub(crate) fn ends_in_set_apart_part(&self) -> bool {
+        self.last_gap_set_apart()
+    }
+
+    fn last_gap_set_apart(&self) -> bool {
+        if self.words.len() != self.text.split_whitespace().count() {
             return false;
         }
         let gaps: Vec<f64> = self
