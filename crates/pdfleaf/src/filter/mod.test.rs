@@ -310,3 +310,59 @@ fn damaged_flate_in_a_chain_still_yields_partial_data() {
     assert!(!partial.is_empty());
     assert!(partial.iter().all(|&byte| byte == b'a'));
 }
+
+fn filtered(filter: &str, raw: Vec<u8>) -> (Vec<u8>, Dictionary) {
+    (raw, dict(vec![("Filter", name_object(filter))]))
+}
+
+#[test]
+fn a_prefix_is_the_start_of_what_every_filter_decodes_to() {
+    let plain: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+    let cases = [
+        filtered("FlateDecode", compress_to_vec_zlib(&plain, 6)),
+        filtered("ASCIIHexDecode", hex_of(&plain)),
+        filtered(
+            "RunLengthDecode",
+            plain
+                .chunks(100)
+                .flat_map(|chunk| {
+                    let mut run = vec![chunk.len() as u8 - 1];
+                    run.extend_from_slice(chunk);
+                    run
+                })
+                .chain([128])
+                .collect(),
+        ),
+        (plain.clone(), dict(Vec::new())),
+    ];
+    for (raw, dict) in cases {
+        for limit in [0, 1, 7, 4096, 5000, 9000] {
+            let prefix = decode_prefix(&raw, &dict, limit).unwrap();
+            assert_eq!(prefix, plain[..limit.min(plain.len())], "limit {limit}");
+        }
+    }
+}
+
+#[test]
+fn a_prefix_of_a_bomb_is_cheap_and_not_an_error() {
+    let bomb = compress_to_vec_zlib(&vec![b' '; 1 << 24], 6);
+    let dict = dict(vec![("Filter", name_object("FlateDecode"))]);
+    let (prefix, work) = crate::work::measure(|| decode_prefix(&bomb, &dict, 4096).unwrap());
+    assert_eq!(prefix, vec![b' '; 4096]);
+    assert!(work < 100_000, "{work}");
+}
+
+#[test]
+fn a_prefix_runs_through_a_chain_of_filters() {
+    let plain = b"0 0 0 0 0 0 d1 q Q".repeat(1000);
+    let chain = hex_of(&compress_to_vec_zlib(&plain, 6));
+    let dict = dict(vec![(
+        "Filter",
+        Object::Array(vec![
+            name_object("ASCIIHexDecode"),
+            name_object("FlateDecode"),
+        ]),
+    )]);
+    let prefix = decode_prefix(&chain, &dict, 18).unwrap();
+    assert_eq!(prefix, b"0 0 0 0 0 0 d1 q Q");
+}

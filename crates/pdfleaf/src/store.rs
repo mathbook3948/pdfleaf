@@ -583,10 +583,19 @@ impl Resolve for Store {
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
         self.decode_within(stream, MAX_DECODED_STREAM)
     }
+
+    fn decode_prefix(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
+        filter::decode_prefix(&stream.raw, &self.direct_filters(stream)?, limit)
+    }
 }
 
 impl Store {
     fn decode_within(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
+        let dict = self.direct_filters(stream)?;
+        filter::decode(&stream.raw, &dict, limit.min(MAX_DECODED_STREAM))
+    }
+
+    fn direct_filters(&self, stream: &Stream) -> Result<Dictionary> {
         let mut dict = Dictionary::new();
         for (key, value) in stream.dict.iter() {
             let value = if key.is("Filter") || key.is("DecodeParms") {
@@ -596,7 +605,7 @@ impl Store {
             };
             dict.insert(key.clone(), value);
         }
-        filter::decode(&stream.raw, &dict, limit.min(MAX_DECODED_STREAM))
+        Ok(dict)
     }
 
     fn font_cache(&self) -> Option<&FontCache> {
@@ -679,6 +688,12 @@ impl Resolve for PageReader<'_> {
 
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
         self.decode_within(stream, usize::MAX)
+    }
+
+    fn decode_prefix(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
+        let data = Resolve::decode_prefix(self.store, stream, limit.min(self.remaining.get()))?;
+        self.spend(data.len())?;
+        Ok(data)
     }
 
     fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {

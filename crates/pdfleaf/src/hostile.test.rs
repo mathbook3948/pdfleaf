@@ -1764,3 +1764,41 @@ pub fn type3_damaged(endless: usize) -> Vec<u8> {
     objects[3] = stream_object("", "BT /F1 0.24 Tf 10 700 Td (abcd) Tj ET");
     assemble(&objects)
 }
+
+pub fn type3_shared_stream(blank: usize) -> Vec<u8> {
+    const CODES: usize = 100;
+    let mut head = b"40 0 0 -14 38 58 d1 0 0 40 72 re f".to_vec();
+    head.resize(head.len() + blank, b' ');
+    let deflated = miniz_oxide::deflate::compress_to_vec_zlib(&head, 6);
+    let mut shared = format!(
+        "<< /Filter /FlateDecode /Length {} >>\nstream\n",
+        deflated.len()
+    )
+    .into_bytes();
+    shared.extend_from_slice(&deflated);
+    shared.extend_from_slice(b"\nendstream");
+    let names: String = (0..CODES)
+        .map(|index| format!("{} /g{index} ", 97 + index))
+        .collect();
+    let refs: String = (0..CODES)
+        .map(|index| format!("/g{index} 7 0 R "))
+        .collect();
+    let widths: String = (0..CODES).map(|_| "40 ").collect();
+    let shown: String = (0..CODES)
+        .map(|index| format!("{:02x}", 97 + index))
+        .collect();
+    let objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        PAGE.as_bytes().to_vec(),
+        stream_object("", &format!("BT /F1 0.24 Tf 10 700 Td <{shown}> Tj ET")),
+        format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] /FontMatrix [1 0 0 1 0 0] /FirstChar 97 /LastChar {} /Widths [{widths}] /Encoding << /Type /Encoding /Differences [{names}] >> /CharProcs 6 0 R >>",
+            96 + CODES
+        )
+        .into_bytes(),
+        format!("<< {refs}>>").into_bytes(),
+        shared,
+    ];
+    assemble(&objects)
+}

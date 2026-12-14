@@ -765,6 +765,15 @@ fn many_words_in_a_type3_font_cost_in_step_with_their_number() {
 }
 
 #[test]
-fn an_endless_type3_procedure_costs_in_step_with_its_length() {
-    assert_scales("endless type3 procedure", 10_000, hostile::type3_damaged);
+fn an_endless_type3_procedure_costs_the_same_whatever_its_length() {
+    let small = work_to_read(hostile::type3_damaged(10_000));
+    let large = work_to_read(hostile::type3_damaged(10_000 * GROWTH));
+    assert!(large <= small + SLACK, "{small} then {large}");
+}
+
+#[test]
+fn many_glyphs_naming_one_huge_type3_procedure_cost_the_same_whatever_its_length() {
+    let small = work_to_read(hostile::type3_shared_stream(1 << 16));
+    let large = work_to_read(hostile::type3_shared_stream(1 << 24));
+    assert!(large <= small + SLACK, "{small} then {large}");
 }

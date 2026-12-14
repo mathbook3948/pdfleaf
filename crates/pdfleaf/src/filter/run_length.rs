@@ -5,6 +5,17 @@ const END_OF_DATA: u8 = 128;
 
 pub(super) fn decode(raw: &[u8], limit: usize) -> Result<Vec<u8>> {
     let mut output = Output::new(limit);
+    fill(raw, &mut output)?;
+    Ok(output.into_vec())
+}
+
+pub(super) fn prefix(raw: &[u8], limit: usize) -> (Vec<u8>, bool) {
+    let mut output = Output::clipping(limit);
+    let _ = fill(raw, &mut output);
+    output.into_clipped()
+}
+
+fn fill(raw: &[u8], output: &mut Output) -> Result<()> {
     let mut position = 0;
     while let Some(&length) = raw.get(position) {
         position += 1;
@@ -24,7 +35,7 @@ pub(super) fn decode(raw: &[u8], limit: usize) -> Result<Vec<u8>> {
             output.repeat(byte, 257 - usize::from(length))?;
         }
     }
-    Ok(output.into_vec())
+    Ok(())
 }
 
 #[cfg(test)]

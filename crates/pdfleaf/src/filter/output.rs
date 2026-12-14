@@ -5,6 +5,8 @@ use crate::error::Result;
 pub(super) struct Output {
     bytes: Vec<u8>,
     limit: usize,
+    clip: bool,
+    clipped: bool,
 }
 
 impl Output {
@@ -12,42 +14,64 @@ impl Output {
         Self {
             bytes: Vec::new(),
             limit,
+            clip: false,
+            clipped: false,
+        }
+    }
+
+    pub(super) fn clipping(limit: usize) -> Self {
+        Self {
+            clip: true,
+            ..Self::new(limit)
         }
     }
 
     pub(super) fn push(&mut self, byte: u8) -> Result<()> {
-        self.make_room(1)?;
-        self.bytes.push(byte);
-        Ok(())
+        self.extend(&[byte])
     }
 
     pub(super) fn extend(&mut self, bytes: &[u8]) -> Result<()> {
-        self.make_room(bytes.len())?;
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
+        let taken = self.make_room(bytes.len())?;
+        self.bytes
+            .extend_from_slice(bytes.get(..taken).unwrap_or(bytes));
+        Self::ended(taken, bytes.len())
     }
 
     pub(super) fn repeat(&mut self, byte: u8, count: usize) -> Result<()> {
-        self.make_room(count)?;
-        self.bytes.resize(self.bytes.len() + count, byte);
-        Ok(())
+        let taken = self.make_room(count)?;
+        self.bytes.resize(self.bytes.len() + taken, byte);
+        Self::ended(taken, count)
     }
 
     pub(super) fn into_vec(self) -> Vec<u8> {
         self.bytes
     }
 
-    fn make_room(&mut self, extra: usize) -> Result<()> {
+    pub(super) fn into_clipped(self) -> (Vec<u8>, bool) {
+        (self.bytes, self.clipped)
+    }
+
+    fn ended(taken: usize, wanted: usize) -> Result<()> {
+        if taken < wanted {
+            Err(limit_error())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn make_room(&mut self, wanted: usize) -> Result<usize> {
         let remaining = self.limit.saturating_sub(self.bytes.len());
-        if extra > remaining {
+        if wanted > remaining && !self.clip {
             return Err(limit_error());
         }
+        let extra = wanted.min(remaining);
+        self.clipped |= extra < wanted;
         let spare = self.bytes.capacity() - self.bytes.len();
         if spare < extra {
-            let wanted = extra.max(self.bytes.capacity()).max(64);
-            self.bytes.reserve_exact(wanted.min(remaining));
+            let grow = extra.max(self.bytes.capacity()).max(64);
+            self.bytes.reserve_exact(grow.min(remaining));
         }
-        Ok(())
+        Ok(extra)
     }
 }
 

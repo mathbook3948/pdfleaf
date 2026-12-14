@@ -88,6 +88,70 @@ pub(crate) fn decode(raw: &[u8], dict: &Dictionary, limit: usize) -> Result<Vec<
     }
 }
 
+/// The first `limit` bytes of what [`decode`] would produce, or all of it when that is shorter.
+///
+/// Every filter reads its input in order, so a stage stops as soon as it holds as many bytes as
+/// the caller can still use. A later stage may need more of an earlier stage's output than
+/// `limit` to produce `limit` bytes, so the read is repeated with twice the stage bound for as
+/// long as a stage was cut short, the result is still short, and the longer read yielded more.
+/// The cost is within a constant factor of the input the prefix needs, whatever the stream's
+/// length.
+pub(crate) fn decode_prefix(raw: &[u8], dict: &Dictionary, limit: usize) -> Result<Vec<u8>> {
+    let mut bound = limit;
+    let mut shortest: Option<usize> = None;
+    loop {
+        let (mut bytes, clipped) = prefix_through(raw, dict, bound)?;
+        bytes.truncate(limit);
+        let stalled = shortest.is_some_and(|before| bytes.len() <= before);
+        if bytes.len() >= limit || !clipped || stalled {
+            return Ok(bytes);
+        }
+        shortest = Some(bytes.len());
+        bound = bound.saturating_mul(2);
+    }
+}
+
+fn prefix_through(raw: &[u8], dict: &Dictionary, bound: usize) -> Result<(Vec<u8>, bool)> {
+    let filters = filter_list(dict)?;
+    let parms = parms_list(dict);
+    let mut decoded: Option<Vec<u8>> = None;
+    let mut any_clipped = false;
+    for (index, name) in filters.iter().enumerate() {
+        let filter = Filter::from_name(name)?;
+        let stage_parms = stage_parms(parms, index)?;
+        let input = decoded.as_deref().unwrap_or(raw);
+        let (output, clipped) = match filter {
+            Filter::Flate => {
+                let (bytes, clipped) = flate::prefix(input, bound);
+                (predictor::undo(bytes, stage_parms)?, clipped)
+            }
+            Filter::Lzw => {
+                let early_change = match parm_integer(stage_parms, "EarlyChange", 1)? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(Error::damaged("/EarlyChange must be 0 or 1")),
+                };
+                let (bytes, clipped) = lzw::prefix(input, early_change, bound);
+                (predictor::undo(bytes, stage_parms)?, clipped)
+            }
+            Filter::AsciiHex => ascii_hex::prefix(input, bound),
+            Filter::Ascii85 => ascii85::prefix(input, bound),
+            Filter::RunLength => run_length::prefix(input, bound),
+            Filter::Crypt => continue,
+        };
+        work::add(output.len());
+        any_clipped |= clipped;
+        decoded = Some(output);
+    }
+    let bytes = decoded.unwrap_or_else(|| {
+        let kept = bound.min(raw.len());
+        work::add(kept);
+        any_clipped = kept < raw.len();
+        raw.get(..kept).unwrap_or(raw).to_vec()
+    });
+    Ok((bytes, any_clipped))
+}
+
 fn filter_list(dict: &Dictionary) -> Result<Vec<&Name>> {
     let value = match dict.get("Filter") {
         Some(value) => Some(value),

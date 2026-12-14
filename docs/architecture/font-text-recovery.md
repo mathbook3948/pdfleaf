@@ -30,9 +30,12 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - The reverse `cmap` walk is bounded by a step budget that grows with the size of the `cmap` table and stops at a fixed cap, so a small table cannot demand a large walk.
 - A Type3 font's widths scale by its font matrix, and its ascent and descent come from its font bounding box scaled the same way.
 - A Type3 glyph whose procedure opens with `d1` takes its vertical extent from the box it declares, scaled by the font matrix, and the font bounding box gives the extent of every other glyph.
-- A Type3 glyph procedure is read once per glyph and font, only when the glyph is shown, and only up to its first operator.
-- A Type3 glyph that fills whole ems, as its declared box and the font matrix say, makes the font size of its text that many times larger, since the font size of such a font names no em, and a glyph that overshoots its em by less than one more keeps the font size.
-- The font bounding box of a Type3 font counts only when it is no taller than two ems and holds the baseline, since it bounds the glyphs and says nothing of their size.
+- A Type3 glyph procedure is read only up to the end of its first operator, from a prefix of its decoded stream that is bounded whatever the length of the stream.
+- A Type3 glyph procedure is read once per stream and font, and the glyphs of a font that name one stream share that read.
+- A Type3 glyph procedure whose read ended in an exhausted page decoding budget is not kept, and a later page reads it again.
+- A Type3 font whose tallest declared box stands more than two ems high, or that declares none and has a font bounding box that tall, makes the font size of all its text that many times larger.
+- A Type3 font whose tallest declared box stays within two ems keeps its font size.
+- The two ems that bound a believable font bounding box also tell a normalized Type3 font from one that is not.
 - A `bfchar` or `bfrange` entry in an encoding CMap that has no CID entry for a code is read as the code's CID.
 - A Unicode-coded predefined CMap gives every code an identifier that no width entry names, so its glyphs take the default width.
 - A predefined legacy CMap of ISO 32000-1 Table 118 is generated into sorted `(first code, last code, first CID)` ranges, and a `-V` form holds only the codes it changes and builds on its `-H` form.

@@ -9,6 +9,16 @@ use miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUT
 const FIRST_BUFFER_LEN: usize = 4096;
 
 pub(super) fn decode(raw: &[u8], limit: usize) -> Result<Vec<u8>> {
+    inflate(raw, limit, false)
+}
+
+pub(super) fn prefix(raw: &[u8], limit: usize) -> (Vec<u8>, bool) {
+    let bytes = inflate(raw, limit, true).unwrap_or_default();
+    let clipped = bytes.len() >= limit;
+    (bytes, clipped)
+}
+
+fn inflate(raw: &[u8], limit: usize, clip: bool) -> Result<Vec<u8>> {
     let header_flag = if has_zlib_header(raw) {
         TINFL_FLAG_PARSE_ZLIB_HEADER
     } else {
@@ -35,13 +45,16 @@ pub(super) fn decode(raw: &[u8], limit: usize) -> Result<Vec<u8>> {
             break;
         }
         if buffer.len() >= capacity {
-            return Err(limit_error());
+            break;
         }
         let grown = buffer.len().saturating_mul(2).min(capacity);
         buffer.resize(grown, 0);
     }
     if written > limit {
-        return Err(limit_error());
+        if !clip {
+            return Err(limit_error());
+        }
+        written = limit;
     }
     buffer.truncate(written);
     Ok(buffer)

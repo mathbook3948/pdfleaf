@@ -2,8 +2,11 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::PoisonError;
 
+use crate::error::ErrorKind;
+use crate::error::Result;
 use crate::font::cache::Budget;
 use crate::font::cache::FontCache;
 use crate::font::cache::Shared;
@@ -17,6 +20,7 @@ use crate::font::unicode::expand_ligature;
 use crate::hash::Seeded;
 use crate::syntax::content::ContentParser;
 use crate::syntax::object::Dictionary;
+use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
@@ -29,6 +33,7 @@ const DEFAULT_VERTICAL_ORIGIN_Y: f64 = 0.88;
 const DEFAULT_VERTICAL_ADVANCE: f64 = -1.0;
 const DEFAULT_ASCENT: f64 = 0.8;
 const DEFAULT_DESCENT: f64 = -0.2;
+const TYPE3_MAX_NORMALIZED_EMS: f64 = 2.0;
 const MAX_CID_TO_GLYPH_BYTES: usize = 1 << 17;
 const MAX_WIDTH_ENTRIES: usize = 1 << 20;
 const FLAG_FIXED_PITCH: i64 = 1;
@@ -263,42 +268,141 @@ impl<'a> Iterator for Shown<'a> {
 pub(crate) struct Extent {
     pub(crate) ascent: f64,
     pub(crate) descent: f64,
-    /// How many whole ems tall the glyph stands, at least 1, for a Type3 glyph that declares a
-    /// box taller than its font matrix makes an em, and 1 for every other glyph.
-    pub(crate) em: f64,
+}
+
+const FIRST_OPERATOR_BYTES: usize = 4096;
+
+#[derive(Debug)]
+struct Proc {
+    object: Object,
+    declared: OnceLock<Option<(f64, f64)>>,
+}
+
+impl Proc {
+    fn declared(&self, resolver: &dyn Resolve, scale_y: f64) -> Result<Option<(f64, f64)>> {
+        if let Some(read) = self.declared.get() {
+            return Ok(*read);
+        }
+        let read = declared_box(resolver, &self.object, scale_y)?;
+        Ok(*self.declared.get_or_init(|| read))
+    }
 }
 
 #[derive(Debug)]
 struct Type3 {
-    procs: Vec<Option<Object>>,
+    glyphs: Vec<Option<usize>>,
+    procs: Vec<Proc>,
     scale_y: f64,
-    boxes: Mutex<HashMap<u8, Option<(f64, f64)>>>,
+    bbox_height: Option<f64>,
+    em: OnceLock<f64>,
 }
 
 impl Type3 {
+    fn new(procs: Vec<Option<Object>>, scale_y: f64, bbox_height: Option<f64>) -> Self {
+        let mut index: HashMap<ObjRef, usize> = HashMap::new();
+        let mut distinct = Vec::new();
+        let glyphs = procs
+            .into_iter()
+            .map(|object| {
+                work::add(1);
+                let object = object?;
+                let reference = object.as_reference();
+                let known = reference.and_then(|reference| index.get(&reference).copied());
+                Some(known.unwrap_or_else(|| {
+                    distinct.push(Proc {
+                        object,
+                        declared: OnceLock::new(),
+                    });
+                    if let Some(reference) = reference {
+                        index.insert(reference, distinct.len() - 1);
+                    }
+                    distinct.len() - 1
+                }))
+            })
+            .collect();
+        Type3 {
+            glyphs,
+            procs: distinct,
+            scale_y,
+            bbox_height,
+            em: OnceLock::new(),
+        }
+    }
+
     fn glyph_box(&self, resolver: &dyn Resolve, code: u8) -> Option<(f64, f64)> {
-        let proc = self.procs.get(usize::from(code))?.as_ref()?;
-        let mut boxes = self.boxes.lock().unwrap_or_else(PoisonError::into_inner);
-        *boxes
-            .entry(code)
-            .or_insert_with(|| declared_box(resolver, proc, self.scale_y))
+        let proc = self.procs.get((*self.glyphs.get(usize::from(code))?)?)?;
+        proc.declared(resolver, self.scale_y).ok().flatten()
+    }
+
+    fn em(&self, resolver: &dyn Resolve) -> f64 {
+        if let Some(em) = self.em.get() {
+            return *em;
+        }
+        let mut tallest: Option<f64> = None;
+        let mut complete = true;
+        for proc in &self.procs {
+            work::add(1);
+            match proc.declared(resolver, self.scale_y) {
+                Ok(Some((high, low))) => tallest = Some(tallest.unwrap_or(0.0).max(high - low)),
+                Ok(None) => {}
+                Err(_) => complete = false,
+            }
+        }
+        let height = tallest
+            .or(self.bbox_height)
+            .filter(|height| height.is_finite() && *height > 0.0)
+            .unwrap_or(1.0);
+        let em = if height > TYPE3_MAX_NORMALIZED_EMS {
+            height
+        } else {
+            1.0
+        };
+        if complete {
+            *self.em.get_or_init(|| em)
+        } else {
+            em
+        }
     }
 }
 
-fn declared_box(resolver: &dyn Resolve, proc: &Object, scale_y: f64) -> Option<(f64, f64)> {
-    let Object::Stream(stream) = resolver.resolve(proc).ok()? else {
-        return None;
+fn declared_box(resolver: &dyn Resolve, proc: &Object, scale_y: f64) -> Result<Option<(f64, f64)>> {
+    let Some(Object::Stream(stream)) = settled(resolver.resolve(proc))? else {
+        return Ok(None);
     };
-    let data = resolver.decode(&stream).ok()?;
-    let first = ContentParser::resuming(&data, Vec::new()).next()?;
+    let Some(prefix) = settled(resolver.decode_prefix(&stream, FIRST_OPERATOR_BYTES))? else {
+        return Ok(None);
+    };
+    let complete = if prefix.len() < FIRST_OPERATOR_BYTES {
+        &prefix[..]
+    } else {
+        let end = prefix
+            .iter()
+            .rposition(u8::is_ascii_whitespace)
+            .unwrap_or(0);
+        prefix.get(..end).unwrap_or(&[])
+    };
+    let Some(first) = ContentParser::resuming(complete, Vec::new()).next() else {
+        return Ok(None);
+    };
     work::add(first.operands.len() + 1);
     if first.operator != b"d1" || first.operands.len() != 6 {
-        return None;
+        return Ok(None);
     }
     let corner = |index: usize| first.operands.get(index)?.as_number();
-    let (low, high) = (corner(3)? * scale_y, corner(5)? * scale_y);
+    let (Some(low), Some(high)) = (corner(3), corner(5)) else {
+        return Ok(None);
+    };
+    let (low, high) = (low * scale_y, high * scale_y);
     let (low, high) = (low.min(high), low.max(high));
-    (low.is_finite() && high.is_finite() && high > low).then_some((high, low))
+    Ok((low.is_finite() && high.is_finite() && high > low).then_some((high, low)))
+}
+
+fn settled<T>(read: Result<T>) -> Result<Option<T>> {
+    match read {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == ErrorKind::LimitExceeded => Err(error),
+        Err(_) => Ok(None),
+    }
 }
 
 #[derive(Debug)]
@@ -824,11 +928,19 @@ fn type3_extents(resolver: &dyn Resolve, dict: &Dictionary, scale_y: f64) -> (f6
             .filter(|value| value.is_finite())
     };
     match (corner(1), corner(3)) {
-        (Some(low), Some(high)) if high > 0.0 && high <= 2.0 && (-1.5..=0.0).contains(&low) => {
+        (Some(low), Some(high))
+            if high > 0.0 && high <= TYPE3_MAX_NORMALIZED_EMS && (-1.5..=0.0).contains(&low) =>
+        {
             (high, low)
         }
         _ => (DEFAULT_ASCENT, DEFAULT_DESCENT),
     }
+}
+
+fn type3_bbox_height(resolver: &dyn Resolve, dict: &Dictionary, scale_y: f64) -> Option<f64> {
+    let bbox = entry(resolver, dict, "FontBBox").map(|bbox| numbers(resolver, &bbox))?;
+    let corner = |index: usize| bbox.get(index).copied().flatten();
+    Some((corner(3)? - corner(1)?).abs() * scale_y.abs())
 }
 
 fn type3_procs(
@@ -904,10 +1016,12 @@ impl Font {
         } else {
             read_extents(resolver, descriptor.as_ref())
         };
-        let type3 = (subtype == b"Type3").then(|| Type3 {
-            procs: type3_procs(resolver, dict, &source),
-            scale_y,
-            boxes: Mutex::new(HashMap::new()),
+        let type3 = (subtype == b"Type3").then(|| {
+            Type3::new(
+                type3_procs(resolver, dict, &source),
+                scale_y,
+                type3_bbox_height(resolver, dict, scale_y),
+            )
         });
         Font {
             kind: Kind::Simple(glyphs),
@@ -1017,25 +1131,29 @@ impl Font {
 
     /// The vertical extent of the glyph of `code`.
     ///
-    /// A Type3 glyph whose procedure opens with `d1` has the box that it declares, read once and
-    /// kept, and every other glyph has the extent of the font.
+    /// A Type3 glyph whose procedure opens with `d1` has the box that it declares, and every
+    /// other glyph has the extent of the font.
     pub(crate) fn extent(&self, resolver: &dyn Resolve, code: u32) -> Extent {
         let declared = self.type3.as_ref().and_then(|type3| {
             let code = u8::try_from(code).ok()?;
             type3.glyph_box(resolver, code)
         });
         match declared {
-            Some((ascent, descent)) => Extent {
-                ascent,
-                descent,
-                em: (ascent - descent).floor().max(1.0),
-            },
+            Some((ascent, descent)) => Extent { ascent, descent },
             None => Extent {
                 ascent: self.ascent,
                 descent: self.descent,
-                em: 1.0,
             },
         }
+    }
+
+    /// How many font sizes the text of this font stands, at least 1.
+    ///
+    /// A Type3 font whose font matrix does not map its glyphs to an em shows its real size through
+    /// the boxes of its glyphs, so the font size is taken as that many times larger. It is one
+    /// number for the whole font, so that the words of one font are judged by one size.
+    pub(crate) fn em(&self, resolver: &dyn Resolve) -> f64 {
+        self.type3.as_ref().map_or(1.0, |type3| type3.em(resolver))
     }
 
     /// Whether the advance of each glyph comes from the font's own widths, so that a glyph

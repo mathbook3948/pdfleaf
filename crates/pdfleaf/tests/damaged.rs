@@ -783,4 +783,5 @@ fn a_widget_under_a_deep_chain_of_parents_is_read() {
 fn many_type3_words_and_damaged_type3_procedures_are_survived() {
     survives(hostile::type3_words(20_000, "[0 0 0 0]"));
     survives(hostile::type3_damaged(5_000_000));
+    survives(hostile::type3_shared_stream(1 << 24));
 }
