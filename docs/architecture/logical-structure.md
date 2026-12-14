@@ -35,7 +35,7 @@ A tagged PDF names the heading and the paragraph of its text in a structure tree
 - The place of a figure is the union of the boxes of what its marked-content ids paint on that page, which are placed images, painted paths, and glyphs, form XObjects drawn inside its sequence included, else the box of the `/BBox` in its `/A` attribute when that is a rectangle with area, else the figure is left out.
 - A figure whose box lies wholly outside the displayed page is left out.
 - The image block takes the top edge of its box as a box with no height, so it reads before the text that sits under that edge in the order of the largest group of upright text, and after every block when the page has no such text.
-- The text a figure paints, such as the labels of a chart, is read as before, as blocks of its own.
+- The text a figure paints, such as the labels of a chart, is replaced by its image, and its glyphs still count toward the box of the figure.
 - A figure inside a heading or a table is left out, so its image never splits that heading or that table, and a figure inside a paragraph is an image block of its own.
 - Content painted by a form XObject keeps the marked-content id around the form for the figure box only, never for tags.
 - A `Table` element numbers its `TR` rows in the order the walk reaches them, through `THead`, `TBody`, and `TFoot`, and a `TH` or `TD` in a row takes the sum of the column spans of the cells before it as its column, so a cell is marked as table, row, column, and the spans it names.

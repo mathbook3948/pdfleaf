@@ -544,15 +544,19 @@ impl<'a> Interpreter<'a> {
         u32::try_from(mcid.as_integer()?).ok()
     }
 
-    fn grow_figure(&mut self, [x0, y0, x1, y1]: [f64; 4]) {
+    fn figure_here(&self) -> Option<usize> {
         if self.annotating || self.hidden > 0 {
-            return;
+            return None;
         }
         let mcid = match self.in_form {
             0 => self.mcid,
             _ => self.outer_mcid,
         };
-        let Some(figure) = mcid.and_then(|mcid| self.figures?.get(&mcid).copied()) else {
+        mcid.and_then(|mcid| self.figures?.get(&mcid).copied())
+    }
+
+    fn grow_figure(&mut self, [x0, y0, x1, y1]: [f64; 4]) {
+        let Some(figure) = self.figure_here() else {
             return;
         };
         if ![x0, y0, x1, y1].iter().all(|value| value.is_finite()) {
@@ -944,7 +948,11 @@ impl<'a> Interpreter<'a> {
                     font.is_measured(),
                 );
             }
-            if self.hidden == 0
+            let painted = [placed.x0, placed.y0, placed.x1, placed.y1];
+            let stands_for = self.figure_here().is_some();
+            if stands_for && !glyph.text.is_empty() && placed.direction.is_some() {
+                self.grow_figure(painted);
+            } else if self.hidden == 0
                 && !glyph.text.is_empty()
                 && let Some(direction) = placed.direction
             {

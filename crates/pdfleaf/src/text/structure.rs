@@ -10,6 +10,7 @@ use crate::text::CellId;
 use crate::text::TableCell;
 use crate::text::Tag;
 use crate::text::alt;
+use crate::text::interpreter::annotations::rectangle;
 use crate::work;
 
 const MAX_ELEMENTS: usize = 1 << 21;
@@ -287,16 +288,6 @@ fn span_of(resolver: &dyn Resolve, attributes: &Dictionary, key: &str) -> u32 {
         .unwrap_or(1)
 }
 
-fn valid_box(numbers: &[Object]) -> Option<[f64; 4]> {
-    let [x0, y0, x1, y1] = numbers else {
-        return None;
-    };
-    let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(|value| value.as_number().unwrap_or(f64::NAN));
-    let corners = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
-    let finite = corners.iter().all(|value| value.is_finite());
-    (finite && corners[2] > corners[0] && corners[3] > corners[1]).then_some(corners)
-}
-
 fn spans_of(resolver: &dyn Resolve, element: &Dictionary) -> (u32, u32) {
     let Some(attributes) = element.get("A") else {
         return (1, 1);
@@ -529,14 +520,8 @@ impl Walk<'_> {
         let attributes = resolved(self.resolver, dict.get("A")?);
         let found = |attribute: &Object| {
             let attribute = resolved(self.resolver, attribute);
-            let numbers = resolved(self.resolver, attribute.as_dictionary()?.get("BBox")?);
-            let numbers: Vec<Object> = numbers
-                .as_array()?
-                .iter()
-                .map(|number| resolved(self.resolver, number))
-                .collect();
-            work::add(numbers.len());
-            valid_box(&numbers)
+            let [x0, y0, x1, y1] = rectangle(self.resolver, attribute.as_dictionary()?, "BBox")?;
+            (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
         };
         match &attributes {
             Object::Array(items) => {
