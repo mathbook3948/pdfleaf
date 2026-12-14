@@ -22,9 +22,10 @@ Many untagged PDFs, such as those from LaTeX with hyperref or from Word, carry b
 - The top of a destination is its `top` for `/XYZ`, `/FitH`, and `/FitBH` and its top for `/FitR`, when that is a number, and every other fit has none.
 - An entry is kept as title, depth clamped to 1 to 6, and top, grouped by the page it points at in the order of the outline.
 - Titles and block texts are compared as lower case words split at every character that is not alphanumeric, after the leading words that label a section are dropped.
-- A label word contains a digit, is a single letter, or is made only of the letters `i v x l c d m`, and a text with no word left matches nothing.
+- A label word contains a digit, is a single letter, or is made only of the letters `i v x l c d m`.
+- A text whose every word is a label keeps its last word when that word is all letters, such as `Mix` or `IV`, and matches nothing otherwise.
 - A block matches an entry when both word sequences are equal, and a block with extra words does not match.
-- Only blocks of upright text that may be a heading and whose lines all carry no tag take part, and a tag from the structure tree always wins.
+- Only blocks of upright text that may be a heading take part, and a block that the structure tree already tags still takes its entry but keeps its own tags.
 - Of several matching blocks an entry with a top takes the one whose top edge is nearest to the top mapped onto the displayed page, and an entry without a top takes the first in reading order.
 - A block is taken by one entry only, and every line of it then carries the heading tag of the depth of that entry.
 - The blocks of a page are indexed once by their words, and no block is compared with every entry.

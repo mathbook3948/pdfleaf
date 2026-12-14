@@ -265,21 +265,22 @@ fn is_label(word: &str) -> bool {
 }
 
 /// The words of `text` in lower case, split at every character that is not alphanumeric, with
-/// the leading words that only number the heading left out, joined by single spaces. `None`
-/// when no word is left.
+/// the leading words that only number the heading left out, joined by single spaces. When every
+/// word could number a heading, the last word alone is the key if it is all letters, else `None`.
 pub(crate) fn key(text: &str) -> Option<String> {
     work::add(text.len());
     let lower = text.to_lowercase();
-    let mut words = lower
+    let words: Vec<&str> = lower
         .split(|char: char| !char.is_alphanumeric())
         .filter(|word| !word.is_empty())
-        .skip_while(|word| is_label(word));
-    let mut key = words.next()?.to_string();
-    for word in words {
-        key.push(' ');
-        key.push_str(word);
-    }
-    Some(key)
+        .collect();
+    let last = words.len().checked_sub(1)?;
+    let start = match words.iter().position(|word| !is_label(word)) {
+        Some(start) => start,
+        None if words[last].chars().all(char::is_alphabetic) => last,
+        None => return None,
+    };
+    Some(words[start..].join(" "))
 }
 
 fn ordered(value: f64) -> u64 {
@@ -343,11 +344,10 @@ pub(crate) fn apply(blocks: &mut [Block], entries: &[Entry], geometry: &PageGeom
     let wanted: HashSet<&str> = keys.iter().flatten().map(String::as_str).collect();
     let mut index: HashMap<String, Candidates> = HashMap::new();
     for (at, block) in blocks.iter().enumerate() {
-        let Some(text) = block.as_text().filter(|text| {
-            text.is_structural()
-                && !text.lines.is_empty()
-                && text.lines.iter().all(|line| line.tag == LineTag::None)
-        }) else {
+        let Some(text) = block
+            .as_text()
+            .filter(|text| text.is_structural() && !text.lines.is_empty())
+        else {
             continue;
         };
         if let Some(key) = key(&text_of(&text.lines))
@@ -372,7 +372,9 @@ pub(crate) fn apply(blocks: &mut [Block], entries: &[Entry], geometry: &PageGeom
             continue;
         };
         candidates.take(blocks, at);
-        if let Block::Text(block) = &mut blocks[at] {
+        if let Block::Text(block) = &mut blocks[at]
+            && block.lines.iter().all(|line| line.tag == LineTag::None)
+        {
             block
                 .lines
                 .iter_mut()

@@ -240,7 +240,9 @@ fn labels_are_left_out_of_the_words_a_title_matches_by() {
     }
     assert_eq!(key("III-A Google DeepDream").unwrap(), "google deepdream");
     assert_ne!(key("Results"), key("Results and Discussion"));
-    assert_eq!(key("IV"), None);
+    assert_eq!(key("IV").as_deref(), Some("iv"));
+    assert_eq!(key("Mix").as_deref(), Some("mix"));
+    assert_eq!(key("2 Mix"), key("Mix"));
     assert_eq!(key("2.1"), None);
     assert_eq!(key("..."), None);
 }
@@ -352,6 +354,24 @@ fn a_block_with_extra_words_or_a_tag_of_its_own_is_left_alone() {
     assert_eq!(
         tags(&blocks),
         vec![Some(LineTag::None), Some(LineTag::Paragraph)]
+    );
+}
+
+#[test]
+fn a_tagged_heading_at_the_top_takes_its_entry_from_a_contents_line_above_it() {
+    let mut heading = block("1.1 Mathematics", 400.0);
+    if let Block::Text(text) = &mut heading {
+        text.lines[0].tag = LineTag::Heading(2);
+    }
+    let mut blocks = vec![block("1.1 Mathematics . . . . .", 700.0), heading];
+    apply(
+        &mut blocks,
+        &[entry("Mathematics", 2, Some(410.0))],
+        &geometry(),
+    );
+    assert_eq!(
+        tags(&blocks),
+        vec![Some(LineTag::None), Some(LineTag::Heading(2))]
     );
 }
 
