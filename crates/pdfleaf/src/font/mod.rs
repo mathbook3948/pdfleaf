@@ -13,6 +13,8 @@ mod program;
 mod sfnt;
 mod sfnt_data;
 mod spans;
+mod standard;
+mod standard_data;
 #[cfg(test)]
 #[path = "test_fonts.test.rs"]
 mod test_fonts;

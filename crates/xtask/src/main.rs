@@ -7,6 +7,7 @@ mod docs;
 mod forbidden_chars;
 mod hooks;
 mod readme;
+mod standard_metrics;
 mod unicode_tables;
 
 use std::path::Path;
@@ -36,9 +37,13 @@ fn main() -> ExitCode {
             }
             _ => Err("usage: xtask cmap-data <cmap-resources> <mapping-resources-pdf>".into()),
         },
+        "standard-metrics" => match argument.as_deref() {
+            Some(afm_dir) => standard_metrics::write(&workspace_root, Path::new(afm_dir)),
+            None => Err("usage: xtask standard-metrics <afm-dir>".into()),
+        },
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch|cmap-data|unicode-tables>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch|cmap-data|standard-metrics|unicode-tables>"
             );
             return ExitCode::from(2);
         }

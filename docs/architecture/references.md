@@ -21,6 +21,7 @@ pdfleaf is written fresh from the PDF specification, but real files break the sp
 - hayro (MIT OR Apache-2.0) is consulted for how a Rust PDF parser can be structured.
 - The Adobe Glyph List and the ITC Zapf Dingbats glyph list (BSD-3-Clause) are data that pdfleaf generates its glyph name tables from.
 - Adobe's `cmap-resources` and `mapping-resources-pdf` (BSD-3-Clause) are data that pdfleaf generates its predefined CMap and CID to Unicode tables from.
+- Adobe's Core 14 AFM files (Adobe's own license, kept in the third-party notices) are data that pdfleaf generates its standard font width table from.
 - MuPDF (AGPL), Poppler and Xpdf (GPL), and iText (AGPL) are never read.
 - A source's license is checked in its own repository before it is first consulted.
 

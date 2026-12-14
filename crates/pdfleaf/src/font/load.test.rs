@@ -163,11 +163,14 @@ fn symbolic_truetype_falls_back_to_printable_latin1() {
 #[test]
 fn simple_widths_use_first_char_missing_width_and_default() {
     let descriptor = dict(&[("MissingWidth", Object::Integer(300))]);
-    let font = type1(&[
-        ("FirstChar", Object::Integer(65)),
-        ("Widths", ints(&[600, 700])),
-        ("FontDescriptor", Object::Dictionary(descriptor)),
-    ]);
+    let font = named(
+        "Frutiger",
+        &[
+            ("FirstChar", Object::Integer(65)),
+            ("Widths", ints(&[600, 700])),
+            ("FontDescriptor", Object::Dictionary(descriptor)),
+        ],
+    );
     let widths: Vec<f64> = font
         .glyphs(b"ABC")
         .iter()
@@ -176,8 +179,149 @@ fn simple_widths_use_first_char_missing_width_and_default() {
     for (width, expected) in widths.iter().zip([0.6, 0.7, 0.3]) {
         assert!((width - expected).abs() < 1e-9);
     }
-    let bare = type1(&[]);
+    let bare = named("Frutiger", &[]);
     assert_eq!(bare.glyphs(b"A")[0].width, 0.5);
+}
+
+fn named(base_font: &str, extra: &[(&str, Object)]) -> Font {
+    let mut entries = vec![("Subtype", name("Type1")), ("BaseFont", name(base_font))];
+    entries.extend_from_slice(extra);
+    load(&entries)
+}
+
+fn width_of(font: &Font, bytes: &[u8]) -> f64 {
+    font.glyphs(bytes)[0].width
+}
+
+fn close(left: f64, right: f64) -> bool {
+    (left - right).abs() < 1e-9
+}
+
+#[test]
+fn times_bold_without_widths_takes_the_afm_advances() {
+    let font = named("Times-Bold", &[]);
+    assert!(close(width_of(&font, b"D"), 0.722));
+    assert!(close(width_of(&font, b"e"), 0.444));
+}
+
+#[test]
+fn helvetica_without_widths_takes_the_afm_advances() {
+    assert!(close(width_of(&type1(&[]), b"m"), 0.833));
+}
+
+#[test]
+fn metric_compatible_aliases_take_the_widths_of_their_standard_font() {
+    let bold = width_of(&named("Helvetica-Bold", &[]), b"m");
+    for alias in ["Arial,Bold", "Arial-BoldMT", "Helvetica,Bold"] {
+        assert!(close(width_of(&named(alias, &[]), b"m"), bold), "{alias}");
+    }
+    let times = width_of(&named("Times-BoldItalic", &[]), b"D");
+    for alias in [
+        "TimesNewRoman,BoldItalic",
+        "TimesNewRomanPS-BoldItalicMT",
+        "Times,BoldItalic",
+        "Times-Roman,BoldItalic",
+    ] {
+        assert!(close(width_of(&named(alias, &[]), b"D"), times), "{alias}");
+    }
+    for alias in [
+        "CourierNew",
+        "CourierNewPSMT",
+        "CourierNewPS-BoldMT",
+        "Courier-Oblique",
+    ] {
+        assert!(close(width_of(&named(alias, &[]), b"i"), 0.6), "{alias}");
+    }
+    assert!(close(width_of(&named("ArialMT", &[]), b"m"), 0.833));
+    assert!(close(
+        width_of(&named("TimesNewRomanPSMT", &[]), b"e"),
+        0.444
+    ));
+}
+
+#[test]
+fn a_subset_prefix_does_not_hide_a_standard_font() {
+    assert!(close(
+        width_of(&named("ABCDEF+Times-Bold", &[]), b"D"),
+        0.722
+    ));
+}
+
+#[test]
+fn a_width_from_the_widths_array_wins_over_the_afm() {
+    let font = named(
+        "Times-Bold",
+        &[("FirstChar", Object::Integer(68)), ("Widths", ints(&[900]))],
+    );
+    assert!(close(width_of(&font, b"D"), 0.9));
+}
+
+#[test]
+fn a_code_beyond_the_widths_array_takes_the_afm_advance() {
+    let font = named(
+        "Times-Bold",
+        &[("FirstChar", Object::Integer(68)), ("Widths", ints(&[900]))],
+    );
+    assert!(close(width_of(&font, b"e"), 0.444));
+    assert!(close(width_of(&font, b"A"), 0.722));
+}
+
+#[test]
+fn the_afm_advance_comes_before_the_missing_width() {
+    let descriptor = dict(&[("MissingWidth", Object::Integer(300))]);
+    let font = named(
+        "Times-Bold",
+        &[("FontDescriptor", Object::Dictionary(descriptor))],
+    );
+    assert!(close(width_of(&font, b"D"), 0.722));
+}
+
+#[test]
+fn a_glyph_the_standard_font_lacks_keeps_the_fallback_widths() {
+    let font = named("Times-Bold", &[]);
+    assert!(close(width_of(&font, b"\x01"), 0.5));
+}
+
+#[test]
+fn a_name_that_is_not_a_standard_font_keeps_half_an_em() {
+    for base_font in [
+        "Frutiger",
+        "Helvetica-Light",
+        "Arial-Black",
+        "TimesNewRomanX",
+    ] {
+        assert!(
+            close(width_of(&named(base_font, &[]), b"m"), 0.5),
+            "{base_font}"
+        );
+    }
+}
+
+#[test]
+fn symbol_and_zapf_dingbats_take_widths_through_their_built_in_encodings() {
+    assert!(close(width_of(&named("Symbol", &[]), b"a"), 0.631));
+    assert!(close(width_of(&named("ZapfDingbats", &[]), b"!"), 0.974));
+}
+
+#[test]
+fn a_type3_font_never_takes_standard_widths() {
+    let font = load(&[("Subtype", name("Type3")), ("BaseFont", name("Helvetica"))]);
+    assert!(close(width_of(&font, b"m"), 0.5));
+}
+
+#[test]
+fn a_word_drawn_one_character_at_a_time_in_a_standard_font_stays_whole() {
+    use crate::Document;
+    use crate::hostile::stream_object;
+    use crate::hostile::with_objects;
+    let content =
+        "BT /F1 20 Tf 72 700 Td (D) Tj 14.4 0 Td (e) Tj 8.8 0 Td (m) Tj 16.6 0 Td (o) Tj ET";
+    let file = with_objects(|objects| {
+        objects[3] = stream_object("", content);
+        objects[4] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>".to_vec();
+    });
+    let text = Document::from_bytes(file).unwrap().markdown(..).unwrap();
+    assert!(text.contains("Demo"), "{text}");
 }
 
 #[test]

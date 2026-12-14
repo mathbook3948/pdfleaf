@@ -67,7 +67,7 @@ fn form(content: &str, entries: &[(&str, Object)]) -> Object {
 fn font_dict() -> Object {
     Object::Dictionary(dict(&[
         ("Subtype", name("Type1")),
-        ("BaseFont", name("Helvetica")),
+        ("BaseFont", name("Plain")),
         ("Encoding", name("WinAnsiEncoding")),
     ]))
 }
