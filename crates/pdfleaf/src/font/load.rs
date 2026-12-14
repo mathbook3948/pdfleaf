@@ -285,7 +285,10 @@ impl<'a> Iterator for Shown<'a> {
                 }
                 self.position += length;
                 let mut glyph = composite.glyph(code, length);
-                if let Some(unit) = composite.surrogate(code) {
+                if let Some(unit) = (&*glyph.text == "\u{FFFD}")
+                    .then(|| composite.surrogate(code))
+                    .flatten()
+                {
                     glyph.text = Arc::from(self.pair_text(composite, unit));
                 }
                 Some(Cow::Owned(glyph))
