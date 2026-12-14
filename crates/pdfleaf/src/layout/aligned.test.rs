@@ -2172,3 +2172,87 @@ fn a_wrapped_looking_row_over_a_body_of_text_stays_a_row() {
     assert_eq!(tables[0].rows()[0][0], "At");
     assert_eq!(tables[0].rows()[1][0], "least");
 }
+
+fn centered_headers(top: f64) -> Vec<Line> {
+    let mut lines = row(&["PORT", "SHIPCALLS"], &[72.0, 214.0], top);
+    lines.extend(row(&["Foreign", "Domestic"], &[178.0, 236.0], top - 15.0));
+    let rows = [
+        ("MANILA", "2454", "6,125"),
+        ("CEBU", "1138", "79,500"),
+        ("DAVAO", "750", "17,807"),
+        ("LUCENA", "74", "4,428"),
+    ];
+    for (step, (port, foreign, domestic)) in rows.into_iter().enumerate() {
+        let baseline = top - 30.0 - 15.0 * step as f64;
+        lines.push(line(port, 72.0, baseline));
+        lines.push(line(foreign, 228.0 - 5.0 * foreign.len() as f64, baseline));
+        lines.push(line(
+            domestic,
+            300.0 - 5.0 * domestic.len() as f64,
+            baseline,
+        ));
+    }
+    lines
+}
+
+#[test]
+fn header_rows_centered_wider_than_right_aligned_figures_sit_over_the_figure_columns() {
+    let (tables, _, rest) = detect(centered_headers(720.0));
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!((tables[0].rows, tables[0].cols), (6, 3));
+    assert_eq!(
+        tables[0].rows(),
+        vec![
+            vec!["PORT", "SHIPCALLS", ""],
+            vec!["", "Foreign", "Domestic"],
+            vec!["MANILA", "2454", "6,125"],
+            vec!["CEBU", "1138", "79,500"],
+            vec!["DAVAO", "750", "17,807"],
+            vec!["LUCENA", "74", "4,428"],
+        ]
+    );
+}
+
+#[test]
+fn a_header_that_lines_up_with_its_columns_is_still_one_row_over_the_body() {
+    let mut lines = row(
+        &["Port", "Foreign", "Domestic"],
+        &[72.0, 200.0, 275.0],
+        720.0,
+    );
+    for (step, cells) in [
+        ["MANILA", "2454", "6,125"],
+        ["CEBU", "1138", "79,500"],
+        ["DAVAO", "750", "17,807"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let baseline = 705.0 - 15.0 * step as f64;
+        lines.extend(row(cells, &[72.0, 200.0, 275.0], baseline));
+    }
+    let (tables, _, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!((tables[0].rows, tables[0].cols), (4, 3));
+    assert_eq!(tables[0].rows()[0], vec!["Port", "Foreign", "Domestic"]);
+}
+
+fn tables_with_centered_headers(count: u32) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for index in 0..count {
+        lines.extend(centered_headers(1_000_000.0 - 200.0 * f64::from(index)));
+    }
+    lines
+}
+
+#[test]
+fn the_work_on_tables_with_centered_headers_grows_in_step_with_their_number() {
+    let (found, small) = crate::work::measure(|| detect(tables_with_centered_headers(500)));
+    let (grown, large) = crate::work::measure(|| detect(tables_with_centered_headers(2_000)));
+
+    assert_eq!(found.0.len(), 500);
+    assert_eq!(grown.0.len(), 2_000);
+    assert!(grown.0.iter().all(|table| table.rows == 6));
+    assert!(large <= 4 * small + 1_000, "{small} then {large}");
+}

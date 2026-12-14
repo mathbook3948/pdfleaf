@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A table whose header rows set their labels wider than the figures below, such as `Foreign` and `Domestic` centered over right-aligned counts under a `SHIPCALLS` label that spans both, keeps the columns of its figures, where a label opened a column of its own and the table came out with an extra, almost empty column. When a leading row of a table is the only row that fills a column, and the rows above it are fewer than the rows below, the columns are learned from the rows below and the leading rows are laid onto them as header rows, each label in the column it overlaps most. A table whose header lines up with its columns, and a column of data that ends early, stay as they were.
+
 ## 0.1.6
 
 ### Added
