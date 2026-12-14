@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A free text annotation with no normal appearance stream, such as a `Hello World` note in `/Contents` with only a `/DA`, shows its text inside its `/Rect`, in the size of its default appearance and at the place of the annotation among the text of the page, where the page came out without it. Its lines break only at the line breaks of the text, an annotation that has an appearance is read from it alone, and a hidden one shows nothing.
+
 ## 0.1.7
 
 ### Added

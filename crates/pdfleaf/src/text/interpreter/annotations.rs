@@ -29,6 +29,8 @@ pub(crate) const NO_VIEW: i64 = 1 << 5;
 const MULTILINE: i64 = 1 << 12;
 const PASSWORD: i64 = 1 << 13;
 const PUSH_BUTTON: i64 = 1 << 16;
+const PLAIN_FONT: &[u8] = b"Plain";
+const PLAIN_ADVANCE: i64 = 500;
 const PADDING: f64 = 2.0;
 const LINE_STEP: f64 = 1.15;
 const DEFAULT_SIZE: f64 = 12.0;
@@ -85,6 +87,7 @@ enum Field {
 enum Kind {
     Widget,
     Markup,
+    FreeText,
 }
 
 #[derive(Debug)]
@@ -145,6 +148,7 @@ struct Link {
 struct Cache {
     nodes: HashMap<ObjRef, Resolved>,
     resources: Option<Option<Dictionary>>,
+    plain: Option<Dictionary>,
 }
 
 pub(crate) fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
@@ -288,7 +292,9 @@ impl Interpreter<'_> {
         let name = subtype.as_name()?;
         if name.is("Widget") {
             Some(Kind::Widget)
-        } else if name.is("FreeText") || name.is("Stamp") {
+        } else if name.is("FreeText") {
+            Some(Kind::FreeText)
+        } else if name.is("Stamp") {
             Some(Kind::Markup)
         } else {
             None
@@ -428,7 +434,7 @@ impl Interpreter<'_> {
         cache: &mut Cache,
     ) {
         let mut attributes = self.attributes_of(annotation, &mut cache.nodes);
-        if matches!(kind, Kind::Markup) {
+        if matches!(kind, Kind::Markup | Kind::FreeText) {
             attributes.field = Some(Some(Field::Other));
         }
         let field = attributes.field.flatten().unwrap_or(Field::Other);
@@ -437,12 +443,81 @@ impl Interpreter<'_> {
         if secret || field == Field::Button && flags & PUSH_BUTTON != 0 {
             return;
         }
-        let drew = self
-            .appearance(annotation)
-            .is_some_and(|(entry, stream)| self.draw_appearance(&entry, &stream, rect));
-        if !drew && self.stopped.is_none() && matches!(field, Field::Text | Field::Choice) {
+        let appearance = self.appearance(annotation);
+        let has_appearance = appearance.is_some();
+        let drew =
+            appearance.is_some_and(|(entry, stream)| self.draw_appearance(&entry, &stream, rect));
+        if self.stopped.is_some() {
+            return;
+        }
+        if matches!(kind, Kind::FreeText) && !has_appearance {
+            self.place_contents(annotation, &attributes, rect, (form, cache));
+        } else if !drew && matches!(field, Field::Text | Field::Choice) {
             self.place_value(annotation, &attributes, rect, (form, cache));
         }
+    }
+
+    fn place_contents(
+        &mut self,
+        annotation: &Dictionary,
+        attributes: &Inherited,
+        rect: [f64; 4],
+        (form, cache): (&AcroForm, &mut Cache),
+    ) {
+        let Some(contents) = annotation
+            .get("Contents")
+            .and_then(|entry| resolved(self.resolver, entry).as_string().map(decode_text))
+        else {
+            return;
+        };
+        let lines = text_lines(&contents);
+        if contents.trim().is_empty() {
+            return;
+        }
+        let face = attributes
+            .face
+            .clone()
+            .flatten()
+            .or(form.default_appearance.clone());
+        let size = face
+            .map(|face| face.size)
+            .filter(|size| *size > 0.0 && size.is_finite())
+            .unwrap_or(DEFAULT_SIZE);
+        let turns = annotation
+            .get("Rotate")
+            .and_then(|turn| resolved(self.resolver, turn).as_integer())
+            .map_or(0, |degrees| degrees / 90);
+        let resources = cache.plain.get_or_insert_with(plain_resources).clone();
+        let Some(fonts) = resources.get("Font").and_then(Object::as_dictionary) else {
+            return;
+        };
+        let Some(font) = self.load_font(PLAIN_FONT, fonts) else {
+            return;
+        };
+        let quadding = attributes.quadding.flatten().unwrap_or(0);
+        let (local, width, height) = local_matrix(rect, turns);
+        let Some(content) = line_content(
+            &font,
+            PLAIN_FONT,
+            size,
+            &lines,
+            (width, height),
+            (quadding, true),
+        ) else {
+            return;
+        };
+        self.run_content(&content, local, &resources);
+    }
+
+    fn run_content(&mut self, content: &[u8], local: Matrix, resources: &Dictionary) {
+        let saved = std::mem::replace(
+            &mut self.state,
+            GraphicsState::initial(local.then(self.base)),
+        );
+        let saved_text = (self.text_matrix, self.line_matrix);
+        self.run(content, resources, 1);
+        self.state = saved;
+        (self.text_matrix, self.line_matrix) = saved_text;
     }
 
     fn draw_appearance(&mut self, entry: &Object, stream: &Stream, rect: [f64; 4]) -> bool {
@@ -539,19 +614,11 @@ impl Interpreter<'_> {
             size,
             &lines,
             (width, height),
-            quadding,
-            multiline,
+            (quadding, multiline),
         ) else {
             return;
         };
-        let saved = std::mem::replace(
-            &mut self.state,
-            GraphicsState::initial(local.then(self.base)),
-        );
-        let saved_text = (self.text_matrix, self.line_matrix);
-        self.run(&content, resources, 1);
-        self.state = saved;
-        (self.text_matrix, self.line_matrix) = saved_text;
+        self.run_content(&content, local, resources);
     }
 }
 
@@ -587,6 +654,43 @@ fn font_bytes_keeping_breaks(text: &str) -> Vec<u8> {
     }
     out.extend(font_bytes(&piece));
     out
+}
+
+fn text_lines(text: &str) -> Vec<Vec<u8>> {
+    let unified = text.replace("\r\n", "\n").replace('\r', "\n");
+    unified
+        .split('\n')
+        .take(MAX_VALUE_LINES)
+        .map(|line| line.encode_utf16().flat_map(u16::to_be_bytes).collect())
+        .collect()
+}
+
+fn plain_resources() -> Dictionary {
+    let name = |text: &str| Object::Name(Name(text.as_bytes().to_vec()));
+    let put = |dict: &mut Dictionary, key: &str, value: Object| {
+        dict.insert(Name(key.as_bytes().to_vec()), value);
+    };
+    let mut descendant = Dictionary::new();
+    put(&mut descendant, "Type", name("Font"));
+    put(&mut descendant, "Subtype", name("CIDFontType2"));
+    put(&mut descendant, "BaseFont", name("Helvetica"));
+    put(&mut descendant, "DW", Object::Integer(PLAIN_ADVANCE));
+    let mut face = Dictionary::new();
+    put(&mut face, "Type", name("Font"));
+    put(&mut face, "Subtype", name("Type0"));
+    put(&mut face, "BaseFont", name("Helvetica"));
+    put(&mut face, "Encoding", name("Identity-H"));
+    put(&mut face, "ToUnicode", name("Identity-H"));
+    put(
+        &mut face,
+        "DescendantFonts",
+        Object::Array(vec![Object::Dictionary(descendant)]),
+    );
+    let mut fonts = Dictionary::new();
+    fonts.insert(Name(PLAIN_FONT.to_vec()), Object::Dictionary(face));
+    let mut resources = Dictionary::new();
+    put(&mut resources, "Font", Object::Dictionary(fonts));
+    resources
 }
 
 fn font_choice(default_appearance: &[u8]) -> Option<Face> {
@@ -637,8 +741,7 @@ fn line_content(
     size: f64,
     lines: &[Vec<u8>],
     (width, height): (f64, f64),
-    quadding: i64,
-    multiline: bool,
+    (quadding, multiline): (i64, bool),
 ) -> Option<Vec<u8>> {
     let mut content = Vec::new();
     for (index, line) in lines.iter().enumerate() {
@@ -659,13 +762,19 @@ fn line_content(
         if !(x.is_finite() && y.is_finite()) {
             return None;
         }
-        content.extend_from_slice(b"BT /");
-        content.extend_from_slice(name);
-        content.extend_from_slice(format!(" {size} Tf 1 0 0 1 {x} {y} Tm (").as_bytes());
+        content.extend_from_slice(format!("1 0 0 1 {x} {y} Tm (").as_bytes());
         content.extend_from_slice(&escaped(line));
-        content.extend_from_slice(b") Tj ET\n");
+        content.extend_from_slice(b") Tj\n");
     }
-    (!content.is_empty()).then_some(content)
+    if content.is_empty() {
+        return None;
+    }
+    let mut block = b"BT /".to_vec();
+    block.extend_from_slice(name);
+    block.extend_from_slice(format!(" {size} Tf\n").as_bytes());
+    block.extend_from_slice(&content);
+    block.extend_from_slice(b"ET\n");
+    Some(block)
 }
 
 #[cfg(test)]
