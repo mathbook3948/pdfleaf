@@ -32,6 +32,7 @@ fn lay_out(mut chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<Block> {
         rulings,
         &Default::default(),
         &Default::default(),
+        &[],
         &mut Default::default(),
     )
 }
@@ -259,6 +260,7 @@ fn shaded(mut chars: Vec<TextChar>, rulings: &[Ruling], grids: Vec<Ruling>) -> V
         rulings,
         &shading,
         &Default::default(),
+        &[],
         &mut Default::default(),
     )
 }

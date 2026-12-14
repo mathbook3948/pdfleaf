@@ -28,7 +28,7 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
 }
 
 fn detect(rulings: &[Ruling], mut chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
-    let found = super::detect(rulings, &mut chars, &Siblings::default());
+    let found = super::detect(rulings, &mut chars, &Siblings::default(), &[]);
     (found.tables, chars)
 }
 

@@ -316,6 +316,7 @@ impl Document {
         };
         let tags = structure.and_then(|(structure, page)| structure.page(page));
         let figures = structure.and_then(|(structure, page)| structure.figures(page));
+        let cells = structure.map_or(&[][..], |(structure, _)| structure.cells());
         let mut content = extract_page(
             &reader,
             &contents,
@@ -356,6 +357,7 @@ impl Document {
             &content.shading,
             &drawn,
             pictures,
+            cells,
             &mut scratch.memo,
         );
         chars.clear();

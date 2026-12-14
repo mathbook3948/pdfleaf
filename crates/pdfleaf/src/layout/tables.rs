@@ -9,6 +9,7 @@ use crate::layout::median;
 use crate::layout::panels;
 use crate::text::Orientation;
 use crate::text::Ruling;
+use crate::text::TableCell;
 use crate::text::TextChar;
 use crate::work;
 
@@ -497,7 +498,12 @@ fn rectangular_regions(
 /// them, in their original order.
 /// Detection stops once it has tested too many glyphs against grids, keeping the tables found
 /// so far.
-pub(crate) fn detect(rulings: &[Ruling], chars: &mut Vec<TextChar>, siblings: &Siblings) -> Found {
+pub(crate) fn detect(
+    rulings: &[Ruling],
+    chars: &mut Vec<TextChar>,
+    siblings: &Siblings,
+    cells: &[TableCell],
+) -> Found {
     let horizontals = joined(rulings, Orientation::Horizontal);
     let verticals = joined(rulings, Orientation::Vertical);
     let mut grids: Vec<Grid> = components(&horizontals, &verticals)
@@ -518,7 +524,7 @@ pub(crate) fn detect(rulings: &[Ruling], chars: &mut Vec<TextChar>, siblings: &S
         }
         let wider = grid.extended(&index, &mut tests);
         let grid = wider.as_ref().unwrap_or(grid);
-        match claim(grid, siblings, &mut index, &mut slots, &mut tests) {
+        match claim(grid, (siblings, cells), &mut index, &mut slots, &mut tests) {
             Some(Claimed::Table(table)) => found.tables.push(table),
             Some(Claimed::Panels(panels)) => found.panels.push(panels),
             None => {}
@@ -785,7 +791,7 @@ fn overflows(grid: &Grid, members: &[Vec<usize>], slots: &[Option<TextChar>]) ->
 
 fn claim(
     grid: &Grid,
-    siblings: &Siblings,
+    (siblings, cells): (&Siblings, &[TableCell]),
     index: &mut GlyphIndex,
     slots: &mut [Option<TextChar>],
     tests: &mut usize,
@@ -839,7 +845,7 @@ fn claim(
                 .filter_map(|index| slots[*index].clone())
                 .filter(|char| !char.is_bullet())
                 .collect();
-            lines::build_with(&chars, siblings)
+            lines::build_with(&chars, siblings, cells)
         })
         .collect();
     for member in members.iter().flatten() {

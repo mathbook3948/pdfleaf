@@ -82,6 +82,7 @@ fn read_ruled(chars: Vec<TextChar>, rulings: &[Ruling]) -> Vec<String> {
         rulings,
         &Default::default(),
         &Default::default(),
+        &[],
         &mut Default::default(),
     );
     blocks

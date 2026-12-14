@@ -681,6 +681,13 @@ fn hostile_structure_trees_are_survived() {
 }
 
 #[test]
+fn hostile_tagged_tables_are_survived() {
+    survives(hostile::many_tagged_tables(10_000));
+    survives(hostile::one_huge_row_over_many_tiny_ones(10_000));
+    survives(hostile::huge_spans(10_000));
+}
+
+#[test]
 fn a_line_fused_from_very_many_cells_is_survived() {
     survives(hostile::fused_cells(16_000));
     survives(hostile::fused_cells(32_000));

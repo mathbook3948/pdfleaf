@@ -698,7 +698,7 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
     let line = Line {
         mono: None,
         annotation: false,
-        tag: crate::text::Tag::None,
+        tag: crate::layout::LineTag::None,
         text: inline.text.clone(),
         runs: inline.runs.clone(),
         rect: Rect {
@@ -728,7 +728,7 @@ fn spaced(text: &str, words: &[(f64, f64)]) -> Line {
     Line {
         mono: None,
         annotation: false,
-        tag: crate::text::Tag::None,
+        tag: crate::layout::LineTag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {
@@ -929,7 +929,7 @@ fn a_line_takes_the_tag_its_glyphs_share() {
     first.tag = crate::text::Tag::Heading(2);
     second.tag = crate::text::Tag::Heading(2);
     let lines = build(vec![first, second]);
-    assert_eq!(lines[0].tag, crate::text::Tag::Heading(2));
+    assert_eq!(lines[0].tag, crate::layout::LineTag::Heading(2));
 }
 
 #[test]
@@ -938,7 +938,7 @@ fn a_line_whose_glyphs_differ_in_tag_has_none() {
     let second = next_to(&first, "ter", 5.0);
     first.tag = crate::text::Tag::Heading(2);
     let lines = build(vec![first, second]);
-    assert_eq!(lines[0].tag, crate::text::Tag::None);
+    assert_eq!(lines[0].tag, crate::layout::LineTag::None);
 }
 
 #[test]
@@ -951,5 +951,22 @@ fn a_space_between_tagged_glyphs_does_not_spoil_the_tag() {
     }
     space.tag = crate::text::Tag::None;
     let lines = build(vec![first, space, second]);
-    assert_eq!(lines[0].tag, crate::text::Tag::Paragraph);
+    assert_eq!(lines[0].tag, crate::layout::LineTag::Paragraph);
+}
+
+#[test]
+fn a_line_that_holds_two_cells_of_one_table_is_marked_as_mixing_them() {
+    use crate::layout::LineTag;
+    let cell = |table, id| LineTag::Cell {
+        table,
+        id: crate::text::CellId(id),
+    };
+    let (a, b) = (cell(0, 0), cell(0, 1));
+    assert_eq!(a.join(a), a);
+    assert_eq!(a.join(b), LineTag::Cells(0));
+    assert_eq!(LineTag::Cells(0).join(b), LineTag::Cells(0));
+    assert_eq!(b.join(LineTag::Cells(0)), LineTag::Cells(0));
+    assert_eq!(a.join(cell(1, 2)), LineTag::None);
+    assert_eq!(a.join(LineTag::Paragraph), LineTag::None);
+    assert_eq!(a.join(LineTag::None), LineTag::None);
 }

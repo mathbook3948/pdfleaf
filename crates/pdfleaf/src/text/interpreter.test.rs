@@ -1743,6 +1743,7 @@ fn read(content: &str) -> String {
         &[],
         &Default::default(),
         &Default::default(),
+        &[],
         &mut Default::default(),
     );
     blocks
