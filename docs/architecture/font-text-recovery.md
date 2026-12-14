@@ -69,5 +69,4 @@ procedure that pads its head with kilobytes of white space loses its box.
 
 ## Open
 
-- The tallest declared box of an unnormalized Type3 font spans ascender and descender, so its em
-  comes out about a fifth too large and lines set close together can read as one paragraph.
+- None.
