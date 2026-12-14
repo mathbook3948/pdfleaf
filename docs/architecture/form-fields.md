@@ -27,7 +27,8 @@ A filled form keeps what its fields hold in widget annotations, and a page's con
 - A value follows `/Q` for its alignment and the widget's `/MK /R` for its quarter turn, and a field of several lines wraps its words to the width of the box and breaks at the line breaks of the value.
 - A password field draws nothing, and a check box or a radio button draws only what its appearance draws and never gets text from `/V`.
 - A free text annotation with no usable normal appearance, meaning no `/AP /N` or one that is not a stream, draws its `/Contents`, decoded as a PDF text string, inside its `/Rect` as UTF-16 codes of a built-in two-byte font that carry their own Unicode text, and one that has an appearance is read only from it.
-- A free text annotation breaks lines only at the line breaks of its `/Contents`, sets its size from its own `/DA` or else the form's, uses 12 points when the size is missing or zero, follows its `/Q` and its `/Rotate` in quarter turns, and draws characters beyond Latin-1 as they are.
+- A free text annotation breaks lines only at the line breaks of its `/Contents`, sets its size from its own `/DA`, uses 12 points when the size is missing or zero, follows its `/Q` and its `/Rotate` in quarter turns, and draws characters beyond Latin-1 as they are.
+- A free text annotation is drawn whatever its opacity `/CA`, like every other text of the page.
 - The rich text `/RC` of a free text annotation is not read, and the pop-up text and the `/Contents` of any other annotation are not text of the page.
 - A push button is a control that acts and is not text of the page, so its appearance and its `/MK /CA` caption are never read, whether the button has an appearance or not.
 

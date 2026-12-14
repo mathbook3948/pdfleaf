@@ -285,6 +285,14 @@ fn a_free_text_keeps_characters_beyond_latin_1() {
 }
 
 #[test]
+fn a_free_text_keeps_characters_beyond_the_basic_plane() {
+    let note = free_text("/Contents <FEFF00480069D83DDE000020D842DFB7>");
+    let text = read(free_text_page(BODY, &note, &[]));
+    assert_eq!(count(&text, "Hi\u{1F600} \u{20BB7}"), 1, "{text}");
+    assert!(!text.contains('\u{FFFD}'), "{text}");
+}
+
+#[test]
 fn a_free_text_with_a_rotation_still_reads_its_contents() {
     let note = free_text("/Rotate 90 /Contents (Turned note)");
     let text = read(free_text_page(BODY, &note, &[]));

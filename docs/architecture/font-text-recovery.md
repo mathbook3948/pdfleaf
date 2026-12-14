@@ -30,6 +30,7 @@ procedure that pads its head with kilobytes of white space loses its box.
 - A Type3 glyph name that is letters followed by the character code itself reads as that character, for printable Latin-1 codes, after the Adobe Glyph List and before the ZapfDingbats list.
 - A Type3 glyph that no source above gives text reads as its character code, for printable ASCII codes only, since codes above ASCII carry no agreed text.
 - A `/ToUnicode` that is the name `Identity-H` or `Identity-V` reads every code as its own UCS-2 text.
+- A code that maps to a single high surrogate, through a `/ToUnicode` or a UCS-2 coded CMap, takes the whole character when the next code of the same string maps to a low surrogate, the low code shows no text, and a surrogate with no partner shows no text.
 - A Type0 font that has neither a usable `/DescendantFonts` nor an `/Encoding` is read as a simple Type1 font of its dictionary.
 - A font that an indirect object names is loaded once per file and shared by every page, up to a cap on the memory the kept fonts hold.
 - A font file, an encoding CMap, or a `/ToUnicode` map that an indirect stream holds is read once per file and shared by every font that names it, whether or not the font dictionary is direct, within the same memory cap, where each kept item counts once.

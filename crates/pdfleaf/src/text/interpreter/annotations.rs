@@ -29,7 +29,6 @@ pub(crate) const NO_VIEW: i64 = 1 << 5;
 const MULTILINE: i64 = 1 << 12;
 const PASSWORD: i64 = 1 << 13;
 const PUSH_BUTTON: i64 = 1 << 16;
-const PLAIN_FONT: &[u8] = b"Plain";
 const PLAIN_ADVANCE: i64 = 500;
 const PADDING: f64 = 2.0;
 const LINE_STEP: f64 = 1.15;
@@ -148,7 +147,7 @@ struct Link {
 struct Cache {
     nodes: HashMap<ObjRef, Resolved>,
     resources: Option<Option<Dictionary>>,
-    plain: Option<Dictionary>,
+    plain: Option<Arc<Font>>,
 }
 
 pub(crate) fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
@@ -451,7 +450,7 @@ impl Interpreter<'_> {
             return;
         }
         if matches!(kind, Kind::FreeText) && !has_appearance {
-            self.place_contents(annotation, &attributes, rect, (form, cache));
+            self.place_contents(annotation, &attributes, rect, cache);
         } else if !drew && matches!(field, Field::Text | Field::Choice) {
             self.place_value(annotation, &attributes, rect, (form, cache));
         }
@@ -462,7 +461,7 @@ impl Interpreter<'_> {
         annotation: &Dictionary,
         attributes: &Inherited,
         rect: [f64; 4],
-        (form, cache): (&AcroForm, &mut Cache),
+        cache: &mut Cache,
     ) {
         let Some(contents) = annotation
             .get("Contents")
@@ -470,16 +469,14 @@ impl Interpreter<'_> {
         else {
             return;
         };
-        let lines = text_lines(&contents);
         if contents.trim().is_empty() {
             return;
         }
-        let face = attributes
+        let lines = text_lines(&contents);
+        let size = attributes
             .face
-            .clone()
-            .flatten()
-            .or(form.default_appearance.clone());
-        let size = face
+            .as_ref()
+            .and_then(Option::as_ref)
             .map(|face| face.size)
             .filter(|size| *size > 0.0 && size.is_finite())
             .unwrap_or(DEFAULT_SIZE);
@@ -487,35 +484,28 @@ impl Interpreter<'_> {
             .get("Rotate")
             .and_then(|turn| resolved(self.resolver, turn).as_integer())
             .map_or(0, |degrees| degrees / 90);
-        let resources = cache.plain.get_or_insert_with(plain_resources).clone();
-        let Some(fonts) = resources.get("Font").and_then(Object::as_dictionary) else {
-            return;
-        };
-        let Some(font) = self.load_font(PLAIN_FONT, fonts) else {
-            return;
-        };
+        let resolver = self.resolver;
+        let font = Arc::clone(
+            cache
+                .plain
+                .get_or_insert_with(|| Arc::new(Font::load(resolver, &plain_font()))),
+        );
         let quadding = attributes.quadding.flatten().unwrap_or(0);
         let (local, width, height) = local_matrix(rect, turns);
-        let Some(content) = line_content(
-            &font,
-            PLAIN_FONT,
-            size,
-            &lines,
-            (width, height),
-            (quadding, true),
-        ) else {
+        let Some(content) = line_content(&font, size, &lines, (width, height), (quadding, true))
+        else {
             return;
         };
-        self.run_content(&content, local, &resources);
+        self.run_content(&content, local, (font, size));
     }
 
-    fn run_content(&mut self, content: &[u8], local: Matrix, resources: &Dictionary) {
-        let saved = std::mem::replace(
-            &mut self.state,
-            GraphicsState::initial(local.then(self.base)),
-        );
+    fn run_content(&mut self, content: &[u8], local: Matrix, (font, size): (Arc<Font>, f64)) {
+        let mut state = GraphicsState::initial(local.then(self.base));
+        state.font = Some(font);
+        state.size = size;
+        let saved = std::mem::replace(&mut self.state, state);
         let saved_text = (self.text_matrix, self.line_matrix);
-        self.run(content, resources, 1);
+        self.run(content, &Dictionary::new(), 1);
         self.state = saved;
         (self.text_matrix, self.line_matrix) = saved_text;
     }
@@ -608,17 +598,12 @@ impl Interpreter<'_> {
             (height - 2.0 * PADDING).clamp(SMALLEST_SIZE, DEFAULT_SIZE)
         };
         let lines = value_lines(&font, size, value, multiline, width - 2.0 * PADDING);
-        let Some(content) = line_content(
-            &font,
-            &face.name,
-            size,
-            &lines,
-            (width, height),
-            (quadding, multiline),
-        ) else {
+        let Some(content) =
+            line_content(&font, size, &lines, (width, height), (quadding, multiline))
+        else {
             return;
         };
-        self.run_content(&content, local, resources);
+        self.run_content(&content, local, (font, size));
     }
 }
 
@@ -665,7 +650,7 @@ fn text_lines(text: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn plain_resources() -> Dictionary {
+fn plain_font() -> Dictionary {
     let name = |text: &str| Object::Name(Name(text.as_bytes().to_vec()));
     let put = |dict: &mut Dictionary, key: &str, value: Object| {
         dict.insert(Name(key.as_bytes().to_vec()), value);
@@ -686,11 +671,7 @@ fn plain_resources() -> Dictionary {
         "DescendantFonts",
         Object::Array(vec![Object::Dictionary(descendant)]),
     );
-    let mut fonts = Dictionary::new();
-    fonts.insert(Name(PLAIN_FONT.to_vec()), Object::Dictionary(face));
-    let mut resources = Dictionary::new();
-    put(&mut resources, "Font", Object::Dictionary(fonts));
-    resources
+    face
 }
 
 fn font_choice(default_appearance: &[u8]) -> Option<Face> {
@@ -737,7 +718,6 @@ fn value_lines(font: &Font, size: f64, value: &[u8], multiline: bool, limit: f64
 
 fn line_content(
     font: &Font,
-    name: &[u8],
     size: f64,
     lines: &[Vec<u8>],
     (width, height): (f64, f64),
@@ -769,9 +749,7 @@ fn line_content(
     if content.is_empty() {
         return None;
     }
-    let mut block = b"BT /".to_vec();
-    block.extend_from_slice(name);
-    block.extend_from_slice(format!(" {size} Tf\n").as_bytes());
+    let mut block = b"BT\n".to_vec();
     block.extend_from_slice(&content);
     block.extend_from_slice(b"ET\n");
     Some(block)
