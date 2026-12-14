@@ -62,3 +62,4 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 
 - The outlines of glyphs in text rendering modes 4 to 7 are not used, so their clip is only the bounding box of the glyph boxes.
 - Images are not read, so none is clipped.
+- A negative horizontal scale `Tz`, which mirrors glyphs along the baseline without turning them, is not read as a mirror.
