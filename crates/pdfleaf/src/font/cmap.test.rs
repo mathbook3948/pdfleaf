@@ -492,3 +492,23 @@ fn only_known_unicode_forms_are_predefined() {
     assert_eq!(CMap::predefined(b"UniKS-UTF8-X"), None);
     assert_eq!(CMap::predefined(b"KS-UTF8-H"), None);
 }
+
+#[test]
+fn single_surrogates_are_kept_as_halves_of_a_character() {
+    let cmap = parse(
+        "1 begincodespacerange <0000> <FFFF> endcodespacerange\n\
+         2 beginbfchar <0001> <D83D> <0002> <0041> endbfchar\n\
+         1 beginbfrange <0010> <0011> <DE00> endbfrange\n\
+         1 beginbfrange <0020> <0020> [<DE01>] endbfrange",
+    );
+    assert_eq!(cmap.surrogate(1), Some(0xD83D));
+    assert_eq!(cmap.surrogate(2), None);
+    assert_eq!(cmap.unicode(2).as_deref(), Some("A"));
+    assert_eq!(cmap.surrogate(0x11), Some(0xDE01));
+    assert_eq!(cmap.surrogate(0x20), Some(0xDE01));
+    assert!(cmap.maps(2) && !cmap.maps(3));
+    let coded = CMap::predefined(b"UniJIS-UCS2-H").expect("UCS-2 map");
+    assert_eq!(coded.coded_surrogate(0xD83D), Some(0xD83D));
+    assert_eq!(coded.coded_surrogate(0x3042), None);
+    assert_eq!(cmap.coded_surrogate(1), None);
+}

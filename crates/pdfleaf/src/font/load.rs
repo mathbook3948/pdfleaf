@@ -164,6 +164,13 @@ impl Composite {
         Some(text).filter(|text| !text.is_empty())
     }
 
+    fn surrogate(&self, code: u32) -> Option<u16> {
+        match self.to_unicode.as_deref() {
+            Some(cmap) if cmap.maps(code) => cmap.surrogate(code),
+            _ => self.encoding.coded_surrogate(code),
+        }
+    }
+
     fn glyph(&self, code: u32, length: usize) -> Glyph {
         let key = u64::from(code) | (length as u64) << 32;
         if let Some(glyph) = self
@@ -235,6 +242,26 @@ pub(crate) struct Shown<'a> {
     position: usize,
 }
 
+impl Shown<'_> {
+    fn pair_text(&self, composite: &Composite, high: u16) -> String {
+        if !(0xD800..=0xDBFF).contains(&high) {
+            return String::new();
+        }
+        let Some(rest) = self.bytes.get(self.position..) else {
+            return String::new();
+        };
+        let (code, length) = composite.encoding.read_code(rest);
+        if length == 0 {
+            return String::new();
+        }
+        composite
+            .surrogate(code)
+            .and_then(|low| char::decode_utf16([high, low]).next()?.ok())
+            .map(String::from)
+            .unwrap_or_default()
+    }
+}
+
 impl<'a> Iterator for Shown<'a> {
     type Item = Cow<'a, Glyph>;
 
@@ -257,7 +284,14 @@ impl<'a> Iterator for Shown<'a> {
                     return None;
                 }
                 self.position += length;
-                Some(Cow::Owned(composite.glyph(code, length)))
+                let mut glyph = composite.glyph(code, length);
+                if let Some(unit) = (&*glyph.text == "\u{FFFD}")
+                    .then(|| composite.surrogate(code))
+                    .flatten()
+                {
+                    glyph.text = Arc::from(self.pair_text(composite, unit));
+                }
+                Some(Cow::Owned(glyph))
             }
         }
     }

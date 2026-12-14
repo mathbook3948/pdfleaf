@@ -194,6 +194,124 @@ fn widgets_sharing_one_large_appearance_leave_the_body_text_when_the_budget_runs
     assert_eq!(count(&text, "Filled"), 1);
 }
 
+fn free_text_page(body: &str, annotation: &str, extra: &[Vec<u8>]) -> Vec<u8> {
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R] >>".to_vec(),
+        stream_object("", body),
+        HELVETICA.as_bytes().to_vec(),
+        annotation.as_bytes().to_vec(),
+    ];
+    objects.extend(extra.iter().cloned());
+    assemble(&objects)
+}
+
+const BODY: &str =
+    "BT /F1 12 Tf 72 700 Td (Above paragraph) Tj ET BT /F1 12 Tf 72 300 Td (Below paragraph) Tj ET";
+
+fn free_text(entries: &str) -> String {
+    format!(
+        "<< /Type /Annot /Subtype /FreeText /Rect [72 480 300 540] /DA (/Helv 12 Tf 0 g) {entries} >>"
+    )
+}
+
+fn position(text: &str, word: &str) -> usize {
+    text.find(word)
+        .unwrap_or_else(|| panic!("{word} missing in {text}"))
+}
+
+#[test]
+fn a_free_text_with_no_appearance_shows_its_contents_by_position() {
+    let note = free_text("/Contents (Margin note)");
+    let text = read(free_text_page(BODY, &note, &[]));
+    assert_eq!(count(&text, "Margin note"), 1, "{text}");
+    assert!(
+        position(&text, "Above") < position(&text, "Margin note"),
+        "{text}"
+    );
+    assert!(
+        position(&text, "Margin note") < position(&text, "Below"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_lines_of_a_free_text_keep_their_order() {
+    let note = free_text("/Contents (First line\\r\\nSecond line\\rThird line\\nFourth line)");
+    let text = read(free_text_page(BODY, &note, &[]));
+    let order = ["First line", "Second line", "Third line", "Fourth line"]
+        .map(|line| position(&text, line));
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
+    assert!(!text.contains("\n\n\n"), "{text}");
+}
+
+#[test]
+fn a_free_text_with_an_appearance_is_read_once_from_it() {
+    let note = free_text("/Contents (From contents) /AP << /N 7 0 R >>");
+    let drawn = appearance("BT /F1 12 Tf 2 5 Td (From appearance) Tj ET");
+    let text = read(free_text_page(BODY, &note, &[drawn]));
+    assert_eq!(count(&text, "From appearance"), 1, "{text}");
+    assert_eq!(count(&text, "From contents"), 0, "{text}");
+}
+
+#[test]
+fn a_hidden_free_text_shows_nothing() {
+    let note = free_text("/F 2 /Contents (Secret note)");
+    let text = read(free_text_page(BODY, &note, &[]));
+    assert_eq!(count(&text, "Secret note"), 0, "{text}");
+}
+
+#[test]
+fn a_free_text_contents_is_read_as_utf_16_when_it_says_so() {
+    let note = free_text("/Contents <FEFF0057006900640065002000E9>");
+    let text = read(free_text_page(BODY, &note, &[]));
+    assert_eq!(count(&text, "Wide \u{e9}"), 1, "{text}");
+}
+
+#[test]
+fn a_free_text_keeps_characters_beyond_latin_1() {
+    let note =
+        free_text("/Contents <FEFF0645064E0631062D0628064E06270020039A03CC03C303BC03BF03C2>");
+    let text = read(free_text_page(BODY, &note, &[]));
+    assert_eq!(
+        count(
+            &text,
+            "\u{645}\u{64e}\u{631}\u{62d}\u{628}\u{64e}\u{627} \u{39a}\u{3cc}\u{3c3}\u{3bc}\u{3bf}\u{3c2}"
+        ),
+        1,
+        "{text}"
+    );
+}
+
+#[test]
+fn a_free_text_keeps_characters_beyond_the_basic_plane() {
+    let note = free_text("/Contents <FEFF00480069D83DDE000020D842DFB7>");
+    let text = read(free_text_page(BODY, &note, &[]));
+    assert_eq!(count(&text, "Hi\u{1F600} \u{20BB7}"), 1, "{text}");
+    assert!(!text.contains('\u{FFFD}'), "{text}");
+}
+
+#[test]
+fn a_free_text_with_a_rotation_still_reads_its_contents() {
+    let note = free_text("/Rotate 90 /Contents (Turned note)");
+    let text = read(free_text_page(BODY, &note, &[]));
+    assert_eq!(count(&text, "Turned note"), 1, "{text}");
+}
+
+#[test]
+fn the_work_of_a_free_text_grows_no_faster_than_its_contents() {
+    let cost = |bytes: usize, subtype: &str| {
+        let contents = "ab cd\\n".repeat(bytes / 7);
+        let note = free_text(&format!("/Contents ({contents})")).replace("FreeText", subtype);
+        let file = free_text_page(BODY, &note, &[]);
+        crate::work::measure(|| read(file)).1
+    };
+    let drawing = |bytes: usize| cost(bytes, "FreeText") - cost(bytes, "Text");
+    let (small, large) = (drawing(1 << 20), drawing(8 << 20));
+    assert!(large <= small * 8, "{small} against {large}");
+}
+
 struct Objects(HashMap<u32, Object>);
 
 impl Resolve for Objects {

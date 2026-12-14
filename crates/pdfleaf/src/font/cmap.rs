@@ -51,6 +51,23 @@ impl UnicodeTarget {
             }
         }
     }
+
+    fn unit_at(&self, step: u32) -> Option<u16> {
+        match self {
+            UnicodeTarget::Incrementing(units) if units.len() == 1 => {
+                units.first().map(|unit| unit.wrapping_add(step as u16))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn target_of(units: Vec<u16>) -> UnicodeTarget {
+    if units.len() == 1 {
+        UnicodeTarget::Incrementing(units)
+    } else {
+        UnicodeTarget::Text(decode_units(&units))
+    }
 }
 
 fn decode_units(units: &[u16]) -> String {
@@ -385,6 +402,27 @@ impl CMap {
         Some(target.text_at(step))
     }
 
+    /// The UTF-16 surrogate a code maps to on its own, half of a character that the next or the
+    /// previous code completes.
+    pub(crate) fn surrogate(&self, code: u32) -> Option<u16> {
+        let (target, step) = self.unicode.get(code)?;
+        target
+            .unit_at(step)
+            .filter(|unit| (0xD800..=0xDFFF).contains(unit))
+    }
+
+    /// Whether `bfchar` or `bfrange` maps the code at all.
+    pub(crate) fn maps(&self, code: u32) -> bool {
+        self.unicode.get(code).is_some()
+    }
+
+    /// The surrogate a code stands for when the CMap itself is UCS-2 coded.
+    pub(crate) fn coded_surrogate(&self, code: u32) -> Option<u16> {
+        (self.unicode_coded && self.unicode_form == UnicodeForm::Ucs2)
+            .then(|| self.surrogate(code))
+            .flatten()
+    }
+
     /// The identifier a `bfchar` or `bfrange` entry names, for an encoding CMap that misuses them as CIDs.
     pub(crate) fn bf_cid(&self, code: u32) -> Option<u32> {
         let text = self.unicode(code)?;
@@ -532,7 +570,7 @@ impl CMap {
                 break;
             };
             if let (Some((code, _)), Some(units)) = (code_of(&first), destination_units(&second)) {
-                self.add_unicode(code, code, UnicodeTarget::Text(decode_units(&units)))?;
+                self.add_unicode(code, code, target_of(units))?;
             }
         }
         Ok(())
@@ -571,7 +609,7 @@ impl CMap {
         work::add(elements.len());
         for (code, element) in (low..=high).zip(elements) {
             if let Some(units) = destination_units(element) {
-                self.add_unicode(code, code, UnicodeTarget::Text(decode_units(&units)))?;
+                self.add_unicode(code, code, target_of(units))?;
             }
         }
         Ok(())

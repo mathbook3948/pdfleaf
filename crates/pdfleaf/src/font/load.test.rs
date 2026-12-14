@@ -284,6 +284,23 @@ fn a_to_unicode_that_is_the_name_identity_reads_each_code_as_its_own_text() {
 }
 
 #[test]
+fn a_surrogate_pair_of_codes_reads_as_one_character_on_its_first_glyph() {
+    let font = load(&[
+        ("Subtype", name("Type0")),
+        ("Encoding", name("Identity-H")),
+        (
+            "DescendantFonts",
+            Object::Array(vec![Object::Dictionary(dict(&[]))]),
+        ),
+        ("ToUnicode", name("Identity-H")),
+    ]);
+    let paired = [0, 0x48, 0xD8, 0x3D, 0xDE, 0x00, 0, 0x69];
+    assert_eq!(texts(&font, &paired), ["H", "\u{1F600}", "", "i"]);
+    let lone = [0, 0x41, 0xD8, 0x3D, 0, 0x42, 0xDE, 0x00, 0xDE, 0x00];
+    assert_eq!(texts(&font, &lone), ["A", "", "B", "", ""]);
+}
+
+#[test]
 fn a_type0_font_with_neither_a_descendant_nor_an_encoding_reads_as_a_simple_font() {
     for descendants in [
         None,
