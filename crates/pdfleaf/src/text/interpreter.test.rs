@@ -109,7 +109,7 @@ fn page_with(
         &[std::sync::Arc::from(content.as_bytes().to_vec())],
         resources,
         geometry,
-        &OptionalContent::default(),
+        &PageMarks::untagged(&OptionalContent::default()),
         None,
         Vec::new(),
     )
@@ -390,7 +390,7 @@ fn content_streams_are_joined_with_whitespace() {
         ],
         &resources(&[]),
         &page(10.0, 10.0),
-        &OptionalContent::default(),
+        &PageMarks::untagged(&OptionalContent::default()),
         None,
         Vec::new(),
     )
@@ -405,7 +405,7 @@ fn content_streams_are_joined_with_whitespace() {
         ],
         &resources(&[]),
         &page(10.0, 10.0),
-        &OptionalContent::default(),
+        &PageMarks::untagged(&OptionalContent::default()),
         None,
         Vec::new(),
     )
@@ -706,7 +706,7 @@ fn shared_pages(entry: Object, pages: usize) -> (Shared, Vec<String>) {
                 &[content],
                 &resources,
                 &page(100.0, 100.0),
-                &OptionalContent::default(),
+                &PageMarks::untagged(&OptionalContent::default()),
                 None,
                 Vec::new(),
             );
@@ -770,7 +770,7 @@ fn direct_fonts_sharing_streams_read_each_stream_once() {
             &[content],
             &resources,
             &page(100.0, 100.0),
-            &OptionalContent::default(),
+            &PageMarks::untagged(&OptionalContent::default()),
             None,
             Vec::new(),
         );
@@ -907,7 +907,7 @@ fn a_form_fan_out_that_doubles_at_each_level_stops_at_the_nesting_depth() {
             &contents,
             &resources,
             &page(200.0, 100.0),
-            &OptionalContent::default(),
+            &PageMarks::untagged(&OptionalContent::default()),
             None,
             Vec::new(),
         )
@@ -929,7 +929,7 @@ fn chunks_over_the_content_allowance_run_no_operation() {
             &contents,
             &resources(&[]),
             &page(200.0, 100.0),
-            &OptionalContent::default(),
+            &PageMarks::untagged(&OptionalContent::default()),
             None,
             Vec::new(),
         )
@@ -974,7 +974,7 @@ fn run_optional(
         &[Arc::from(content.as_bytes().to_vec())],
         &resources,
         &page(200.0, 100.0),
-        optional,
+        &PageMarks::untagged(optional),
         None,
         Vec::new(),
     )
@@ -1007,7 +1007,7 @@ fn text_in_a_group_the_off_array_names_is_skipped_and_the_rest_keeps_its_place()
             resources
         },
         &page(200.0, 100.0),
-        &config(false, &[], &[7]),
+        &PageMarks::untagged(&config(false, &[], &[7])),
         None,
         Vec::new(),
     )
@@ -1150,7 +1150,7 @@ fn hidden_marked_content_draws_no_rulings() {
         &[Arc::from(content.as_bytes().to_vec())],
         &resources,
         &page(200.0, 100.0),
-        &optional,
+        &PageMarks::untagged(&optional),
         None,
         Vec::new(),
     )
@@ -1490,7 +1490,7 @@ fn a_hidden_image_drawn_again_and_again_is_not_run_as_a_form() {
         &[Arc::from(content.as_bytes().to_vec())],
         &resources(&[("Im1", reference(1))]),
         &page(200.0, 100.0),
-        &config(false, &[], &[7]),
+        &PageMarks::untagged(&config(false, &[], &[7])),
         None,
         Vec::new(),
     )
@@ -2093,4 +2093,139 @@ fn a_word_cut_at_a_columns_clip_edge_does_not_run_into_the_next_column() {
     let content = "q 0 0 22 100 re W n BT /F1 10 Tf 20 30 Td (airport) Tj ET Q \
         q 40 0 100 100 re W n BT /F1 10 Tf 56 30 Td (1074) Tj ET Q";
     assert_eq!(read(content), "airport 1074");
+}
+
+fn tagged_run(content: &str, tags: &[(u32, Tag)]) -> Vec<(String, Tag)> {
+    let tags: HashMap<u32, Tag> = tags.iter().copied().collect();
+    let found = extract_page(
+        &Objects(HashMap::new()),
+        &[std::sync::Arc::from(content.as_bytes().to_vec())],
+        &resources(&[]),
+        &page(200.0, 200.0),
+        &PageMarks {
+            optional: &OptionalContent::default(),
+            tags: Some(&tags),
+        },
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    found
+        .chars
+        .iter()
+        .map(|char| (char.text.to_string(), char.tag))
+        .collect()
+}
+
+#[test]
+fn a_glyph_takes_the_tag_of_the_marked_content_sequence_it_is_drawn_in() {
+    let found = tagged_run(
+        "BT /F1 10 Tf 10 100 Td /H1 << /MCID 0 >> BDC (A) Tj EMC /P << /MCID 1 >> BDC (B) Tj EMC (C) Tj ET",
+        &[(0, Tag::Heading(1)), (1, Tag::Paragraph)],
+    );
+    let tags: Vec<Tag> = found.iter().map(|(_, tag)| *tag).collect();
+    assert_eq!(tags, [Tag::Heading(1), Tag::Paragraph, Tag::None]);
+}
+
+#[test]
+fn a_nested_sequence_without_an_id_keeps_the_id_around_it() {
+    let found = tagged_run(
+        "BT /F1 10 Tf 10 100 Td /H2 << /MCID 4 >> BDC (A) Tj /Span BMC (B) Tj /Artifact BDC (C) Tj EMC EMC (D) Tj EMC (E) Tj ET",
+        &[(4, Tag::Heading(2))],
+    );
+    let tags: Vec<Tag> = found.iter().map(|(_, tag)| *tag).collect();
+    let heading = Tag::Heading(2);
+    assert_eq!(tags, [heading, heading, heading, heading, Tag::None]);
+}
+
+#[test]
+fn an_inner_id_wins_and_the_outer_id_comes_back_after_it() {
+    let found = tagged_run(
+        "BT /F1 10 Tf 10 100 Td /H1 << /MCID 0 >> BDC (A) Tj /P << /MCID 1 >> BDC (B) Tj EMC (C) Tj EMC ET",
+        &[(0, Tag::Heading(1)), (1, Tag::Paragraph)],
+    );
+    let tags: Vec<Tag> = found.iter().map(|(_, tag)| *tag).collect();
+    assert_eq!(tags, [Tag::Heading(1), Tag::Paragraph, Tag::Heading(1)]);
+}
+
+#[test]
+fn an_id_looked_up_in_the_properties_resource_tags_its_glyphs() {
+    let mut resources = resources(&[]);
+    resources.insert(
+        Name(b"Properties".to_vec()),
+        Object::Dictionary(dict(&[(
+            "MC0",
+            Object::Dictionary(dict(&[("MCID", Object::Integer(7))])),
+        )])),
+    );
+    let tags: HashMap<u32, Tag> = [(7, Tag::Heading(3))].into();
+    let found = extract_page(
+        &Objects(HashMap::new()),
+        &[std::sync::Arc::from(
+            b"BT /F1 10 Tf 10 100 Td /P /MC0 BDC (A) Tj EMC ET".to_vec(),
+        )],
+        &resources,
+        &page(200.0, 200.0),
+        &PageMarks {
+            optional: &OptionalContent::default(),
+            tags: Some(&tags),
+        },
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(found.chars[0].tag, Tag::Heading(3));
+}
+
+#[test]
+fn a_form_does_not_take_the_id_of_the_sequence_it_is_drawn_in() {
+    let objects: HashMap<u32, Object> = [(7, form("BT /F1 10 Tf 0 0 Td (F) Tj ET", &[]))].into();
+    let tags: HashMap<u32, Tag> = [(0, Tag::Heading(1))].into();
+    let resources = resources(&[(
+        "X1",
+        Object::Reference(ObjRef {
+            number: 7,
+            generation: 0,
+        }),
+    )]);
+    let found = extract_page(
+        &Objects(objects),
+        &[std::sync::Arc::from(
+            b"BT /F1 10 Tf 10 100 Td /H1 << /MCID 0 >> BDC (A) Tj ET /X1 Do BT (B) Tj ET EMC"
+                .to_vec(),
+        )],
+        &resources,
+        &page(200.0, 200.0),
+        &PageMarks {
+            optional: &OptionalContent::default(),
+            tags: Some(&tags),
+        },
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    let tags: Vec<(String, Tag)> = found
+        .chars
+        .iter()
+        .map(|char| (char.text.to_string(), char.tag))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            ("A".to_string(), Tag::Heading(1)),
+            ("F".to_string(), Tag::None),
+            ("B".to_string(), Tag::Heading(1)),
+        ]
+    );
+}
+
+#[test]
+fn a_page_with_no_tags_leaves_every_glyph_untagged() {
+    let found = run_with(
+        HashMap::new(),
+        "BT /F1 10 Tf 10 100 Td /H1 << /MCID 0 >> BDC (A) Tj EMC ET",
+        &resources(&[]),
+        &page(200.0, 200.0),
+    );
+    assert!(found.iter().all(|char| char.tag == Tag::None));
 }

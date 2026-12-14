@@ -10,6 +10,7 @@ use crate::layout::TextBlock;
 use crate::list::Kind;
 use crate::list::Marker;
 use crate::sentence;
+use crate::text::Tag;
 use crate::work;
 
 /// How much larger than the body size a block must be to read as a heading.
@@ -102,6 +103,7 @@ impl Mass {
 pub(crate) enum Style {
     Larger(f64),
     Bold,
+    Tagged(u8),
 }
 
 /// The style and numbering depth of a block that reads as a heading, from which the level it
@@ -110,6 +112,7 @@ pub(crate) enum Style {
 pub(crate) struct Shape {
     style: Style,
     depth: usize,
+    tag: Option<u8>,
 }
 
 #[derive(Debug, Default)]
@@ -117,11 +120,26 @@ struct Evidence {
     seen: BTreeSet<(i64, usize)>,
     larger: Vec<(f64, usize)>,
     bold_depths: BTreeSet<usize>,
+    tagged: BTreeSet<(u8, usize)>,
+    tag_sizes: BTreeMap<(u8, i64), usize>,
+    tag_bold: BTreeMap<u8, usize>,
 }
 
 impl Evidence {
     fn record(&mut self, shapes: &[Shape]) {
         for shape in shapes {
+            if let Some(level) = shape.tag {
+                match shape.style {
+                    Style::Larger(size) => {
+                        *self
+                            .tag_sizes
+                            .entry((level, (size * 2.0) as i64))
+                            .or_default() += 1;
+                    }
+                    Style::Bold => *self.tag_bold.entry(level).or_default() += 1,
+                    Style::Tagged(_) => {}
+                }
+            }
             match shape.style {
                 Style::Larger(size) => {
                     if self.seen.insert(((size * 2.0) as i64, shape.depth)) {
@@ -130,6 +148,9 @@ impl Evidence {
                 }
                 Style::Bold => {
                     self.bold_depths.insert(shape.depth);
+                }
+                Style::Tagged(level) => {
+                    self.tagged.insert((level, shape.depth));
                 }
             }
         }
@@ -290,6 +311,9 @@ impl Survey {
         let Evidence {
             larger,
             bold_depths,
+            tagged,
+            tag_sizes,
+            tag_bold,
             ..
         } = self.evidence;
         let sizes = cluster_sizes(larger.iter().map(|(size, _)| *size));
@@ -303,6 +327,18 @@ impl Survey {
         if !bold_depths.is_empty() {
             classes.insert(sizes.len(), bold_depths);
         }
+        let tag_classes = tag_classes(&sizes, &tag_sizes, &tag_bold);
+        for (level, depth) in tagged {
+            classes
+                .entry(
+                    tag_classes
+                        .get(&level)
+                        .copied()
+                        .unwrap_or_else(|| tagged_class(sizes.len(), level)),
+                )
+                .or_default()
+                .insert(depth);
+        }
         let mut levels = BTreeMap::new();
         for (class, depths) in classes {
             for depth in depths {
@@ -314,6 +350,7 @@ impl Survey {
             bodies,
             sizes,
             levels,
+            tag_classes,
         }
     }
 }
@@ -325,6 +362,7 @@ pub(crate) struct HeadingModel {
     bodies: Vec<f64>,
     sizes: Vec<f64>,
     levels: BTreeMap<(usize, usize), usize>,
+    tag_classes: BTreeMap<u8, usize>,
 }
 
 impl HeadingModel {
@@ -338,6 +376,11 @@ impl HeadingModel {
         let class = match shape.style {
             Style::Larger(size) => class_of(&self.sizes, size),
             Style::Bold => self.sizes.len(),
+            Style::Tagged(level) => self
+                .tag_classes
+                .get(&level)
+                .copied()
+                .unwrap_or_else(|| tagged_class(self.sizes.len(), level)),
         };
         self.levels.get(&(class, shape.depth)).copied()
     }
@@ -352,6 +395,38 @@ impl HeadingModel {
             .map(|shape| self.level_of((*shape)?))
             .collect()
     }
+}
+
+fn tagged_class(sized: usize, level: u8) -> usize {
+    sized + 1 + usize::from(level)
+}
+
+fn tag_classes(
+    sizes: &[f64],
+    tag_sizes: &BTreeMap<(u8, i64), usize>,
+    tag_bold: &BTreeMap<u8, usize>,
+) -> BTreeMap<u8, usize> {
+    let mut votes: BTreeMap<u8, BTreeMap<usize, usize>> = BTreeMap::new();
+    for ((level, size), count) in tag_sizes {
+        let class = class_of(sizes, *size as f64 / 2.0);
+        *votes.entry(*level).or_default().entry(class).or_default() += count;
+    }
+    for (level, count) in tag_bold {
+        *votes
+            .entry(*level)
+            .or_default()
+            .entry(sizes.len())
+            .or_default() += count;
+    }
+    votes
+        .into_iter()
+        .filter_map(|(level, classes)| {
+            let (class, _) = classes
+                .into_iter()
+                .max_by_key(|(class, count)| (*count, std::cmp::Reverse(*class)))?;
+            Some((level, class))
+        })
+        .collect()
 }
 
 fn voted_body(own: &[Option<f64>]) -> Option<f64> {
@@ -426,6 +501,16 @@ fn text_of(block: &TextBlock) -> String {
     text
 }
 
+fn tagged_level(block: &TextBlock) -> Option<u8> {
+    let mut lines = block.lines.iter().filter(|line| !line.annotation);
+    let Tag::Heading(level) = lines.next()?.tag else {
+        return None;
+    };
+    lines
+        .all(|line| matches!(line.tag, Tag::Heading(_)))
+        .then_some(level)
+}
+
 fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Option<Shape> {
     let block = blocks.get(index)?.as_text()?;
     if body <= 0.0
@@ -450,17 +535,29 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
     let size = block_size(block);
     let ends_a_statement = sentence::ends_statement(&text);
     let depth = numbering_depth(&text);
+    let tag = tagged_level(block);
+    let tagged = tag.filter(|_| size >= body && !(ends_a_statement && !one_sentence(&text)));
     if size / body >= HEADING_RATIO {
         let short_sentence = size / body >= STRONG_RATIO && one_sentence(&text);
-        if (ends_a_statement && !short_sentence) || is_stacked(blocks, index, size) {
+        if tagged.is_none()
+            && ((ends_a_statement && !short_sentence) || is_stacked(blocks, index, size))
+        {
             return None;
         }
         return Some(Shape {
             style: Style::Larger(size),
             depth,
+            tag,
         });
     }
     let bold = block.lines.iter().all(|line| line.font.bold) && bold_throughout(block);
+    if let Some(level) = tagged {
+        let style = match bold {
+            true => Style::Bold,
+            false => Style::Tagged(level),
+        };
+        return Some(Shape { style, depth, tag });
+    }
     (bold
         && !ends_a_statement
         && block.lines.len() <= MAX_BOLD_LINES
@@ -471,6 +568,7 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
     .then_some(Shape {
         style: Style::Bold,
         depth,
+        tag,
     })
 }
 

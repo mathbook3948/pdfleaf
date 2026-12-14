@@ -551,6 +551,45 @@ fn self_referencing_expressions_cost_in_step_with_their_draws() {
 }
 
 #[test]
+fn a_wide_structure_tree_costs_in_step_with_its_elements() {
+    assert_scales("wide structure", 2_000, hostile::wide_structure);
+}
+
+#[test]
+fn a_deep_structure_tree_costs_in_step_with_its_depth() {
+    assert_scales("deep structure", 2_000, hostile::deep_structure);
+}
+
+#[test]
+fn direct_structure_levels_over_a_long_array_cost_in_step_with_the_array() {
+    assert_scales(
+        "nested direct structure",
+        2_000,
+        hostile::nested_direct_structure,
+    );
+}
+
+#[test]
+fn a_structure_tree_that_loops_costs_in_step_with_its_elements() {
+    assert_scales("cyclic structure", 500, hostile::cyclic_structure);
+}
+
+#[test]
+fn one_element_named_many_times_costs_in_step_with_the_times() {
+    assert_scales("repeated kid", 2_000, hostile::repeated_kid);
+}
+
+#[test]
+fn many_tagged_marks_cost_in_step_with_their_number() {
+    assert_scales("tagged marks", 2_000, hostile::many_tagged_marks);
+}
+
+#[test]
+fn nested_tagged_marks_cost_in_step_with_their_depth() {
+    assert_scales("nested tagged marks", 2_000, hostile::nested_tagged_marks);
+}
+
+#[test]
 fn hidden_layers_hide_their_text_in_the_control_files() {
     for file in [
         hostile::nested_hidden_marks(5),

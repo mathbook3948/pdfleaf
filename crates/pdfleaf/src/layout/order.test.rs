@@ -20,6 +20,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
         lines: vec![Line {
             mono: None,
             annotation: false,
+            tag: crate::text::Tag::None,
             text: text.into(),
             runs: plain_runs(text),
             rect,
@@ -169,6 +170,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
             Line {
                 mono: None,
                 annotation: false,
+                tag: crate::text::Tag::None,
                 runs: plain_runs(&text),
                 text,
                 rect,

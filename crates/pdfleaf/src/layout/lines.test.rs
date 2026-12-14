@@ -34,6 +34,7 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         apart: false,
         cell: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         clipped: false,
         clip: None,
         fixed: false,
@@ -697,6 +698,7 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
     let line = Line {
         mono: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         text: inline.text.clone(),
         runs: inline.runs.clone(),
         rect: Rect {
@@ -726,6 +728,7 @@ fn spaced(text: &str, words: &[(f64, f64)]) -> Line {
     Line {
         mono: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {
@@ -917,4 +920,36 @@ fn a_linked_monospace_line_makes_no_grid() {
     chars[0].link = Some("https://example.com".into());
 
     assert!(build(chars)[0].mono.is_none());
+}
+
+#[test]
+fn a_line_takes_the_tag_its_glyphs_share() {
+    let mut first = glyph("Chap", 0.0, 100.0, 10.0);
+    let mut second = next_to(&first, "ter", 5.0);
+    first.tag = crate::text::Tag::Heading(2);
+    second.tag = crate::text::Tag::Heading(2);
+    let lines = build(vec![first, second]);
+    assert_eq!(lines[0].tag, crate::text::Tag::Heading(2));
+}
+
+#[test]
+fn a_line_whose_glyphs_differ_in_tag_has_none() {
+    let mut first = glyph("Chap", 0.0, 100.0, 10.0);
+    let second = next_to(&first, "ter", 5.0);
+    first.tag = crate::text::Tag::Heading(2);
+    let lines = build(vec![first, second]);
+    assert_eq!(lines[0].tag, crate::text::Tag::None);
+}
+
+#[test]
+fn a_space_between_tagged_glyphs_does_not_spoil_the_tag() {
+    let mut first = glyph("Chap", 0.0, 100.0, 10.0);
+    let mut space = next_to(&first, " ", 0.0);
+    let mut second = next_to(&space, "ter", 0.0);
+    for char in [&mut first, &mut second] {
+        char.tag = crate::text::Tag::Paragraph;
+    }
+    space.tag = crate::text::Tag::None;
+    let lines = build(vec![first, space, second]);
+    assert_eq!(lines[0].tag, crate::text::Tag::Paragraph);
 }

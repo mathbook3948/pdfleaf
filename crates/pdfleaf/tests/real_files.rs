@@ -2343,3 +2343,17 @@ fn a_title_set_apart_from_its_number_and_short_of_the_margin_is_a_heading() {
     assert!(markdown.contains("# Chapter 3 Methods\n"), "{markdown}");
     assert!(markdown.contains("# Chapter 4 Results\n"), "{markdown}");
 }
+
+#[test]
+fn headings_only_the_tags_mark_are_headings() {
+    let document =
+        pdfleaf::Document::open(fixture("tagged-body-size-headings-writer.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    assert!(markdown.starts_with("# CHAPTER 7.\n"), "{markdown}");
+    assert!(
+        markdown.contains("\n## Methods of the study\n"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("\n## Findings by campus\n"), "{markdown}");
+    assert_eq!(markdown.matches("\n#").count(), 2, "{markdown}");
+}

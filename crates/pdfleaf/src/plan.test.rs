@@ -100,6 +100,7 @@ fn text(word: &str) -> crate::layout::TextBlock {
         lines: vec![crate::layout::Line {
             mono: None,
             annotation: false,
+            tag: crate::text::Tag::None,
             text: word.to_string(),
             runs: crate::layout::plain_runs(word),
             rect: Rect::default(),

@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- A tagged PDF's structure tree now counts as evidence for headings. A block that the tags mark wholly as a heading, `H` or `H1` to `H6`, is a heading even at the body size and not bold, such as `CHAPTER 7.` set like the text around it, and takes the level of the larger or bold headings with the same tag. A block that ends as a statement longer than one short sentence, a caption, a bullet, and a block only partly tagged as a heading stay as they were, and a paragraph tag never takes a heading away from a block that size or boldness sets apart.
+
 ### Fixed
 
 - A running header with a code set far from its words, such as `MOHAVE COMMUNITY COLLEGE` and `BIO181` at the two ends of one line, is no longer a heading. A block whose last line closes with a part set apart by a gap of twice the widest other gap, and ends at or past the leftmost end of the full lines of its column, those whose next word would not have fit, stays text, while a title set apart from its number, such as `Chapter 3` and `Methods`, stays a heading.

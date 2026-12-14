@@ -31,6 +31,7 @@ fn glyph(text: &str, x: f64, width: f64, font: &Arc<FontStyle>) -> TextChar {
         apart: false,
         cell: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         clipped: false,
         clip: None,
         fixed: false,
@@ -175,6 +176,7 @@ fn row(prose: &str, value: &str, baseline: f64, value_x: f64) -> Line {
         bullet: 0,
         words,
         annotation: false,
+        tag: crate::text::Tag::None,
         mono: None,
     }
 }

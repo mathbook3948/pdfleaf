@@ -27,6 +27,7 @@ fn line(parts: &[(&str, Script)], size: f64, y: f64) -> Line {
     Line {
         mono: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         rect: Rect {
             x0: 72.0,
             y0: y,

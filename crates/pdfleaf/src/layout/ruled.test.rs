@@ -21,6 +21,7 @@ fn styled(text: &str, x: f64, baseline: f64, bold: bool) -> Line {
     Line {
         mono: None,
         annotation: false,
+        tag: crate::text::Tag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {

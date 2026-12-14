@@ -11,6 +11,12 @@ pub(crate) trait Resolve {
     /// itself when it is direct. A reference to a missing or free object resolves to `Null`.
     fn resolve(&self, object: &Object) -> Result<Object>;
 
+    /// The object a reference names, shared and not kept by a reader that caches, for a walk over
+    /// many objects that leaves its cache as it was. A reader that keeps nothing resolves it.
+    fn peek_object(&self, object: &Object) -> Result<Arc<Object>> {
+        self.resolve(object).map(Arc::new)
+    }
+
     /// The decoded data of a stream, with every filter applied.
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>>;
 
