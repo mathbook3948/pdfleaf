@@ -2,12 +2,17 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Added
+
+- A tagged PDF's structure tree now counts as evidence for tables. A table the file marks with `Table`, `TR`, `TH`, and `TD` that no geometric reader found, such as a key figures table whose cells are set far apart or whose header row lacks the cell over its first column, comes out as a Markdown table with the rows and columns of the tags, where it came out as loose paragraphs. The table is read only when its cells stand left to right in column order and each row lies under the one before, a `ColSpan` or `RowSpan` leaves the slots it covers empty, and a table with a heading in a cell, a line that mixes cells, other text in the blocks of its cells, or more empty slots than cells stays text as it was.
+
 ## 0.1.6
 
 ### Added
 
 - A tagged PDF's structure tree now counts as evidence for headings. A block that the tags mark wholly as a heading, `H` or `H1` to `H6`, is a heading even at the body size and not bold, such as `CHAPTER 7.` set like the text around it, and takes the level of the larger or bold headings with the same tag. A block that ends as a statement longer than one short sentence, a caption, a bullet, and a block only partly tagged as a heading stay as they were, and a paragraph tag never takes a heading away from a block that size or boldness sets apart.
-- A tagged PDF's structure tree now counts as evidence for tables. A table the file marks with `Table`, `TR`, `TH`, and `TD` that no geometric reader found, such as a key figures table whose cells are set far apart or whose header row lacks the cell over its first column, comes out as a Markdown table with the rows and columns of the tags, where it came out as loose paragraphs. The table is read only when its cells stand left to right in column order and each row lies under the one before, a `ColSpan` or `RowSpan` leaves the slots it covers empty, and a table with a heading in a cell, a line that mixes cells, other text in the blocks of its cells, or more empty slots than cells stays text as it was.
 
 ### Fixed
 
