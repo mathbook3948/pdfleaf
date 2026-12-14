@@ -9,6 +9,8 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 ## Decisions
 
 - `syntax` holds the lexer, the object model, the object parser, and the content stream parser, and knows nothing about documents.
+- `syntax` keeps an `Object` at 32 bytes, with a dictionary one pointer wide and an array holding exactly its items, so the memory of a parsed object stays a small multiple of the bytes it was parsed from.
+- `syntax` parses every object it reads in full, since a file can put junk in any object a reader reads and skipping unread keys would bound only the one object it was written for.
 - `filter` decodes stream data, and refuses the image-only filters.
 - `xref` reads the cross-reference index of a file, and rebuilds one by scanning when the file's own index does not hold up.
 - `crypt` holds MD5, RC4, AES, and SHA-2 and the Standard security handler, and opens a file protected with the empty user password, or failing that the empty owner password, to decrypt its strings and streams by object.

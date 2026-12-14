@@ -530,6 +530,11 @@ fn many_references_to_huge_object_numbers_are_survived() {
 }
 
 #[test]
+fn a_catalog_holding_a_million_inline_arrays_keeps_its_text() {
+    recovers(hostile::inline_array_catalog(1_000_000));
+}
+
+#[test]
 fn page_trees_of_every_hostile_shape_are_survived() {
     for bytes in [
         hostile::flat_page_tree(3000),

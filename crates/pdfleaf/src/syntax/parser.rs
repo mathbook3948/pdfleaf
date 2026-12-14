@@ -178,9 +178,14 @@ fn parse_array(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Result<
     loop {
         let token = next_required_token(lexer)?;
         if token == Token::ArrayEnd {
+            items.shrink_to_fit();
             return Ok(Object::Array(items));
         }
-        items.push(object_from_token(lexer, token, inner, references)?);
+        let item = object_from_token(lexer, token, inner, references)?;
+        if items.is_empty() {
+            items.reserve_exact(1);
+        }
+        items.push(item);
     }
 }
 
@@ -190,6 +195,7 @@ fn parse_dictionary(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Re
     loop {
         let key_token = next_required_token(lexer)?;
         if key_token == Token::DictEnd {
+            dict.settle();
             return Ok(Object::Dictionary(dict));
         }
         let key = match key_token {
@@ -201,6 +207,7 @@ fn parse_dictionary(lexer: &mut Lexer<'_>, depth: usize, references: bool) -> Re
         };
         let value_token = next_required_token(lexer)?;
         if value_token == Token::DictEnd {
+            dict.settle();
             return Ok(Object::Dictionary(dict));
         }
         let value = object_from_token(lexer, value_token, inner, references)?;

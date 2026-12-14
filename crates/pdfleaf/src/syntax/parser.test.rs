@@ -320,3 +320,39 @@ fn object_stream_offsets_reject_bad_input() {
 fn object_stream_with_no_objects_is_empty() {
     assert_eq!(object_stream_offsets(b"", 0, 0).unwrap(), Vec::new());
 }
+
+const RESERVED_PER_INPUT_BYTE: usize = 20;
+
+fn assert_reserved_in_step_with_input(source: &str) {
+    let object = parse(source).unwrap();
+    let reserved = object.reserved();
+    assert!(
+        reserved <= RESERVED_PER_INPUT_BYTE * source.len(),
+        "{reserved} bytes reserved for {} bytes of input",
+        source.len()
+    );
+}
+
+#[test]
+fn an_array_of_one_element_arrays_reserves_memory_in_step_with_its_input() {
+    assert_reserved_in_step_with_input(&format!("[{}]", "[1] ".repeat(10_000)));
+    assert_reserved_in_step_with_input(&format!("[{}]", "[1234567 0 R] ".repeat(10_000)));
+}
+
+#[test]
+fn an_array_of_short_dictionaries_reserves_memory_in_step_with_its_input() {
+    assert_reserved_in_step_with_input(&format!("[{}]", "<< /A 1 >> ".repeat(10_000)));
+}
+
+#[test]
+fn an_array_of_empty_containers_reserves_memory_in_step_with_its_input() {
+    assert_reserved_in_step_with_input(&format!("[{}]", "[] << >> ".repeat(10_000)));
+}
+
+#[test]
+fn a_parsed_array_holds_no_spare_room() {
+    let Object::Array(items) = parse("[1 2 3 4 5]").unwrap() else {
+        panic!("not an array");
+    };
+    assert_eq!(items.capacity(), items.len());
+}

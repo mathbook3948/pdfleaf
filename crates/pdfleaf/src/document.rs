@@ -137,9 +137,12 @@ impl Document {
     pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Result<Document> {
         let bytes = bytes.into().into_boxed_slice();
         let store = Store::open(bytes)?;
-        let catalog = store
-            .resolve(store.trailer().get("Root").unwrap_or(&Object::Null))
-            .unwrap_or(Object::Null);
+        let catalog = match store.trailer().get("Root") {
+            Some(Object::Reference(root)) => store.shared(*root),
+            Some(direct) => store.resolve(direct).map(Arc::new),
+            None => Ok(Arc::new(Object::Null)),
+        }
+        .unwrap_or_else(|_| Arc::new(Object::Null));
         let root_pages = catalog
             .as_dictionary()
             .and_then(|catalog| catalog.get("Pages"))
