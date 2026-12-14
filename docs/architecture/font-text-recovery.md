@@ -6,6 +6,13 @@ Decides where the font layer finds the Unicode text of a character code, and in 
 
 Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come from the encoding or from the embedded font file. Each source below is trusted only where the source before it gives nothing.
 
+A Type3 font sets its own glyph space. A normalized font declares glyph boxes about one to one and a
+half ems high, while a font whose matrix does not normalize declares them in glyph units, tens to
+thousands high. No real font sits near two ems, so that bound separates the two kinds without
+depending on its exact value. The first operator of a glyph procedure, `d1` and six numbers, takes
+well under a hundred bytes, so the 4096 byte prefix it is read from is a safety bound: only a
+procedure that pads its head with kilobytes of white space loses its box.
+
 ## Decisions
 
 - A simple font takes its text from `/ToUnicode`, then from the glyph name its encoding gives, then from the embedded font file, then from Latin-1 for symbolic TrueType fonts.
@@ -62,4 +69,5 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 
 ## Open
 
-None
+- The tallest declared box of an unnormalized Type3 font spans ascender and descender, so its em
+  comes out about a fifth too large and lines set close together can read as one paragraph.
