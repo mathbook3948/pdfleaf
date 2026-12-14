@@ -326,6 +326,7 @@ impl Document {
                 optional: &self.optional,
                 tags,
                 figures: figures.map(|figures| &figures.marks),
+                annotations: figures.map(|figures| &figures.annotations),
             },
             Some(&PageForms {
                 annotations: page.get("Annots"),
@@ -555,10 +556,20 @@ fn pictures_of(
         .iter()
         .enumerate()
         .filter_map(|(index, figure)| {
-            let [x0, y0, x1, y1] = painted
+            let held = painted
                 .get(&index)
                 .copied()
-                .or_else(|| figure.bbox.map(|bbox| geometry.displayed_box(bbox)))?;
+                .or_else(|| figure.bbox.map(|bbox| geometry.displayed_box(bbox)));
+            let anchor = figure.anchor.map(|anchor| geometry.displayed_box(anchor));
+            let [x0, y0, x1, y1] = match (held, anchor) {
+                (Some(a), Some(b)) => [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ],
+                (one, other) => one.or(other)?,
+            };
             let on_page = x0 <= displayed.x1
                 && x1 >= displayed.x0
                 && y0 <= displayed.y1

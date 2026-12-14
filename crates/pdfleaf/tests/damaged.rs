@@ -677,6 +677,7 @@ fn hostile_structure_trees_are_survived() {
     survives(hostile::many_tagged_marks(100_000));
     survives(hostile::nested_tagged_marks(100_000));
     survives(hostile::many_figures(20_000));
+    survives(hostile::many_stamps(20_000));
     survives(hostile::one_long_alt(1_000_000));
 }
 

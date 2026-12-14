@@ -1411,6 +1411,74 @@ pub fn figure_pdf(content: &str, figures: &[String]) -> Vec<u8> {
     })
 }
 
+const STAMP_CONTENT: &str = "BT /F1 12 Tf 72 700 Td (Above the figure) Tj ET\nBT /F1 12 Tf 72 400 Td (Below the figure) Tj ET";
+
+pub fn stamp_pdf(
+    kind: &str,
+    appearance: Option<&str>,
+    annotations: &[String],
+    figures: &[String],
+) -> Vec<u8> {
+    stamp_pdf_on(STAMP_CONTENT, kind, appearance, annotations, figures)
+}
+
+pub fn stamp_pdf_on(
+    content: &str,
+    kind: &str,
+    appearance: Option<&str>,
+    annotations: &[String],
+    figures: &[String],
+) -> Vec<u8> {
+    let first = 7 + annotations.len();
+    let kids: String = (0..figures.len())
+        .map(|index| format!("{} 0 R ", first + index))
+        .collect();
+    let refs: String = (0..annotations.len())
+        .map(|index| format!("{} 0 R ", 7 + index))
+        .collect();
+    let drawn = first + figures.len();
+    let normal = match appearance {
+        Some(_) => format!("/AP << /N {drawn} 0 R >>"),
+        None => String::new(),
+    };
+    let mut tree: Vec<Vec<u8>> = vec![struct_root(&format!("[{kids}]"))];
+    tree.extend(annotations.iter().map(|entries| {
+        format!("<< /Type /Annot /Subtype /Stamp /P 3 0 R {normal} {entries} >>").into_bytes()
+    }));
+    tree.extend(figures.iter().map(|entries| {
+        format!("<< /Type /StructElem /S /{kind} /P 6 0 R /Pg 3 0 R {entries} >>").into_bytes()
+    }));
+    tree.extend(appearance.map(|content| {
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 200 100] /Resources << /Font << /F1 5 0 R >> >>",
+            content,
+        )
+    }));
+    with_objects(|objects| {
+        objects[0] =
+            b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R /MarkInfo << /Marked true >> >>"
+                .to_vec();
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{refs}] >>").into_bytes();
+        objects[3] = stream_object("", content);
+        objects.extend(tree);
+    })
+}
+
+pub fn many_stamps(count: usize) -> Vec<u8> {
+    let annotations: Vec<String> = (0..count)
+        .map(|index| format!("/Rect [72 {} 90 {}]", 20 + index % 300, 30 + index % 300))
+        .collect();
+    let figures: Vec<String> = (0..count)
+        .map(|index| {
+            format!(
+                "/Alt (Stamp {index}) /K << /Type /OBJR /Pg 3 0 R /Obj {} 0 R >>",
+                7 + index
+            )
+        })
+        .collect();
+    stamp_pdf("Figure", None, &annotations, &figures)
+}
+
 pub fn many_figures(count: usize) -> Vec<u8> {
     let mut content = String::from(CONTENT);
     content.push('\n');

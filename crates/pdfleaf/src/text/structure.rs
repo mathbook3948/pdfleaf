@@ -10,6 +10,8 @@ use crate::text::CellId;
 use crate::text::TableCell;
 use crate::text::Tag;
 use crate::text::alt;
+use crate::text::interpreter::annotations::HIDDEN;
+use crate::text::interpreter::annotations::NO_VIEW;
 use crate::text::interpreter::annotations::rectangle;
 use crate::work;
 
@@ -81,7 +83,8 @@ const OTHER_STANDARD: [&[u8]; 29] = [
 /// element, and a sequence no element names, has no entry.
 ///
 /// A `Figure` element with alternative text is kept with the ids of the sequences it holds, on
-/// the page of the first reference that reaches it.
+/// the page of the first reference that reaches it, and with the `/Rect` of each visible
+/// annotation it reaches through an object reference.
 ///
 /// Nothing the structure tree says is trusted to be well formed. An element is visited once,
 /// the depth and the number of elements are bounded, and a reference to a page that does not
@@ -99,13 +102,24 @@ pub(crate) struct Structure {
 pub(crate) struct Figure {
     pub(crate) alt: String,
     pub(crate) bbox: Option<[f64; 4]>,
+    pub(crate) anchor: Option<[f64; 4]>,
 }
 
-/// The figures a page shows, and the figure each of its marked-content ids paints, by index.
+/// The figures a page shows, the figure each of its marked-content ids paints, and the figure
+/// each of its annotations stands for, by index.
+///
+/// The `anchor` of a figure is the box, in default user space, that its annotations cover.
 #[derive(Debug, Default)]
 pub(crate) struct PageFigures {
     pub(crate) list: Vec<Figure>,
     pub(crate) marks: HashMap<u32, usize>,
+    pub(crate) annotations: HashMap<ObjRef, usize>,
+}
+
+struct Anchor {
+    page: Option<ObjRef>,
+    annotation: ObjRef,
+    rect: [f64; 4],
 }
 
 struct Placed {
@@ -113,6 +127,7 @@ struct Placed {
     page: Option<ObjRef>,
     fallback: Option<ObjRef>,
     mcids: Vec<u32>,
+    anchors: Vec<Anchor>,
 }
 
 #[derive(Clone, Copy)]
@@ -420,6 +435,9 @@ impl Walk<'_> {
             _ => context.page,
         };
         if with_name(resolver, dict.get("Type"), |kind| kind == b"OBJR") == Some(true) {
+            if let Some(figure) = context.figure {
+                self.anchor(dict, page, figure);
+            }
             return;
         }
         let roles = &self.roles;
@@ -492,14 +510,55 @@ impl Walk<'_> {
         let figure = Figure {
             alt: alt.filter(|alt| !alt.is_empty())?,
             bbox: self.box_of(dict),
+            anchor: None,
         };
         self.placed.push(Placed {
             figure,
             page: None,
             fallback: page,
             mcids: Vec::new(),
+            anchors: Vec::new(),
         });
         Some(self.placed.len() - 1)
+    }
+
+    fn anchor(&mut self, reference: &Dictionary, page: Option<ObjRef>, figure: usize) {
+        work::add(1);
+        let Some(Object::Reference(annotation)) = reference.get("Obj") else {
+            return;
+        };
+        let resolver = self.resolver;
+        let value = resolved(resolver, &Object::Reference(*annotation));
+        let Some(dict) = value.as_dictionary() else {
+            return;
+        };
+        let typed = with_name(resolver, dict.get("Type"), |kind| kind == b"Annot");
+        let kind = with_name(resolver, dict.get("Subtype"), |_| ());
+        let flags = dict
+            .get("F")
+            .and_then(|entry| resolved(resolver, entry).as_integer())
+            .unwrap_or(0);
+        if typed == Some(false) || kind.is_none() || flags & (HIDDEN | NO_VIEW) != 0 {
+            return;
+        }
+        let Some(rect) = rectangle(resolver, dict, "Rect") else {
+            return;
+        };
+        if rect[2] <= rect[0] || rect[3] <= rect[1] {
+            return;
+        }
+        let own = match reference.get("Pg") {
+            Some(Object::Reference(page)) => Some(*page),
+            _ => match dict.get("P") {
+                Some(Object::Reference(page)) => Some(*page),
+                _ => page,
+            },
+        };
+        self.placed[figure].anchors.push(Anchor {
+            page: own,
+            annotation: *annotation,
+            rect,
+        });
     }
 
     fn alt_of(&mut self, dict: &Dictionary) -> Option<String> {
@@ -626,12 +685,33 @@ impl Walk<'_> {
 
     fn place_figures(&mut self) {
         for placed in std::mem::take(&mut self.placed) {
-            let Some(page) = placed.page.or(placed.fallback) else {
+            let anchored = placed.anchors.iter().find_map(|anchor| anchor.page);
+            let Some(page) = placed.page.or(anchored).or(placed.fallback) else {
                 continue;
             };
             let figures = self.structure.figures.entry(page).or_default();
             let index = figures.list.len();
-            figures.list.push(placed.figure);
+            work::add(placed.anchors.len());
+            let mut figure = placed.figure;
+            for anchor in placed.anchors {
+                if anchor.page.or(placed.fallback) != Some(page) {
+                    continue;
+                }
+                let [x0, y0, x1, y1] = anchor.rect;
+                figure.anchor = Some(figure.anchor.map_or(anchor.rect, |held| {
+                    [
+                        held[0].min(x0),
+                        held[1].min(y0),
+                        held[2].max(x1),
+                        held[3].max(y1),
+                    ]
+                }));
+                figures
+                    .annotations
+                    .entry(anchor.annotation)
+                    .or_insert(index);
+            }
+            figures.list.push(figure);
             for mcid in placed.mcids {
                 figures.marks.entry(mcid).or_insert(index);
             }

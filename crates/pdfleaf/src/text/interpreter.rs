@@ -42,6 +42,7 @@ pub(crate) struct PageMarks<'a> {
     pub(crate) optional: &'a OptionalContent,
     pub(crate) tags: Option<&'a HashMap<u32, Tag>>,
     pub(crate) figures: Option<&'a HashMap<u32, usize>>,
+    pub(crate) annotations: Option<&'a HashMap<ObjRef, usize>>,
 }
 
 impl<'a> PageMarks<'a> {
@@ -51,6 +52,7 @@ impl<'a> PageMarks<'a> {
             optional,
             tags: None,
             figures: None,
+            annotations: None,
         }
     }
 }
@@ -345,6 +347,8 @@ struct Interpreter<'a> {
     hidden_by_reference: HashMap<ObjRef, bool>,
     tags: Option<&'a HashMap<u32, Tag>>,
     figures: Option<&'a HashMap<u32, usize>>,
+    annotations: Option<&'a HashMap<ObjRef, usize>>,
+    annotation_figure: Option<usize>,
     figure_boxes: HashMap<usize, [f64; 4]>,
     mcid: Option<u32>,
     outer_mcid: Option<u32>,
@@ -406,6 +410,7 @@ impl<'a> Interpreter<'a> {
             optional,
             tags,
             figures,
+            annotations,
         } = marks;
         Interpreter {
             resolver,
@@ -414,6 +419,8 @@ impl<'a> Interpreter<'a> {
             hidden_by_reference: HashMap::new(),
             tags,
             figures,
+            annotations,
+            annotation_figure: None,
             figure_boxes: HashMap::new(),
             mcid: None,
             outer_mcid: None,
@@ -545,8 +552,11 @@ impl<'a> Interpreter<'a> {
     }
 
     fn figure_here(&self) -> Option<usize> {
-        if self.annotating || self.hidden > 0 {
+        if self.hidden > 0 {
             return None;
+        }
+        if self.annotating {
+            return self.annotation_figure;
         }
         let mcid = match self.in_form {
             0 => self.mcid,
