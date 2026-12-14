@@ -815,11 +815,11 @@ fn a_title_over_a_chart_alone_on_the_page_is_a_heading() {
 fn a_longer_line_among_the_names_of_one_row_of_categories_is_read_in_its_place() {
     let content = paragraph(72.0, 700.0, &FIRST)
         + &bar_chart(360.0, 560.0)
-        + &text(338.0, 538.0, 8.0, "Brunei")
-        + &text(366.0, 538.0, 8.0, "Cambodia")
-        + &text(406.0, 538.0, 8.0, "Indonesia")
-        + &text(446.0, 538.0, 8.0, "Lao Peoples Democratic Republic")
-        + &text(578.0, 538.0, 8.0, "Malaysia");
+        + &text(330.0, 538.0, 8.0, "Brunei")
+        + &text(361.0, 538.0, 8.0, "Cambodia")
+        + &text(405.0, 538.0, 8.0, "Indonesia")
+        + &text(448.0, 538.0, 8.0, "Lao Peoples Democratic Republic")
+        + &text(576.0, 538.0, 8.0, "Malaysia");
     let markdown = read(&content);
     assert!(
         markdown
