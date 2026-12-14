@@ -27,6 +27,21 @@ A tagged PDF names the heading and the paragraph of its text in a structure tree
 - A tagged heading must also be at the body size or larger, pass the checks that rule out a caption, a bullet, a block of numbers, and a block with hardly any letters, and not end as a statement longer than one short sentence, with no limit of its own on lines or characters.
 - A tagged block ranks as the size or bold style it already has, and a tagged block with neither takes the level of the larger or bold headings that carry the same heading number, or sits below every other style by its number when no such heading exists.
 - A paragraph tag never vetoes a heading that size or boldness sets apart.
+- A `Table` element numbers its `TR` rows in the order the walk reaches them, through `THead`, `TBody`, and `TFoot`, and a `TH` or `TD` in a row takes the sum of the column spans of the cells before it as its column, so a cell is marked as table, row, column, and the spans it names.
+- A span is read only from an `/A` that is one attribute dictionary or an array of them, as the integers `ColSpan` and `RowSpan`, and any other value, or an integer below one, counts as one.
+- Everything inside a cell, a paragraph and a table nested in it included, belongs to the cell, and a `TD` outside a row or a `TR` outside a table is no cell.
+- A table with a heading element in one of its cells is a layout and keeps the tags its content would have without it, since a heading tag is evidence the table would otherwise hide.
+- A line holds the cell its glyphs with ink share, and a line with glyphs of two cells of one table is marked as mixing that table, so the layout can tell a spoiled table from a missing one.
+- A tagged table is read after every geometric reader had its turn, and only from the blocks of a page, so a table that a ruled, aligned, or fixed-width reader took is never read again.
+- A table is read from its tags only when every block that holds a line of it holds lines of it only, a block of a listing, a figure, or turned text is none of them, and the page holds as many lines of it as the blocks do.
+- A tagged table needs at least two rows of at least two cells among the cells present, and the cells of one row stand left to right in column order, or all right to left, with each row that holds a one row cell lower on the page than the row before.
+- A table whose every cell opens like a list item, with a marker or a bare number before words, is a grid of choices and is left to the list reading.
+- Cells that share no vertical line in a column are read by where they stand instead, when the table has no spans, as a header row that lacks the cell over its first column is, and only when every stretch of the page holds cells of at least two rows and no row holds two cells of one stretch.
+- A row or a column no cell of the page fills is left out, and a span covers the rows and columns that remain under it, since a table spread over pages names rows and columns the page does not show.
+- Spans may cover no more slots than there are cells, and a grid with more empty slots than filled ones is not read from tags, so a hostile span or one huge row over many tiny ones costs no more than the cells it holds.
+- A cell that spans leaves the slots it covers empty, since a GitHub table cannot span, and a cell under a row span moves across the slots above it that a span covers.
+- The first row of a tagged table is its header row whether it holds `TH` cells or not, as with every other table, so `THead` and `TH` are not kept apart from the body.
+- A table that fails any of these stays text as it would without tags.
 - The tree is read lazily and only for a file with a `/StructTreeRoot`, so an untagged file costs nothing.
 
 ## Open

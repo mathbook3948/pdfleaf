@@ -6,6 +6,8 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
+use crate::text::CellId;
+use crate::text::TableCell;
 use crate::text::Tag;
 use crate::work;
 
@@ -82,21 +84,53 @@ const OTHER_STANDARD: [&[u8]; 29] = [
 #[derive(Debug, Default)]
 pub(crate) struct Structure {
     pages: HashMap<ObjRef, HashMap<u32, Tag>>,
+    cells: Vec<TableCell>,
 }
 
-struct Pending {
-    reference: ObjRef,
-    page: Option<ObjRef>,
-    tag: Tag,
-    depth: usize,
+#[derive(Clone, Copy)]
+enum Place {
+    Outside,
+    Table(u32),
+    Row(u32, u32),
+    Cell(TableCell),
 }
 
 #[derive(Clone, Copy)]
 struct Context {
     page: Option<ObjRef>,
     tag: Tag,
+    place: Place,
     depth: usize,
     nesting: usize,
+}
+
+struct Pending {
+    reference: ObjRef,
+    page: Option<ObjRef>,
+    tag: Tag,
+    place: Place,
+    depth: usize,
+}
+
+struct TableState {
+    rows: u32,
+    cols: u32,
+    heading: bool,
+}
+
+struct Held {
+    page: ObjRef,
+    mcid: u32,
+    cell: TableCell,
+    inner: Tag,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Table,
+    Row,
+    Cell,
+    Other,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -171,8 +205,16 @@ fn standard_type<'a>(roles: &'a HashMap<Vec<u8>, Vec<u8>>, mut name: &'a [u8]) -
     name
 }
 
-fn tag_under(roles: &HashMap<Vec<u8>, Vec<u8>>, name: &[u8], outer: Tag) -> Tag {
-    let standard = standard_type(roles, name);
+fn part_of(standard: &[u8]) -> Part {
+    match standard {
+        b"Table" => Part::Table,
+        b"TR" => Part::Row,
+        b"TH" | b"TD" => Part::Cell,
+        _ => Part::Other,
+    }
+}
+
+fn tag_under(standard: &[u8], outer: Tag) -> Tag {
     match heading_of(standard) {
         Some(level) => Tag::Heading(level),
         None if standard == b"P" => Tag::Paragraph,
@@ -181,10 +223,51 @@ fn tag_under(roles: &HashMap<Vec<u8>, Vec<u8>>, name: &[u8], outer: Tag) -> Tag 
     }
 }
 
+fn span_of(resolver: &dyn Resolve, attributes: &Dictionary, key: &str) -> u32 {
+    attributes
+        .get(key)
+        .and_then(|value| looked_at(resolver, value, Object::as_integer))
+        .and_then(|span| u32::try_from(span).ok())
+        .filter(|span| *span > 0)
+        .unwrap_or(1)
+}
+
+fn spans_of(resolver: &dyn Resolve, element: &Dictionary) -> (u32, u32) {
+    let Some(attributes) = element.get("A") else {
+        return (1, 1);
+    };
+    let read = |attributes: &Dictionary| {
+        work::add(1);
+        (
+            span_of(resolver, attributes, "RowSpan"),
+            span_of(resolver, attributes, "ColSpan"),
+        )
+    };
+    looked_at(resolver, attributes, |value| match value {
+        Object::Dictionary(attributes) => read(attributes),
+        Object::Array(items) => {
+            let (mut rows, mut cols) = (1, 1);
+            for item in items {
+                work::add(1);
+                if let Some((row_span, col_span)) =
+                    looked_at(resolver, item, |item| item.as_dictionary().map(read))
+                {
+                    rows = rows.max(row_span);
+                    cols = cols.max(col_span);
+                }
+            }
+            (rows, cols)
+        }
+        _ => (1, 1),
+    })
+}
+
 struct Walk<'a> {
     resolver: &'a dyn Resolve,
     roles: HashMap<Vec<u8>, Vec<u8>>,
     structure: Structure,
+    tables: Vec<TableState>,
+    held: Vec<Held>,
     stack: Vec<Pending>,
     budget: usize,
 }
@@ -201,9 +284,10 @@ impl Walk<'_> {
                 reference: *reference,
                 page: context.page,
                 tag: context.tag,
+                place: context.place,
                 depth: context.depth,
             }),
-            Object::Integer(mcid) => self.structure.add(context.page, *mcid, context.tag),
+            Object::Integer(mcid) => self.add(context.page, *mcid, context),
             Object::Array(items) => {
                 let inside = Context {
                     nesting: context.nesting + 1,
@@ -228,34 +312,95 @@ impl Walk<'_> {
             return;
         }
         let roles = &self.roles;
-        let tag = with_name(resolver, dict.get("S"), |kind| {
+        let element = with_name(resolver, dict.get("S"), |kind| {
             match context.depth >= MAX_TREE_DEPTH {
                 true => None,
-                false => Some(tag_under(roles, kind, context.tag)),
+                false => {
+                    let standard = standard_type(roles, kind);
+                    Some((tag_under(standard, context.tag), part_of(standard)))
+                }
             }
         });
-        let Some(tag) = tag else {
+        let Some(element) = element else {
             if dict.get("Stm").is_none()
                 && let Some(mcid) = dict
                     .get("MCID")
                     .and_then(|mcid| looked_at(resolver, mcid, Object::as_integer))
             {
-                self.structure.add(page, mcid, context.tag);
+                self.add(page, mcid, context);
             }
             return;
         };
-        if let Some(tag) = tag
+        if let Some((tag, part)) = element
             && let Some(kids) = dict.get("K")
         {
+            let place = self.place_of(dict, part, context.place, tag);
             self.visit(
                 kids,
                 Context {
                     page,
                     tag,
+                    place,
                     depth: context.depth + 1,
                     nesting: context.nesting + 1,
                 },
             );
+        }
+    }
+
+    fn place_of(&mut self, dict: &Dictionary, part: Part, outer: Place, tag: Tag) -> Place {
+        if let Place::Cell(cell) = outer {
+            if matches!(tag, Tag::Heading(_)) {
+                self.tables[cell.table as usize].heading = true;
+            }
+            return outer;
+        }
+        match (part, outer) {
+            (Part::Table, _) => {
+                let table = u32::try_from(self.tables.len()).unwrap_or(u32::MAX);
+                self.tables.push(TableState {
+                    rows: 0,
+                    cols: 0,
+                    heading: false,
+                });
+                Place::Table(table)
+            }
+            (Part::Row, Place::Table(table) | Place::Row(table, _)) => {
+                let state = &mut self.tables[table as usize];
+                let row = state.rows;
+                state.rows = state.rows.saturating_add(1);
+                state.cols = 0;
+                Place::Row(table, row)
+            }
+            (Part::Cell, Place::Row(table, row)) => {
+                let (row_span, col_span) = spans_of(self.resolver, dict);
+                let state = &mut self.tables[table as usize];
+                let col = state.cols;
+                state.cols = state.cols.saturating_add(col_span);
+                Place::Cell(TableCell {
+                    table,
+                    row,
+                    col,
+                    row_span,
+                    col_span,
+                })
+            }
+            _ => outer,
+        }
+    }
+
+    fn add(&mut self, page: Option<ObjRef>, mcid: i64, context: Context) {
+        let (Some(page), Ok(mcid)) = (page, u32::try_from(mcid)) else {
+            return;
+        };
+        match context.place {
+            Place::Cell(cell) => self.held.push(Held {
+                page,
+                mcid,
+                cell,
+                inner: context.tag,
+            }),
+            _ => self.structure.add(page, mcid, context.tag),
         }
     }
 }
@@ -274,12 +419,15 @@ impl Structure {
             resolver,
             roles: read_roles(resolver, root),
             structure: Structure::default(),
+            tables: Vec::new(),
+            held: Vec::new(),
             stack: Vec::new(),
             budget: MAX_ELEMENTS,
         };
         let start = Context {
             page: None,
             tag: Tag::None,
+            place: Place::Outside,
             depth: 0,
             nesting: 0,
         };
@@ -296,6 +444,7 @@ impl Structure {
             let context = Context {
                 page: pending.page,
                 tag: pending.tag,
+                place: pending.place,
                 depth: pending.depth,
                 nesting: 0,
             };
@@ -305,16 +454,38 @@ impl Structure {
             });
             walk.stack[below..].reverse();
         }
-        walk.structure
+        let Walk {
+            mut structure,
+            tables,
+            held,
+            ..
+        } = walk;
+        work::add(held.len());
+        let mut ids: HashMap<TableCell, CellId> = HashMap::new();
+        for held in held {
+            let layout = tables[held.cell.table as usize].heading;
+            let tag = match layout {
+                true => held.inner,
+                false => Tag::Cell(*ids.entry(held.cell).or_insert_with(|| {
+                    let id = CellId(u32::try_from(structure.cells.len()).unwrap_or(u32::MAX));
+                    structure.cells.push(held.cell);
+                    id
+                })),
+            };
+            structure.add(held.page, held.mcid, tag);
+        }
+        structure
     }
 
-    fn add(&mut self, page: Option<ObjRef>, mcid: i64, tag: Tag) {
-        let (Some(page), Ok(mcid)) = (page, u32::try_from(mcid)) else {
-            return;
-        };
+    fn add(&mut self, page: ObjRef, mcid: u32, tag: Tag) {
         if tag != Tag::None {
             self.pages.entry(page).or_default().insert(mcid, tag);
         }
+    }
+
+    /// The cells the tags of every page name, by their `CellId`.
+    pub(crate) fn cells(&self) -> &[TableCell] {
+        &self.cells
     }
 
     /// The tag of each marked-content sequence of `page`, by its `/MCID`, when the structure

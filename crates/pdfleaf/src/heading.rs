@@ -5,12 +5,12 @@ use std::collections::BTreeSet;
 use crate::furniture;
 use crate::layout::Block;
 use crate::layout::Line;
+use crate::layout::LineTag;
 use crate::layout::Script;
 use crate::layout::TextBlock;
 use crate::list::Kind;
 use crate::list::Marker;
 use crate::sentence;
-use crate::text::Tag;
 use crate::work;
 
 /// How much larger than the body size a block must be to read as a heading.
@@ -503,11 +503,11 @@ fn text_of(block: &TextBlock) -> String {
 
 fn tagged_level(block: &TextBlock) -> Option<u8> {
     let mut lines = block.lines.iter().filter(|line| !line.annotation);
-    let Tag::Heading(level) = lines.next()?.tag else {
+    let LineTag::Heading(level) = lines.next()?.tag else {
         return None;
     };
     lines
-        .all(|line| matches!(line.tag, Tag::Heading(_)))
+        .all(|line| matches!(line.tag, LineTag::Heading(_)))
         .then_some(level)
 }
 

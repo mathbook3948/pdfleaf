@@ -12,7 +12,7 @@ fn line(text: &str, x0: f64, baseline: f64, mono: Option<Mono>) -> Line {
     Line {
         mono: mono.map(Box::new),
         annotation: false,
-        tag: crate::text::Tag::None,
+        tag: crate::layout::LineTag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {

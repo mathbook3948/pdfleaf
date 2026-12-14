@@ -28,7 +28,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
     let line = Line {
         mono: None,
         annotation: false,
-        tag: crate::text::Tag::None,
+        tag: crate::layout::LineTag::None,
         text: text.to_string(),
         runs: plain_runs(text),
         rect,

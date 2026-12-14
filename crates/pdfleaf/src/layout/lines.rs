@@ -11,7 +11,9 @@ use crate::layout::fixed::evenly;
 use crate::layout::kinsoku;
 use crate::layout::median;
 use crate::list::Kind;
+use crate::text::CellId;
 use crate::text::FontStyle;
+use crate::text::TableCell;
 use crate::text::Tag;
 use crate::text::TextChar;
 use crate::work;
@@ -58,8 +60,8 @@ pub(crate) struct Mono {
 /// lowered, or a link. `baseline` and `size` are those of the body glyphs, so raised and lowered
 /// glyphs of a smaller size do not move them. `annotation` is set on a line of glyphs drawn from
 /// annotation appearances, which a heading is never made of. `tag` is what the logical structure
-/// of a tagged document makes of the glyphs of the line, or `Tag::None` when it makes of them
-/// no one thing. `mono` is set when every glyph that
+/// of a tagged document makes of the glyphs of the line, or `LineTag::None` when it makes of
+/// them no one thing. `mono` is set when every glyph that
 /// shows ink is in a monospace font and all have the same advance.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Line {
@@ -73,8 +75,69 @@ pub(crate) struct Line {
     pub(crate) bullet: usize,
     pub(crate) words: Vec<(f64, f64)>,
     pub(crate) annotation: bool,
-    pub(crate) tag: Tag,
+    pub(crate) tag: LineTag,
     pub(crate) mono: Option<Box<Mono>>,
+}
+
+/// What the logical structure of a tagged document makes of the glyphs of a line.
+///
+/// `Cell` is a cell of the `table` the glyphs are all in, named by `id`, and `Cells` is the table
+/// they are in when they are in two or more cells of it. The other variants are those of `Tag`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum LineTag {
+    #[default]
+    None,
+    Heading(u8),
+    Paragraph,
+    Cell {
+        table: u32,
+        id: CellId,
+    },
+    Cells(u32),
+}
+
+impl LineTag {
+    /// The tag of one glyph as a line of that glyph alone has it, with its cell looked up in
+    /// `cells`.
+    pub(crate) fn of(tag: Tag, cells: &[TableCell]) -> LineTag {
+        match tag {
+            Tag::None => LineTag::None,
+            Tag::Heading(level) => LineTag::Heading(level),
+            Tag::Paragraph => LineTag::Paragraph,
+            Tag::Cell(id) => cells
+                .get(id.0 as usize)
+                .map_or(LineTag::None, |cell| LineTag::Cell {
+                    table: cell.table,
+                    id,
+                }),
+        }
+    }
+
+    /// What two parts of one line with these tags make of the line: the tag when they agree,
+    /// `Cells` when they are two cells of one table, else `None`.
+    pub(crate) fn join(self, other: LineTag) -> LineTag {
+        match (self, other) {
+            _ if self == other => self,
+            (LineTag::Cell { table: a, .. }, LineTag::Cell { table: b, .. }) if a == b => {
+                LineTag::Cells(a)
+            }
+            (LineTag::Cell { table, .. }, LineTag::Cells(held))
+            | (LineTag::Cells(held), LineTag::Cell { table, .. })
+                if table == held =>
+            {
+                LineTag::Cells(table)
+            }
+            _ => LineTag::None,
+        }
+    }
+
+    /// The table the tag puts the glyphs in, if it is a cell or a mix of cells of one.
+    pub(crate) fn table(self) -> Option<u32> {
+        match self {
+            LineTag::Cell { table, .. } | LineTag::Cells(table) => Some(table),
+            _ => None,
+        }
+    }
 }
 
 impl Line {
@@ -224,10 +287,7 @@ impl Line {
             rect: self.rect.union(next.rect),
             words: self.words.iter().chain(&next.words).copied().collect(),
             annotation: self.annotation && next.annotation,
-            tag: match self.tag == next.tag {
-                true => self.tag,
-                false => Tag::None,
-            },
+            tag: self.tag.join(next.tag),
             mono: None,
             ..self.clone()
         }
@@ -327,6 +387,7 @@ impl Line {
 #[derive(Debug)]
 struct Builder<'a> {
     chars: &'a [TextChar],
+    cells: &'a [TableCell],
 }
 
 pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
@@ -591,21 +652,20 @@ impl Builder<'_> {
             bullet,
             words,
             annotation: first.annotation,
-            tag: tag_of(self.chars),
+            tag: tag_of(self.chars, self.cells),
             mono: mono_of(self.chars),
         })
     }
 }
 
-fn tag_of(chars: &[TextChar]) -> Tag {
+fn tag_of(chars: &[TextChar], cells: &[TableCell]) -> LineTag {
     let mut inked = chars.iter().filter(|char| !char.text.trim().is_empty());
     let Some(first) = inked.next() else {
-        return Tag::None;
+        return LineTag::None;
     };
-    match inked.all(|char| char.tag == first.tag) {
-        true => first.tag,
-        false => Tag::None,
-    }
+    inked.fold(LineTag::of(first.tag, cells), |tag, char| {
+        tag.join(LineTag::of(char.tag, cells))
+    })
 }
 
 fn mono_of(chars: &[TextChar]) -> Option<Box<Mono>> {
@@ -752,12 +812,17 @@ fn dominant_font(chars: &[TextChar]) -> Arc<FontStyle> {
 #[cfg(test)]
 pub(crate) fn build(chars: &[TextChar]) -> Vec<Line> {
     let siblings = Siblings::of(chars);
-    build_with(chars, &siblings)
+    build_with(chars, &siblings, &[])
 }
 
 /// Joins glyphs into lines as `build` does, with the markers that stand alone on the page
-/// taken from `siblings` instead of from `chars`.
-pub(crate) fn build_with(chars: &[TextChar], siblings: &Siblings) -> Vec<Line> {
+/// taken from `siblings` instead of from `chars`, and the cells the glyphs name looked up in
+/// `cells`.
+pub(crate) fn build_with(
+    chars: &[TextChar],
+    siblings: &Siblings,
+    cells: &[TableCell],
+) -> Vec<Line> {
     work::add(chars.len());
     let mut lines = Vec::new();
     let mut start = 0;
@@ -773,6 +838,7 @@ pub(crate) fn build_with(chars: &[TextChar], siblings: &Siblings) -> Vec<Line> {
             lines.extend(
                 Builder {
                     chars: &chars[start..at],
+                    cells,
                 }
                 .finish(),
             );
