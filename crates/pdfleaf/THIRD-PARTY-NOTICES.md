@@ -104,3 +104,33 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Adobe Core 14 AFM metrics
+
+`src/font/standard_data.rs` is generated from the 14 Adobe Core 14 AFM files (`Courier.afm`,
+`Courier-Bold.afm`, `Courier-BoldOblique.afm`, `Courier-Oblique.afm`, `Helvetica.afm`,
+`Helvetica-Bold.afm`, `Helvetica-BoldOblique.afm`, `Helvetica-Oblique.afm`, `Symbol.afm`,
+`Times-Bold.afm`, `Times-BoldItalic.afm`, `Times-Italic.afm`, `Times-Roman.afm`, and
+`ZapfDingbats.afm`) that Adobe distributes with its `MustRead.html`. Regenerate it with
+`cargo run -p xtask -- standard-metrics <afm-dir>` on a directory holding those files.
+
+`src/font/standard_data.rs` is a modification of the AFM files: only the glyph names and glyph
+widths of their character metrics are kept, and every other line, including kerning, composites,
+and bounding boxes, is left out.
+
+The copyright notices of the AFM files, retained:
+
+- Copyright (c) 1985, 1987, 1988, 1989, 1997 Adobe Systems Incorporated. All Rights Reserved.
+  ITC Zapf Dingbats is a registered trademark of International Typeface Corporation.
+- Copyright (c) 1985, 1987, 1989, 1990, 1993, 1997 Adobe Systems Incorporated. All Rights
+  Reserved. Times is a trademark of Linotype-Hell AG and/or its subsidiaries.
+- Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All Rights Reserved.
+  Helvetica is a trademark of Linotype-Hell AG and/or its subsidiaries.
+- Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All rights reserved.
+- Copyright (c) 1989, 1990, 1991, 1992, 1993, 1997 Adobe Systems Incorporated. All Rights
+  Reserved.
+- Copyright (c) 1989, 1990, 1991, 1993, 1997 Adobe Systems Incorporated. All Rights Reserved.
+
+The license paragraph of Adobe's `MustRead.html`, reproduced verbatim:
+
+This file and the 14 PostScript(R) AFM files it accompanies may be used, copied, and distributed for any purpose and without charge, with or without modification, provided that all copyright notices are retained; that the AFM files are not distributed without this file; that all modifications to this file or any of the AFM files are prominently noted in the modified file(s); and that this paragraph is not modified. Adobe Systems has no responsibility or obligation to support the use of the AFM files.
