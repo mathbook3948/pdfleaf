@@ -102,7 +102,7 @@ struct Context {
     place: Place,
     depth: usize,
     nesting: usize,
-    slot: usize,
+    slot: u32,
 }
 
 struct Pending {
@@ -111,8 +111,10 @@ struct Pending {
     tag: Tag,
     place: Place,
     depth: usize,
-    slot: usize,
+    slot: u32,
 }
+
+const NO_SLOT: u32 = u32::MAX;
 
 struct TableState {
     rows: u32,
@@ -128,8 +130,8 @@ enum Mark {
 
 #[derive(Clone, Copy)]
 struct Slot {
-    start: usize,
-    len: usize,
+    start: u32,
+    len: u32,
     mark: Mark,
 }
 
@@ -152,6 +154,14 @@ enum Part {
     Row,
     Cell,
     Other,
+}
+
+fn takes_slot(item: &Object) -> bool {
+    match item {
+        Object::Reference(_) | Object::Array(_) => true,
+        Object::Dictionary(dict) => dict.get("S").is_some(),
+        _ => false,
+    }
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -292,24 +302,44 @@ struct Walk<'a> {
     cells: Vec<TableCell>,
     cell_rows: Vec<u32>,
     slots: Vec<Slot>,
+    roots: Vec<u32>,
     held: Vec<Held>,
     stack: Vec<Pending>,
     budget: usize,
 }
 
 impl Walk<'_> {
-    fn reserve(&mut self, len: usize) -> usize {
+    fn reserve(&mut self, len: usize) -> u32 {
         work::add(len);
         let start = self.slots.len();
+        let Some(end) = start.checked_add(len) else {
+            return NO_SLOT;
+        };
+        let (Ok(first), Ok(_)) = (u32::try_from(start), u32::try_from(end)) else {
+            return NO_SLOT;
+        };
         self.slots.resize(
-            start + len,
+            end,
             Slot {
                 start: 0,
                 len: 0,
                 mark: Mark::Unmarked,
             },
         );
-        start
+        first
+    }
+
+    fn link(&mut self, parent: u32, start: u32, len: usize) {
+        if let Some(slot) = self.slots.get_mut(parent as usize) {
+            slot.start = start;
+            slot.len = u32::try_from(len).unwrap_or(0);
+        }
+    }
+
+    fn mark(&mut self, slot: u32, mark: Mark) {
+        if let Some(slot) = self.slots.get_mut(slot as usize) {
+            slot.mark = mark;
+        }
     }
 
     fn visit(&mut self, object: &Object, context: Context) {
@@ -329,13 +359,27 @@ impl Walk<'_> {
             }),
             Object::Integer(mcid) => self.add(context.page, *mcid, context),
             Object::Array(items) => {
-                let start = self.reserve(items.len());
-                self.slots[context.slot].start = start;
-                self.slots[context.slot].len = items.len();
-                for (index, item) in items.iter().enumerate() {
+                let wanted = match context.slot {
+                    NO_SLOT => 0,
+                    _ => items.iter().filter(|item| takes_slot(item)).count(),
+                };
+                let start = match wanted {
+                    0 => NO_SLOT,
+                    _ => self.reserve(wanted),
+                };
+                self.link(context.slot, start, wanted);
+                let mut next = start;
+                for item in items {
+                    let slot = match (start, takes_slot(item)) {
+                        (NO_SLOT, _) | (_, false) => NO_SLOT,
+                        _ => {
+                            next += 1;
+                            next - 1
+                        }
+                    };
                     let inside = Context {
                         nesting: context.nesting + 1,
-                        slot: start + index,
+                        slot,
                         ..context
                     };
                     self.visit(item, inside);
@@ -379,9 +423,14 @@ impl Walk<'_> {
             && let Some(kids) = dict.get("K")
         {
             let place = self.place_of(dict, part, context, tag);
-            let slot = self.reserve(1);
-            self.slots[context.slot].start = slot;
-            self.slots[context.slot].len = 1;
+            let slot = match place {
+                Place::Table(_) | Place::Row(..) => self.reserve(1),
+                _ => NO_SLOT,
+            };
+            self.link(context.slot, slot, 1);
+            if slot != NO_SLOT && matches!(context.place, Place::Outside) {
+                self.roots.push(slot);
+            }
             self.visit(
                 kids,
                 Context {
@@ -421,7 +470,7 @@ impl Walk<'_> {
                     index: 0,
                     cols: 0,
                 });
-                self.slots[context.slot].mark = Mark::Row(row);
+                self.mark(context.slot, Mark::Row(row));
                 Place::Row(table, row)
             }
             (Part::Cell, Place::Row(table, row)) => {
@@ -435,7 +484,7 @@ impl Walk<'_> {
                     col_span,
                 });
                 self.cell_rows.push(row);
-                self.slots[context.slot].mark = Mark::Cell(cell);
+                self.mark(context.slot, Mark::Cell(cell));
                 Place::Cell(cell)
             }
             _ => outer,
@@ -443,10 +492,10 @@ impl Walk<'_> {
     }
 
     fn number(&mut self) {
-        let mut stack = vec![0usize];
+        let mut stack = std::mem::take(&mut self.roots);
         while let Some(at) = stack.pop() {
             work::add(1);
-            let slot = self.slots[at];
+            let slot = self.slots[at as usize];
             match slot.mark {
                 Mark::Unmarked => {}
                 Mark::Row(row) => {
@@ -463,7 +512,7 @@ impl Walk<'_> {
                     row.cols = row.cols.saturating_add(cell.col_span);
                 }
             }
-            stack.extend((slot.start..slot.start + slot.len).rev());
+            stack.extend((slot.start..slot.start.saturating_add(slot.len)).rev());
         }
     }
 
@@ -502,6 +551,7 @@ impl Structure {
             cells: Vec::new(),
             cell_rows: Vec::new(),
             slots: Vec::new(),
+            roots: Vec::new(),
             held: Vec::new(),
             stack: Vec::new(),
             budget: MAX_ELEMENTS,
@@ -512,7 +562,7 @@ impl Structure {
             place: Place::Outside,
             depth: 0,
             nesting: 0,
-            slot: walk.reserve(1),
+            slot: NO_SLOT,
         };
         walk.visit(kids, start);
         walk.stack.reverse();
