@@ -1386,6 +1386,51 @@ fn struct_element(kind: &str, kids: &str) -> Vec<u8> {
     format!("<< /Type /StructElem /S /{kind} /P 6 0 R /Pg 3 0 R /K {kids} >>").into_bytes()
 }
 
+pub const FIGURE_CONTENT: &str = "BT /F1 12 Tf 72 700 Td (Above the figure) Tj ET\n/Figure << /MCID 0 >> BDC q 200 0 0 100 72 500 cm /Im1 Do Q EMC\nBT /F1 12 Tf 72 400 Td (Below the figure) Tj ET";
+
+pub fn figure_pdf(content: &str, figures: &[String]) -> Vec<u8> {
+    let kids: String = (0..figures.len())
+        .map(|index| format!("{} 0 R ", 7 + index))
+        .collect();
+    let mut tree = vec![struct_root(&format!("[{kids}]"))];
+    tree.extend(figures.iter().map(|entries| {
+        format!("<< /Type /StructElem /S /Figure /P 6 0 R /Pg 3 0 R {entries} >>").into_bytes()
+    }));
+    let image = 7 + figures.len();
+    with_objects(|objects| {
+        objects[0] =
+            b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R /MarkInfo << /Marked true >> >>"
+                .to_vec();
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 {image} 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", content);
+        objects.extend(tree);
+        objects.push(stream_object(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
+            "x",
+        ));
+    })
+}
+
+pub fn many_figures(count: usize) -> Vec<u8> {
+    let mut content = String::from(CONTENT);
+    content.push('\n');
+    for index in 0..count {
+        let y = 20 + index % 700;
+        content.push_str(&format!(
+            "/Figure << /MCID {index} >> BDC q 10 0 0 10 72 {y} cm /Im1 Do Q EMC\n"
+        ));
+    }
+    let figures: Vec<String> = (0..count)
+        .map(|index| format!("/Alt (Figure {index}) /K {index}"))
+        .collect();
+    figure_pdf(&content, &figures)
+}
+
+pub fn one_long_alt(length: usize) -> Vec<u8> {
+    let alt = "word ".repeat(length / 5);
+    figure_pdf(FIGURE_CONTENT, &[format!("/Alt ({alt}) /K 0")])
+}
+
 pub fn wide_structure(count: usize) -> Vec<u8> {
     let kids: String = (0..count)
         .map(|index| format!("{} 0 R ", 7 + index))

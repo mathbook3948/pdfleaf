@@ -60,7 +60,7 @@ fn lines(mut chars: Vec<TextChar>) -> Vec<String> {
     .iter()
     .flat_map(|block| match block {
         Block::Text(text) => text.lines.iter().map(|line| line.text.clone()).collect(),
-        Block::Table(_) => Vec::new(),
+        Block::Table(_) | Block::Image(_) => Vec::new(),
     })
     .collect()
 }

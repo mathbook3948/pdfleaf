@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Added
+
+- A tagged PDF's `Figure` with alternative text reads as an image with no address, `![alt]()`, at the place of the figure in the reading order. The text is the `/Alt` of the element, else its `/ActualText`, decoded as a PDF text string, written on one line, and escaped for image text. The figure sits where its marked content paints, the box of the images, paths, and glyphs under its marked-content ids, else where its `/A` `/BBox` puts it, and a figure with no box is left out. The text the figure paints is still read, after the image. A figure with no alternative text, a figure inside a heading or a table, and an untagged file read as before.
+
 ## 0.1.6
 
 ### Added

@@ -35,11 +35,13 @@ use crate::work;
 pub(crate) mod annotations;
 
 /// What a page's marked content is read against: the optional content groups the file hides,
-/// and the tag of each marked-content id from the structure tree, when the page has tags.
+/// the tag of each marked-content id from the structure tree, when the page has tags, and the
+/// figure each marked-content id paints, when the page has figures.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PageMarks<'a> {
     pub(crate) optional: &'a OptionalContent,
     pub(crate) tags: Option<&'a HashMap<u32, Tag>>,
+    pub(crate) figures: Option<&'a HashMap<u32, usize>>,
 }
 
 impl<'a> PageMarks<'a> {
@@ -48,6 +50,7 @@ impl<'a> PageMarks<'a> {
         PageMarks {
             optional,
             tags: None,
+            figures: None,
         }
     }
 }
@@ -82,6 +85,17 @@ impl PageGeometry {
             90 | 270 => (height, width),
             _ => (width, height),
         }
+    }
+
+    /// The box on the displayed page of a box in the default user space of the page, as left,
+    /// bottom, right, and top.
+    pub(crate) fn displayed_box(&self, [x0, y0, x1, y1]: [f64; 4]) -> [f64; 4] {
+        let matrix = page_matrix(self);
+        let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| matrix.apply(x, y));
+        let low = |at: fn(&(f64, f64)) -> f64| corners.iter().map(at).fold(f64::INFINITY, f64::min);
+        let high =
+            |at: fn(&(f64, f64)) -> f64| corners.iter().map(at).fold(f64::NEG_INFINITY, f64::max);
+        [low(|c| c.0), low(|c| c.1), high(|c| c.0), high(|c| c.1)]
     }
 }
 
@@ -330,7 +344,11 @@ struct Interpreter<'a> {
     hidden: usize,
     hidden_by_reference: HashMap<ObjRef, bool>,
     tags: Option<&'a HashMap<u32, Tag>>,
+    figures: Option<&'a HashMap<u32, usize>>,
+    figure_boxes: HashMap<usize, [f64; 4]>,
     mcid: Option<u32>,
+    outer_mcid: Option<u32>,
+    in_form: usize,
     chars: Vec<TextChar>,
     inks: Vec<Ink>,
     run: usize,
@@ -384,14 +402,22 @@ impl<'a> Interpreter<'a> {
         geometry: &PageGeometry,
         chars: Vec<TextChar>,
     ) -> Self {
-        let PageMarks { optional, tags } = marks;
+        let PageMarks {
+            optional,
+            tags,
+            figures,
+        } = marks;
         Interpreter {
             resolver,
             optional,
             hidden: 0,
             hidden_by_reference: HashMap::new(),
             tags,
+            figures,
+            figure_boxes: HashMap::new(),
             mcid: None,
+            outer_mcid: None,
+            in_form: 0,
             chars,
             inks: Vec::new(),
             run: 0,
@@ -488,7 +514,7 @@ impl<'a> Interpreter<'a> {
             };
             entry.is_some_and(|entry| self.is_hidden(&entry))
         };
-        let mcid = match self.tags.is_some() && !tag.is("OC") {
+        let mcid = match (self.tags.is_some() || self.figures.is_some()) && !tag.is("OC") {
             true => self.mcid_of(properties, resources, scope),
             false => None,
         };
@@ -516,6 +542,34 @@ impl<'a> Interpreter<'a> {
         let value = resolved(self.resolver, entry);
         let mcid = resolved(self.resolver, value.as_dictionary()?.get("MCID")?);
         u32::try_from(mcid.as_integer()?).ok()
+    }
+
+    fn grow_figure(&mut self, [x0, y0, x1, y1]: [f64; 4]) {
+        if self.annotating || self.hidden > 0 {
+            return;
+        }
+        let mcid = match self.in_form {
+            0 => self.mcid,
+            _ => self.outer_mcid,
+        };
+        let Some(figure) = mcid.and_then(|mcid| self.figures?.get(&mcid).copied()) else {
+            return;
+        };
+        if ![x0, y0, x1, y1].iter().all(|value| value.is_finite()) {
+            return;
+        }
+        work::add(1);
+        self.figure_boxes
+            .entry(figure)
+            .and_modify(|held| {
+                *held = [
+                    held[0].min(x0),
+                    held[1].min(y0),
+                    held[2].max(x1),
+                    held[3].max(y1),
+                ]
+            })
+            .or_insert([x0, y0, x1, y1]);
     }
 
     fn open_mark(&mut self, marks: &mut Marks, hidden: bool, mcid: Option<u32>) {
@@ -710,6 +764,11 @@ impl<'a> Interpreter<'a> {
         if (self.hidden > 0 || unseen) && is_painting(operator) {
             self.path.discard();
             return;
+        }
+        if is_painting(operator)
+            && let Some(bounds) = self.path.bounds()
+        {
+            self.grow_figure(bounds);
         }
         let ctm = self.state.ctm;
         let inks = (self.state.fill, self.state.stroke);
@@ -921,6 +980,7 @@ impl<'a> Interpreter<'a> {
                     fixed: false,
                 });
                 self.inks.push(state.fill);
+                self.grow_figure([placed.x0, placed.y0, placed.x1, placed.y1]);
             }
             let step = match glyph.vertical {
                 Some(vertical) => (0.0, vertical.advance * size + spacing),
@@ -1026,6 +1086,9 @@ impl<'a> Interpreter<'a> {
         if !self.state.clip.touches(x0, y0, x1, y1) {
             return;
         }
+        if finite {
+            self.grow_figure([x0, y0, x1, y1]);
+        }
         if finite && width > 0.0 && height > 0.0 {
             self.dots.add_drawing(Drawing {
                 x0,
@@ -1120,7 +1183,15 @@ impl<'a> Interpreter<'a> {
         }
         self.forms_open.extend(reference);
         let saved_mcid = self.mcid.take();
+        let saved_outer = self.outer_mcid;
+        self.outer_mcid = match self.in_form {
+            0 => saved_mcid,
+            _ => saved_outer,
+        };
+        self.in_form += 1;
         self.run(&content, form_resources, depth + 1);
+        self.in_form -= 1;
+        self.outer_mcid = saved_outer;
         self.mcid = saved_mcid;
         if reference.is_some() {
             self.forms_open.pop();
@@ -1271,6 +1342,7 @@ pub(crate) fn extract_page(
                 dots,
                 pics: interpreter.pics,
                 drawings,
+                figure_boxes: interpreter.figure_boxes,
             };
             clip_to_page(&mut content, geometry);
             Ok(content)

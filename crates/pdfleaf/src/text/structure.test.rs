@@ -286,3 +286,166 @@ fn a_root_with_nothing_readable_has_no_tags() {
     let structure = Structure::read(&Objects(HashMap::new()), &Object::Integer(4));
     assert!(structure.pages.is_empty());
 }
+
+fn text(bytes: &[u8]) -> Object {
+    Object::String(bytes.to_vec())
+}
+
+fn figure_with(entries: Vec<(&str, Object)>, kids: Object, page: Option<u32>) -> Object {
+    let mut all = vec![("S", name("Figure")), ("K", kids)];
+    if let Some(page) = page {
+        all.push(("Pg", reference(page)));
+    }
+    all.extend(entries);
+    dict(&all)
+}
+
+type Seen = (String, Option<[f64; 4]>, Vec<(u32, usize)>);
+
+fn alts_of(structure: &Structure, page: u32) -> Vec<Seen> {
+    let Some(figures) = structure.figures(page_ref(page)) else {
+        return Vec::new();
+    };
+    let mut marks: Vec<(u32, usize)> = figures.marks.iter().map(|(m, f)| (*m, *f)).collect();
+    marks.sort();
+    figures
+        .list
+        .iter()
+        .map(|figure| (figure.alt.clone(), figure.bbox, marks.clone()))
+        .collect()
+}
+
+#[test]
+fn a_figure_with_alt_holds_its_text_and_its_marked_content_ids() {
+    let kids = Object::Array(vec![Object::Integer(2), marked(5, None)]);
+    let tree = figure_with(vec![("Alt", text(b"A  chart\n"))], kids, Some(10));
+    let structure = read(&[("K", tree)], Vec::new());
+    assert_eq!(
+        alts_of(&structure, 10),
+        [("A chart".to_string(), None, vec![(2, 0), (5, 0)])]
+    );
+}
+
+#[test]
+fn a_figure_without_usable_text_is_not_kept() {
+    for entries in [
+        vec![],
+        vec![("Alt", text(b" \n "))],
+        vec![("Alt", Object::Integer(3))],
+    ] {
+        let tree = figure_with(entries, Object::Integer(1), Some(10));
+        assert!(alts_of(&read(&[("K", tree)], Vec::new()), 10).is_empty());
+    }
+}
+
+#[test]
+fn a_role_mapped_to_figure_is_a_figure() {
+    let tree = element("Picture", Object::Integer(1), Some(10));
+    let Object::Dictionary(mut held) = tree else {
+        unreachable!()
+    };
+    held.insert(Name(b"Alt".to_vec()), text(b"Mapped"));
+    let roles = dict(&[("Picture", name("Figure"))]);
+    let structure = read(
+        &[("K", Object::Dictionary(held)), ("RoleMap", roles)],
+        Vec::new(),
+    );
+    assert_eq!(alts_of(&structure, 10).len(), 1);
+}
+
+#[test]
+fn a_figure_is_shown_on_the_page_of_the_first_reference_that_reaches_it() {
+    let kids = Object::Array(vec![marked(1, Some(11)), marked(2, Some(12))]);
+    let tree = figure_with(vec![("Alt", text(b"Split"))], kids, Some(10));
+    let structure = read(&[("K", tree)], Vec::new());
+    assert_eq!(
+        alts_of(&structure, 11),
+        [("Split".to_string(), None, vec![(1, 0)])]
+    );
+    assert!(alts_of(&structure, 12).is_empty());
+    assert!(alts_of(&structure, 10).is_empty());
+}
+
+#[test]
+fn a_figure_with_no_marked_content_is_shown_on_the_page_of_its_element() {
+    let attribute = dict(&[(
+        "BBox",
+        Object::Array(vec![
+            Object::Integer(50),
+            Object::Integer(90),
+            Object::Integer(10),
+            Object::Integer(20),
+        ]),
+    )]);
+    let tree = figure_with(
+        vec![("Alt", text(b"Boxed")), ("A", attribute)],
+        Object::Array(Vec::new()),
+        Some(10),
+    );
+    let structure = read(&[("K", tree)], Vec::new());
+    assert_eq!(
+        alts_of(&structure, 10),
+        [("Boxed".to_string(), Some([10.0, 20.0, 50.0, 90.0]), vec![])]
+    );
+}
+
+#[test]
+fn an_empty_or_unfinished_box_is_no_box() {
+    for numbers in [vec![1, 2, 1, 9], vec![1, 2, 5], vec![1, 2, 5, 9, 4]] {
+        let attribute = dict(&[(
+            "BBox",
+            Object::Array(numbers.into_iter().map(Object::Integer).collect()),
+        )]);
+        let tree = figure_with(
+            vec![("Alt", text(b"Boxed")), ("A", attribute)],
+            Object::Integer(0),
+            Some(10),
+        );
+        let structure = read(&[("K", tree)], Vec::new());
+        assert_eq!(alts_of(&structure, 10)[0].1, None);
+    }
+}
+
+#[test]
+fn a_figure_inside_a_heading_or_a_table_is_left_out() {
+    let figure = || figure_with(vec![("Alt", text(b"Held"))], Object::Integer(1), None);
+    let heading = element("H1", Object::Array(vec![figure()]), Some(10));
+    assert!(alts_of(&read(&[("K", heading)], Vec::new()), 10).is_empty());
+    let cell = element("TD", Object::Array(vec![figure()]), None);
+    let table = element("Table", Object::Array(vec![cell]), Some(10));
+    assert!(alts_of(&read(&[("K", table)], Vec::new()), 10).is_empty());
+    let paragraph = element("P", Object::Array(vec![figure()]), Some(10));
+    assert_eq!(alts_of(&read(&[("K", paragraph)], Vec::new()), 10).len(), 1);
+}
+
+#[test]
+fn one_alt_object_shared_by_many_figures_is_read_for_the_first_only() {
+    let figures: Vec<Object> = (0..3)
+        .map(|index| {
+            figure_with(
+                vec![("Alt", reference(30))],
+                Object::Integer(index),
+                Some(10),
+            )
+        })
+        .collect();
+    let structure = read(
+        &[("K", Object::Array(figures))],
+        vec![(30, text(b"Shared"))],
+    );
+    assert_eq!(alts_of(&structure, 10).len(), 1);
+}
+
+#[test]
+fn an_inner_figure_keeps_its_own_marked_content() {
+    let inner = figure_with(vec![("Alt", text(b"Inner"))], Object::Integer(2), None);
+    let outer = figure_with(
+        vec![("Alt", text(b"Outer"))],
+        Object::Array(vec![Object::Integer(1), inner]),
+        Some(10),
+    );
+    let structure = read(&[("K", outer)], Vec::new());
+    let figures = structure.figures(page_ref(10)).unwrap();
+    assert_eq!(figures.marks.get(&1), Some(&0));
+    assert_eq!(figures.marks.get(&2), Some(&1));
+}

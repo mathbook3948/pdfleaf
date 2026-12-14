@@ -7,6 +7,7 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::Tag;
+use crate::text::alt;
 use crate::work;
 
 const MAX_ELEMENTS: usize = 1 << 21;
@@ -76,19 +77,43 @@ const OTHER_STANDARD: [&[u8]; 29] = [
 /// as `Span` and `Link` take the tag of the element around them. A sequence in any other
 /// element, and a sequence no element names, has no entry.
 ///
+/// A `Figure` element with alternative text is kept with the ids of the sequences it holds, on
+/// the page of the first reference that reaches it.
+///
 /// Nothing the structure tree says is trusted to be well formed. An element is visited once,
 /// the depth and the number of elements are bounded, and a reference to a page that does not
 /// exist is a tag no glyph carries.
 #[derive(Debug, Default)]
 pub(crate) struct Structure {
     pages: HashMap<ObjRef, HashMap<u32, Tag>>,
+    figures: HashMap<ObjRef, PageFigures>,
+}
+
+/// A `Figure` element that has alternative text: the text on one line, and the box the element
+/// names in its `/A` attribute, as left, bottom, right, and top in default user space.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Figure {
+    pub(crate) alt: String,
+    pub(crate) bbox: Option<[f64; 4]>,
+}
+
+/// The figures a page shows, and the figure each of its marked-content ids paints, by index.
+#[derive(Debug, Default)]
+pub(crate) struct PageFigures {
+    pub(crate) list: Vec<Figure>,
+    pub(crate) marks: HashMap<u32, usize>,
+}
+
+struct Placed {
+    figure: Figure,
+    page: Option<ObjRef>,
+    fallback: Option<ObjRef>,
+    mcids: Vec<u32>,
 }
 
 struct Pending {
     reference: ObjRef,
-    page: Option<ObjRef>,
-    tag: Tag,
-    depth: usize,
+    context: Context,
 }
 
 #[derive(Clone, Copy)]
@@ -97,6 +122,14 @@ struct Context {
     tag: Tag,
     depth: usize,
     nesting: usize,
+    figure: Option<usize>,
+    in_table: bool,
+}
+
+struct Element {
+    tag: Tag,
+    figure: bool,
+    table: bool,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -171,20 +204,37 @@ fn standard_type<'a>(roles: &'a HashMap<Vec<u8>, Vec<u8>>, mut name: &'a [u8]) -
     name
 }
 
-fn tag_under(roles: &HashMap<Vec<u8>, Vec<u8>>, name: &[u8], outer: Tag) -> Tag {
+fn element_under(roles: &HashMap<Vec<u8>, Vec<u8>>, name: &[u8], outer: Tag) -> Element {
     let standard = standard_type(roles, name);
-    match heading_of(standard) {
+    let tag = match heading_of(standard) {
         Some(level) => Tag::Heading(level),
         None if standard == b"P" => Tag::Paragraph,
         None if INHERITING.contains(&standard) => outer,
         None => Tag::None,
+    };
+    Element {
+        tag,
+        figure: standard == b"Figure",
+        table: standard == b"Table",
     }
+}
+
+fn valid_box(numbers: &[Object]) -> Option<[f64; 4]> {
+    let [x0, y0, x1, y1] = numbers else {
+        return None;
+    };
+    let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(|value| value.as_number().unwrap_or(f64::NAN));
+    let corners = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
+    let finite = corners.iter().all(|value| value.is_finite());
+    (finite && corners[2] > corners[0] && corners[3] > corners[1]).then_some(corners)
 }
 
 struct Walk<'a> {
     resolver: &'a dyn Resolve,
     roles: HashMap<Vec<u8>, Vec<u8>>,
     structure: Structure,
+    placed: Vec<Placed>,
+    spoken: HashSet<ObjRef>,
     stack: Vec<Pending>,
     budget: usize,
 }
@@ -199,11 +249,9 @@ impl Walk<'_> {
         match object {
             Object::Reference(reference) => self.stack.push(Pending {
                 reference: *reference,
-                page: context.page,
-                tag: context.tag,
-                depth: context.depth,
+                context,
             }),
-            Object::Integer(mcid) => self.structure.add(context.page, *mcid, context.tag),
+            Object::Integer(mcid) => self.add(context.page, *mcid, context),
             Object::Array(items) => {
                 let inside = Context {
                     nesting: context.nesting + 1,
@@ -228,35 +276,131 @@ impl Walk<'_> {
             return;
         }
         let roles = &self.roles;
-        let tag = with_name(resolver, dict.get("S"), |kind| {
+        let element = with_name(resolver, dict.get("S"), |kind| {
             match context.depth >= MAX_TREE_DEPTH {
                 true => None,
-                false => Some(tag_under(roles, kind, context.tag)),
+                false => Some(element_under(roles, kind, context.tag)),
             }
         });
-        let Some(tag) = tag else {
+        let Some(element) = element else {
             if dict.get("Stm").is_none()
                 && let Some(mcid) = dict
                     .get("MCID")
                     .and_then(|mcid| looked_at(resolver, mcid, Object::as_integer))
             {
-                self.structure.add(page, mcid, context.tag);
+                self.add(page, mcid, context);
             }
             return;
         };
-        if let Some(tag) = tag
-            && let Some(kids) = dict.get("K")
-        {
-            self.visit(
-                kids,
-                Context {
-                    page,
-                    tag,
-                    depth: context.depth + 1,
-                    nesting: context.nesting + 1,
-                },
-            );
+        if let Some(Element { tag, figure, table }) = element {
+            let in_table = context.in_table || table;
+            let figure = match figure {
+                true => self.figure_of(dict, page, context),
+                false => context.figure,
+            };
+            if let Some(kids) = dict.get("K") {
+                self.visit(
+                    kids,
+                    Context {
+                        page,
+                        tag,
+                        depth: context.depth + 1,
+                        nesting: context.nesting + 1,
+                        figure,
+                        in_table,
+                    },
+                );
+            }
         }
+    }
+
+    fn figure_of(
+        &mut self,
+        dict: &Dictionary,
+        page: Option<ObjRef>,
+        context: Context,
+    ) -> Option<usize> {
+        let held = context.in_table || matches!(context.tag, Tag::Heading(_));
+        let alt = match held {
+            true => None,
+            false => self.alt_of(dict),
+        };
+        let figure = Figure {
+            alt: alt.filter(|alt| !alt.is_empty())?,
+            bbox: self.box_of(dict),
+        };
+        self.placed.push(Placed {
+            figure,
+            page: None,
+            fallback: page,
+            mcids: Vec::new(),
+        });
+        Some(self.placed.len() - 1)
+    }
+
+    fn alt_of(&mut self, dict: &Dictionary) -> Option<String> {
+        ["Alt", "ActualText"].iter().find_map(|key| {
+            let entry = dict.get(key)?;
+            if let Object::Reference(reference) = entry
+                && !self.spoken.insert(*reference)
+            {
+                return None;
+            }
+            let value = resolved(self.resolver, entry);
+            let text = alt::one_line(value.as_string()?);
+            (!text.is_empty()).then_some(text)
+        })
+    }
+
+    fn box_of(&self, dict: &Dictionary) -> Option<[f64; 4]> {
+        let attributes = resolved(self.resolver, dict.get("A")?);
+        let found = |attribute: &Object| {
+            let attribute = resolved(self.resolver, attribute);
+            let numbers = resolved(self.resolver, attribute.as_dictionary()?.get("BBox")?);
+            let numbers: Vec<Object> = numbers
+                .as_array()?
+                .iter()
+                .map(|number| resolved(self.resolver, number))
+                .collect();
+            work::add(numbers.len());
+            valid_box(&numbers)
+        };
+        match &attributes {
+            Object::Array(items) => {
+                work::add(items.len());
+                items.iter().find_map(found)
+            }
+            single => found(single),
+        }
+    }
+
+    fn add(&mut self, page: Option<ObjRef>, mcid: i64, context: Context) {
+        self.structure.add(page, mcid, context.tag);
+        let (Some(page), Ok(mcid), Some(figure)) = (page, u32::try_from(mcid), context.figure)
+        else {
+            return;
+        };
+        let placed = &mut self.placed[figure];
+        if *placed.page.get_or_insert(page) == page {
+            placed.mcids.push(mcid);
+        }
+    }
+}
+
+impl Walk<'_> {
+    fn finish(mut self) -> Structure {
+        for placed in self.placed {
+            let Some(page) = placed.page.or(placed.fallback) else {
+                continue;
+            };
+            let figures = self.structure.figures.entry(page).or_default();
+            let index = figures.list.len();
+            figures.list.push(placed.figure);
+            for mcid in placed.mcids {
+                figures.marks.entry(mcid).or_insert(index);
+            }
+        }
+        self.structure
     }
 }
 
@@ -274,6 +418,8 @@ impl Structure {
             resolver,
             roles: read_roles(resolver, root),
             structure: Structure::default(),
+            placed: Vec::new(),
+            spoken: HashSet::new(),
             stack: Vec::new(),
             budget: MAX_ELEMENTS,
         };
@@ -282,6 +428,8 @@ impl Structure {
             tag: Tag::None,
             depth: 0,
             nesting: 0,
+            figure: None,
+            in_table: false,
         };
         walk.visit(kids, start);
         walk.stack.reverse();
@@ -294,10 +442,8 @@ impl Structure {
                 continue;
             }
             let context = Context {
-                page: pending.page,
-                tag: pending.tag,
-                depth: pending.depth,
                 nesting: 0,
+                ..pending.context
             };
             let below = walk.stack.len();
             looked_at(resolver, &Object::Reference(pending.reference), |value| {
@@ -305,7 +451,7 @@ impl Structure {
             });
             walk.stack[below..].reverse();
         }
-        walk.structure
+        walk.finish()
     }
 
     fn add(&mut self, page: Option<ObjRef>, mcid: i64, tag: Tag) {
@@ -315,6 +461,14 @@ impl Structure {
         if tag != Tag::None {
             self.pages.entry(page).or_default().insert(mcid, tag);
         }
+    }
+
+    /// The figures with alternative text that `page` shows.
+    ///
+    /// A figure is shown on the page of the first marked-content reference that reaches it,
+    /// else on the page of the element.
+    pub(crate) fn figures(&self, page: ObjRef) -> Option<&PageFigures> {
+        self.figures.get(&page)
     }
 
     /// The tag of each marked-content sequence of `page`, by its `/MCID`, when the structure

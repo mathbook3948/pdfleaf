@@ -144,7 +144,7 @@ The whole public API is `Document` with `open`, `from_bytes`, `page_count`, and 
 ## What it does not read
 
 - Scanned pages. There is no OCR, so a page that is a picture of text gives no text.
-- Images. They are not extracted or described.
+- Images. They are not extracted. A tagged PDF's figure that has alternative text is read as an image with that text and no address, `![alt]()`.
 - Text inside annotations and form fields. Link annotations are read only for their address.
 - Text at angles other than a quarter turn, or set glyph by glyph along a curve.
 - Files that need a password. A user password gives `ErrorKind::Encrypted`. A file locked only by an owner password reads as usual.
