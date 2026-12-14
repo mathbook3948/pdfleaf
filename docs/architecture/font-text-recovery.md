@@ -37,6 +37,9 @@ procedure that pads its head with kilobytes of white space loses its box.
 - A font written directly in a page's resources loads its dictionary-level entries on each page.
 - The reverse `cmap` walk is bounded by a step budget that grows with the size of the `cmap` table and stops at a fixed cap, so a small table cannot demand a large walk.
 - A Type3 font's widths scale by its font matrix, and its ascent and descent come from its font bounding box scaled the same way.
+- A simple font that takes no width from `/Widths`, whether the array is missing or the code lies outside it, takes the Core 14 AFM width of the glyph its encoding names when it is a standard font, and Type3 fonts never do.
+- A base font name, without its subset prefix, names a standard font when it is one of the 14 names, or a family stem of Helvetica, Arial, Times, TimesNewRoman, Courier, or CourierNew with a bold, italic, or bold italic style given as a `,Bold` or `-Bold` suffix, with or without a trailing `MT`, and the family and style pick the Helvetica, Times, or Courier face.
+- A code takes its width from `/Widths`, then the Core 14 AFM width, then `/MissingWidth`, then half an em.
 - A Type3 glyph whose procedure opens with `d1` takes its vertical extent from the box it declares, scaled by the font matrix, and the font bounding box gives the extent of every other glyph.
 - A Type3 glyph procedure is read only up to the end of its first operator, from a prefix of its decoded stream that is bounded whatever the length of the stream.
 - A Type3 glyph procedure is read once per stream and font, and the glyphs of a font that name one stream share that read.

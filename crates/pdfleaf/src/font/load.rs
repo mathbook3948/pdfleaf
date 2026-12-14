@@ -16,6 +16,7 @@ use crate::font::glyph_list::unicode_for_dingbat_name;
 use crate::font::glyph_list::unicode_for_glyph_name;
 use crate::font::predefined::Collection;
 use crate::font::program::Program;
+use crate::font::standard::StandardWidths;
 use crate::font::unicode::expand_ligature;
 use crate::hash::Seeded;
 use crate::syntax::content::ContentParser;
@@ -885,6 +886,9 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
         .is_none_or(|flags| flags as i64 & FLAG_SYMBOLIC != 0);
     let latin1_fallback = source.subtype == b"TrueType" && symbolic;
     let type3 = source.subtype == b"Type3";
+    let standard = (!type3)
+        .then(|| StandardWidths::for_font(source.base_font))
+        .flatten();
     work::add(256 + widths.len());
     (0..=255u8)
         .map(|byte| {
@@ -928,6 +932,13 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 .ok()
                 .and_then(|index| widths.get(index).copied().flatten())
                 .map(|width| width * matrix_scale)
+                .or_else(|| {
+                    let glyph = names.get(usize::from(byte)).and_then(Option::as_deref)?;
+                    standard
+                        .as_ref()?
+                        .width(glyph)
+                        .map(|width| width * matrix_scale)
+                })
                 .or(missing)
                 .unwrap_or(DEFAULT_WIDTH);
             Glyph {
