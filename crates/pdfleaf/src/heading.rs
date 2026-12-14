@@ -536,9 +536,7 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
     let ends_a_statement = sentence::ends_statement(&text);
     let depth = numbering_depth(&text);
     let tag = tagged_level(block);
-    let tagged = tag.filter(|_| {
-        block.lines.len() <= MAX_BOLD_LINES && chars <= MAX_BOLD_HEADING_CHARS && size >= body
-    });
+    let tagged = tag.filter(|_| size >= body && !(ends_a_statement && !one_sentence(&text)));
     if size / body >= HEADING_RATIO {
         let short_sentence = size / body >= STRONG_RATIO && one_sentence(&text);
         if tagged.is_none()

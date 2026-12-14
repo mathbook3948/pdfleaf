@@ -561,6 +561,15 @@ fn a_deep_structure_tree_costs_in_step_with_its_depth() {
 }
 
 #[test]
+fn direct_structure_levels_over_a_long_array_cost_in_step_with_the_array() {
+    assert_scales(
+        "nested direct structure",
+        2_000,
+        hostile::nested_direct_structure,
+    );
+}
+
+#[test]
 fn a_structure_tree_that_loops_costs_in_step_with_its_elements() {
     assert_scales("cyclic structure", 500, hostile::cyclic_structure);
 }

@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use crate::document::MAX_TREE_DEPTH;
 use crate::syntax::object::Dictionary;
@@ -86,10 +85,18 @@ pub(crate) struct Structure {
 }
 
 struct Pending {
-    node: Object,
+    reference: ObjRef,
     page: Option<ObjRef>,
     tag: Tag,
     depth: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Context {
+    page: Option<ObjRef>,
+    tag: Tag,
+    depth: usize,
+    nesting: usize,
 }
 
 fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
@@ -98,10 +105,14 @@ fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
     value
 }
 
-fn peeked(resolver: &dyn Resolve, object: &Object) -> Arc<Object> {
-    resolver
-        .peek_object(object)
-        .unwrap_or_else(|_| Arc::new(Object::Null))
+fn looked_at<T>(resolver: &dyn Resolve, object: &Object, read: impl FnOnce(&Object) -> T) -> T {
+    match object {
+        Object::Reference(_) => match resolver.peek_object(object) {
+            Ok(value) => read(&value),
+            Err(_) => read(&Object::Null),
+        },
+        direct => read(direct),
+    }
 }
 
 fn with_name<T>(
@@ -109,14 +120,9 @@ fn with_name<T>(
     entry: Option<&Object>,
     use_name: impl FnOnce(&[u8]) -> T,
 ) -> Option<T> {
-    match entry? {
-        Object::Name(name) => Some(use_name(name.as_bytes())),
-        Object::Reference(_) => {
-            let value = peeked(resolver, entry?);
-            value.as_name().map(|name| use_name(name.as_bytes()))
-        }
-        _ => None,
-    }
+    looked_at(resolver, entry?, |value| {
+        value.as_name().map(|name| use_name(name.as_bytes()))
+    })
 }
 
 fn read_roles(resolver: &dyn Resolve, root: &Dictionary) -> HashMap<Vec<u8>, Vec<u8>> {
@@ -175,56 +181,131 @@ fn tag_under(roles: &HashMap<Vec<u8>, Vec<u8>>, name: &[u8], outer: Tag) -> Tag 
     }
 }
 
+struct Walk<'a> {
+    resolver: &'a dyn Resolve,
+    roles: HashMap<Vec<u8>, Vec<u8>>,
+    structure: Structure,
+    stack: Vec<Pending>,
+    budget: usize,
+}
+
+impl Walk<'_> {
+    fn visit(&mut self, object: &Object, context: Context) {
+        work::add(1);
+        self.budget = self.budget.saturating_sub(1);
+        if self.budget == 0 || context.nesting > MAX_TREE_DEPTH {
+            return;
+        }
+        match object {
+            Object::Reference(reference) => self.stack.push(Pending {
+                reference: *reference,
+                page: context.page,
+                tag: context.tag,
+                depth: context.depth,
+            }),
+            Object::Integer(mcid) => self.structure.add(context.page, *mcid, context.tag),
+            Object::Array(items) => {
+                let inside = Context {
+                    nesting: context.nesting + 1,
+                    ..context
+                };
+                for item in items {
+                    self.visit(item, inside);
+                }
+            }
+            Object::Dictionary(dict) => self.enter(dict, context),
+            _ => {}
+        }
+    }
+
+    fn enter(&mut self, dict: &Dictionary, context: Context) {
+        let resolver = self.resolver;
+        let page = match dict.get("Pg") {
+            Some(Object::Reference(page)) => Some(*page),
+            _ => context.page,
+        };
+        if with_name(resolver, dict.get("Type"), |kind| kind == b"OBJR") == Some(true) {
+            return;
+        }
+        let roles = &self.roles;
+        let tag = with_name(resolver, dict.get("S"), |kind| {
+            match context.depth >= MAX_TREE_DEPTH {
+                true => None,
+                false => Some(tag_under(roles, kind, context.tag)),
+            }
+        });
+        let Some(tag) = tag else {
+            if dict.get("Stm").is_none()
+                && let Some(mcid) = dict
+                    .get("MCID")
+                    .and_then(|mcid| looked_at(resolver, mcid, Object::as_integer))
+            {
+                self.structure.add(page, mcid, context.tag);
+            }
+            return;
+        };
+        if let Some(tag) = tag
+            && let Some(kids) = dict.get("K")
+        {
+            self.visit(
+                kids,
+                Context {
+                    page,
+                    tag,
+                    depth: context.depth + 1,
+                    nesting: context.nesting + 1,
+                },
+            );
+        }
+    }
+}
+
 impl Structure {
     /// Reads the structure tree that `root`, the `/StructTreeRoot` of the catalog, starts.
     pub(crate) fn read(resolver: &dyn Resolve, root: &Object) -> Structure {
-        let mut structure = Structure::default();
         let value = resolved(resolver, root);
         let Some(root) = value.as_dictionary() else {
-            return structure;
+            return Structure::default();
         };
         let Some(kids) = root.get("K") else {
-            return structure;
+            return Structure::default();
         };
-        let roles = read_roles(resolver, root);
-        let mut visited: HashSet<ObjRef> = HashSet::new();
-        let mut budget = MAX_ELEMENTS;
-        let mut stack = vec![Pending {
-            node: kids.clone(),
+        let mut walk = Walk {
+            resolver,
+            roles: read_roles(resolver, root),
+            structure: Structure::default(),
+            stack: Vec::new(),
+            budget: MAX_ELEMENTS,
+        };
+        let start = Context {
             page: None,
             tag: Tag::None,
             depth: 0,
-        }];
-        while let Some(pending) = stack.pop() {
-            work::add(1);
-            budget = match budget.checked_sub(1) {
-                Some(left) => left,
-                None => break,
-            };
-            if let Some(reference) = pending.node.as_reference()
-                && !visited.insert(reference)
-            {
+            nesting: 0,
+        };
+        walk.visit(kids, start);
+        walk.stack.reverse();
+        let mut visited: HashSet<ObjRef> = HashSet::new();
+        while let Some(pending) = walk.stack.pop() {
+            if walk.budget == 0 {
+                break;
+            }
+            if !visited.insert(pending.reference) {
                 continue;
             }
-            let value = peeked(resolver, &pending.node);
-            match &*value {
-                Object::Integer(mcid) => structure.add(pending.page, *mcid, pending.tag),
-                Object::Array(items) => {
-                    work::add(items.len());
-                    stack.extend(items.iter().rev().map(|item| Pending {
-                        node: item.clone(),
-                        page: pending.page,
-                        tag: pending.tag,
-                        depth: pending.depth,
-                    }));
-                }
-                Object::Dictionary(dict) => {
-                    structure.enter(resolver, &roles, dict, &pending, &mut stack);
-                }
-                _ => {}
-            }
+            let context = Context {
+                page: pending.page,
+                tag: pending.tag,
+                depth: pending.depth,
+                nesting: 0,
+            };
+            let below = walk.stack.len();
+            looked_at(resolver, &Object::Reference(pending.reference), |value| {
+                walk.visit(value, context)
+            });
+            walk.stack[below..].reverse();
         }
-        structure
+        walk.structure
     }
 
     fn add(&mut self, page: Option<ObjRef>, mcid: i64, tag: Tag) {
@@ -233,49 +314,6 @@ impl Structure {
         };
         if tag != Tag::None {
             self.pages.entry(page).or_default().insert(mcid, tag);
-        }
-    }
-
-    fn enter(
-        &mut self,
-        resolver: &dyn Resolve,
-        roles: &HashMap<Vec<u8>, Vec<u8>>,
-        dict: &Dictionary,
-        pending: &Pending,
-        stack: &mut Vec<Pending>,
-    ) {
-        let page = match dict.get("Pg") {
-            Some(Object::Reference(page)) => Some(*page),
-            _ => pending.page,
-        };
-        if with_name(resolver, dict.get("Type"), |kind| kind == b"OBJR") == Some(true) {
-            return;
-        }
-        let tag = with_name(resolver, dict.get("S"), |kind| {
-            match pending.depth >= MAX_TREE_DEPTH {
-                true => None,
-                false => Some(tag_under(roles, kind, pending.tag)),
-            }
-        });
-        let Some(tag) = tag else {
-            if dict.get("Stm").is_none()
-                && let Some(mcid) = dict
-                    .get("MCID")
-                    .and_then(|mcid| peeked(resolver, mcid).as_integer())
-            {
-                self.add(page, mcid, pending.tag);
-            }
-            return;
-        };
-        if let Some(tag) = tag
-            && let Some(kids) = dict.get("K")
-        {
-            stack.push(Pending {
-                node: kids.clone(),
-                page,
-                tag,
-                depth: pending.depth + 1,
-            });
         }
     }
 

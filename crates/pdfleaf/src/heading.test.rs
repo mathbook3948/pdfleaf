@@ -769,17 +769,27 @@ fn a_tagged_heading_that_ends_like_a_statement_or_stands_beside_one_is_a_heading
 }
 
 #[test]
-fn a_tagged_heading_that_is_a_paragraph_long_is_no_heading() {
-    let long = "A sentence of body text that a careless tagger put in a heading element, which runs on over the limit.";
+fn a_tagged_heading_that_is_a_long_statement_is_no_heading() {
+    let long = "A sentence of body text that a careless tagger put in a heading element, which runs on and on.";
     let page = page_of(vec![tagged(at(long, 10.0, false, 80.0), Tag::Heading(1))]);
     assert_eq!(level_of_last(vec![page]), None);
-    let two_lines = block_of(vec![
-        line("First line of the tagged text", 10.0, false, 50.0, 80.0),
-        line("second line of it", 10.0, false, 50.0, 68.0),
-        line("third line of it", 10.0, false, 50.0, 56.0),
+}
+
+#[test]
+fn a_tagged_heading_that_runs_over_lines_and_characters_without_ending_a_statement_is_a_heading() {
+    let wrapped = block_of(vec![
+        line(
+            "The first line of a long tagged heading that runs on past eighty characters",
+            10.0,
+            false,
+            50.0,
+            80.0,
+        ),
+        line("onto a second line of it", 10.0, false, 50.0, 68.0),
+        line("and a third line of it", 10.0, false, 50.0, 56.0),
     ]);
-    let page = page_of(vec![tagged(two_lines, Tag::Heading(1))]);
-    assert_eq!(level_of_last(vec![page]), None);
+    let page = page_of(vec![tagged(wrapped, Tag::Heading(1))]);
+    assert!(level_of_last(vec![page]).is_some());
 }
 
 #[test]

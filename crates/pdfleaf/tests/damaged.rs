@@ -667,6 +667,7 @@ fn hostile_structure_trees_are_survived() {
     survives(hostile::wide_structure(100_000));
     survives(hostile::deep_structure(100_000));
     survives(hostile::cyclic_structure(100_000));
+    survives(hostile::nested_direct_structure(100_000));
     survives(hostile::repeated_kid(100_000));
     survives(hostile::many_tagged_marks(100_000));
     survives(hostile::nested_tagged_marks(100_000));

@@ -1397,6 +1397,15 @@ pub fn deep_structure(depth: usize) -> Vec<u8> {
     tagged_pdf(CONTENT, tree)
 }
 
+pub fn nested_direct_structure(count: usize) -> Vec<u8> {
+    let numbers: String = (0..count).map(|index| format!("{index} ")).collect();
+    let mut kids = format!("[{numbers}]");
+    for _ in 0..30 {
+        kids = format!("[<< /S /Div /Pg 3 0 R /K {kids} >>]");
+    }
+    tagged_pdf(CONTENT, vec![struct_root(&kids)])
+}
+
 pub fn cyclic_structure(count: usize) -> Vec<u8> {
     let mut tree = vec![struct_root("7 0 R")];
     tree.extend((0..count).map(|index| {
