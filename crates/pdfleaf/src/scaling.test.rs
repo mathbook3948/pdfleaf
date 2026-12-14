@@ -756,3 +756,24 @@ fn one_huge_tagged_row_over_many_tiny_rows_costs_in_step_with_its_cells() {
 fn tagged_cells_with_huge_spans_cost_in_step_with_their_number() {
     assert_scales("tagged spans", 300, hostile::huge_spans);
 }
+
+#[test]
+fn many_words_in_a_type3_font_cost_in_step_with_their_number() {
+    assert_scales("type3 words", 200, |words| {
+        hostile::type3_words(words, "[0 0 0 0]")
+    });
+}
+
+#[test]
+fn an_endless_type3_procedure_costs_the_same_whatever_its_length() {
+    let small = work_to_read(hostile::type3_damaged(10_000));
+    let large = work_to_read(hostile::type3_damaged(10_000 * GROWTH));
+    assert!(large <= small + SLACK, "{small} then {large}");
+}
+
+#[test]
+fn many_glyphs_naming_one_huge_type3_procedure_cost_the_same_whatever_its_length() {
+    let small = work_to_read(hostile::type3_shared_stream(1 << 16));
+    let large = work_to_read(hostile::type3_shared_stream(1 << 24));
+    assert!(large <= small + SLACK, "{small} then {large}");
+}

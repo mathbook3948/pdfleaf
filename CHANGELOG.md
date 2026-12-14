@@ -11,6 +11,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A Type3 font whose glyphs stand many units tall at a tiny font size, such as `0.24 Tf` over an identity font matrix, reads its words whole, such as `Property Insurance`, where a gap of a few hundredths of a point split them as `P ro p e rty`. Each glyph takes the box its `d1` operator declares as its height, read from the head of its procedure at a cost that does not grow with the procedure, and the tallest box of a font that stands more than two ems high sets the size its gaps are judged by, so a font bounding box that is junk or larger than two ems no longer decides.
 - A file whose first bytes are not a `%PDF-` header, such as a catalog and its objects with the header line cut off, is read when it holds a catalog or a page, where it was refused as `NotPdf`. A file with no header and no catalog or page is still refused.
 - A keyword where an array item, a dictionary key, or a dictionary value belongs no longer ruins the object, such as `0.0 Tc` set between the strings of a `TJ` array, which dropped the whole line, or `MS` after a `/BaseFont` name with a space in it, which dropped the whole font dictionary. The keyword is skipped, and a container that never closes still ends at its first keyword, as before.
 - A font whose `/ToUnicode` is the name `Identity-H` or `Identity-V`, which some producers write for a font they do not embed, reads each code as its own text, such as `Arial` set in codes `0041 0072 0069 0061 006c`, where the text was left out.

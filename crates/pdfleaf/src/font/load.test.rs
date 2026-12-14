@@ -67,6 +67,11 @@ fn load_with(objects: &Objects, entries: &[(&str, Object)]) -> Font {
     Font::load(objects, &dict(entries))
 }
 
+fn bounds(font: &Font) -> (f64, f64) {
+    let extent = font.extent(&Objects(HashMap::new()), 0);
+    (extent.ascent, extent.descent)
+}
+
 fn texts(font: &Font, bytes: &[u8]) -> Vec<String> {
     font.glyphs(bytes)
         .into_iter()
@@ -366,13 +371,13 @@ fn ascent_and_descent_come_from_the_descriptor_when_plausible() {
         ("Descent", Object::Integer(-300)),
     ]);
     let font = type1(&[("FontDescriptor", Object::Dictionary(good))]);
-    assert_eq!((font.ascent(), font.descent()), (0.9, -0.3));
+    assert_eq!(bounds(&font), (0.9, -0.3));
     let bad = dict(&[
         ("Ascent", Object::Integer(0)),
         ("Descent", Object::Integer(5)),
     ]);
     let font = type1(&[("FontDescriptor", Object::Dictionary(bad))]);
-    assert_eq!((font.ascent(), font.descent()), (0.8, -0.2));
+    assert_eq!(bounds(&font), (0.8, -0.2));
 }
 
 #[test]
@@ -522,10 +527,11 @@ fn type3_extents_come_from_the_bbox_and_the_matrix() {
         ("FontMatrix", matrix),
         ("FontBBox", ints(&[0, -20, 100, 80])),
     ]);
-    assert!((font.ascent() - 0.8).abs() < 1e-9);
-    assert!((font.descent() + 0.2).abs() < 1e-9);
+    let (ascent, descent) = bounds(&font);
+    assert!((ascent - 0.8).abs() < 1e-9);
+    assert!((descent + 0.2).abs() < 1e-9);
     let degenerate = type3(&[("FontBBox", ints(&[0, 0, 0, 0]))]);
-    assert_eq!((degenerate.ascent(), degenerate.descent()), (0.8, -0.2));
+    assert_eq!(bounds(&degenerate), (0.8, -0.2));
 }
 
 fn truetype_bytes(subtables: &[(u16, u16, Vec<u8>)], post: Option<Vec<u8>>) -> Vec<u8> {
@@ -1028,4 +1034,242 @@ fn shown_glyphs_borrow_from_a_simple_font_and_build_for_a_composite_one() {
             .shown(&[0, 1])
             .all(|glyph| matches!(glyph, Cow::Owned(_)))
     );
+}
+
+fn procs_font(procs: &[(&str, Object)], codes: &[(i64, &str)], bbox: [i64; 4]) -> (Objects, Font) {
+    let mut objects = HashMap::new();
+    let mut entries = Vec::new();
+    for (index, (glyph, object)) in procs.iter().enumerate() {
+        let number = 10 + index as u32;
+        objects.insert(number, object.clone());
+        entries.push((*glyph, reference(number)));
+    }
+    objects.insert(9, Object::Dictionary(dict(&entries)));
+    let objects = Objects(objects);
+    let font = load_with(
+        &objects,
+        &[
+            ("Subtype", name("Type3")),
+            ("FontBBox", ints(&bbox)),
+            ("CharProcs", reference(9)),
+            ("Encoding", differences(codes)),
+        ],
+    );
+    (objects, font)
+}
+
+#[test]
+fn a_type3_glyph_takes_the_box_its_procedure_declares() {
+    let (objects, font) = procs_font(
+        &[
+            ("a", stream("10 0 0 -3 8 40 d1 q Q")),
+            ("b", stream("10 0 d0 q Q")),
+            ("c", stream("10 0 0 0 0 0 d1")),
+            ("d", Object::Integer(7)),
+        ],
+        &[(97, "a"), (98, "b"), (99, "c"), (100, "d"), (101, "e")],
+        [0, 0, 0, 0],
+    );
+    let of = |code| {
+        let extent = font.extent(&objects, code);
+        (extent.ascent, extent.descent)
+    };
+    assert_eq!(of(97), (40.0 * 0.001, -3.0 * 0.001));
+    for code in [98, 99, 100, 101, 300] {
+        assert_eq!(of(code), (0.8, -0.2));
+    }
+}
+
+fn identity_matrix() -> Object {
+    ints(&[1, 0, 0, 1, 0, 0])
+}
+
+fn unnormalized_font(procs: &[(&str, Object)]) -> (Objects, Font) {
+    let mut objects = HashMap::new();
+    let mut entries = Vec::new();
+    for (index, (glyph, object)) in procs.iter().enumerate() {
+        let number = 10 + index as u32;
+        objects.insert(number, object.clone());
+        entries.push((*glyph, reference(number)));
+    }
+    objects.insert(9, Object::Dictionary(dict(&entries)));
+    let objects = Objects(objects);
+    let codes: Vec<(i64, &str)> = procs
+        .iter()
+        .enumerate()
+        .map(|(index, (glyph, _))| (97 + index as i64, *glyph))
+        .collect();
+    let font = load_with(
+        &objects,
+        &[
+            ("Subtype", name("Type3")),
+            ("FontMatrix", identity_matrix()),
+            ("CharProcs", reference(9)),
+            ("Encoding", differences(&codes)),
+        ],
+    );
+    (objects, font)
+}
+
+#[test]
+fn the_tallest_glyph_box_sets_the_size_of_every_glyph_of_an_unnormalized_font() {
+    let (objects, font) = unnormalized_font(&[
+        ("a", stream("16 0 0 -14 15 58 d1 q Q")),
+        ("b", stream("16 0 0 0 15 30 d1 q Q")),
+        ("c", stream("16 0 d0 q Q")),
+    ]);
+    assert_eq!(font.em(&objects), 72.0);
+    assert_eq!(font.extent(&objects, 98).ascent, 30.0);
+}
+
+#[test]
+fn the_size_of_a_font_does_not_depend_on_which_glyph_is_read_first() {
+    let procs = [
+        ("a", stream("16 0 0 -14 15 58 d1 q Q")),
+        ("b", stream("16 0 0 0 15 30 d1 q Q")),
+    ];
+    let (objects, first) = unnormalized_font(&procs);
+    let (_, second) = unnormalized_font(&procs);
+    let _ = first.extent(&objects, 98);
+    let _ = second.extent(&objects, 97);
+    assert_eq!(first.em(&objects), second.em(&objects));
+}
+
+#[test]
+fn a_font_without_declared_boxes_takes_the_height_of_its_font_box() {
+    let (objects, font) = unnormalized_font(&[("a", stream("16 0 d0 q Q"))]);
+    assert_eq!(font.em(&objects), 1.0);
+    let objects = Objects(HashMap::from([
+        (9, Object::Dictionary(dict(&[("a", reference(10))]))),
+        (10, stream("16 0 d0 q Q")),
+    ]));
+    let font = load_with(
+        &objects,
+        &[
+            ("Subtype", name("Type3")),
+            ("FontMatrix", identity_matrix()),
+            ("FontBBox", ints(&[0, -14, 40, 58])),
+            ("CharProcs", reference(9)),
+            ("Encoding", differences(&[(97, "a")])),
+        ],
+    );
+    assert_eq!(font.em(&objects), 72.0);
+}
+
+#[test]
+fn a_type3_font_whose_glyphs_stay_within_two_ems_keeps_the_font_size() {
+    let (objects, font) = procs_font(
+        &[
+            ("a", stream("500 0 0 -300 400 900 d1 q Q")),
+            ("b", stream("500 0 0 -300 400 1500 d1 q Q")),
+        ],
+        &[(97, "a"), (98, "b")],
+        [0, 0, 0, 0],
+    );
+    assert_eq!(font.em(&objects), 1.0);
+}
+
+#[test]
+fn a_font_that_is_not_type3_keeps_the_font_size() {
+    assert_eq!(
+        load(&[("Subtype", name("Type1"))]).em(&Objects(HashMap::new())),
+        1.0
+    );
+}
+
+#[test]
+fn many_type3_glyphs_naming_one_procedure_read_it_once() {
+    let objects = Objects(HashMap::from([
+        (
+            9,
+            Object::Dictionary(dict(&[
+                ("a", reference(10)),
+                ("b", reference(10)),
+                ("c", reference(10)),
+            ])),
+        ),
+        (10, stream("10 0 0 -3 8 40 d1 q Q")),
+    ]));
+    let font = load_with(
+        &objects,
+        &[
+            ("Subtype", name("Type3")),
+            ("CharProcs", reference(9)),
+            ("Encoding", differences(&[(97, "a"), (98, "b"), (99, "c")])),
+        ],
+    );
+    let (_, first) = crate::work::measure(|| font.extent(&objects, 97));
+    let (_, others) = crate::work::measure(|| {
+        font.extent(&objects, 98);
+        font.extent(&objects, 99);
+        font.em(&objects);
+    });
+    assert!(first > 0);
+    assert_eq!(others, 1);
+}
+
+#[test]
+fn a_type3_glyph_box_is_read_once() {
+    let (objects, font) = procs_font(
+        &[("a", stream("10 0 0 -3 8 40 d1 q Q"))],
+        &[(97, "a")],
+        [0, 0, 0, 0],
+    );
+    let (_, first) = crate::work::measure(|| font.extent(&objects, 97));
+    let (_, again) = crate::work::measure(|| font.extent(&objects, 97));
+    assert!(first > 0);
+    assert_eq!(again, 0);
+}
+
+struct Starved {
+    objects: Objects,
+    spent: std::cell::Cell<bool>,
+}
+
+impl Resolve for Starved {
+    fn resolve(&self, object: &Object) -> Result<Object> {
+        self.objects.resolve(object)
+    }
+
+    fn decode(&self, stream: &Stream) -> Result<Vec<u8>> {
+        self.objects.decode(stream)
+    }
+
+    fn decode_prefix(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
+        if self.spent.get() {
+            Err(crate::error::Error::limit("the page decodes too much"))
+        } else {
+            self.objects.decode_prefix(stream, limit)
+        }
+    }
+}
+
+#[test]
+fn a_box_that_could_not_be_read_for_want_of_budget_is_read_by_a_later_page() {
+    let (objects, font) = procs_font(
+        &[("a", stream("10 0 0 -3 8 40 d1 q Q"))],
+        &[(97, "a")],
+        [0, 0, 0, 0],
+    );
+    let starved = Starved {
+        objects,
+        spent: std::cell::Cell::new(true),
+    };
+    assert_eq!(font.extent(&starved, 97).ascent, 0.8);
+    starved.spent.set(false);
+    assert_eq!(font.extent(&starved, 97).ascent, 40.0 * 0.001);
+}
+
+#[test]
+fn a_procedure_whose_first_operator_lies_beyond_its_head_declares_no_box() {
+    let padded = format!("{}10 0 0 -3 8 40 d1", " ".repeat(FIRST_OPERATOR_BYTES));
+    let (objects, font) = procs_font(&[("a", stream(&padded))], &[(97, "a")], [0, 0, 0, 0]);
+    assert_eq!(font.extent(&objects, 97).ascent, 0.8);
+}
+
+#[test]
+fn a_procedure_cut_inside_a_number_declares_no_wrong_box() {
+    let head = format!("10 0 0 -3 8 40 d1 {}", "9".repeat(FIRST_OPERATOR_BYTES));
+    let (objects, font) = procs_font(&[("a", stream(&head))], &[(97, "a")], [0, 0, 0, 0]);
+    assert_eq!(font.extent(&objects, 97).ascent, 40.0 * 0.001);
 }

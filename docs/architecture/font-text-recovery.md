@@ -6,6 +6,13 @@ Decides where the font layer finds the Unicode text of a character code, and in 
 
 Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come from the encoding or from the embedded font file. Each source below is trusted only where the source before it gives nothing.
 
+A Type3 font sets its own glyph space. A normalized font declares glyph boxes about one to one and a
+half ems high, while a font whose matrix does not normalize declares them in glyph units, tens to
+thousands high. No real font sits near two ems, so that bound separates the two kinds without
+depending on its exact value. The first operator of a glyph procedure, `d1` and six numbers, takes
+well under a hundred bytes, so the 4096 byte prefix it is read from is a safety bound: only a
+procedure that pads its head with kilobytes of white space loses its box.
+
 ## Decisions
 
 - A simple font takes its text from `/ToUnicode`, then from the glyph name its encoding gives, then from the embedded font file, then from Latin-1 for symbolic TrueType fonts.
@@ -29,6 +36,13 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 - A font written directly in a page's resources loads its dictionary-level entries on each page.
 - The reverse `cmap` walk is bounded by a step budget that grows with the size of the `cmap` table and stops at a fixed cap, so a small table cannot demand a large walk.
 - A Type3 font's widths scale by its font matrix, and its ascent and descent come from its font bounding box scaled the same way.
+- A Type3 glyph whose procedure opens with `d1` takes its vertical extent from the box it declares, scaled by the font matrix, and the font bounding box gives the extent of every other glyph.
+- A Type3 glyph procedure is read only up to the end of its first operator, from a prefix of its decoded stream that is bounded whatever the length of the stream.
+- A Type3 glyph procedure is read once per stream and font, and the glyphs of a font that name one stream share that read.
+- A Type3 glyph procedure whose read ended in an exhausted page decoding budget is not kept, and a later page reads it again.
+- A Type3 font whose tallest declared box stands more than two ems high, or that declares none and has a font bounding box that tall, makes the font size of all its text that many times larger.
+- A Type3 font whose tallest declared box stays within two ems keeps its font size.
+- The two ems that bound a believable font bounding box also tell a normalized Type3 font from one that is not.
 - A `bfchar` or `bfrange` entry in an encoding CMap that has no CID entry for a code is read as the code's CID.
 - A Unicode-coded predefined CMap gives every code an identifier that no width entry names, so its glyphs take the default width.
 - A predefined legacy CMap of ISO 32000-1 Table 118 is generated into sorted `(first code, last code, first CID)` ranges, and a `-V` form holds only the codes it changes and builds on its `-H` form.
@@ -55,4 +69,5 @@ Many files carry no usable `/ToUnicode` map, so the text of a glyph has to come 
 
 ## Open
 
-None
+- The tallest declared box of an unnormalized Type3 font spans ascender and descender, so its em
+  comes out about a fifth too large and lines set close together can read as one paragraph.

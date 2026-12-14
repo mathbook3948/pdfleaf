@@ -20,6 +20,14 @@ pub(crate) trait Resolve {
     /// The decoded data of a stream, with every filter applied.
     fn decode(&self, stream: &Stream) -> Result<Vec<u8>>;
 
+    /// The first `limit` bytes of the decoded data of a stream, or all of it when that is
+    /// shorter, at a cost that does not grow with the length of the stream.
+    fn decode_prefix(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
+        let mut data = self.decode(stream)?;
+        data.truncate(limit);
+        Ok(data)
+    }
+
     /// The decoded data of the stream `object` names, shared and kept while it is worth
     /// keeping, so a form drawn many times on one page decodes once.
     fn decode_shared(&self, object: &Object) -> Result<Arc<[u8]>> {

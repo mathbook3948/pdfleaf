@@ -941,8 +941,9 @@ impl<'a> Interpreter<'a> {
                 }
                 None => {
                     let advance = glyph.width * size * scale;
-                    let low = font.descent() * size + state.rise;
-                    let high = font.ascent() * size + state.rise;
+                    let extent = font.extent(self.resolver, glyph.code);
+                    let low = extent.descent * size + state.rise;
+                    let high = extent.ascent * size + state.rise;
                     Placed::new(
                         &matrix,
                         [(0.0, low), (advance, high)],
@@ -974,7 +975,7 @@ impl<'a> Interpreter<'a> {
                     y1: placed.y1,
                     origin_x: placed.origin_x,
                     origin_y: placed.origin_y,
-                    size: (size * matrix.c.hypot(matrix.d)).abs(),
+                    size: (size * font.em(self.resolver) * matrix.c.hypot(matrix.d)).abs(),
                     direction,
                     vertical: placed.vertical,
                     font: Arc::clone(&style),

@@ -109,8 +109,19 @@ fn width_for(next_code: u16, early_change: u16) -> u32 {
 }
 
 pub(super) fn decode(raw: &[u8], early_change: bool, limit: usize) -> Result<Vec<u8>> {
-    let early_change = u16::from(early_change);
     let mut output = Output::new(limit);
+    fill(raw, early_change, &mut output)?;
+    Ok(output.into_vec())
+}
+
+pub(super) fn prefix(raw: &[u8], early_change: bool, limit: usize) -> (Vec<u8>, bool) {
+    let mut output = Output::clipping(limit);
+    let _ = fill(raw, early_change, &mut output);
+    output.into_clipped()
+}
+
+fn fill(raw: &[u8], early_change: bool, output: &mut Output) -> Result<()> {
+    let early_change = u16::from(early_change);
     let mut reader = BitReader::new(raw);
     let mut table = Table::new();
     let mut previous: Option<u16> = None;
@@ -155,7 +166,7 @@ pub(super) fn decode(raw: &[u8], early_change: bool, limit: usize) -> Result<Vec
         table.add(before, first);
         previous = Some(code);
     }
-    Ok(output.into_vec())
+    Ok(())
 }
 
 #[cfg(test)]

@@ -9,6 +9,17 @@ const END_MARKER: u8 = b'~';
 
 pub(super) fn decode(raw: &[u8], limit: usize) -> Result<Vec<u8>> {
     let mut output = Output::new(limit);
+    fill(raw, &mut output)?;
+    Ok(output.into_vec())
+}
+
+pub(super) fn prefix(raw: &[u8], limit: usize) -> (Vec<u8>, bool) {
+    let mut output = Output::clipping(limit);
+    let _ = fill(raw, &mut output);
+    output.into_clipped()
+}
+
+fn fill(raw: &[u8], output: &mut Output) -> Result<()> {
     let mut group = [0u8; GROUP_LEN];
     let mut filled = 0;
     for &byte in without_start_marker(raw) {
@@ -35,7 +46,7 @@ pub(super) fn decode(raw: &[u8], limit: usize) -> Result<Vec<u8>> {
         let bytes = group_value(&group).to_be_bytes();
         output.extend(bytes.get(..filled - 1).unwrap_or(&[]))?;
     }
-    Ok(output.into_vec())
+    Ok(())
 }
 
 fn without_start_marker(raw: &[u8]) -> &[u8] {
