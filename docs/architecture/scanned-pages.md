@@ -33,7 +33,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 
 ## Open
 
-- A 1-bit image reaches ocrleaf as 8-bit gray rows, since its packed rows read worse in ocrleaf 0.1.0.
+- A 1-bit image reaches ocrleaf as 8-bit gray rows, and its packed rows stay unused while ocrleaf 0.1.0 reads them worse than gray.
 - Inline images are not read.
 - DCT (JPEG) images are not read.
 - JBIG2 images are not read.
