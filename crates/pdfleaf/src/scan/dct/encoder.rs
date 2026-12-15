@@ -27,6 +27,8 @@ pub(super) struct Spec {
     pub(super) adobe: Option<u8>,
     pub(super) jfif: bool,
     pub(super) step: u8,
+    pub(super) padding: Option<u8>,
+    pub(super) flat: bool,
 }
 
 impl Spec {
@@ -43,6 +45,8 @@ impl Spec {
             adobe: None,
             jfif: false,
             step: 2,
+            padding: None,
+            flat: false,
         }
     }
 
@@ -59,10 +63,13 @@ impl Spec {
     }
 }
 
-pub(super) fn quant_of(table: usize, step: u8) -> [u8; 64] {
-    let mut out = [0u8; 64];
+pub(super) fn quant_of(table: usize, spec: &Spec) -> [u8; 64] {
+    let mut out = [1u8; 64];
+    if spec.flat {
+        return out;
+    }
     for (at, entry) in out.iter_mut().enumerate() {
-        *entry = step.saturating_add((at / 8) as u8 * (1 + table as u8));
+        *entry = spec.step.saturating_add((at / 8) as u8 * (1 + table as u8));
     }
     out
 }
@@ -113,6 +120,10 @@ fn component_plane(spec: &Spec, index: usize, full: &[u8]) -> Plane {
     let mut small = vec![0.0f64; stride * down * 8];
     for y in 0..down * 8 {
         for x in 0..stride {
+            if let Some(value) = spec.padding.filter(|_| y >= lines || x >= columns) {
+                small[y * stride + x] = f64::from(value);
+                continue;
+            }
             let (cy, cx) = (y.min(lines - 1), x.min(columns - 1));
             let mut sum = 0.0;
             let mut count = 0.0;
@@ -127,7 +138,7 @@ fn component_plane(spec: &Spec, index: usize, full: &[u8]) -> Plane {
             small[y * stride + x] = sum / count;
         }
     }
-    let quant = quant_of(usize::from(index != 0), spec.step);
+    let quant = quant_of(usize::from(index != 0), spec);
     let mut blocks = Vec::new();
     for by in 0..down {
         for bx in 0..across {
@@ -395,7 +406,7 @@ pub(super) fn encode(spec: &Spec, full: &[Vec<u8>]) -> Vec<u8> {
     }
     for slot in 0..slots {
         let mut payload = vec![slot as u8];
-        let quant = quant_of(slot, spec.step);
+        let quant = quant_of(slot, spec);
         payload.extend_from_slice(&quant);
         segment(&mut out, 0xDB, &payload);
     }

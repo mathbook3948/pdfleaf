@@ -3,9 +3,9 @@
 //!
 //! A component sampled at half the resolution of the finest one along an axis is upsampled
 //! along that axis with a triangle filter that weights the two nearest samples 3 to 1, down the
-//! rows first and then across, each pass rounded to a whole sample. The samples next to the edge
-//! of the image are the decoded samples of the blocks that pad it. Any other ratio repeats the
-//! nearest sample.
+//! rows first and then across, each pass rounded to a whole sample. The neighbour of a sample at
+//! the right or bottom edge of the image is clamped to the real extent of the component, never
+//! read from the blocks that pad it. Any other ratio repeats the nearest sample.
 
 use super::blocks::Block;
 use super::idct::Idct;
@@ -48,6 +48,8 @@ struct Plane {
     horizontal: Ratio,
     vertical: Ratio,
     stride: usize,
+    columns: usize,
+    extent: usize,
     available: usize,
     data: Vec<u8>,
 }
@@ -58,7 +60,9 @@ impl Plane {
     }
 
     fn row(&self, wanted: usize) -> &[u8] {
-        let at = wanted.min(self.available.saturating_sub(1));
+        let at = wanted
+            .min(self.available.saturating_sub(1))
+            .min(self.extent.saturating_sub(1));
         let band_rows = self.band_rows();
         let start = ((at / band_rows) % BANDS_KEPT * band_rows + at % band_rows) * self.stride;
         &self.data[start..start + self.stride]
@@ -95,7 +99,7 @@ impl Plane {
                 }
             }
             Ratio::Double => {
-                let last = self.stride - 1;
+                let last = self.columns.saturating_sub(1);
                 for (x, pixel) in out.iter_mut().enumerate() {
                     let source = x / 2;
                     let other = if x % 2 == 0 {
@@ -147,6 +151,8 @@ impl Pipeline {
                 horizontal: Ratio::of(h, finest_h),
                 vertical: Ratio::of(v, finest_v),
                 stride,
+                columns: (shape.width * h).div_ceil(finest_h),
+                extent: (shape.height * v).div_ceil(finest_v),
                 available: 0,
                 data: vec![0; BANDS_KEPT * v * 8 * stride],
             };

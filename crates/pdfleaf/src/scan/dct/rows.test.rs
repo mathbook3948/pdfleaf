@@ -10,6 +10,8 @@ fn plane(rows: &[[u8; 8]], horizontal: Ratio, vertical: Ratio) -> Plane {
         horizontal,
         vertical,
         stride: 8,
+        columns: 8,
+        extent: 8,
         available: rows.len(),
         data,
     }
@@ -107,4 +109,22 @@ fn a_band_that_never_arrives_leaves_its_rows_unwritten() {
     }
     pipeline.finish(&mut push).unwrap();
     assert_eq!(pipeline.rows(), 16);
+}
+
+#[test]
+fn the_neighbour_of_an_edge_sample_never_comes_from_the_padding() {
+    let mut rows = [[0, 40, 80, 120, 160, 200, 240, 255]; 8];
+    rows[5] = [90; 8];
+    rows[6] = [255; 8];
+    rows[7] = [255; 8];
+    let mut cut = plane(&rows, Ratio::Double, Ratio::Same);
+    cut.columns = 5;
+    let mut out = [0u8; 10];
+    cut.line(0, (2, 1), &mut Vec::new(), &mut out);
+    assert_eq!(out[7..], [130, 150, 160]);
+    let mut cut = plane(&rows, Ratio::Same, Ratio::Double);
+    cut.extent = 6;
+    let mut out = [0u8; 8];
+    cut.line(11, (1, 2), &mut Vec::new(), &mut out);
+    assert_eq!(out[0], 90);
 }

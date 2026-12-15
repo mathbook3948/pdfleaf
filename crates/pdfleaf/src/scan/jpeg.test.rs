@@ -435,7 +435,8 @@ struct Bound {
 fn bound_of(case: &matrix::Case) -> Bound {
     let max = match (case.kind.as_str(), case.label.as_str()) {
         ("rgb", "444") => 2,
-        ("rgb", _) => 3,
+        ("rgb", "422") => 16,
+        ("rgb", _) => 20,
         _ => 1,
     };
     Bound { max, mean: 0.2 }

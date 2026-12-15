@@ -400,8 +400,9 @@ fn a_huffman_table_no_code_of_which_matches_ends_the_scan() {
         *byte = 0;
     }
     endless[dht + 5] = 2;
-    let (outcome, _) = rows_and_work(&endless, Keep::All);
-    assert!(outcome.is_ok() || outcome.is_err());
+    let (outcome, work) = rows_and_work(&endless, Keep::All);
+    let _ = outcome;
+    assert!(work <= endless.len() as u64 * 4, "{work}");
 }
 
 #[test]
@@ -431,4 +432,189 @@ fn coefficients_that_do_not_fit_are_refused_before_they_are_allocated() {
     let (outcome, work) = work::measure(|| decode(&data, Keep::All));
     assert_eq!(outcome.unwrap_err().kind(), ErrorKind::LimitExceeded);
     assert!(work <= data.len() as u64, "{work}");
+}
+
+fn fixture(folder: &str, name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(folder)
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|error| panic!("{path:?} {error}"))
+}
+
+fn ppm_samples(file: &[u8]) -> (usize, usize, Vec<u8>) {
+    let mut fields = Vec::new();
+    let mut at = 0;
+    while fields.len() < 4 {
+        while file[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let start = at;
+        while !file[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        fields.push(String::from_utf8_lossy(&file[start..at]).into_owned());
+    }
+    (
+        fields[1].parse().unwrap(),
+        fields[2].parse().unwrap(),
+        file[at + 1..].to_vec(),
+    )
+}
+
+fn edge_names() -> Vec<String> {
+    let mut names = Vec::new();
+    for size in ["37x21", "100x9", "17x35", "9x100"] {
+        for sampling in [
+            "2x1-1x1-1x1",
+            "1x2-1x1-1x1",
+            "2x2-1x1-1x1",
+            "1x1-2x1-2x1",
+            "1x1-1x2-1x2",
+            "1x1-2x2-2x2",
+        ] {
+            names.push(format!("{sampling}-{size}"));
+        }
+    }
+    names
+}
+
+fn edge_gap(folder: &str, name: &str, keep: Keep) -> (u8, u8) {
+    let data = fixture(folder, &format!("{name}.jpg"));
+    let (width, height, expected) = ppm_samples(&fixture(folder, &format!("{name}.ppm")));
+    let rows = decode(&data, keep).unwrap();
+    assert_eq!(rows.len(), height, "{name}");
+    let step = rows[0].len() / width;
+    let mut edge = 0;
+    let mut inner = 0;
+    for (y, row) in rows.iter().enumerate() {
+        for x in 0..width {
+            for channel in 0..step {
+                let theirs = expected[(y * width + x) * 3 + channel];
+                let gap = row[x * step + channel].abs_diff(theirs);
+                if x + 2 >= width || y + 2 >= height {
+                    edge = edge.max(gap);
+                } else {
+                    inner = inner.max(gap);
+                }
+            }
+        }
+    }
+    (edge, inner)
+}
+
+#[test]
+fn every_component_matches_djpeg_up_to_the_last_row_and_column() {
+    for name in edge_names() {
+        let (edge, inner) = edge_gap("jpeg-edges", &name, Keep::All);
+        assert!(edge <= 1 && inner <= 1, "{name} {edge} {inner}");
+    }
+}
+
+#[test]
+fn the_first_component_matches_djpeg_up_to_the_last_row_and_column() {
+    for name in edge_names() {
+        let (edge, inner) = edge_gap("jpeg-edges", &name, Keep::First);
+        assert!(edge <= 1 && inner <= 1, "{name} {edge} {inner}");
+    }
+}
+
+#[test]
+fn padding_blocks_of_any_content_leave_the_edge_pixels_as_they_are() {
+    let mut checked = 0;
+    for samplings in [
+        &[(2, 1), (1, 1), (1, 1)][..],
+        &[(1, 2), (1, 1), (1, 1)],
+        &[(2, 2), (1, 1), (1, 1)],
+        &[(1, 1), (2, 1), (2, 1)],
+        &[(1, 1), (2, 2), (2, 2)],
+        &[(2, 2), (2, 1), (1, 2)],
+    ] {
+        for (width, height) in [(100, 9), (9, 100), (37, 21), (17, 35)] {
+            let mut spec = Spec::new(width, height, samplings);
+            spec.flat = true;
+            let source = planes(&spec);
+            let plain = decode(&encode(&spec, &source), Keep::All).unwrap();
+            for padding in [0, 255] {
+                spec.padding = Some(padding);
+                let rows = decode(&encode(&spec, &source), Keep::All).unwrap();
+                let gap = worst(&rows.concat(), &plain.concat());
+                assert!(gap <= 2, "{gap} {padding} {spec:?}");
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 48);
+}
+
+fn progressive_names() -> Vec<String> {
+    let mut names = Vec::new();
+    for scans in ["dc-per-component", "successive", "refine-bands"] {
+        for shape in [
+            "2x1-1x1-1x1-37x21",
+            "2x2-1x1-1x1-40x24",
+            "1x1-1x1-1x1-33x17",
+        ] {
+            names.push(format!("{scans}-{shape}"));
+        }
+    }
+    names
+}
+
+fn scans_of(data: &[u8]) -> usize {
+    data.windows(2).filter(|pair| *pair == [0xFF, 0xDA]).count()
+}
+
+#[test]
+fn progressive_scans_of_every_kind_match_djpeg() {
+    for name in progressive_names() {
+        let data = fixture("jpeg-progressive", &format!("{name}.jpg"));
+        assert!(data.len() < 5_000, "{name}");
+        assert!(data.windows(2).any(|pair| pair == [0xFF, 0xC2]), "{name}");
+        assert!(scans_of(&data) >= 6, "{name}");
+        for keep in [Keep::All, Keep::First] {
+            let (edge, inner) = edge_gap("jpeg-progressive", &name, keep);
+            assert!(edge <= 1 && inner <= 1, "{name} {edge} {inner}");
+        }
+    }
+}
+
+#[test]
+fn a_progressive_image_cut_or_garbled_ends_in_bounded_work_in_both_keep_modes() {
+    let mut state = 777u32;
+    let mut next = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as usize
+    };
+    for name in progressive_names() {
+        let data = fixture("jpeg-progressive", &format!("{name}.jpg"));
+        let (width, height, _) = ppm_samples(&fixture("jpeg-progressive", &format!("{name}.ppm")));
+        let full = decode(&data, Keep::All).unwrap();
+        assert_eq!(full.len(), height);
+        for keep in [Keep::All, Keep::First] {
+            let mut inputs: Vec<Vec<u8>> = (0..data.len())
+                .step_by(7)
+                .map(|cut| data[..cut].to_vec())
+                .collect();
+            for _ in 0..30 {
+                let mut garbled = data.clone();
+                for _ in 0..1 + next() % 6 {
+                    let at = next() % garbled.len();
+                    garbled[at] = next() as u8;
+                }
+                inputs.push(garbled);
+            }
+            for input in inputs {
+                let (outcome, work) = rows_and_work(&input, keep);
+                let (across, down) = Decoder::new(&input)
+                    .map(|decoder| (decoder.info().width, decoder.info().height))
+                    .unwrap_or((width, height));
+                if let Ok(rows) = outcome {
+                    assert!(rows.len() <= down, "{name}");
+                }
+                let bound = input.len() + across * down * scans_of(&input).max(1);
+                assert!(work <= bound as u64, "{name} {work} {bound}");
+            }
+        }
+    }
 }
