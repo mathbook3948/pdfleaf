@@ -503,12 +503,22 @@ fn text_of(block: &TextBlock) -> String {
 
 fn tagged_level(block: &TextBlock) -> Option<u8> {
     let mut lines = block.lines.iter().filter(|line| !line.annotation);
-    let LineTag::Heading(level) = lines.next()?.tag else {
-        return None;
+    let first = lines.next()?.tag;
+    let level = match first {
+        LineTag::Heading(level) | LineTag::Bookmarked(level) => level,
+        _ => return None,
     };
     lines
-        .all(|line| matches!(line.tag, LineTag::Heading(_)))
+        .all(|line| std::mem::discriminant(&line.tag) == std::mem::discriminant(&first))
         .then_some(level)
+}
+
+fn is_bookmarked(block: &TextBlock) -> bool {
+    block
+        .lines
+        .iter()
+        .find(|line| !line.annotation)
+        .is_some_and(|line| matches!(line.tag, LineTag::Bookmarked(_)))
 }
 
 fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Option<Shape> {
@@ -536,7 +546,9 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
     let ends_a_statement = sentence::ends_statement(&text);
     let depth = numbering_depth(&text);
     let tag = tagged_level(block);
-    let tagged = tag.filter(|_| size >= body && !(ends_a_statement && !one_sentence(&text)));
+    let tagged = tag.filter(|_| {
+        (size >= body || is_bookmarked(block)) && !(ends_a_statement && !one_sentence(&text))
+    });
     if size / body >= HEADING_RATIO {
         let short_sentence = size / body >= STRONG_RATIO && one_sentence(&text);
         if tagged.is_none()

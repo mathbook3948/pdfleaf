@@ -332,8 +332,19 @@ fn lines_set_tightly_still_join() {
 }
 
 #[test]
-fn lines_set_further_apart_than_any_leading_stay_apart() {
-    assert_eq!(build(page_at_pitch(26.0)).len(), BODY.len());
+fn prose_set_far_apart_that_runs_on_from_line_to_line_joins_into_one_paragraph() {
+    assert_eq!(build(page_at_pitch(26.0)).len(), 1);
+}
+
+#[test]
+fn lines_set_far_apart_that_do_not_run_on_stay_apart() {
+    let rows: Vec<(String, f64)> = BODY
+        .iter()
+        .enumerate()
+        .map(|(at, text)| (format!("{text}."), 700.0 - 26.0 * at as f64))
+        .collect();
+    let rows: Vec<(&str, f64)> = rows.iter().map(|(text, y)| (text.as_str(), *y)).collect();
+    assert_eq!(build(wrapped(&rows, 9.0)).len(), BODY.len());
 }
 
 #[test]
@@ -823,4 +834,123 @@ fn with_no_full_line_known_a_set_apart_part_is_never_at_the_margin() {
     assert_eq!(margin.edge, 300.0);
     assert_eq!(margin.band, None);
     assert!(!block.closes_with_part_at_margin());
+}
+
+fn double_spaced(lines: &[&str], top: f64) -> Vec<Line> {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, text)| {
+            let x1 = if at + 1 == lines.len() { 120.0 } else { 300.0 };
+            line(text, 0.0, x1, top - 24.0 * at as f64, 10.0)
+        })
+        .collect()
+}
+
+#[test]
+fn a_double_spaced_paragraph_whose_lines_run_on_in_lower_case_stays_one_block() {
+    let blocks = build(double_spaced(
+        &[
+            "the greengrocer displays a sign in his shop window,",
+            "and for the writer the action undertaken without",
+            "much thought gives insight into the rela-",
+            "tionship of people to their surroundings and",
+            "the essence of ideology itself.",
+        ],
+        500.0,
+    ));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn double_spaced_labels_that_do_not_run_on_stay_apart() {
+    let blocks = build(double_spaced(
+        &[
+            "crosshatch pattern drawn over the whole box:",
+            "north east lines pattern over the whole box:",
+            "north west lines pattern over the whole box:",
+            "grid pattern drawn over the whole of the box:",
+            "dots pattern drawn over the whole of the box:",
+        ],
+        500.0,
+    ));
+    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn double_spaced_lines_that_start_in_capitals_stay_apart() {
+    let blocks = build(double_spaced(
+        &[
+            "Shipping remains the only documented pathway and",
+            "Manila Bay holds the first recorded cohort and",
+            "Lingayen Gulf and Aparri follow in the record and",
+            "Batangas Port is the last of the ports named and",
+            "Singapore reported it later.",
+        ],
+        500.0,
+    ));
+    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_double_spaced_hangul_paragraph_stays_one_block() {
+    let blocks = build(double_spaced(
+        &[
+            "\u{c774} \u{bcf4}\u{ace0}\u{c11c}\u{b294} \u{c62c}\u{d574} \u{c0ac}\u{c5c5}\u{c758} \u{c9c4}\u{d589} \u{c0c1}\u{d669}\u{acfc}",
+            "\u{c55e}\u{c73c}\u{b85c}\u{c758} \u{acc4}\u{d68d}\u{c744} \u{b2f4}\u{c544} \u{c815}\u{b9ac}\u{d55c} \u{ac83}\u{c73c}\u{b85c}",
+            "\u{c608}\u{c0b0}\u{acfc} \u{c77c}\u{c815}\u{c744} \u{d568}\u{aed8} \u{b2e4}\u{b8e8}\u{ace0} \u{c788}\u{c73c}\u{ba70}",
+            "\u{b2f4}\u{b2f9} \u{bd80}\u{c11c}\u{c758} \u{c758}\u{acac}\u{c744} \u{bc18}\u{c601}\u{d558}\u{c5ec} \u{c791}\u{c131}\u{d558}\u{c600}\u{b2e4}.",
+        ],
+        500.0,
+    ));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn a_short_single_spaced_quote_keeps_the_double_spaced_body_together() {
+    let mut lines = double_spaced(
+        &[
+            "the greengrocer displays a sign in his shop window,",
+            "and for the writer the action undertaken without",
+            "much thought gives insight into the rela-",
+            "tionship of people to their surroundings and",
+            "the essence of ideology itself.",
+        ],
+        500.0,
+    );
+    lines.push(line(
+        "the sign helps the greengrocer conceal",
+        30.0,
+        270.0,
+        360.0,
+        10.0,
+    ));
+    lines.push(line(
+        "from himself the low foundations of",
+        30.0,
+        270.0,
+        348.0,
+        10.0,
+    ));
+    lines.push(line("his obedience.", 30.0, 120.0, 336.0, 10.0));
+    let blocks = build(lines);
+    assert_eq!(blocks[0].lines.len(), 5, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn lower_case_lines_set_further_apart_than_triple_spacing_stay_apart() {
+    let blocks = build(
+        [
+            "first entry of a wide form with",
+            "second entry of a wide form with",
+            "third entry of a wide form with",
+            "fourth entry of a wide form with",
+            "fifth entry of a wide form with",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(at, text)| line(text, 0.0, 300.0, 500.0 - 50.0 * at as f64, 10.0))
+        .collect(),
+    );
+    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
 }

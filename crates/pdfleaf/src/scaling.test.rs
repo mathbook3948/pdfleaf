@@ -777,3 +777,34 @@ fn many_glyphs_naming_one_huge_type3_procedure_cost_the_same_whatever_its_length
     let large = work_to_read(hostile::type3_shared_stream(1 << 24));
     assert!(large <= small + SLACK, "{small} then {large}");
 }
+
+#[test]
+fn an_outline_of_many_items_on_one_page_costs_in_step_with_its_items() {
+    assert_scales("outline items", 300, hostile::crowded_outline_pdf);
+}
+
+#[test]
+fn many_outline_items_with_one_title_cost_in_step_with_their_number() {
+    assert_scales(
+        "outline items, one title",
+        300,
+        hostile::same_title_outline_pdf,
+    );
+}
+
+#[test]
+fn many_names_in_one_catalog_destination_dictionary_cost_in_step_with_their_number() {
+    assert_scales("catalog dests", 300, hostile::catalog_dests_outline_pdf);
+}
+
+#[test]
+fn many_string_destinations_in_a_wide_name_tree_cost_in_step_with_their_number() {
+    assert_scales("name tree", 300, hostile::name_tree_outline_pdf);
+}
+
+#[test]
+fn outline_items_make_headings_of_the_blocks_they_point_at() {
+    let document = Document::from_bytes(hostile::crowded_outline_pdf(20)).unwrap();
+    let text = document.markdown(..).unwrap();
+    assert!(text.contains("# Heading 7\n"), "{text}");
+}
