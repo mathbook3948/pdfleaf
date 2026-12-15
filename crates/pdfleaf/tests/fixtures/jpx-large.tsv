@@ -1,0 +1,6 @@
+large-lossless	large-lossless.j2k	1536	4096	1	reversible	1c55666d	9cffcb39	ce399bd8
+large-lossless-tiled	large-lossless-tiled.j2k	1536	4096	1	reversible	1c55666d	9cffcb39	ce399bd8
+large-lossy	large-lossy.j2k	1536	4096	1	irreversible	-	-	-
+large-small-blocks-layers	large-small-blocks-layers.j2k	512	1024	1	irreversible	-	-	-
+sparse-lossless	sparse-lossless.j2k	1000	1400	1	reversible	fd0b6d12	75cdaffa	689c5596
+sparse-lossy	sparse-lossy.j2k	1000	1400	1	irreversible	-	-	-
