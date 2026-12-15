@@ -6,6 +6,7 @@ use crate::work;
 
 const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_LOOSE_PITCH: f64 = 1.8;
+const MAX_SPACED_PITCH: f64 = 3.6;
 const LEADING_STEP: f64 = 0.05;
 const LEADING_SLACK: f64 = 0.1;
 const MIN_LEADING_SAMPLES: u32 = 3;
@@ -312,6 +313,7 @@ struct Type {
     size: f64,
     style: (bool, bool),
     steps: Vec<(i64, u32)>,
+    loose: Vec<(i64, u32)>,
     limit: f64,
     spans: Vec<(f64, f64)>,
     fulls: Vec<(f64, f64)>,
@@ -332,6 +334,7 @@ impl Type {
             size: line.size,
             style: style_of(line),
             steps: Vec::new(),
+            loose: Vec::new(),
             limit: MAX_LINE_PITCH,
             spans: Vec::new(),
             fulls: Vec::new(),
@@ -381,25 +384,23 @@ impl Type {
         self.columns.push(column.settled(self.tolerance));
     }
 
-    fn agreed_step(&self) -> Option<i64> {
-        let total: u32 = self.steps.iter().map(|(_, count)| count).sum();
+    fn agreed_step(steps: &[(i64, u32)]) -> Option<i64> {
+        let total: u32 = steps.iter().map(|(_, count)| count).sum();
         let agrees = |count: u32| count >= MIN_LEADING_SAMPLES && count * 2 >= total;
         let at = |step: i64| {
-            self.steps
+            steps
                 .iter()
                 .find(|(seen, _)| *seen == step)
                 .map_or(0, |(_, count)| *count)
         };
-        let majority = self
-            .steps
+        let majority = steps
             .iter()
             .filter(|(_, count)| agrees(*count))
             .max_by_key(|(step, count)| (*count, std::cmp::Reverse(*step)));
         if let Some((step, _)) = majority {
             return Some(*step);
         }
-        let (step, count) = self
-            .steps
+        let (step, count) = steps
             .iter()
             .map(|(step, count)| (*step, count + at(step - 1)))
             .max_by_key(|(step, count)| (*count, std::cmp::Reverse(*step)))?;
@@ -498,6 +499,23 @@ fn style_of(line: &Line) -> (bool, bool) {
     (line.font.bold, line.font.italic)
 }
 
+fn runs_on(line: &Line) -> bool {
+    line.text
+        .trim_end()
+        .chars()
+        .next_back()
+        .is_some_and(|char| {
+            char.is_alphabetic() || matches!(char, ',' | '-' | '\u{3001}' | '\u{FF0C}')
+        })
+}
+
+fn continues_sentence(line: &Line) -> bool {
+    line.text
+        .chars()
+        .find(|char| char.is_alphanumeric())
+        .is_some_and(|char| char.is_alphabetic() && !char.is_uppercase())
+}
+
 fn same_size(a: f64, b: f64) -> bool {
     a.max(b) / a.min(b).max(0.01) <= MAX_SIZE_RATIO
 }
@@ -551,14 +569,24 @@ impl Leading {
             {
                 leading.kinds[kind].fulls.push((center, above.rect.x1));
             }
-            if above.baseline - line.baseline > MAX_LOOSE_PITCH * size {
+            let loose = above.baseline - line.baseline > MAX_LOOSE_PITCH * size;
+            if loose
+                && !(runs_on(above)
+                    && continues_sentence(line)
+                    && !starts_item(above)
+                    && !starts_item(line))
+            {
                 continue;
             }
             let step = ((above.baseline - line.baseline) / size / LEADING_STEP).round() as i64;
             let Some(kind) = leading.kinds.iter().position(|kind| kind.is(line)) else {
                 continue;
             };
-            let steps = &mut leading.kinds[kind].steps;
+            let kind = &mut leading.kinds[kind];
+            let steps = match loose {
+                true => &mut kind.loose,
+                false => &mut kind.steps,
+            };
             match steps.iter_mut().find(|(seen, _)| *seen == step) {
                 Some((_, count)) => *count += 1,
                 None => steps.push((step, 1)),
@@ -566,11 +594,14 @@ impl Leading {
         }
         for kind in &mut leading.kinds {
             kind.settle_band();
-            if let Some(step) = kind.agreed_step() {
+            if let Some(step) = Type::agreed_step(&kind.steps) {
                 let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
                 kind.limit = pitch.clamp(MAX_LINE_PITCH, MAX_LOOSE_PITCH);
+            } else if let Some(step) = Type::agreed_step(&kind.loose) {
+                let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
+                kind.limit = pitch.min(MAX_SPACED_PITCH);
             }
-            work::add(kind.steps.len());
+            work::add(kind.steps.len() + kind.loose.len());
         }
         leading
     }
