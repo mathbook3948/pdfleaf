@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -16,6 +17,8 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
+use crate::text::Direction;
+use crate::text::TextChar;
 use crate::text::alt;
 use crate::work;
 
@@ -34,6 +37,9 @@ const PADDING: f64 = 2.0;
 const LINE_STEP: f64 = 1.15;
 const DEFAULT_SIZE: f64 = 12.0;
 const SMALLEST_SIZE: f64 = 4.0;
+const CHECKED: &str = "\u{2612}";
+const UNCHECKED: &str = "\u{2610}";
+const SEATING_WORK_PER_GLYPH: usize = 32;
 
 /// What the interactive form of the document sets for every field that does not say it itself:
 /// the default appearance string, the quadding, and the fonts of the default resources, and
@@ -113,6 +119,7 @@ struct Inherited {
     field: Option<Option<Field>>,
     flags: Option<Option<i64>>,
     value: Option<Option<Value>>,
+    state: Option<Option<Arc<[u8]>>>,
     face: Option<Option<Arc<Face>>>,
     quadding: Option<Option<i64>>,
 }
@@ -123,6 +130,7 @@ impl Inherited {
             field: self.field.or(parent.field),
             flags: self.flags.or(parent.flags),
             value: self.value.or_else(|| parent.value.clone()),
+            state: self.state.or_else(|| parent.state.clone()),
             face: self.face.or_else(|| parent.face.clone()),
             quadding: self.quadding.or(parent.quadding),
         }
@@ -161,6 +169,14 @@ struct Cache {
     nodes: HashMap<ObjRef, Resolved>,
     resources: Option<Option<Dictionary>>,
     plain: Option<Arc<Font>>,
+    marks: Vec<Mark>,
+}
+
+struct Mark {
+    glyph: TextChar,
+    annotation: Dictionary,
+    rect: [f64; 4],
+    figure: Option<usize>,
 }
 
 pub(crate) fn rectangle(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<[f64; 4]> {
@@ -295,6 +311,21 @@ impl Interpreter<'_> {
                 break;
             }
         }
+        let (glyphs, marks): (Vec<TextChar>, Vec<Mark>) = cache
+            .marks
+            .into_iter()
+            .map(|mark| (mark.glyph.clone(), mark))
+            .unzip();
+        for at in seat_marks(&mut self.chars, glyphs) {
+            let mark = &marks[at];
+            self.annotation_figure = mark.figure;
+            if let Some((entry, stream)) = self.appearance(&mark.annotation) {
+                self.draw_appearance(&entry, &stream, mark.rect);
+            }
+            if self.stopped.take().is_some() {
+                break;
+            }
+        }
         self.annotating = false;
         self.annotation_figure = None;
     }
@@ -359,7 +390,10 @@ impl Interpreter<'_> {
                 }
                 b"Ff" => own.flags = Some(value.as_integer()),
                 b"Q" => own.quadding = Some(value.as_integer()),
-                b"V" => own.value = Some(value_bytes(self.resolver, &value)),
+                b"V" => {
+                    own.value = Some(value_bytes(self.resolver, &value));
+                    own.state = Some(value.as_name().map(|name| Arc::from(name.as_bytes())));
+                }
                 _ => {
                     own.face = Some(value.as_string().and_then(font_choice).map(Arc::new));
                 }
@@ -455,6 +489,15 @@ impl Interpreter<'_> {
         if secret || field == Field::Button && flags & PUSH_BUTTON != 0 {
             return;
         }
+        if matches!(kind, Kind::Widget) && field == Field::Button {
+            let mark = if self.is_chosen(annotation, &attributes) {
+                CHECKED
+            } else {
+                UNCHECKED
+            };
+            self.place_mark(annotation, mark, rect, cache);
+            return;
+        }
         let rebuilt = form.rebuilds
             && matches!(kind, Kind::Widget)
             && field == Field::Text
@@ -474,6 +517,91 @@ impl Interpreter<'_> {
         } else if !drew && matches!(field, Field::Text | Field::Choice) {
             self.place_value(annotation, &attributes, rect, (form, cache));
         }
+    }
+
+    fn is_chosen(&self, annotation: &Dictionary, attributes: &Inherited) -> bool {
+        let shown = |name: &[u8]| name != b"Off";
+        if let Some(state) = annotation.get("AS") {
+            return resolved(self.resolver, state)
+                .as_name()
+                .is_some_and(|name| shown(name.as_bytes()));
+        }
+        let Some(Some(value)) = &attributes.state else {
+            return false;
+        };
+        if !shown(value) {
+            return false;
+        }
+        let states = dictionary_of(self.resolver, annotation, "AP").and_then(|appearances| {
+            appearances
+                .get("N")
+                .map(|normal| resolved(self.resolver, normal))
+        });
+        match states {
+            Some(Object::Dictionary(states)) => {
+                states.get(&String::from_utf8_lossy(value)).is_some()
+            }
+            _ => true,
+        }
+    }
+
+    fn quarter_turns(&self, annotation: &Dictionary) -> i64 {
+        dictionary_of(self.resolver, annotation, "MK")
+            .and_then(|style| {
+                style
+                    .get("R")
+                    .and_then(|turn| resolved(self.resolver, turn).as_integer())
+            })
+            .map_or(0, |degrees| degrees / 90)
+    }
+
+    fn place_mark(
+        &mut self,
+        annotation: &Dictionary,
+        mark: &str,
+        rect: [f64; 4],
+        cache: &mut Cache,
+    ) {
+        let resolver = self.resolver;
+        let font = Arc::clone(
+            cache
+                .plain
+                .get_or_insert_with(|| Arc::new(Font::load(resolver, &plain_font()))),
+        );
+        let (local, width, height) = local_matrix(rect, self.quarter_turns(annotation));
+        let size = height.clamp(SMALLEST_SIZE, DEFAULT_SIZE);
+        let Some(content) =
+            line_content(&font, size, &text_lines(mark), (width, height), (1, false))
+        else {
+            return;
+        };
+        let before = self.chars.len();
+        self.run_content(&content, local, (font, size));
+        let [x0, y0, x1, y1] = rect;
+        let corners = [(x0, y0), (x1, y1)].map(|(x, y)| self.base.apply(x, y));
+        let (left, right) = (
+            corners[0].0.min(corners[1].0),
+            corners[0].0.max(corners[1].0),
+        );
+        let (low, high) = (
+            corners[0].1.min(corners[1].1),
+            corners[0].1.max(corners[1].1),
+        );
+        let figure = self.annotation_figure;
+        cache
+            .marks
+            .extend(self.chars.drain(before..).map(|glyph| Mark {
+                glyph: TextChar {
+                    x0: left,
+                    y0: low,
+                    x1: right,
+                    y1: high,
+                    ..glyph
+                },
+                annotation: annotation.clone(),
+                rect,
+                figure,
+            }));
     }
 
     fn place_contents(
@@ -601,14 +729,7 @@ impl Interpreter<'_> {
         };
         let quadding = attributes.quadding.flatten().unwrap_or(form.quadding);
         let flags = attributes.flags.flatten().unwrap_or(0);
-        let turns = dictionary_of(self.resolver, annotation, "MK")
-            .and_then(|style| {
-                style
-                    .get("R")
-                    .and_then(|turn| resolved(self.resolver, turn).as_integer())
-            })
-            .map_or(0, |degrees| degrees / 90);
-        let (local, width, height) = local_matrix(rect, turns);
+        let (local, width, height) = local_matrix(rect, self.quarter_turns(annotation));
         let multiline = attributes.field.flatten() == Some(Field::Text) && flags & MULTILINE != 0;
         let size = if face.size > 0.0 && face.size.is_finite() {
             face.size
@@ -626,6 +747,102 @@ impl Interpreter<'_> {
         self.run_content(&content, local, (font, size));
         true
     }
+}
+
+fn baseline_key(y: f64) -> i64 {
+    y.floor() as i64
+}
+
+fn seat_marks(chars: &mut Vec<TextChar>, marks: Vec<TextChar>) -> Vec<usize> {
+    let mut lone = Vec::new();
+    if marks.is_empty() {
+        return lone;
+    }
+    work::add(chars.len() + marks.len());
+    let mut rows: BTreeMap<i64, Vec<(f64, usize)>> = BTreeMap::new();
+    for (at, char) in chars.iter().enumerate() {
+        let inked = char.text.chars().any(|piece| !piece.is_whitespace());
+        if inked
+            && char.direction == Direction::Rightward
+            && !char.vertical
+            && char.origin_y.is_finite()
+        {
+            rows.entry(baseline_key(char.origin_y))
+                .or_default()
+                .push((char.x0, at));
+        }
+    }
+    for row in rows.values_mut() {
+        work::add(row.len());
+        row.sort_by(|left, right| left.0.total_cmp(&right.0));
+    }
+    let mut budget = SEATING_WORK_PER_GLYPH.saturating_mul(chars.len() + marks.len());
+    let mut seated: Vec<(usize, TextChar)> = Vec::with_capacity(marks.len());
+    for (index, mut mark) in marks.into_iter().enumerate() {
+        let mut best: Option<(f64, usize, usize)> = None;
+        let upright = mark.direction == Direction::Rightward && !mark.vertical;
+        if upright && mark.y0 <= mark.y1 && budget > 0 {
+            let middle = (mark.x0 + mark.x1) / 2.0;
+            let centre = (mark.y0 + mark.y1) / 2.0;
+            let within = |at: &usize| {
+                let char = &chars[*at];
+                (mark.y0..=mark.y1).contains(&char.origin_y)
+                    && (char.y0..=char.y1).contains(&centre)
+            };
+            let mut steps = 0;
+            for row in rows.range(baseline_key(mark.y0)..=baseline_key(mark.y1)) {
+                let row = row.1;
+                steps += 1 + row.len().ilog2() as usize;
+                let split = row.partition_point(|(x0, _)| *x0 < middle);
+                let right = row[split..].iter().map(|item| item.1);
+                let left = row[..split].iter().rev().map(|item| item.1);
+                let right = right.inspect(|_| steps += 1).find(within);
+                let left = left.inspect(|_| steps += 1).find(within);
+                let candidates = [
+                    right.map(|at| (chars[at].x0 - mark.x1, at, at)),
+                    left.map(|at| (mark.x0 - chars[at].x1, at + 1, at)),
+                ];
+                for candidate in candidates.into_iter().flatten() {
+                    if best.is_none_or(|known| candidate.0 < known.0) {
+                        best = Some(candidate);
+                    }
+                }
+                if steps >= budget {
+                    break;
+                }
+            }
+            work::add(steps);
+            budget = budget.saturating_sub(steps);
+        }
+        let place = match best {
+            Some((_, place, neighbour)) => {
+                mark.annotation = chars[neighbour].annotation;
+                mark.text = match place == neighbour {
+                    true => format!("{} ", mark.text),
+                    false => format!(" {}", mark.text),
+                }
+                .into();
+                place
+            }
+            None => {
+                lone.push(index);
+                continue;
+            }
+        };
+        seated.push((place, mark));
+    }
+    seated.sort_by_key(|(place, _)| *place);
+    let mut out = Vec::with_capacity(chars.len() + seated.len());
+    let mut pending = seated.into_iter().peekable();
+    for (at, char) in std::mem::take(chars).into_iter().enumerate() {
+        while let Some((_, mark)) = pending.next_if(|(place, _)| *place == at) {
+            out.push(mark);
+        }
+        out.push(char);
+    }
+    out.extend(pending.map(|(_, mark)| mark));
+    *chars = out;
+    lone
 }
 
 fn value_bytes(resolver: &dyn Resolve, value: &Object) -> Option<Value> {

@@ -378,6 +378,127 @@ fn the_work_of_a_free_text_grows_no_faster_than_its_contents() {
     assert!(large <= small * 8, "{small} against {large}");
 }
 
+fn form_page(body: &str, widgets: &[String], extra: &[Vec<u8>]) -> Vec<u8> {
+    let numbers: String = (0..widgets.len())
+        .map(|index| format!("{} 0 R ", 6 + index))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{numbers}] >>").into_bytes(),
+        stream_object("", body),
+        HELVETICA.as_bytes().to_vec(),
+    ];
+    objects.extend(widgets.iter().map(|widget| widget.as_bytes().to_vec()));
+    objects.extend(extra.iter().cloned());
+    assemble(&objects)
+}
+
+fn check_box(rect: [f64; 4], entries: &str) -> String {
+    let [x0, y0, x1, y1] = rect;
+    format!("<< /Type /Annot /Subtype /Widget /FT /Btn /Rect [{x0} {y0} {x1} {y1}] {entries} >>")
+}
+
+fn label(x: f64, y: f64, text: &str) -> String {
+    format!("BT /F1 12 Tf {x} {y} Td ({text}) Tj ET ")
+}
+
+#[test]
+fn a_check_box_reads_its_state_in_front_of_the_label_beside_it() {
+    let body = label(86.0, 702.0, "Send me news") + &label(86.0, 652.0, "Share my data");
+    let widgets = [
+        check_box([70.0, 700.0, 80.0, 710.0], "/V /Yes /AS /Yes"),
+        check_box([70.0, 650.0, 80.0, 660.0], "/V /Off /AS /Off"),
+    ];
+    let text = read(form_page(&body, &widgets, &[]));
+    assert!(text.contains("\u{2612} Send me news"), "{text}");
+    assert!(text.contains("\u{2610} Share my data"), "{text}");
+}
+
+#[test]
+fn a_check_box_after_its_label_follows_it() {
+    let body = label(72.0, 702.0, "I agree");
+    let widgets = [check_box([120.0, 700.0, 130.0, 710.0], "/AS /On")];
+    let text = read(form_page(&body, &widgets, &[]));
+    assert!(text.contains("I agree \u{2612}"), "{text}");
+}
+
+#[test]
+fn a_mark_shows_its_appearance_state_and_not_its_value() {
+    let body = label(86.0, 702.0, "Subscribe");
+    let widgets = [check_box([70.0, 700.0, 80.0, 710.0], "/V /Yes /AS /Off")];
+    let text = read(form_page(&body, &widgets, &[]));
+    assert!(text.contains("\u{2610} Subscribe"), "{text}");
+}
+
+#[test]
+fn without_a_state_the_value_marks_the_button_whose_appearance_has_it() {
+    let body = label(86.0, 702.0, "Tea") + &label(86.0, 652.0, "Coffee");
+    let kid = |y: f64, state: &str| {
+        let rect = [70.0, y, 80.0, y + 10.0];
+        check_box(
+            rect,
+            &format!("/Parent 8 0 R /AP << /N << /{state} 9 0 R /Off 9 0 R >> >>"),
+        )
+        .replace("/FT /Btn ", "")
+    };
+    let widgets = [kid(700.0, "Tea"), kid(650.0, "Coffee")];
+    let parent = b"<< /FT /Btn /Ff 49152 /V /Coffee >>".to_vec();
+    let text = read(form_page(&body, &widgets, &[parent, appearance("")]));
+    assert!(text.contains("\u{2610} Tea"), "{text}");
+    assert!(text.contains("\u{2612} Coffee"), "{text}");
+}
+
+#[test]
+fn a_mark_takes_the_label_on_its_own_line_and_not_the_line_above() {
+    let body = label(86.0, 711.0, "Heading line") + &label(86.0, 699.0, "Own label");
+    let widgets = [check_box([70.0, 697.0, 80.0, 707.0], "/AS /Yes")];
+    let text = read(form_page(&body, &widgets, &[]));
+    assert!(text.contains("\u{2612} Own label"), "{text}");
+    assert!(!text.contains("\u{2612} Heading"), "{text}");
+}
+
+#[test]
+fn a_box_with_no_text_on_its_line_draws_its_appearance_instead_of_a_mark() {
+    let body = label(72.0, 500.0, "Far away text");
+    let widgets = [check_box(
+        [70.0, 700.0, 80.0, 710.0],
+        "/AS /Yes /AP << /N << /Yes 7 0 R >> >>",
+    )];
+    let text = read(form_page(&body, &widgets, &[appearance(FILLED)]));
+    assert_eq!(count(&text, "Filled"), 1, "{text}");
+    assert_eq!(
+        count(&text, "\u{2612}") + count(&text, "\u{2610}"),
+        0,
+        "{text}"
+    );
+}
+
+#[test]
+fn a_hidden_check_box_shows_no_mark() {
+    let body = label(86.0, 702.0, "Hidden choice");
+    let widgets = [check_box([70.0, 700.0, 80.0, 710.0], "/F 2 /AS /Yes")];
+    let text = read(form_page(&body, &widgets, &[]));
+    assert_eq!(count(&text, "\u{2612}"), 0, "{text}");
+}
+
+#[test]
+fn the_work_of_seating_marks_grows_no_faster_than_the_page() {
+    let cost = |boxes: usize| {
+        let body = label(20.0, 702.0, &"a ".repeat(boxes * 4));
+        let widgets: Vec<String> = (0..boxes)
+            .map(|at| {
+                let x = 20.0 + at as f64 * 0.01;
+                check_box([x, 700.0, x + 10.0, 710.0], "/AS /Yes")
+            })
+            .collect();
+        let file = form_page(&body, &widgets, &[]);
+        crate::work::measure(|| read(file)).1
+    };
+    let (small, large) = (cost(500), cost(2000));
+    assert!(large <= small * 5 + 10_000, "{small} against {large}");
+}
+
 struct Objects(HashMap<u32, Object>);
 
 impl Resolve for Objects {

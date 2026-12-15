@@ -27,7 +27,13 @@ A filled form keeps what its fields hold in widget annotations, and a page's con
 - A value follows `/Q` for its alignment and the widget's `/MK /R` for its quarter turn, and a field of several lines wraps its words to the width of the box and breaks at the line breaks of the value.
 - When the AcroForm's `/NeedAppearances` is true, a text field whose `/V` is wholly within Latin-1 places its value as a field with no appearance does, and draws its appearance only when the value cannot be placed.
 - A choice field draws its appearance even then, and places its `/V`, which may be an export value that `/Opt` shows under another text, only when that appearance draws no glyph.
-- A password field draws nothing, and a check box or a radio button draws only what its appearance draws and never gets text from `/V`.
+- A password field draws nothing.
+- A check box or a radio button is drawn as the mark `☒` when its `/AS` names a state other than `Off`, and as `☐` otherwise, in place of its appearance.
+- A check box or a radio button with no `/AS` is checked when its `/V` names a state other than `Off` that its normal appearance holds, or names any state other than `Off` when it has no dictionary of states.
+- A mark fills the widget's `/Rect` and reads with the nearest inked glyph whose baseline lies within the height of that rectangle and whose box holds its middle, on either side.
+- A mark goes in the glyph order of the page right before that glyph when it lies to the right and right after it when it lies to the left, with a space between them, and takes its annotation flag, so the line layout joins the two by the same gap rules as any two glyphs.
+- A check box or a radio button with no such glyph draws its appearance instead of a mark.
+- Seating the marks of a page stops once its work passes a fixed multiple of the glyphs and marks of the page, and the marks left draw their appearances.
 - A free text annotation with no usable normal appearance, meaning no `/AP /N` or one that is not a stream, draws its `/Contents`, decoded as a PDF text string, inside its `/Rect` as UTF-16 codes of a built-in two-byte font that carry their own Unicode text, and one that has an appearance is read only from it.
 - A free text annotation breaks lines only at the line breaks of its `/Contents`, sets its size from its own `/DA`, uses 12 points when the size is missing or zero, follows its `/Q` and its `/Rotate` in quarter turns, and draws characters beyond Latin-1 as they are.
 - A free text annotation is drawn whatever its opacity `/CA`, like every other text of the page.
@@ -36,4 +42,5 @@ A filled form keeps what its fields hold in widget annotations, and a page's con
 
 ## Open
 
+- A check box whose nearest glyph on its line lies further than a line break away, such as a box in a column of boxes under a heading, stands as a line of its own.
 - A value in a font with a composite or custom encoding is not placed when it has no appearance.
