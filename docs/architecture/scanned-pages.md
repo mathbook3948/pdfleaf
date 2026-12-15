@@ -1,0 +1,42 @@
+# Scanned pages
+
+Decides how the optional `ocr` feature reads the text of a page that is a picture.
+
+## Background
+
+A scanned page draws one image and no text, so the glyph layout has nothing to read. The `ocr` feature, off by default, turns the images of such a page into glyphs before layout.
+
+## Decisions
+
+- The `ocr` Cargo feature adds the ocrleaf and hayro-ccitt dependencies and changes no public API, and a build without it holds neither crate.
+- A page is read only when its content shows no glyph with text beyond whitespace, and a page with some text of its own keeps its images as pictures.
+- The interpreter records each image XObject the page shows, stencil masks included, with its object entry and the matrix in force, and leaves out an image that is hidden or outside the clipping path.
+- A page records at most 64 images, reads at most 8 of them, largest displayed area first, and reads at most 60 million pixels in all.
+- An image over 40 million pixels or 65535 pixels on a side is skipped.
+- Samples of 1, 2, 4, 8, and 16 bits in DeviceGray, CalGray, DeviceRGB, CalRGB, DeviceCMYK, ICCBased, and Indexed color spaces are turned into 8-bit gray, or into packed bits when the image is 1-bit gray or a stencil mask.
+- The `/Decode` array applies to every component, and a stencil mask paints black where its sample is 0 under the default `/Decode`.
+- Color is reduced to gray by luma weights, with CMYK taken through RGB by `(1 - C)(1 - K)`.
+- A 16-bit sample is read by its high byte.
+- The filters before an image filter run through the existing filter module and the page's decoding budget, and the stream comes from the store with its decryption applied.
+- A final CCITTFaxDecode filter is decoded by the hayro-ccitt crate row by row into packed bits, and the page is never held as unpacked pixels.
+- `/K`, `/Columns`, `/Rows`, `/EndOfBlock`, `/EndOfLine`, `/EncodedByteAlign`, and `/BlackIs1` follow the PDF specification, and the image's own `/Width` and `/Height` decide the size.
+- Data that holds fewer than half the rows of an image skips the image, and a shorter tail is padded with white rows.
+- The resolution handed to ocrleaf is the pixels across the image divided by the inches along the transformed x axis.
+- A pixel maps to the image-space point `(x / width, 1 - y / height)` and then through the recorded matrix onto the displayed page.
+- A word is split evenly by character along its reading axis, and the reading axis follows the clockwise turn ocrleaf reports.
+- A glyph takes its baseline and its size from the box of the line the word is in, and the words of a line share both.
+- Each word is one run of its own, numbered past every run of the page, in the default font style and black.
+- A rule lying along the x or y axis of the page becomes a ruling and a slanted rule is dropped.
+- An image that cannot be decoded or read is skipped, and the page still reads.
+- The work counter counts the bytes and rows an image feeds, and the page's decoding budget bounds the bytes it decodes.
+- The tests that read a page need the feature, and the default test run asserts that a scanned page gives no text.
+
+## Open
+
+- A 1-bit image reaches ocrleaf as 8-bit gray rows, since its packed rows read worse in ocrleaf 0.1.0.
+- Inline images are not read.
+- DCT (JPEG) images are not read.
+- JBIG2 images are not read.
+- JPX (JPEG 2000) images are not read.
+- Separation, DeviceN, and Lab images are not read.
+- A page that has some text and also a scanned image keeps only its text.

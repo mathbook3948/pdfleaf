@@ -20,6 +20,8 @@ use crate::text::Orientation;
 use crate::text::PageContent;
 use crate::text::Pic;
 use crate::text::PicId;
+#[cfg(feature = "ocr")]
+use crate::text::ScanImage;
 use crate::text::Tag;
 use crate::text::TextChar;
 use crate::text::Toggle;
@@ -64,13 +66,15 @@ const MAX_GLYPHS: usize = 1_000_000;
 const MAX_FORM_CALLS: usize = 10_000;
 const MAX_MARKS: usize = 4096;
 const MAX_PICS: usize = 2_000;
+#[cfg(feature = "ocr")]
+pub(crate) const MAX_SCANS: usize = 64;
 
 /// The longest side, in points, of a placed image that is kept in `PageContent::pics`. It bounds
 /// what the page stores, not what counts as a bullet, which layout decides from the line.
 pub(crate) const MAX_STORED_PIC_SIDE: f64 = 40.0;
 const MIN_PIC_SQUARENESS: f64 = 0.5;
 pub(crate) const MAX_CONTENT_BYTES: usize = 64 << 20;
-const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
+pub(crate) const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
 
 /// The part of a page that decides where its glyphs land: the crop box and the rotation.
 #[derive(Clone, Debug, PartialEq)]
@@ -373,6 +377,8 @@ struct Interpreter<'a> {
     rulings: Rulings,
     dots: Dots,
     pics: Vec<Pic>,
+    #[cfg(feature = "ocr")]
+    scans: Vec<ScanImage>,
     scopes: u32,
     state: GraphicsState,
     base: Matrix,
@@ -446,6 +452,8 @@ impl<'a> Interpreter<'a> {
             rulings: Rulings::default(),
             dots: Dots::default(),
             pics: Vec::new(),
+            #[cfg(feature = "ocr")]
+            scans: Vec::new(),
             scopes: 0,
             state: GraphicsState::initial(page_matrix(geometry)),
             base: page_matrix(geometry),
@@ -755,7 +763,7 @@ impl<'a> Interpreter<'a> {
                         })
                     });
                 let hash = operands.get(1).and_then(Object::as_integer).unwrap_or(0);
-                self.place_picture(stencil, PicId::Inline(hash as u64));
+                self.place_picture(stencil, PicId::Inline(hash as u64), None);
             }
             b"g" | b"rg" | b"k" | b"sc" | b"scn" | b"cs" => {
                 if let Some(ink) = Ink::from_operator(operation.operator, operands, &values) {
@@ -1049,7 +1057,7 @@ impl<'a> Interpreter<'a> {
         match scope.images.get(name) {
             Some(Image::Shown { stencil, id }) => {
                 let (stencil, id) = (*stencil, id.clone());
-                self.place_picture(stencil, id);
+                self.place_picture(stencil, id, Some(&entry));
                 return;
             }
             Some(Image::Hidden) => return,
@@ -1090,7 +1098,7 @@ impl<'a> Interpreter<'a> {
                                     id: id.clone(),
                                 },
                             );
-                            self.place_picture(stencil, id);
+                            self.place_picture(stencil, id, Some(&entry));
                         }
                         return;
                     }
@@ -1101,7 +1109,9 @@ impl<'a> Interpreter<'a> {
         self.draw_form(&entry, resources, depth);
     }
 
-    fn place_picture(&mut self, stencil: bool, id: PicId) {
+    fn place_picture(&mut self, stencil: bool, id: PicId, shown: Option<&Object>) {
+        #[cfg(not(feature = "ocr"))]
+        let _ = shown;
         if self.hidden > 0 {
             return;
         }
@@ -1123,6 +1133,19 @@ impl<'a> Interpreter<'a> {
         }
         if finite {
             self.grow_figure([x0, y0, x1, y1]);
+        }
+        #[cfg(feature = "ocr")]
+        if let Some(entry) = shown
+            && finite
+            && width > 0.0
+            && height > 0.0
+            && self.scans.len() < MAX_SCANS
+        {
+            let ctm = self.state.ctm;
+            self.scans.push(ScanImage {
+                entry: entry.clone(),
+                ctm: [ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f],
+            });
         }
         if finite && width > 0.0 && height > 0.0 {
             self.dots.add_drawing(Drawing {
@@ -1325,6 +1348,22 @@ fn clip_to_page(content: &mut PageContent, geometry: &PageGeometry) {
     content
         .pics
         .retain(|pic| overlaps(pic.x0, pic.x1, width) && overlaps(pic.y0, pic.y1, height));
+    #[cfg(feature = "ocr")]
+    content.scans.retain(|scan| {
+        let [a, b, c, d, e, f] = scan.ctm;
+        let xs = [e, e + a, e + c, e + a + c];
+        let ys = [f, f + b, f + d, f + b + d];
+        let reach = |values: [f64; 4]| {
+            values
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+                    (low.min(*value), high.max(*value))
+                })
+        };
+        let (x0, x1) = reach(xs);
+        let (y0, y1) = reach(ys);
+        overlaps(x0, x1, width) && overlaps(y0, y1, height)
+    });
     content.drawings.retain(|drawing| {
         overlaps(drawing.x0, drawing.x1, width) && overlaps(drawing.y0, drawing.y1, height)
     });
@@ -1376,6 +1415,8 @@ pub(crate) fn extract_page(
                 shading,
                 dots,
                 pics: interpreter.pics,
+                #[cfg(feature = "ocr")]
+                scans: interpreter.scans,
                 drawings,
                 figure_boxes: interpreter.figure_boxes,
                 toggles: interpreter.toggles,

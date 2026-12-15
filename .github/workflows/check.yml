@@ -46,6 +46,7 @@ jobs:
           key: stable
       - run: cargo +stable check --workspace --all-targets --locked
       - run: cargo +stable clippy --package pdfleaf --all-targets --locked
+      - run: cargo +stable clippy --package pdfleaf --all-targets --features ocr --locked
 
   package:
     runs-on: ubuntu-latest

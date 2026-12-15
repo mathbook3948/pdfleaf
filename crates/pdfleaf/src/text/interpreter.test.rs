@@ -2253,3 +2253,119 @@ fn a_page_with_no_tags_leaves_every_glyph_untagged() {
     );
     assert!(found.iter().all(|char| char.tag == Tag::None));
 }
+
+#[cfg(feature = "ocr")]
+fn scans_with(objects: &[(&str, Object)], content: &str) -> Vec<ScanImage> {
+    let table: HashMap<u32, Object> = objects
+        .iter()
+        .enumerate()
+        .map(|(at, (_, object))| (at as u32 + 1, object.clone()))
+        .collect();
+    let named: Vec<(&str, Object)> = objects
+        .iter()
+        .enumerate()
+        .map(|(at, (key, _))| (*key, reference(at as u32 + 1)))
+        .collect();
+    page_with(table, content, &resources(&named), &page(200.0, 100.0)).scans
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_shown_image_is_kept_with_its_object_and_matrix() {
+    let scans = scans_with(&[("Im1", image(&[]))], "q 150 0 0 90 20 5 cm /Im1 Do Q");
+    assert_eq!(scans.len(), 1);
+    assert_eq!(scans[0].entry, reference(1));
+    assert_eq!(scans[0].ctm, [150.0, 0.0, 0.0, 90.0, 20.0, 5.0]);
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_stencil_mask_and_an_image_in_a_form_are_kept_too() {
+    let mask = image(&[("ImageMask", Object::Boolean(true))]);
+    let drawn = form("q 2 0 0 2 1 1 cm /Im1 Do Q", &[]);
+    let scans = scans_with(
+        &[("Im1", mask), ("Fm1", drawn)],
+        "q 50 0 0 50 10 10 cm /Fm1 Do Q",
+    );
+    assert_eq!(scans.len(), 1);
+    assert_eq!(scans[0].ctm, [100.0, 0.0, 0.0, 100.0, 60.0, 60.0]);
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn an_image_drawn_twice_is_kept_twice() {
+    let scans = scans_with(
+        &[("Im1", image(&[]))],
+        "q 20 0 0 20 0 0 cm /Im1 Do Q q 20 0 0 20 50 0 cm /Im1 Do Q",
+    );
+    assert_eq!(scans.len(), 2);
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn an_image_outside_the_page_or_the_clip_or_in_hidden_content_is_not_kept() {
+    let outside = scans_with(&[("Im1", image(&[]))], "q 20 0 0 20 500 500 cm /Im1 Do Q");
+    assert!(outside.is_empty());
+    let clipped = scans_with(
+        &[("Im1", image(&[]))],
+        "0 0 10 10 re W n q 20 0 0 20 100 50 cm /Im1 Do Q",
+    );
+    assert!(clipped.is_empty());
+    let mut resources = resources(&[("Im1", reference(1))]);
+    resources.insert(
+        Name(b"Properties".to_vec()),
+        Object::Dictionary(dict(&[("L", reference(7))])),
+    );
+    let hidden = extract_page(
+        &Objects([(1, image(&[])), ocg(7)].into_iter().collect()),
+        &[Arc::from(
+            &b"/OC /L BDC q 20 0 0 20 10 10 cm /Im1 Do Q EMC"[..],
+        )],
+        &resources,
+        &page(200.0, 100.0),
+        &PageMarks::untagged(&config(false, &[], &[7])),
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    assert!(hidden.scans.is_empty());
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn an_image_with_an_optional_content_group_that_is_off_is_not_kept() {
+    let hidden = image(&[("OC", reference(7))]);
+    let objects: HashMap<u32, Object> = [(1, hidden), ocg(7)].into_iter().collect();
+    let found = extract_page(
+        &Objects(objects),
+        &[Arc::from(&b"q 20 0 0 20 10 10 cm /Im1 Do Q"[..])],
+        &resources(&[("Im1", reference(1))]),
+        &page(200.0, 100.0),
+        &PageMarks::untagged(&config(false, &[], &[7])),
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    assert!(found.scans.is_empty());
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn the_images_kept_for_reading_are_capped() {
+    let mut content = String::new();
+    for _ in 0..MAX_SCANS + 20 {
+        content.push_str("q 20 0 0 20 10 10 cm /Im1 Do Q ");
+    }
+    let scans = scans_with(&[("Im1", image(&[]))], &content);
+    assert_eq!(scans.len(), MAX_SCANS);
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn an_inline_image_is_not_kept_for_reading() {
+    let scans = scans_with(
+        &[],
+        "q 6 0 0 6 40 30 cm BI /W 2 /H 2 /IM true /BPC 1 ID abcd EI Q",
+    );
+    assert!(scans.is_empty());
+}

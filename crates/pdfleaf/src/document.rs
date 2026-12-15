@@ -347,6 +347,8 @@ impl Document {
             }),
             held,
         )?;
+        #[cfg(feature = "ocr")]
+        crate::scan::read_scans(&reader, &mut content, geometry.displayed_size());
         layout::drop_hidden(&mut content.chars, &mut content.inks);
         let mut chars = layout::insert_bullets(
             content.chars,

@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- An optional `ocr` feature, off by default, reads a scanned page. A page whose content shows no text reads the text of the images it draws, largest first, with the ocrleaf crate, and the words and rules found take their place on the page like drawn text. Images in uncompressed, Flate, LZW, and run-length samples, in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, and CCITT Group 3 and Group 4 fax images are read, and JPEG, JPEG 2000, JBIG2, inline images, and pages that have some text of their own are not. Without the feature nothing changes and neither dependency is built.
 - Check boxes and radio buttons of a form read as `☒` when checked and `☐` when not, next to the text that labels them, where only a checked box with a drawn tick showed anything and that tick stood apart from its label.
 
 ### Fixed

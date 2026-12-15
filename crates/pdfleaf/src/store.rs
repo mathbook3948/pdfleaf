@@ -665,6 +665,21 @@ impl PageReader<'_> {
         Ok(data)
     }
 
+    /// The bytes of an image stream after every filter but a last `CCITTFaxDecode`, with that
+    /// filter's parameters, spending the page's decoding budget.
+    #[cfg(feature = "ocr")]
+    pub(crate) fn decode_image(
+        &self,
+        stream: &Stream,
+        limit: usize,
+    ) -> Result<(Vec<u8>, Option<Dictionary>)> {
+        let dict = self.store.direct_filters(stream)?;
+        let limit = limit.min(MAX_DECODED_STREAM).min(self.remaining.get());
+        let (data, parms) = filter::decode_image(&stream.raw, &dict, limit)?;
+        self.spend(data.len())?;
+        Ok((data, parms))
+    }
+
     fn over(limit: usize) -> Error {
         Error::limit(format!(
             "a stream decodes to more than the {limit} bytes allowed"
