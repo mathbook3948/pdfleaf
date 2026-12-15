@@ -570,7 +570,12 @@ impl Leading {
                 leading.kinds[kind].fulls.push((center, above.rect.x1));
             }
             let loose = above.baseline - line.baseline > MAX_LOOSE_PITCH * size;
-            if loose && !(runs_on(above) && continues_sentence(line)) {
+            if loose
+                && !(runs_on(above)
+                    && continues_sentence(line)
+                    && !starts_item(above)
+                    && !starts_item(line))
+            {
                 continue;
             }
             let step = ((above.baseline - line.baseline) / size / LEADING_STEP).round() as i64;
