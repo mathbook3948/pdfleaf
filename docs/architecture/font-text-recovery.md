@@ -30,6 +30,7 @@ procedure that pads its head with kilobytes of white space loses its box.
 - A simple font with no named base encoding takes the built-in encoding of its Type 1 or CFF font file as the base, and falls back to StandardEncoding for the codes the file leaves out.
 - A glyph name resolves through the Adobe Glyph List first, then through the ZapfDingbats list, whatever the font is called, in the encoding and in the font file.
 - A Type3 glyph name that is letters followed by the character code itself reads as that character, for printable Latin-1 codes, after the Adobe Glyph List and before the ZapfDingbats list.
+- Such a code name at a code that is not printable reads as no text and never through the ZapfDingbats list, where `a27` names code 27 and not a dingbat.
 - A Type3 glyph that no source above gives text reads as its character code, for printable ASCII codes only, since codes above ASCII carry no agreed text.
 - A `/ToUnicode` that is the name `Identity-H` or `Identity-V` reads every code as its own UCS-2 text.
 - A code that maps to a single high surrogate, through a `/ToUnicode` or a UCS-2 coded CMap, takes the whole character when the next code of the same string maps to a low surrogate, the low code shows no text, and a surrogate with no partner shows no text.

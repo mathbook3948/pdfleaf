@@ -807,12 +807,13 @@ fn apply_differences(names: &mut [Option<String>], differences: &[Object]) {
     }
 }
 
-fn code_named_text(name: &str, code: u8) -> Option<String> {
+fn names_its_code(name: &str, code: u8) -> bool {
     let digits = name.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-    let named_code = digits.parse::<u8>().ok()?;
-    let printable = is_printable_latin1(code);
-    (named_code == code && printable && digits.len() < name.len())
-        .then(|| char::from(code).to_string())
+    digits.len() < name.len() && digits.parse::<u8>().is_ok_and(|named| named == code)
+}
+
+fn code_named_text(name: &str, code: u8) -> Option<String> {
+    (names_its_code(name, code) && is_printable_latin1(code)).then(|| char::from(code).to_string())
 }
 
 fn is_printable_ascii(code: u8) -> bool {
@@ -903,7 +904,11 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 let text = if type3 {
                     unicode_for_glyph_name(name)
                         .or_else(|| code_named_text(name, byte))
-                        .or_else(|| unicode_for_dingbat_name(name))
+                        .or_else(|| {
+                            (!names_its_code(name, byte))
+                                .then(|| unicode_for_dingbat_name(name))
+                                .flatten()
+                        })
                 } else {
                     unicode_for_dingbat_name(name)
                 };

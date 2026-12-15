@@ -10,6 +10,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A Type3 glyph named for its own code, such as `a27` at code 27 in a TeX bitmap font, no longer reads as a ZapfDingbats symbol like `✜` when the code is not printable, and gives no text instead.
 - A double spaced page reads its paragraphs as paragraphs, where each line came out as a paragraph of its own. A type of text whose ordinary wrapped lines agree on no leading takes the pitch of its wrapped lines further apart, up to triple spacing, judged only from lines that run on: a line starting in lower case, or in a script without case such as Hangul, below one ending in a letter, a comma, or a hyphen. A column of labels set far apart still keeps its lines apart.
 - Glyphs of a CFF font that its charset names by one of the expert standard strings, such as the `ffi` and `ffl` ligatures of TeX fonts, old style figures, and small capitals, read as their text, where `efficient` came out as `e cient`.
 - Small capitals, old style figures, superior and inferior figures named the Adobe way, such as `Asmall` and `oneoldstyle`, read as their plain letters and digits instead of invisible private use characters.
