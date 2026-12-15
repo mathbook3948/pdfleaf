@@ -75,6 +75,61 @@ fn an_appearance_that_holds_no_text_gives_way_to_the_value() {
     assert_eq!(count(&read(bytes), "Typed"), 1);
 }
 
+const REBUILT: &str =
+    "/AcroForm << /NeedAppearances true /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >>";
+
+#[test]
+fn a_form_that_asks_for_new_appearances_shows_the_value_and_not_the_stale_appearance() {
+    let bytes = file(
+        REBUILT,
+        &[&text_widget("/V (Typed) /AP << /N 7 0 R >>")],
+        &[appearance(FILLED)],
+    );
+    let text = read(bytes);
+    assert_eq!(
+        (count(&text, "Typed"), count(&text, "Filled")),
+        (1, 0),
+        "{text}"
+    );
+}
+
+#[test]
+fn without_the_request_the_appearance_wins_over_the_value() {
+    let bytes = file(
+        ACRO,
+        &[&text_widget("/V (Typed) /AP << /N 7 0 R >>")],
+        &[appearance(FILLED)],
+    );
+    let text = read(bytes);
+    assert_eq!(
+        (count(&text, "Typed"), count(&text, "Filled")),
+        (0, 1),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_value_beyond_latin_1_keeps_the_appearance_even_when_asked_to_rebuild() {
+    let bytes = file(
+        REBUILT,
+        &[&text_widget("/V <FEFF D55C AE00> /AP << /N 7 0 R >>")],
+        &[appearance(FILLED)],
+    );
+    assert_eq!(count(&read(bytes), "Filled"), 1);
+}
+
+#[test]
+fn a_rebuilt_form_still_draws_a_check_box_and_hides_a_password() {
+    let check = "<< /Type /Annot /Subtype /Widget /FT /Btn /V /Yes /AS /Yes /Rect [100 600 200 620] /AP << /N << /Yes 8 0 R >> >> >>";
+    let secret = text_widget("/Ff 8192 /V (Secret)");
+    let text = read(file(REBUILT, &[check, &secret], &[appearance(FILLED)]));
+    assert_eq!(
+        (count(&text, "Filled"), count(&text, "Secret")),
+        (1, 0),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_field_with_only_a_value_places_it_through_the_default_appearance() {
     let bytes = file(ACRO, &[&text_widget("/V (Typed here)")], &[]);
