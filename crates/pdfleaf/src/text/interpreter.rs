@@ -22,6 +22,7 @@ use crate::text::Pic;
 use crate::text::PicId;
 use crate::text::Tag;
 use crate::text::TextChar;
+use crate::text::Toggle;
 use crate::text::clip::Clip;
 use crate::text::clip::GlyphClip;
 use crate::text::ink::Ink;
@@ -363,6 +364,7 @@ struct Interpreter<'a> {
     outer_mcid: Option<u32>,
     in_form: usize,
     chars: Vec<TextChar>,
+    toggles: Vec<Toggle>,
     inks: Vec<Ink>,
     run: usize,
     path: Path,
@@ -435,6 +437,7 @@ impl<'a> Interpreter<'a> {
             outer_mcid: None,
             in_form: 0,
             chars,
+            toggles: Vec::new(),
             inks: Vec::new(),
             run: 0,
             path: Path::default(),
@@ -1375,6 +1378,7 @@ pub(crate) fn extract_page(
                 pics: interpreter.pics,
                 drawings,
                 figure_boxes: interpreter.figure_boxes,
+                toggles: interpreter.toggles,
             };
             clip_to_page(&mut content, geometry);
             Ok(content)

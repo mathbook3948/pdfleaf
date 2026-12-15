@@ -5,6 +5,7 @@ use crate::text::Ruling;
 use crate::text::Shading;
 use crate::text::TableCell;
 use crate::text::TextChar;
+use crate::text::Toggle;
 use crate::work;
 use order::Item;
 
@@ -33,6 +34,7 @@ mod ruled;
 mod tables;
 mod tagged;
 mod tilted;
+mod toggles;
 mod weave;
 
 pub(crate) use blocks::Block;
@@ -75,7 +77,15 @@ pub(crate) fn lay_out(
     cells: &[TableCell],
     memo: &mut overprint::Memo,
 ) -> Vec<Block> {
-    lay_out_with(chars, rulings, shading, drawn, Vec::new(), cells, memo)
+    lay_out_with(
+        chars,
+        rulings,
+        shading,
+        drawn,
+        (Vec::new(), Vec::new()),
+        cells,
+        memo,
+    )
 }
 
 /// Leaves out the glyphs drawn again over an earlier one, pulls the glyphs a clip mostly hides
@@ -98,7 +108,7 @@ pub(crate) fn lay_out_with(
     rulings: &[Ruling],
     shading: &Shading,
     drawn: &Drawn,
-    pictures: Vec<Block>,
+    (pictures, toggles): (Vec<Block>, Vec<Toggle>),
     cells: &[TableCell],
     memo: &mut overprint::Memo,
 ) -> Vec<Block> {
@@ -111,10 +121,18 @@ pub(crate) fn lay_out_with(
     let mut keys: Vec<((Direction, bool), usize)> = Vec::new();
     let mut slots: HashMap<(Direction, bool), usize> = HashMap::new();
     let mut slot_of: Vec<usize> = Vec::with_capacity(chars.len());
-    for char in chars.iter_mut() {
+    chars.iter_mut().for_each(tilted::upright);
+    let toggles = toggles
+        .into_iter()
+        .map(|mut toggle| {
+            tilted::upright(&mut toggle.glyph);
+            toggle
+        })
+        .collect();
+    toggles::seat(chars, toggles);
+    for char in chars.iter() {
         let direction = char.direction;
         let key = (direction, char.vertical);
-        tilted::upright(char);
         let slot = *slots.entry(key).or_insert_with(|| {
             keys.push((key, 0));
             keys.len() - 1

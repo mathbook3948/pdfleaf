@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- Check boxes and radio buttons of a form read as `☒` when checked and `☐` when not, next to the text that labels them, where only a checked box with a drawn tick showed anything and that tick stood apart from its label.
+
 ### Fixed
 
 - A form whose `/AcroForm` sets `/NeedAppearances`, asking viewers to draw its fields again from their values, shows the value of each text field, where a stale appearance that still showed an older text came out instead. A value with characters beyond Latin-1 keeps the appearance.

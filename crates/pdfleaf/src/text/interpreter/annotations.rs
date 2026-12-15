@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::GraphicsState;
@@ -16,6 +17,8 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
+use crate::text::TextChar;
+use crate::text::Toggle;
 use crate::text::alt;
 use crate::work;
 
@@ -34,6 +37,8 @@ const PADDING: f64 = 2.0;
 const LINE_STEP: f64 = 1.15;
 const DEFAULT_SIZE: f64 = 12.0;
 const SMALLEST_SIZE: f64 = 4.0;
+const CHECKED: &str = "\u{2612}";
+const UNCHECKED: &str = "\u{2610}";
 
 /// What the interactive form of the document sets for every field that does not say it itself:
 /// the default appearance string, the quadding, and the fonts of the default resources, and
@@ -113,6 +118,7 @@ struct Inherited {
     field: Option<Option<Field>>,
     flags: Option<Option<i64>>,
     value: Option<Option<Value>>,
+    state: Option<Option<Arc<[u8]>>>,
     face: Option<Option<Arc<Face>>>,
     quadding: Option<Option<i64>>,
 }
@@ -123,6 +129,7 @@ impl Inherited {
             field: self.field.or(parent.field),
             flags: self.flags.or(parent.flags),
             value: self.value.or_else(|| parent.value.clone()),
+            state: self.state.or_else(|| parent.state.clone()),
             face: self.face.or_else(|| parent.face.clone()),
             quadding: self.quadding.or(parent.quadding),
         }
@@ -359,7 +366,10 @@ impl Interpreter<'_> {
                 }
                 b"Ff" => own.flags = Some(value.as_integer()),
                 b"Q" => own.quadding = Some(value.as_integer()),
-                b"V" => own.value = Some(value_bytes(self.resolver, &value)),
+                b"V" => {
+                    own.value = Some(value_bytes(self.resolver, &value));
+                    own.state = Some(value.as_name().map(|name| Arc::from(name.as_bytes())));
+                }
                 _ => {
                     own.face = Some(value.as_string().and_then(font_choice).map(Arc::new));
                 }
@@ -455,6 +465,24 @@ impl Interpreter<'_> {
         if secret || field == Field::Button && flags & PUSH_BUTTON != 0 {
             return;
         }
+        if matches!(kind, Kind::Widget) && field == Field::Button {
+            let drawn_from = self.chars.len();
+            if let Some((entry, stream)) = self.appearance(annotation) {
+                self.draw_appearance(&entry, &stream, rect);
+            }
+            let runs = self.chars[drawn_from..].iter().map(|char| char.run);
+            let appearance = match (runs.clone().min(), runs.max()) {
+                (Some(first), Some(last)) => first..last + 1,
+                _ => 0..0,
+            };
+            let mark = if self.is_chosen(annotation, &attributes) {
+                CHECKED
+            } else {
+                UNCHECKED
+            };
+            self.place_mark(annotation, mark, rect, appearance, cache);
+            return;
+        }
         let rebuilt = form.rebuilds
             && matches!(kind, Kind::Widget)
             && field == Field::Text
@@ -474,6 +502,89 @@ impl Interpreter<'_> {
         } else if !drew && matches!(field, Field::Text | Field::Choice) {
             self.place_value(annotation, &attributes, rect, (form, cache));
         }
+    }
+
+    fn is_chosen(&self, annotation: &Dictionary, attributes: &Inherited) -> bool {
+        let shown = |name: &[u8]| name != b"Off";
+        if let Some(state) = annotation.get("AS") {
+            return resolved(self.resolver, state)
+                .as_name()
+                .is_some_and(|name| shown(name.as_bytes()));
+        }
+        let Some(Some(value)) = &attributes.state else {
+            return false;
+        };
+        if !shown(value) {
+            return false;
+        }
+        let states = dictionary_of(self.resolver, annotation, "AP").and_then(|appearances| {
+            appearances
+                .get("N")
+                .map(|normal| resolved(self.resolver, normal))
+        });
+        match states {
+            Some(Object::Dictionary(states)) => {
+                states.get(&String::from_utf8_lossy(value)).is_some()
+            }
+            _ => true,
+        }
+    }
+
+    fn quarter_turns(&self, annotation: &Dictionary) -> i64 {
+        dictionary_of(self.resolver, annotation, "MK")
+            .and_then(|style| {
+                style
+                    .get("R")
+                    .and_then(|turn| resolved(self.resolver, turn).as_integer())
+            })
+            .map_or(0, |degrees| degrees / 90)
+    }
+
+    fn place_mark(
+        &mut self,
+        annotation: &Dictionary,
+        mark: &str,
+        rect: [f64; 4],
+        appearance: Range<usize>,
+        cache: &mut Cache,
+    ) {
+        let resolver = self.resolver;
+        let font = Arc::clone(
+            cache
+                .plain
+                .get_or_insert_with(|| Arc::new(Font::load(resolver, &plain_font()))),
+        );
+        let (local, width, height) = local_matrix(rect, self.quarter_turns(annotation));
+        let size = height.clamp(SMALLEST_SIZE, DEFAULT_SIZE);
+        let Some(content) =
+            line_content(&font, size, &text_lines(mark), (width, height), (1, false))
+        else {
+            return;
+        };
+        let before = self.chars.len();
+        self.run_content(&content, local, (font, size));
+        let [x0, y0, x1, y1] = rect;
+        let corners = [(x0, y0), (x1, y1)].map(|(x, y)| self.base.apply(x, y));
+        let (left, right) = (
+            corners[0].0.min(corners[1].0),
+            corners[0].0.max(corners[1].0),
+        );
+        let (low, high) = (
+            corners[0].1.min(corners[1].1),
+            corners[0].1.max(corners[1].1),
+        );
+        let glyphs: Vec<TextChar> = self.chars.drain(before..).collect();
+        self.inks.truncate(before);
+        self.toggles.extend(glyphs.into_iter().map(|glyph| Toggle {
+            glyph: TextChar {
+                x0: left,
+                y0: low,
+                x1: right,
+                y1: high,
+                ..glyph
+            },
+            appearance: appearance.clone(),
+        }));
     }
 
     fn place_contents(
@@ -601,14 +712,7 @@ impl Interpreter<'_> {
         };
         let quadding = attributes.quadding.flatten().unwrap_or(form.quadding);
         let flags = attributes.flags.flatten().unwrap_or(0);
-        let turns = dictionary_of(self.resolver, annotation, "MK")
-            .and_then(|style| {
-                style
-                    .get("R")
-                    .and_then(|turn| resolved(self.resolver, turn).as_integer())
-            })
-            .map_or(0, |degrees| degrees / 90);
-        let (local, width, height) = local_matrix(rect, turns);
+        let (local, width, height) = local_matrix(rect, self.quarter_turns(annotation));
         let multiline = attributes.field.flatten() == Some(Field::Text) && flags & MULTILINE != 0;
         let size = if face.size > 0.0 && face.size.is_finite() {
             face.size
