@@ -6,23 +6,21 @@
 //! a shared `/Decode` pair maps alike is the same map of the luma, so such an image decodes
 //! straight to luma.
 
-use zune_core::bytestream::ZCursor;
-use zune_core::colorspace::ColorSpace;
-use zune_core::options::DecoderOptions;
-use zune_jpeg::JpegDecoder;
-
 use crate::error::Error;
 use crate::error::Result;
 use crate::scan::Allowance;
 use crate::scan::RowSink;
+use crate::scan::dct::Decoder;
+use crate::scan::dct::Info;
+use crate::scan::dct::Keep;
 use crate::scan::raster;
 use crate::scan::raster::Base;
 use crate::scan::raster::Colors;
+use crate::scan::raster::Feeder;
 use crate::scan::raster::Header;
 use crate::work;
 
 const MAX_DECODED_BYTES: u64 = raster::MAX_PIXELS;
-const MAX_SCANS: usize = 100;
 
 const SOS: u8 = 0xDA;
 const EOI: u8 = 0xD9;
@@ -55,10 +53,6 @@ fn scan_count(data: &[u8]) -> usize {
         }
     }
     scans
-}
-
-fn jpeg_error(error: impl std::fmt::Debug) -> Error {
-    Error::damaged(format!("a JPEG image cannot be decoded: {error:?}"))
 }
 
 fn clamp(value: i32) -> u8 {
@@ -94,13 +88,60 @@ fn shared_pair(decode: Option<&[f64]>) -> Option<Option<Vec<f64>>> {
     }
 }
 
-struct Plan {
-    out: ColorSpace,
-    header: Header,
-    ycck: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Space {
+    Luma,
+    YCbCr,
+    Rgb,
+    Cmyk,
+    Ycck,
 }
 
-fn plan_of(header: &Header, input: ColorSpace, components: usize) -> Result<Plan> {
+fn space_of(info: &Info) -> Result<Space> {
+    match info.ids.len() {
+        1 => Ok(Space::Luma),
+        3 => Ok(match info.adobe_transform {
+            Some(0) => Space::Rgb,
+            Some(_) => Space::YCbCr,
+            None if info.jfif => Space::YCbCr,
+            None if info.ids == *b"RGB" => Space::Rgb,
+            None => Space::YCbCr,
+        }),
+        4 => Ok(match info.adobe_transform {
+            Some(2) => Space::Ycck,
+            _ => Space::Cmyk,
+        }),
+        _ => Err(Error::unsupported(
+            "a JPEG image has a number of components that is not read",
+        )),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Out {
+    Luma,
+    Rgb,
+    Ycc,
+    Cmyk,
+    Ycck,
+}
+
+impl Out {
+    fn components(self) -> usize {
+        match self {
+            Out::Luma => 1,
+            Out::Rgb | Out::Ycc => 3,
+            Out::Cmyk | Out::Ycck => 4,
+        }
+    }
+}
+
+struct Plan {
+    out: Out,
+    header: Header,
+}
+
+fn plan_of(header: &Header, input: Space, components: usize) -> Result<Plan> {
     if components != header.components() {
         return Err(Error::damaged(
             "a JPEG image holds another number of components than its color space",
@@ -111,24 +152,33 @@ fn plan_of(header: &Header, input: ColorSpace, components: usize) -> Result<Plan
         decode,
         ..header.clone()
     };
-    let (out, header, ycck) = match (input, &header.colors) {
-        (ColorSpace::Luma, _) => (ColorSpace::Luma, header.clone(), false),
-        (ColorSpace::YCbCr, Colors::Plain(Base::Rgb)) => {
-            match shared_pair(header.decode.as_deref()) {
-                Some(decode) => (ColorSpace::Luma, gray_header(decode), false),
-                None => (ColorSpace::RGB, header.clone(), false),
-            }
-        }
-        (ColorSpace::RGB, Colors::Plain(Base::Rgb)) => (ColorSpace::RGB, header.clone(), false),
-        (ColorSpace::CMYK, Colors::Plain(Base::Cmyk)) => (ColorSpace::CMYK, header.clone(), false),
-        (ColorSpace::YCCK, Colors::Plain(Base::Cmyk)) => (ColorSpace::YCCK, header.clone(), true),
+    let (out, header) = match (input, &header.colors) {
+        (Space::Luma, _) => (Out::Luma, header.clone()),
+        (Space::YCbCr, Colors::Plain(Base::Rgb)) => match shared_pair(header.decode.as_deref()) {
+            Some(decode) => (Out::Luma, gray_header(decode)),
+            None => (Out::Ycc, header.clone()),
+        },
+        (Space::Rgb, Colors::Plain(Base::Rgb)) => (Out::Rgb, header.clone()),
+        (Space::Cmyk, Colors::Plain(Base::Cmyk)) => (Out::Cmyk, header.clone()),
+        (Space::Ycck, Colors::Plain(Base::Cmyk)) => (Out::Ycck, header.clone()),
         _ => {
             return Err(Error::unsupported(
                 "a JPEG image has a color layout that is not read",
             ));
         }
     };
-    Ok(Plan { out, header, ycck })
+    Ok(Plan { out, header })
+}
+
+fn ycc_to_rgb(samples: &mut [u8]) {
+    for pixel in samples.as_chunks_mut::<3>().0 {
+        let luma = i32::from(pixel[0]) << 16;
+        let blue = i32::from(pixel[1]) - 128;
+        let red = i32::from(pixel[2]) - 128;
+        pixel[0] = clamp((luma + 91_881 * red + 32_768) >> 16);
+        pixel[1] = clamp((luma - 22_554 * blue - 46_802 * red + 32_768) >> 16);
+        pixel[2] = clamp((luma + 116_130 * blue + 32_768) >> 16);
+    }
 }
 
 /// Decodes `data` as the JPEG image `header` describes and hands every row to `sink` as 8-bit
@@ -139,7 +189,8 @@ fn plan_of(header: &Header, input: ColorSpace, components: usize) -> Result<Plan
 /// all channels alike decode straight to luma. The samples of a CMYK or YCCK image are the
 /// stored ink values, and only the image's `/Decode` array inverts them. Every scan beyond the
 /// first, counted from the markers before decoding, spends the pixels of the image again from
-/// `allowance`.
+/// `allowance`. Rows are handed on as they are decoded. An image that ends early keeps the rows
+/// it decoded and reads white below them, unless they are fewer than half the rows.
 pub(crate) fn feed(
     allowance: &mut Allowance<'_>,
     header: &Header,
@@ -152,39 +203,44 @@ pub(crate) fn feed(
         ));
     }
     work::add(data.len());
-    let options = DecoderOptions::default()
-        .set_max_width(raster::MAX_SIDE)
-        .set_max_height(raster::MAX_SIDE)
-        .jpeg_set_max_scans(MAX_SCANS);
-    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(data), options);
-    decoder.decode_headers().map_err(jpeg_error)?;
-    let info = decoder
-        .info()
-        .ok_or_else(|| Error::damaged("a JPEG image has no header"))?;
-    if (usize::from(info.width), usize::from(info.height)) != (header.width, header.height) {
+    let decoder = Decoder::new(data)?;
+    let info = decoder.info();
+    if (info.width, info.height) != (header.width, header.height) {
         return Err(Error::damaged(
             "a JPEG image has another size than its dictionary",
         ));
     }
-    let input = decoder
-        .input_colorspace()
-        .ok_or_else(|| Error::damaged("a JPEG image has no color space"))?;
-    let plan = plan_of(header, input, usize::from(info.components))?;
+    let plan = plan_of(header, space_of(&info)?, info.ids.len())?;
     let pixels = (header.width * header.height) as u64;
-    if pixels * plan.out.num_components() as u64 > MAX_DECODED_BYTES {
+    if pixels * plan.out.components() as u64 > MAX_DECODED_BYTES {
         return Err(Error::limit("a JPEG image decodes to too many bytes"));
     }
     let extra = (scan_count(data).saturating_sub(1) as u64).saturating_mul(pixels);
     allowance.pixels(extra)?;
     work::add(usize::try_from(extra).unwrap_or(usize::MAX));
-    decoder.set_options(options.jpeg_set_out_colorspace(plan.out));
-    let mut samples = vec![0; pixels as usize * plan.out.num_components()];
-    decoder.decode_into(&mut samples).map_err(jpeg_error)?;
-    work::add(samples.len());
-    if plan.ycck {
-        ycck_to_cmyk(&mut samples);
+    let mut feeder = Feeder::new(&plan.header);
+    let keep = if plan.out == Out::Luma {
+        Keep::First
+    } else {
+        Keep::All
+    };
+    let rows = decoder.decode(keep, |row| {
+        match plan.out {
+            Out::Ycc => ycc_to_rgb(row),
+            Out::Ycck => ycck_to_cmyk(row),
+            Out::Luma | Out::Rgb | Out::Cmyk => {}
+        }
+        feeder.push(row, sink)
+    })?;
+    if rows * 2 < header.height {
+        return Err(Error::damaged(
+            "a JPEG image holds fewer than half its rows",
+        ));
     }
-    raster::feed(&plan.header, &samples, sink)
+    for _ in rows..header.height {
+        feeder.white(sink)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -388,6 +388,40 @@ pub(crate) fn feed(header: &Header, data: &[u8], sink: &mut impl RowSink) -> Res
     Ok(())
 }
 
+/// Hands rows of 8-bit samples to a sink one at a time, as [`feed`] hands the rows of a whole
+/// image.
+pub(crate) struct Feeder {
+    header: Header,
+    rows: Rows,
+    gray: Vec<u8>,
+}
+
+impl Feeder {
+    /// A feeder of rows of the samples `header` describes, which must be 8 bits per component and
+    /// not a stencil mask.
+    pub(crate) fn new(header: &Header) -> Feeder {
+        Feeder {
+            rows: plan(header),
+            gray: vec![WHITE; header.width],
+            header: header.clone(),
+        }
+    }
+
+    /// Hands the pixels of one row, as the samples of each pixel in turn, to `sink`.
+    pub(crate) fn push(&mut self, row: &[u8], sink: &mut impl RowSink) -> Result<()> {
+        work::add(row.len());
+        gray_row(&self.header, &self.rows, row, &mut self.gray);
+        sink.push_gray(&self.gray)
+    }
+
+    /// Hands one row of white paper to `sink`.
+    pub(crate) fn white(&mut self, sink: &mut impl RowSink) -> Result<()> {
+        work::add(self.gray.len());
+        self.gray.fill(WHITE);
+        sink.push_gray(&self.gray)
+    }
+}
+
 #[cfg(test)]
 #[path = "raster.test.rs"]
 mod tests;
