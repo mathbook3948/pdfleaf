@@ -24,8 +24,11 @@ description = "Fast checks first, then lint, the tests, the doctests, and the ex
 depends = ["check-fast"]
 run = [
   "cargo clippy --workspace --all-targets -- -D warnings",
+  "cargo clippy --workspace --all-targets --features pdfleaf/ocr -- -D warnings",
   "cargo rustdoc --package pdfleaf -- -D warnings",
   "cargo test --workspace",
+  "cargo test --package pdfleaf --features ocr --lib scan::",
+  "cargo test --package pdfleaf --features ocr --test scanned",
 ]
 
 [tasks.docs]

@@ -1,0 +1,58 @@
+use std::path::PathBuf;
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(name)
+}
+
+fn markdown(name: &str) -> String {
+    pdfleaf::Document::open(fixture(name))
+        .unwrap()
+        .markdown(..)
+        .unwrap()
+}
+
+#[cfg(feature = "ocr")]
+const SENTENCES: [&str; 3] = [
+    "The harvest report covers the",
+    "Apples ripened early because summer stayed warm,",
+    "while pears needed another fortnight of sunshine",
+];
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_group_4_scan_reads_as_its_text() {
+    let text = markdown("scanned-g4.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_gray_flate_scan_reads_as_its_text() {
+    let text = markdown("scanned-gray.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_scan_keeps_its_lines_in_reading_order() {
+    let text = markdown("scanned-g4.pdf");
+    let first = text.find("harvest").unwrap();
+    let second = text.find("Apples").unwrap();
+    let third = text.find("pears").unwrap();
+    assert!(first < second && second < third, "{text}");
+}
+
+#[cfg(not(feature = "ocr"))]
+#[test]
+fn without_the_ocr_feature_a_scan_has_no_text() {
+    for name in ["scanned-g4.pdf", "scanned-gray.pdf"] {
+        assert_eq!(markdown(name).trim(), "<!-- page 1 -->", "{name}");
+    }
+}

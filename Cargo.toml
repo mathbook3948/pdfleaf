@@ -20,3 +20,9 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+[profile.dev.package.ocrleaf]
+opt-level = 3
+
+[profile.dev.package.hayro-ccitt]
+opt-level = 3

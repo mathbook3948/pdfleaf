@@ -60,24 +60,39 @@ pub(crate) fn decode(raw: &[u8], dict: &Dictionary, limit: usize) -> Result<Vec<
         let filter = Filter::from_name(name)?;
         let stage_parms = stage_parms(parms, index)?;
         let input = decoded.as_deref().unwrap_or(raw);
-        let output = match filter {
-            Filter::Flate => predictor::undo(flate::decode(input, limit)?, stage_parms)?,
-            Filter::Lzw => {
-                let early_change = match parm_integer(stage_parms, "EarlyChange", 1)? {
-                    0 => false,
-                    1 => true,
-                    _ => return Err(Error::damaged("/EarlyChange must be 0 or 1")),
-                };
-                predictor::undo(lzw::decode(input, early_change, limit)?, stage_parms)?
-            }
-            Filter::AsciiHex => ascii_hex::decode(input, limit)?,
-            Filter::Ascii85 => ascii85::decode(input, limit)?,
-            Filter::RunLength => run_length::decode(input, limit)?,
-            Filter::Crypt => continue,
-        };
-        work::add(output.len());
-        decoded = Some(output);
+        if filter != Filter::Crypt {
+            decoded = Some(apply(filter, input, stage_parms, limit)?);
+        }
     }
+    finish(decoded, raw, limit)
+}
+
+fn apply(
+    filter: Filter,
+    input: &[u8],
+    stage_parms: Option<&Dictionary>,
+    limit: usize,
+) -> Result<Vec<u8>> {
+    let output = match filter {
+        Filter::Flate => predictor::undo(flate::decode(input, limit)?, stage_parms)?,
+        Filter::Lzw => {
+            let early_change = match parm_integer(stage_parms, "EarlyChange", 1)? {
+                0 => false,
+                1 => true,
+                _ => return Err(Error::damaged("/EarlyChange must be 0 or 1")),
+            };
+            predictor::undo(lzw::decode(input, early_change, limit)?, stage_parms)?
+        }
+        Filter::AsciiHex => ascii_hex::decode(input, limit)?,
+        Filter::Ascii85 => ascii85::decode(input, limit)?,
+        Filter::RunLength => run_length::decode(input, limit)?,
+        Filter::Crypt => return Ok(input.to_vec()),
+    };
+    work::add(output.len());
+    Ok(output)
+}
+
+fn finish(decoded: Option<Vec<u8>>, raw: &[u8], limit: usize) -> Result<Vec<u8>> {
     match decoded {
         Some(bytes) => Ok(bytes),
         None if raw.len() <= limit => {
@@ -86,6 +101,35 @@ pub(crate) fn decode(raw: &[u8], dict: &Dictionary, limit: usize) -> Result<Vec<
         }
         None => Err(output::limit_error()),
     }
+}
+
+/// The bytes of an image stream after every filter but a last `CCITTFaxDecode`, with that
+/// filter's parameters when the chain ends in it.
+///
+/// A chain that holds `DCTDecode`, `JPXDecode`, `JBIG2Decode`, or a `CCITTFaxDecode` that is not
+/// last is `Unsupported`.
+#[cfg(feature = "ocr")]
+pub(crate) fn decode_image(
+    raw: &[u8],
+    dict: &Dictionary,
+    limit: usize,
+) -> Result<(Vec<u8>, Option<Dictionary>)> {
+    let filters = filter_list(dict)?;
+    let parms = parms_list(dict);
+    let mut decoded: Option<Vec<u8>> = None;
+    for (index, name) in filters.iter().enumerate() {
+        let stage_parms = stage_parms(parms, index)?;
+        if matches!(name.as_bytes(), b"CCITTFaxDecode" | b"CCF") && index + 1 == filters.len() {
+            let bytes = finish(decoded, raw, limit)?;
+            return Ok((bytes, Some(stage_parms.cloned().unwrap_or_default())));
+        }
+        let filter = Filter::from_name(name)?;
+        let input = decoded.as_deref().unwrap_or(raw);
+        if filter != Filter::Crypt {
+            decoded = Some(apply(filter, input, stage_parms, limit)?);
+        }
+    }
+    finish(decoded, raw, limit).map(|bytes| (bytes, None))
 }
 
 /// The first `limit` bytes of what [`decode`] would produce, or all of it when that is shorter.

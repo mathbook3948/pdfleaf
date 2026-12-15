@@ -16,6 +16,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hayro-ccitt"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7386a71562102ab9cdf8c0d48b30112f0fcd44660539c6b671a1d48a91c58833"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -25,10 +31,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocrleaf"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f95615f0493f09e67a93e8569b676c98cafe0cc2f8130162318eab3974165a2"
+
+[[package]]
 name = "pdfleaf"
 version = "0.1.9"
 dependencies = [
+ "hayro-ccitt",
  "miniz_oxide",
+ "ocrleaf",
 ]
 
 [[package]]

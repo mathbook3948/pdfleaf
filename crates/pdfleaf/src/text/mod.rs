@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::syntax::object::ObjRef;
+#[cfg(feature = "ocr")]
+use crate::syntax::object::Object;
 use crate::text::ink::Ink;
 
 pub(crate) mod alt;
@@ -351,6 +353,15 @@ pub(crate) struct Pic {
     pub(crate) ink: Ink,
 }
 
+/// An image the page shows, kept to read its text: the object entry that names the image and the
+/// matrix that maps its unit square onto the upright page, as `a b c d e f`.
+#[cfg(feature = "ocr")]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ScanImage {
+    pub(crate) entry: Object,
+    pub(crate) ctm: [f64; 6],
+}
+
 /// What a page's content streams show: its glyphs, its rulings, its small shapes, its shading,
 /// and its small images.
 ///
@@ -361,6 +372,8 @@ pub(crate) struct Pic {
 ///
 /// `figure_boxes` holds, for each figure of the page's structure by index, the box of what its
 /// marked content paints, as left, bottom, right, and top.
+///
+/// `scans` holds the images the page shows that a build with the `ocr` feature may read text from.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PageContent {
     pub(crate) chars: Vec<TextChar>,
@@ -372,6 +385,8 @@ pub(crate) struct PageContent {
     pub(crate) drawings: Vec<Drawing>,
     pub(crate) figure_boxes: HashMap<usize, [f64; 4]>,
     pub(crate) toggles: Vec<Toggle>,
+    #[cfg(feature = "ocr")]
+    pub(crate) scans: Vec<ScanImage>,
 }
 
 /// The mark that stands for the state of a check box or a radio button, `☒` or `☐`, and the

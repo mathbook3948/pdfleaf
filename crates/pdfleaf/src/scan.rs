@@ -1,0 +1,271 @@
+//! Reads the text of the images a page shows.
+//!
+//! A scanned page is an image, so its content shows no glyph. With the `ocr` feature the images
+//! the page shows are read with ocrleaf, and the words found join the page's glyphs, as
+//! annotation glyphs, where the image lies on the page. A word that lies over text the page
+//! draws itself is left out. What an image read is kept for the whole document, and a document
+//! reads only as many pixels as its size allows.
+
+mod fax;
+mod overlap;
+mod place;
+mod raster;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
+
+use crate::error::Error;
+use crate::error::Result;
+use crate::scan::overlap::Cover;
+use crate::scan::place::Found;
+use crate::scan::place::Frame;
+use crate::store::PageReader;
+use crate::syntax::object::ObjRef;
+use crate::syntax::object::Object;
+use crate::syntax::object::Stream;
+use crate::syntax::resolve::Resolve;
+use crate::text::PageContent;
+use crate::text::ScanImage;
+use crate::work;
+
+const MAX_READ_IMAGES: usize = 8;
+const MAX_PAGE_PIXELS: u64 = 60_000_000;
+const BASE_DOCUMENT_PIXELS: u64 = 60_000_000;
+const PIXELS_PER_FILE_BYTE: u64 = 1000;
+const MAX_DPI: f64 = 100_000.0;
+
+/// Where the rows of an image go.
+pub(crate) trait RowSink {
+    /// The next row of 8-bit gray, 0 black and 255 white.
+    fn push_gray(&mut self, row: &[u8]) -> Result<()>;
+
+    /// The next row of packed 1-bit pixels, 0 black and 1 white, first pixel in the high bit.
+    fn push_bits(&mut self, row: &[u8]) -> Result<()>;
+}
+
+fn ocr_error(error: &ocrleaf::Error) -> Error {
+    Error::damaged(format!("the image cannot be read as text: {error}"))
+}
+
+struct Recognizer {
+    reader: ocrleaf::Reader,
+    gray: Vec<u8>,
+}
+
+impl RowSink for Recognizer {
+    fn push_gray(&mut self, row: &[u8]) -> Result<()> {
+        self.reader.push_row(row).map_err(|error| ocr_error(&error))
+    }
+
+    fn push_bits(&mut self, row: &[u8]) -> Result<()> {
+        for (at, pixel) in self.gray.iter_mut().enumerate() {
+            let white = row
+                .get(at >> 3)
+                .is_some_and(|byte| byte & (0x80 >> (at & 7)) != 0);
+            *pixel = if white { u8::MAX } else { 0 };
+        }
+        work::add(self.gray.len());
+        self.reader
+            .push_row(&self.gray)
+            .map_err(|error| ocr_error(&error))
+    }
+}
+
+fn dpi(width: usize, ctm: &[f64; 6]) -> u32 {
+    let inches = ctm[0].hypot(ctm[1]) / 72.0;
+    let dots = (width as f64 / inches).round();
+    if dots.is_finite() {
+        dots.clamp(1.0, MAX_DPI) as u32
+    } else {
+        1
+    }
+}
+
+#[derive(Debug)]
+struct Recognized {
+    found: Found,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Debug)]
+struct Memory {
+    #[cfg(test)]
+    budget: u64,
+    read: HashMap<ObjRef, Option<Arc<Recognized>>>,
+    pixels_left: u64,
+}
+
+/// What a document has read of its images so far: the words found in each image object, or that
+/// the image cannot be read, and how many pixels the document may still read.
+#[derive(Debug)]
+pub(crate) struct Scans {
+    memory: Mutex<Memory>,
+}
+
+impl Scans {
+    /// The reads of a document held in `file_bytes` bytes, which may read a fixed number of pixels
+    /// and a fixed number more for each byte of the file.
+    pub(crate) fn new(file_bytes: usize) -> Scans {
+        let budget = BASE_DOCUMENT_PIXELS
+            .saturating_add(PIXELS_PER_FILE_BYTE.saturating_mul(file_bytes as u64));
+        Scans {
+            memory: Mutex::new(Memory {
+                #[cfg(test)]
+                budget,
+                read: HashMap::new(),
+                pixels_left: budget,
+            }),
+        }
+    }
+
+    /// How many pixels have been read so far.
+    #[cfg(test)]
+    pub(crate) fn spent(&self) -> u64 {
+        let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        memory.budget - memory.pixels_left
+    }
+
+    fn lookup(&self, key: ObjRef) -> Option<Option<Arc<Recognized>>> {
+        let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        memory.read.get(&key).cloned()
+    }
+
+    fn remember(&self, key: ObjRef, read: Option<Arc<Recognized>>) {
+        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        memory.read.insert(key, read);
+    }
+
+    fn spend(&self, pixels: u64, page_left: &mut u64) -> bool {
+        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        match (
+            page_left.checked_sub(pixels),
+            memory.pixels_left.checked_sub(pixels),
+        ) {
+            (Some(page), Some(document)) => {
+                *page_left = page;
+                memory.pixels_left = document;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+fn prepare(reader: &PageReader<'_>, scan: &ScanImage) -> Result<(Stream, raster::Header)> {
+    let Object::Stream(stream) = reader.resolve(&scan.entry)? else {
+        return Err(Error::damaged("an image is not a stream"));
+    };
+    let header = raster::Header::read(reader, &stream.dict)?;
+    Ok((stream, header))
+}
+
+fn recognize(
+    reader: &PageReader<'_>,
+    stream: &Stream,
+    header: &raster::Header,
+    dpi: u32,
+) -> Result<Recognized> {
+    let (data, parms) = reader.decode_image(stream, header.decode_limit())?;
+    let reader = ocrleaf::Reader::new(
+        header.width,
+        header.height,
+        Some(dpi),
+        &ocrleaf::Options::default(),
+    )
+    .map_err(|error| ocr_error(&error))?;
+    let mut text_reader = Recognizer {
+        reader,
+        gray: vec![u8::MAX; header.width],
+    };
+    match &parms {
+        Some(parms) => fax::feed(header, &data, parms, &mut text_reader)?,
+        None => raster::feed(header, &data, &mut text_reader)?,
+    }
+    let text = text_reader
+        .reader
+        .finish()
+        .map_err(|error| ocr_error(&error))?;
+    Ok(Recognized {
+        found: Found::of(&text),
+        width: header.width as f64,
+        height: header.height as f64,
+    })
+}
+
+fn read_image(
+    reader: &PageReader<'_>,
+    scans: &Scans,
+    scan: &ScanImage,
+    page_left: &mut u64,
+) -> Option<Arc<Recognized>> {
+    let key = scan.entry.as_reference();
+    if let Some(known) = key.and_then(|key| scans.lookup(key)) {
+        return known;
+    }
+    let read = match prepare(reader, scan) {
+        Ok((stream, header)) => {
+            let pixels = (header.width * header.height) as u64;
+            if !scans.spend(pixels, page_left) {
+                return None;
+            }
+            recognize(reader, &stream, &header, dpi(header.width, &scan.ctm))
+                .ok()
+                .map(Arc::new)
+        }
+        Err(_) => None,
+    };
+    if let Some(key) = key {
+        scans.remember(key, read.clone());
+    }
+    read
+}
+
+fn area(scan: &ScanImage) -> f64 {
+    let [a, b, c, d, ..] = scan.ctm;
+    (a * d - b * c).abs()
+}
+
+/// Reads the images a page shows and adds the words found to its glyphs and the rules found to
+/// its rulings. An image that cannot be read, or that the document has no pixels left for, is
+/// skipped.
+///
+/// A word that lies over a glyph the page drew itself is left out, so a page that has text of
+/// its own, or a text layer over its scan, keeps its own text. `displayed` is the size of the
+/// displayed page, and words that lie wholly outside it are left out.
+pub(crate) fn read_scans(
+    reader: &PageReader<'_>,
+    scans: &Scans,
+    content: &mut PageContent,
+    displayed: (f64, f64),
+) {
+    if content.scans.is_empty() {
+        return;
+    }
+    let cover = Cover::of(&content.chars);
+    let mut shown = std::mem::take(&mut content.scans);
+    shown.sort_by(|first, second| area(second).total_cmp(&area(first)));
+    let mut page_left = MAX_PAGE_PIXELS;
+    let mut run = content
+        .chars
+        .iter()
+        .map(|glyph| glyph.run)
+        .max()
+        .map_or(0, |last| last + 1);
+    for scan in shown.iter().take(MAX_READ_IMAGES) {
+        if let Some(read) = read_image(reader, scans, scan, &mut page_left) {
+            let frame = Frame {
+                ctm: scan.ctm,
+                width: read.width,
+                height: read.height,
+            };
+            place::place(&read.found, &frame, displayed, &cover, &mut run, content);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "scan.test.rs"]
+mod tests;

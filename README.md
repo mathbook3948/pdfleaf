@@ -141,9 +141,19 @@ The whole public API is `Document` with `open`, `from_bytes`, `page_count`, and 
 - Optional content: text and lines in layers hidden by default are dropped.
 - Encrypted files that open with the empty user password: RC4 with 40 to 128 bit keys, AES-128, or AES-256.
 
+## Optional OCR
+
+A scanned page is a picture of text, so it gives no text by default. Build with the `ocr` feature and a page reads the text of the images it draws, with the [ocrleaf](https://crates.io/crates/ocrleaf) crate. The feature is off by default, and without it neither dependency is built.
+
+```bash
+cargo add pdfleaf --features ocr
+```
+
+The feature changes no API, only what a scanned page gives. It reads uncompressed, Flate, LZW, and run-length samples in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, and CCITT Group 3 and Group 4 fax images. Images in other formats, such as JPEG, JPEG 2000, and JBIG2, and inline images are skipped. Words that lie over text the page draws itself, such as an invisible text layer, are left out. Scanned text comes out as plain paragraphs and lists: it never becomes a heading, and it does not join the lines the page draws itself. Only the pages of the range asked for are read, and each image once per document. ocrleaf adds about 7 MB of data to the binary.
+
 ## What it does not read
 
-- Scanned pages. There is no OCR, so a page that is a picture of text gives no text.
+- Scanned pages, unless built with the `ocr` feature. Without it a page that is a picture of text gives no text.
 - Images. They are not extracted. A tagged PDF's figure that has alternative text is read as an image with that text and no address, `![alt]()`.
 - Text inside annotations and form fields. Link annotations are read only for their address.
 - Text at angles other than a quarter turn, or set glyph by glyph along a curve.

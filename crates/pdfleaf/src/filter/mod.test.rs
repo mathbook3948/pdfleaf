@@ -366,3 +366,77 @@ fn a_prefix_runs_through_a_chain_of_filters() {
     let prefix = decode_prefix(&chain, &dict, 18).unwrap();
     assert_eq!(prefix, b"0 0 0 0 0 0 d1 q Q");
 }
+
+#[cfg(feature = "ocr")]
+mod image_chains {
+    use super::*;
+
+    fn chain(filters: Vec<&str>, parms: Vec<Object>) -> Dictionary {
+        dict(vec![
+            (
+                "Filter",
+                Object::Array(filters.into_iter().map(name_object).collect()),
+            ),
+            ("DecodeParms", Object::Array(parms)),
+        ])
+    }
+
+    #[test]
+    fn a_chain_with_no_image_filter_decodes_fully_and_has_no_parms() {
+        let (bytes, parms) =
+            decode_image(&hex_of(b"abc"), &chain(vec!["ASCIIHexDecode"], vec![]), 100).unwrap();
+        assert_eq!(bytes, b"abc");
+        assert!(parms.is_none());
+        let (bytes, parms) = decode_image(b"raw", &Dictionary::new(), 100).unwrap();
+        assert_eq!((bytes.as_slice(), parms), (&b"raw"[..], None));
+    }
+
+    #[test]
+    fn a_last_ccitt_filter_is_left_for_the_caller_with_its_parms() {
+        let fax = parms(&[("K", -1), ("Columns", 8)]);
+        let dictionary = chain(
+            vec!["ASCIIHexDecode", "CCITTFaxDecode"],
+            vec![Object::Null, fax.clone()],
+        );
+        let (bytes, found) = decode_image(&hex_of(&[1, 2, 3]), &dictionary, 100).unwrap();
+        assert_eq!(bytes, vec![1, 2, 3]);
+        assert_eq!(Some(Object::Dictionary(found.unwrap())), Some(fax));
+        let (bytes, found) =
+            decode_image(b"fax", &dict(vec![("Filter", name_object("CCF"))]), 100).unwrap();
+        assert_eq!(bytes, b"fax");
+        assert_eq!(found, Some(Dictionary::new()));
+    }
+
+    #[test]
+    fn other_image_filters_and_a_ccitt_filter_that_is_not_last_are_unsupported() {
+        for filters in [
+            vec!["DCTDecode"],
+            vec!["JPXDecode"],
+            vec!["JBIG2Decode"],
+            vec!["CCITTFaxDecode", "FlateDecode"],
+            vec!["ASCIIHexDecode", "DCTDecode"],
+        ] {
+            let error = decode_image(&hex_of(b"x"), &chain(filters, vec![]), 100).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Unsupported);
+        }
+    }
+
+    #[test]
+    fn the_limit_bounds_every_stage_of_an_image_chain() {
+        let bomb = compress_to_vec_zlib(&vec![0u8; 1 << 20], 9);
+        let dictionary = dict(vec![("Filter", name_object("FlateDecode"))]);
+        let error = decode_image(&bomb, &dictionary, 1000).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::LimitExceeded);
+        assert!(decode(b"abcd", &Dictionary::new(), 2).is_err());
+        assert!(decode_image(b"abcd", &Dictionary::new(), 2).is_err());
+    }
+
+    #[test]
+    fn the_plain_decode_still_refuses_ccitt() {
+        let dictionary = dict(vec![("Filter", name_object("CCITTFaxDecode"))]);
+        assert_eq!(
+            decode(b"x", &dictionary, 10).unwrap_err().kind(),
+            ErrorKind::Unsupported
+        );
+    }
+}
