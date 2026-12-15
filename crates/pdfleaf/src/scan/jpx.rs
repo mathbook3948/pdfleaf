@@ -3,13 +3,28 @@
 //!
 //! A JPEG 2000 codestream holds its image as wavelet resolution levels, and the decoder can leave
 //! the finest levels out, which halves each side of the picture for every level left out. The
-//! `/Decode` array and the `/SMaskInData` entry are not read, and a colour space the dictionary
-//! gives replaces the one the codestream names.
+//! decoder is written for this crate and holds a strip of every wavelet level instead of the
+//! image: tile by tile, it reads every packet header first, which leaves the compressed bytes of
+//! each code-block as ranges of the input, and then pulls rows through the levels, decoding a row
+//! of code-blocks only when its rows are asked for. The `/Decode` array and the `/SMaskInData`
+//! entry are not read, and a colour space the dictionary gives replaces the one the codestream
+//! names.
 
-use hayro_jpeg2000::DecodeSettings;
-use hayro_jpeg2000::DecoderContext;
-use hayro_jpeg2000::Image;
+mod jp2;
+mod marker;
+mod stream;
+mod t1;
+mod tile;
+mod wavelet;
 
+use self::jp2::Layout;
+use self::marker::Codestream;
+use self::marker::TilePart;
+use self::marker::ceil_shift;
+use self::stream::Output;
+use self::stream::TileStream;
+use self::tile::Tile;
+use self::tile::Wanted;
 use crate::error::Error;
 use crate::error::Result;
 use crate::scan::RowSink;
@@ -18,56 +33,25 @@ use crate::scan::raster::Base;
 use crate::scan::raster::Colors;
 use crate::scan::raster::Header;
 use crate::work;
+use std::collections::HashMap;
 
 const WORKING_DPI: u32 = 300;
 const MAX_COMPONENTS: usize = 5;
+const MAX_PRECISION: u8 = 30;
 const MAX_SAMPLES: u64 = raster::MAX_PIXELS;
 const SIZ_MARKER: [u8; 4] = [0xFF, 0x4F, 0xFF, 0x51];
 const COMPONENT_COUNT_AT: usize = 40;
 const CODESTREAM_BOX: &[u8; 4] = b"jp2c";
 const FILE_SIGNATURE: [u8; 8] = [0, 0, 0, 12, b'j', b'P', b' ', b' '];
-const BOX_HEADER: usize = 8;
-const LONG_BOX_HEADER: usize = 16;
-
-fn jpx_error(error: impl std::fmt::Debug) -> Error {
-    Error::damaged(format!("a JPEG 2000 image cannot be decoded: {error:?}"))
-}
-
-fn be32(bytes: &[u8]) -> Option<usize> {
-    let array: [u8; 4] = bytes.get(..4)?.try_into().ok()?;
-    usize::try_from(u32::from_be_bytes(array)).ok()
-}
-
-fn box_length(rest: &[u8]) -> Option<usize> {
-    match be32(rest)? {
-        0 => Some(rest.len()),
-        1 => {
-            let long: [u8; 8] = rest.get(8..LONG_BOX_HEADER)?.try_into().ok()?;
-            usize::try_from(u64::from_be_bytes(long)).ok()
-        }
-        length => Some(length),
-    }
-}
 
 fn codestreams(data: &[u8]) -> Vec<&[u8]> {
     if !data.starts_with(&FILE_SIGNATURE) {
         return vec![data];
     }
-    let mut found = Vec::new();
-    let mut at = 0;
-    while let Some(rest) = data.get(at..).filter(|rest| rest.len() >= BOX_HEADER) {
-        let long = be32(rest) == Some(1);
-        let header = if long { LONG_BOX_HEADER } else { BOX_HEADER };
-        let Some(length) = box_length(rest) else {
-            break;
-        };
-        let length = length.max(header).min(rest.len());
-        if rest.get(4..8) == Some(CODESTREAM_BOX) {
-            found.extend(rest.get(header..length));
-        }
-        at += length;
-    }
-    found
+    jp2::boxes(data)
+        .into_iter()
+        .filter_map(|(kind, body)| (&kind == CODESTREAM_BOX).then_some(body))
+        .collect()
 }
 
 fn component_count(data: &[u8]) -> Option<usize> {
@@ -96,11 +80,15 @@ fn base_of(channels: u8) -> Result<Base> {
 
 /// A JPEG 2000 image ready to decode, with the size it decodes to.
 pub(crate) struct Plan<'a> {
-    image: Image<'a>,
+    stream: Codestream<'a>,
+    layout: Layout,
     rows: Header,
     pub(crate) width: usize,
     pub(crate) height: usize,
     components: usize,
+    skip: u32,
+    wanted: Vec<bool>,
+    indexed: bool,
 }
 
 impl Plan<'_> {
@@ -108,6 +96,25 @@ impl Plan<'_> {
     pub(crate) fn samples(&self) -> u64 {
         (self.width * self.height) as u64 * self.components as u64
     }
+}
+
+fn reduced(extent: u32, origin: u32, skip: u32) -> usize {
+    (ceil_shift(u64::from(extent), skip) - ceil_shift(u64::from(origin), skip)) as usize
+}
+
+fn first_codestream(data: &[u8]) -> Option<&[u8]> {
+    codestreams(data)
+        .into_iter()
+        .find(|codestream| codestream.starts_with(&SIZ_MARKER))
+}
+
+fn header_box(data: &[u8]) -> Option<&[u8]> {
+    if !data.starts_with(&FILE_SIGNATURE) {
+        return None;
+    }
+    jp2::boxes(data)
+        .into_iter()
+        .find_map(|(kind, body)| (&kind == b"jp2h").then_some(body))
 }
 
 /// Reads the header of `data`, a JPEG 2000 image the dictionary `header` describes, and picks the
@@ -131,30 +138,36 @@ pub(crate) fn plan<'a>(header: &Header, data: &'a [u8], dpi: u32) -> Result<Plan
             "a JPEG 2000 image has more components than a color and an alpha channel",
         ));
     }
-    let settings = DecodeSettings {
-        resolve_palette_indices: !indexed,
-        strict: false,
-        target_resolution: None,
-        cancel: None,
-    };
-    let full = Image::new(data, &settings).map_err(jpx_error)?;
-    if (full.width() as usize, full.height() as usize) != (header.width, header.height) {
+    let codestream = first_codestream(data)
+        .ok_or_else(|| Error::damaged("a JPEG 2000 image has no readable size marker"))?;
+    let siz = Codestream::read_siz(codestream)?;
+    if (siz.width() as usize, siz.height() as usize) != (header.width, header.height) {
         return Err(Error::damaged(
             "a JPEG 2000 image has another size than its dictionary",
         ));
     }
-    let skip = levels_to_skip(dpi);
-    let image = if skip == 0 {
-        full
-    } else {
-        let side = |pixels: usize| u32::try_from(pixels >> skip).unwrap_or(u32::MAX).max(1);
-        let reduced = DecodeSettings {
-            target_resolution: Some((side(header.width), side(header.height))),
-            ..settings
-        };
-        Image::new(data, &reduced).map_err(jpx_error)?
+    let wanted_skip = levels_to_skip(dpi);
+    let cap = |skip: u32| {
+        let (width, height) = (reduced(siz.x1, siz.x0, skip), reduced(siz.y1, siz.y0, skip));
+        (width * height) as u64 * components as u64
     };
-    let base = base_of(image.color_space().num_channels())?;
+    if cap(wanted_skip) > MAX_SAMPLES {
+        return Err(Error::limit(
+            "a JPEG 2000 image decodes to too many samples",
+        ));
+    }
+    if siz
+        .components
+        .iter()
+        .any(|component| component.precision > MAX_PRECISION)
+    {
+        return Err(Error::unsupported(
+            "a JPEG 2000 image has samples of more than 30 bits",
+        ));
+    }
+    let stream = Codestream::read(codestream)?;
+    let layout = Layout::read(header_box(data), &siz.components, !indexed);
+    let base = base_of(layout.colors.len() as u8)?;
     let colors = match &header.colors {
         Colors::Codestream => Colors::Plain(base),
         Colors::Plain(own) if *own == base => header.colors.clone(),
@@ -165,8 +178,33 @@ pub(crate) fn plan<'a>(header: &Header, data: &'a [u8], dpi: u32) -> Result<Plan
             ));
         }
     };
-    let (width, height) = (image.width() as usize, image.height() as usize);
-    let plan = Plan {
+    let mut wanted = vec![false; siz.components.len()];
+    for channel in &layout.colors {
+        match channel {
+            jp2::Channel::Component(component) | jp2::Channel::Column { component, .. } => {
+                wanted[*component] = true;
+            }
+        }
+    }
+    if wanted.len() >= 3 && wanted[..3].iter().any(|wanted| *wanted) {
+        wanted[..3].fill(true);
+    }
+    let mut skip = wanted_skip;
+    for (index, component) in wanted.iter().enumerate() {
+        if *component {
+            let levels = stream.params.first_levels(index).map(u32::from);
+            skip = skip.min(levels.ok_or_else(|| {
+                Error::damaged("a JPEG 2000 image has no coding style for a component")
+            })?);
+        }
+    }
+    if cap(skip) > MAX_SAMPLES {
+        return Err(Error::limit(
+            "a JPEG 2000 image decodes to too many samples",
+        ));
+    }
+    let (width, height) = (reduced(siz.x1, siz.x0, skip), reduced(siz.y1, siz.y0, skip));
+    Ok(Plan {
         rows: Header {
             width,
             height: 1,
@@ -174,25 +212,15 @@ pub(crate) fn plan<'a>(header: &Header, data: &'a [u8], dpi: u32) -> Result<Plan
             colors,
             decode: None,
         },
-        image,
+        stream,
+        layout,
         width,
         height,
         components,
-    };
-    if plan.samples() > MAX_SAMPLES {
-        return Err(Error::limit(
-            "a JPEG 2000 image decodes to too many samples",
-        ));
-    }
-    Ok(plan)
-}
-
-fn scale_of(bit_depth: u8, indexed: bool) -> f32 {
-    if indexed {
-        1.0
-    } else {
-        255.0 / ((1u64 << bit_depth.min(63)) - 1) as f32
-    }
+        skip,
+        wanted,
+        indexed,
+    })
 }
 
 /// Decodes the image `plan` describes and hands every row to `sink` as 8-bit gray.
@@ -200,34 +228,79 @@ fn scale_of(bit_depth: u8, indexed: bool) -> f32 {
 /// Sample values are scaled to 8 bits, except for the indices of an indexed color space, and an
 /// alpha channel is dropped.
 pub(crate) fn feed(plan: &Plan<'_>, sink: &mut impl RowSink) -> Result<()> {
-    let indexed = matches!(plan.rows.colors, Colors::Indexed { .. });
-    let channels = plan.rows.components();
-    let mut context = DecoderContext::default();
-    let decoded = plan.image.decode(&mut context).map_err(jpx_error)?;
-    let planes = decoded.components();
-    let held = planes.get(..channels).ok_or_else(|| {
-        Error::damaged("a JPEG 2000 image holds fewer components than its color space")
-    })?;
-    let pixels = plan.width * plan.height;
-    if held
-        .iter()
-        .any(|component| component.samples().len() < pixels)
-    {
-        return Err(Error::damaged(
-            "a JPEG 2000 component is shorter than its image",
-        ));
+    rows(plan, |row| raster::feed(&plan.rows, row, sink))
+}
+
+fn rows(plan: &Plan<'_>, mut emit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    let channels = plan.layout.colors.len();
+    let stream = &plan.stream;
+    let siz = &stream.siz;
+    work::add(plan.width * plan.height * channels);
+    let mut by_tile: HashMap<usize, Vec<&TilePart>> = HashMap::new();
+    for part in &stream.parts {
+        by_tile.entry(part.tile).or_default().push(part);
     }
-    work::add(pixels * channels);
+    let output = Output {
+        layout: &plan.layout,
+        indexed: plan.indexed,
+        skip: plan.skip,
+    };
+    let origin = (
+        ceil_shift(u64::from(siz.x0), plan.skip) as usize,
+        ceil_shift(u64::from(siz.y0), plan.skip) as usize,
+    );
+    let blank = stream::blank_pixel(siz, output);
     let mut row = vec![0u8; plan.width * channels];
-    for y in 0..plan.height {
-        for (at, component) in held.iter().enumerate() {
-            let scale = scale_of(component.bit_depth(), indexed);
-            let samples = &component.samples()[y * plan.width..(y + 1) * plan.width];
-            for (x, sample) in samples.iter().enumerate() {
-                row[x * channels + at] = (sample * scale + 0.5).clamp(0.0, 255.0) as u8;
-            }
+    let across = siz.tiles_across();
+    for tile_row in 0..siz.tiles_down() {
+        let (_, top, _, bottom) = tile::tile_area(siz, tile_row * across);
+        let mut streams = Vec::with_capacity(across);
+        for column in 0..across {
+            let index = tile_row * across + column;
+            let (left, _, right, _) = tile::tile_area(siz, index);
+            let x0 = ceil_shift(u64::from(left), plan.skip) as usize - origin.0;
+            let x1 = ceil_shift(u64::from(right), plan.skip) as usize - origin.0;
+            let tile_stream = match by_tile.get(&index) {
+                Some(parts) => {
+                    let wanted = Wanted {
+                        components: &plan.wanted,
+                        skip: plan.skip as u8,
+                    };
+                    let tile = Tile::read(stream, index, parts, wanted)?;
+                    Some(TileStream::new(
+                        stream.data,
+                        siz,
+                        tile,
+                        &plan.wanted,
+                        output,
+                    ))
+                }
+                None => None,
+            };
+            streams.push((x0, x1, tile_stream));
         }
-        raster::feed(&plan.rows, &row, sink)?;
+        let first = ceil_shift(u64::from(top), plan.skip) as usize - origin.1;
+        let last = ceil_shift(u64::from(bottom), plan.skip) as usize - origin.1;
+        for y in 0..last - first {
+            for (x0, x1, tile_stream) in &mut streams {
+                let part = &mut row[*x0 * channels..*x1 * channels];
+                match tile_stream {
+                    Some(tile_stream) => tile_stream.write_row(y, part),
+                    None => part
+                        .chunks_exact_mut(channels)
+                        .for_each(|pixel| pixel.copy_from_slice(&blank)),
+                }
+            }
+            work::held(|| {
+                row.capacity()
+                    + streams
+                        .iter()
+                        .filter_map(|(_, _, stream)| stream.as_ref())
+                        .map(TileStream::bytes)
+                        .sum::<usize>()
+            });
+            emit(&row)?;
+        }
     }
     Ok(())
 }
@@ -235,3 +308,15 @@ pub(crate) fn feed(plan: &Plan<'_>, sink: &mut impl RowSink) -> Result<()> {
 #[cfg(test)]
 #[path = "jpx.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "jpx/oracle.test.rs"]
+mod oracle;
+
+#[cfg(test)]
+#[path = "jpx/hostile.test.rs"]
+mod hostile;
+
+#[cfg(test)]
+#[path = "jpx/memory.test.rs"]
+mod memory;
