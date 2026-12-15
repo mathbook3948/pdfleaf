@@ -332,8 +332,19 @@ fn lines_set_tightly_still_join() {
 }
 
 #[test]
-fn lines_set_further_apart_than_any_leading_stay_apart() {
-    assert_eq!(build(page_at_pitch(26.0)).len(), BODY.len());
+fn prose_set_far_apart_that_runs_on_from_line_to_line_joins_into_one_paragraph() {
+    assert_eq!(build(page_at_pitch(26.0)).len(), 1);
+}
+
+#[test]
+fn lines_set_far_apart_that_do_not_run_on_stay_apart() {
+    let rows: Vec<(String, f64)> = BODY
+        .iter()
+        .enumerate()
+        .map(|(at, text)| (format!("{text}."), 700.0 - 26.0 * at as f64))
+        .collect();
+    let rows: Vec<(&str, f64)> = rows.iter().map(|(text, y)| (text.as_str(), *y)).collect();
+    assert_eq!(build(wrapped(&rows, 9.0)).len(), BODY.len());
 }
 
 #[test]
@@ -823,4 +834,60 @@ fn with_no_full_line_known_a_set_apart_part_is_never_at_the_margin() {
     assert_eq!(margin.edge, 300.0);
     assert_eq!(margin.band, None);
     assert!(!block.closes_with_part_at_margin());
+}
+
+fn double_spaced(lines: &[&str], top: f64) -> Vec<Line> {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, text)| {
+            let x1 = if at + 1 == lines.len() { 120.0 } else { 300.0 };
+            line(text, 0.0, x1, top - 24.0 * at as f64, 10.0)
+        })
+        .collect()
+}
+
+#[test]
+fn a_double_spaced_paragraph_whose_lines_run_on_in_lower_case_stays_one_block() {
+    let blocks = build(double_spaced(
+        &[
+            "the greengrocer displays a sign in his shop window,",
+            "and for the writer the action undertaken without",
+            "much thought gives insight into the rela-",
+            "tionship of people to their surroundings and",
+            "the essence of ideology itself.",
+        ],
+        500.0,
+    ));
+    assert_eq!(blocks.len(), 1, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn double_spaced_labels_that_do_not_run_on_stay_apart() {
+    let blocks = build(double_spaced(
+        &[
+            "crosshatch pattern drawn over the whole box:",
+            "north east lines pattern over the whole box:",
+            "north west lines pattern over the whole box:",
+            "grid pattern drawn over the whole of the box:",
+            "dots pattern drawn over the whole of the box:",
+        ],
+        500.0,
+    ));
+    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn double_spaced_lines_that_start_in_capitals_stay_apart() {
+    let blocks = build(double_spaced(
+        &[
+            "Shipping remains the only documented pathway and",
+            "Manila Bay holds the first recorded cohort and",
+            "Lingayen Gulf and Aparri follow in the record and",
+            "Batangas Port is the last of the ports named and",
+            "Singapore reported it later.",
+        ],
+        500.0,
+    ));
+    assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
 }
