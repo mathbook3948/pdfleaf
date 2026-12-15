@@ -371,4 +371,17 @@ pub(crate) struct PageContent {
     pub(crate) pics: Vec<Pic>,
     pub(crate) drawings: Vec<Drawing>,
     pub(crate) figure_boxes: HashMap<usize, [f64; 4]>,
+    pub(crate) toggles: Vec<Toggle>,
+}
+
+/// The mark that stands for the state of a check box or a radio button, `☒` or `☐`, and the
+/// runs its appearance drew.
+///
+/// The glyph's box is the widget's rectangle on the displayed page. The layout puts the glyph
+/// beside the text on its line and then leaves out the glyphs whose runs lie in `appearance`,
+/// or leaves the glyph out and keeps them when no text is on its line.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Toggle {
+    pub(crate) glyph: TextChar,
+    pub(crate) appearance: std::ops::Range<usize>,
 }

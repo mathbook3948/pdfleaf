@@ -370,7 +370,7 @@ impl Document {
             &content.rulings,
             &content.shading,
             &drawn,
-            pictures,
+            (pictures, content.toggles),
             cells,
             &mut scratch.memo,
         );

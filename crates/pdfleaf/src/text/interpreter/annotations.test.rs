@@ -379,13 +379,17 @@ fn the_work_of_a_free_text_grows_no_faster_than_its_contents() {
 }
 
 fn form_page(body: &str, widgets: &[String], extra: &[Vec<u8>]) -> Vec<u8> {
+    turned_form_page(0, body, widgets, extra)
+}
+
+fn turned_form_page(rotate: i64, body: &str, widgets: &[String], extra: &[Vec<u8>]) -> Vec<u8> {
     let numbers: String = (0..widgets.len())
         .map(|index| format!("{} 0 R ", 6 + index))
         .collect();
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{numbers}] >>").into_bytes(),
+        format!("<< /Type /Page /Parent 2 0 R /Rotate {rotate} /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{numbers}] >>").into_bytes(),
         stream_object("", body),
         HELVETICA.as_bytes().to_vec(),
     ];
@@ -496,6 +500,98 @@ fn the_work_of_seating_marks_grows_no_faster_than_the_page() {
         crate::work::measure(|| read(file)).1
     };
     let (small, large) = (cost(500), cost(2000));
+    assert!(large <= small * 5 + 10_000, "{small} against {large}");
+}
+
+#[test]
+fn marks_inside_one_run_keep_a_label_drawn_twice_from_reading_twice() {
+    let once = label(86.0, 702.0, "Yes        No");
+    let twice = once.clone() + &label(86.3, 702.0, "Yes        No");
+    let widgets = [
+        check_box([70.0, 700.0, 80.0, 710.0], "/AS /Yes"),
+        check_box([118.0, 700.0, 128.0, 710.0], "/AS /Off"),
+    ];
+    let plain = read(form_page(&once, &widgets, &[]));
+    let bold = read(form_page(&twice, &widgets, &[]));
+    assert_eq!(count(&bold, "Yes"), 1, "{bold}");
+    assert_eq!(count(&bold, "No"), 1, "{bold}");
+    assert!(bold.contains("\u{2612} Yes"), "{bold}");
+    assert!(bold.contains("\u{2610} No"), "{bold}");
+    assert_eq!(count(&plain, "Yes"), 1, "{plain}");
+}
+
+#[test]
+fn a_check_box_on_a_turned_page_still_reads_its_state() {
+    let body = label(86.0, 702.0, "Send me news");
+    let widgets = [check_box([70.0, 700.0, 80.0, 710.0], "/AS /Yes")];
+    for rotate in [90, 180, 270] {
+        let text = read(turned_form_page(rotate, &body, &widgets, &[]));
+        assert!(text.contains("\u{2612} Send me news"), "{rotate}: {text}");
+    }
+}
+
+#[test]
+fn a_seated_box_leaves_out_the_tick_its_appearance_draws() {
+    let body = label(86.0, 702.0, "Agree");
+    let widgets = [check_box(
+        [70.0, 700.0, 80.0, 710.0],
+        "/AS /Yes /AP << /N << /Yes 7 0 R >> >>",
+    )];
+    let text = read(form_page(&body, &widgets, &[appearance(FILLED)]));
+    assert!(text.contains("\u{2612} Agree"), "{text}");
+    assert_eq!(count(&text, "Filled"), 0, "{text}");
+}
+
+#[test]
+fn a_mark_on_a_page_with_text_off_the_page_keeps_the_rest_in_step() {
+    let body = label(-500.0, 702.0, "Off the page") + &label(86.0, 702.0, "On the page");
+    let widgets = [check_box([70.0, 700.0, 80.0, 710.0], "/AS /Yes")];
+    let text = read(form_page(&body, &widgets, &[]));
+    assert!(text.contains("\u{2612} On the page"), "{text}");
+    assert_eq!(count(&text, "Off the page"), 0, "{text}");
+}
+
+fn tall_boxes(boxes: usize, lines: usize) -> Vec<u8> {
+    let body: String = (0..lines)
+        .map(|line| label(90.0, 100.0 + line as f64 * 600.0 / lines as f64, "x"))
+        .collect();
+    let annots: String = (0..boxes)
+        .map(|index| format!("{} 0 R ", 6 + 2 * index))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [{annots}] >>").into_bytes(),
+        stream_object("", &body),
+        HELVETICA.as_bytes().to_vec(),
+    ];
+    for index in 0..boxes {
+        let state = format!("/AS /Yes /AP << /N << /Yes {} 0 R >> >>", 7 + 2 * index);
+        objects.push(check_box([20.0, 100.0, 80.0, 700.0], &state).into_bytes());
+        objects.push(stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 60 600] /Resources << /Font << /F1 5 0 R >> >>",
+            &format!("BT /F1 8 Tf 2 300 Td (Tick{index}) Tj ET"),
+        ));
+    }
+    assemble(&objects)
+}
+
+#[test]
+fn boxes_past_the_seating_budget_keep_their_appearance_and_no_mark() {
+    let boxes = 400;
+    let text = read(tall_boxes(boxes, 400));
+    let marks = count(&text, "\u{2612}");
+    assert!(marks > 0 && marks < boxes, "{marks} marks");
+    assert_eq!(count(&text, "Tick"), boxes - marks, "{text}");
+}
+
+#[test]
+fn the_work_of_seating_tall_boxes_grows_no_faster_than_the_page() {
+    let cost = |size: usize| {
+        let file = tall_boxes(size, size);
+        crate::work::measure(|| read(file)).1
+    };
+    let (small, large) = (cost(100), cost(400));
     assert!(large <= small * 5 + 10_000, "{small} against {large}");
 }
 

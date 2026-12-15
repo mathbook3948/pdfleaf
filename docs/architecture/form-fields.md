@@ -28,12 +28,13 @@ A filled form keeps what its fields hold in widget annotations, and a page's con
 - When the AcroForm's `/NeedAppearances` is true, a text field whose `/V` is wholly within Latin-1 places its value as a field with no appearance does, and draws its appearance only when the value cannot be placed.
 - A choice field draws its appearance even then, and places its `/V`, which may be an export value that `/Opt` shows under another text, only when that appearance draws no glyph.
 - A password field draws nothing.
-- A check box or a radio button is drawn as the mark `☒` when its `/AS` names a state other than `Off`, and as `☐` otherwise, in place of its appearance.
+- A check box or a radio button has the mark `☒` when its `/AS` names a state other than `Off`, and `☐` otherwise.
 - A check box or a radio button with no `/AS` is checked when its `/V` names a state other than `Off` that its normal appearance holds, or names any state other than `Off` when it has no dictionary of states.
-- A mark fills the widget's `/Rect` and reads with the nearest inked glyph whose baseline lies within the height of that rectangle and whose box holds its middle, on either side.
-- A mark goes in the glyph order of the page right before that glyph when it lies to the right and right after it when it lies to the left, with a space between them, and takes its annotation flag, so the line layout joins the two by the same gap rules as any two glyphs.
-- A check box or a radio button with no such glyph draws its appearance instead of a mark.
-- Seating the marks of a page stops once its work passes a fixed multiple of the glyphs and marks of the page, and the marks left draw their appearances.
+- A check box or a radio button still draws its appearance, and its mark, which fills the widget's `/Rect`, is kept apart from the glyphs of the page together with the runs that appearance drew.
+- The layout seats each mark after it has left out glyphs drawn twice, in the frame where the mark's direction reads left to right, beside the nearest inked glyph of that direction whose baseline lies within the height of the mark's box and whose box holds the middle of the mark's box, on either side, leaving out the glyphs the box's appearance drew.
+- A seated mark goes right before that glyph when it lies to the right and right after it when it lies to the left, with a space between them, and takes its annotation flag.
+- A mark with no such glyph is left out and the glyphs of its appearance stay.
+- Seating the marks of a page stops once its work passes a fixed multiple of the glyphs and marks of the page, and the marks left are left out with their appearances kept.
 - A free text annotation with no usable normal appearance, meaning no `/AP /N` or one that is not a stream, draws its `/Contents`, decoded as a PDF text string, inside its `/Rect` as UTF-16 codes of a built-in two-byte font that carry their own Unicode text, and one that has an appearance is read only from it.
 - A free text annotation breaks lines only at the line breaks of its `/Contents`, sets its size from its own `/DA`, uses 12 points when the size is missing or zero, follows its `/Q` and its `/Rotate` in quarter turns, and draws characters beyond Latin-1 as they are.
 - A free text annotation is drawn whatever its opacity `/CA`, like every other text of the page.
