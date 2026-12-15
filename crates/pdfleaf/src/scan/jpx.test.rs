@@ -247,7 +247,7 @@ fn with_components(data: &[u8], count: u16) -> Vec<u8> {
 }
 
 #[test]
-fn the_component_count_is_read_from_the_last_codestream_of_a_file() {
+fn the_component_count_is_read_from_the_codestream_of_a_file() {
     assert_eq!(component_count(CODESTREAM), Some(1));
     assert_eq!(component_count(GRAY), Some(1));
     assert_eq!(component_count(RGB), Some(3));
@@ -368,4 +368,63 @@ fn the_work_to_read_a_reduced_decode_follows_the_reduced_size() {
     let (_, small_image) = work::measure(|| read(&small(gray()), GRAY).unwrap());
     assert!(reduced < full, "{reduced} then {full}");
     assert!(reduced <= 2 * small_image + LARGE.len() as u64, "{reduced}");
+}
+
+fn grown(data: &[u8], count: u16) -> Vec<u8> {
+    let siz = data.windows(4).position(|m| m == SIZ_MARKER).unwrap();
+    let entries = siz + 40;
+    let first = data[entries + 2..entries + 5].to_vec();
+    let old = usize::from(u16::from_be_bytes([data[entries], data[entries + 1]]));
+    let mut out = data[..entries].to_vec();
+    out.extend_from_slice(&count.to_be_bytes());
+    for _ in 0..count {
+        out.extend_from_slice(&first);
+    }
+    out.extend_from_slice(&data[entries + 2 + 3 * old..]);
+    let size = 38 + 3 * usize::from(count);
+    out[siz + 4..siz + 6].copy_from_slice(&(size as u16).to_be_bytes());
+    let start = out.windows(4).position(|m| m == b"jp2c").unwrap() - 4;
+    let length = (out.len() - start) as u32;
+    out[start..start + 4].copy_from_slice(&length.to_be_bytes());
+    out
+}
+
+fn with_codestream(mut data: Vec<u8>, gap: &[u8], codestream: &[u8]) -> Vec<u8> {
+    data.extend_from_slice(gap);
+    data.extend_from_slice(&((codestream.len() + 8) as u32).to_be_bytes());
+    data.extend_from_slice(b"jp2c");
+    data.extend_from_slice(codestream);
+    data
+}
+
+#[test]
+fn a_codestream_the_decoder_may_take_is_counted_beyond_a_box_it_stops_at() {
+    let identity = Colors::Indexed {
+        base: Base::Gray,
+        hival: 255,
+        table: (0..=255).collect(),
+    };
+    for gap in [[0, 0, 0, 4], [0, 0, 0, 1], [0, 0, 0, 7]] {
+        let mut stop = gap.to_vec();
+        stop.extend_from_slice(b"free");
+        for count in [6u16, 200, 2000] {
+            let data = with_codestream(grown(PALETTE, count), &stop, CODESTREAM);
+            assert_eq!(component_count(&data), Some(usize::from(count)));
+            let (outcome, work) = work::measure(|| read(&small(identity.clone()), &data));
+            assert_eq!(outcome.err().unwrap().kind(), ErrorKind::LimitExceeded);
+            assert!(work <= data.len() as u64, "{work}");
+        }
+    }
+}
+
+#[test]
+fn the_largest_component_count_of_several_codestreams_counts_whichever_comes_first() {
+    let alpha = &ALPHA[ALPHA.windows(4).position(|m| m == SIZ_MARKER).unwrap()..];
+    let two = with_codestream(GRAY.to_vec(), &[], alpha);
+    assert_eq!(component_count(&two), Some(2));
+    let reversed = with_codestream(ALPHA.to_vec(), &[], CODESTREAM);
+    assert_eq!(component_count(&reversed), Some(2));
+    let many = with_codestream(GRAY.to_vec(), &[], &with_components(CODESTREAM, 9));
+    let (outcome, _) = work::measure(|| read(&small(gray()), &many));
+    assert_eq!(outcome.err().unwrap().kind(), ErrorKind::LimitExceeded);
 }

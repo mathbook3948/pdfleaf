@@ -49,11 +49,11 @@ fn box_length(rest: &[u8]) -> Option<usize> {
     }
 }
 
-fn last_codestream(data: &[u8]) -> Option<&[u8]> {
+fn codestreams(data: &[u8]) -> Vec<&[u8]> {
     if !data.starts_with(&FILE_SIGNATURE) {
-        return Some(data);
+        return vec![data];
     }
-    let mut found = None;
+    let mut found = Vec::new();
     let mut at = 0;
     while let Some(rest) = data.get(at..).filter(|rest| rest.len() >= BOX_HEADER) {
         let long = be32(rest) == Some(1);
@@ -63,7 +63,7 @@ fn last_codestream(data: &[u8]) -> Option<&[u8]> {
         };
         let length = length.max(header).min(rest.len());
         if rest.get(4..8) == Some(CODESTREAM_BOX) {
-            found = rest.get(header..length);
+            found.extend(rest.get(header..length));
         }
         at += length;
     }
@@ -71,12 +71,12 @@ fn last_codestream(data: &[u8]) -> Option<&[u8]> {
 }
 
 fn component_count(data: &[u8]) -> Option<usize> {
-    let codestream = last_codestream(data)?;
-    if !codestream.starts_with(&SIZ_MARKER) {
-        return None;
-    }
-    let count = codestream.get(COMPONENT_COUNT_AT..COMPONENT_COUNT_AT + 2)?;
-    Some(usize::from(u16::from_be_bytes([count[0], count[1]])))
+    codestreams(data)
+        .into_iter()
+        .filter(|codestream| codestream.starts_with(&SIZ_MARKER))
+        .filter_map(|codestream| codestream.get(COMPONENT_COUNT_AT..COMPONENT_COUNT_AT + 2))
+        .map(|count| usize::from(u16::from_be_bytes([count[0], count[1]])))
+        .max()
 }
 
 fn levels_to_skip(dpi: u32) -> u32 {

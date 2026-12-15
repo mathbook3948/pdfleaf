@@ -58,7 +58,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - A JPX image decodes with its finest resolution levels left out while its resolution stays at or above 300 dpi, the resolution ocrleaf averages a page down to.
 - The recognizer is handed the size and the resolution of the level a JPX image decodes at, and the placer maps its words through the same matrix.
 - A JPX image spends its decoded width times height times component count from the page and the document before it decodes, and one that does not fit is skipped.
-- The component count of a JPX image is read from the SIZ marker of its last codestream box before the decoder runs, and an image with more than five components, which is a CMYK color and an alpha channel, or with more than 40 million samples is skipped.
+- The component count of a JPX image is the largest of the SIZ markers of every codestream box the file holds, read before the decoder runs and counted against the cap whichever box the decoder takes, and an image with more than five components, which is a CMYK color and an alpha channel, or with more than 40 million samples is skipped.
 - The JPX decoder has no memory limit, and the cap on samples bounds the memory it asks for.
 - Data that holds fewer than half the rows of an image skips the image, and a shorter tail is padded with white rows.
 - The resolution handed to ocrleaf is the pixels across the image divided by the inches along the transformed x axis.
