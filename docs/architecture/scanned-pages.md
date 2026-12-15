@@ -4,12 +4,18 @@ Decides how the optional `ocr` feature reads the text of a page that is a pictur
 
 ## Background
 
-A scanned page draws one image and no text, so the glyph layout has nothing to read. The `ocr` feature, off by default, turns the images of such a page into glyphs before layout.
+A scanned page draws one image and no text, so the glyph layout has nothing to read. The `ocr` feature, off by default, turns the images of a page into glyphs before layout.
 
 ## Decisions
 
 - The `ocr` Cargo feature adds the ocrleaf and hayro-ccitt dependencies and changes no public API, and a build without it holds neither crate.
-- A page is read only when its content shows no glyph with text beyond whitespace, and a page with some text of its own keeps its images as pictures.
+- Each recorded image is read, whether or not the page draws text of its own.
+- A word whose box holds the middle of the box of an inked glyph the page drew itself, or whose middle that glyph's box holds, is left out, and the glyphs the page drew itself are those present before any word is placed that are not annotation glyphs or clipped away.
+- The boxes of the page's own glyphs go into a grid of cells about one line tall, and a word is looked up only in the cells its box touches, with a fixed bound on the boxes looked at per cell.
+- The glyphs of OCR words are annotation glyphs, which never make a heading and never count toward a body size or the statistics of the heading survey.
+- Only pages inside the range asked for are read with OCR, and a page read again outside that range for the heading survey is read without it.
+- The words, rules, and size of an image are kept per image object for the whole document and placed on each page through that page's matrix, and an image that cannot be read stays kept as unreadable.
+- A document reads at most 60 million pixels plus 1000 pixels for each byte of the file, a kept result spends none, and an image that does not fit in what is left is skipped and read as nothing.
 - The interpreter records each image XObject the page shows, stencil masks included, with its object entry and the matrix in force, and leaves out an image that is hidden or outside the clipping path.
 - A page records at most 64 images, reads at most 8 of them, largest displayed area first, and reads at most 60 million pixels in all.
 - An image over 40 million pixels or 65535 pixels on a side is skipped.
@@ -39,4 +45,5 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - JBIG2 images are not read.
 - JPX (JPEG 2000) images are not read.
 - Separation, DeviceN, and Lab images are not read.
-- A page that has some text and also a scanned image keeps only its text.
+- The resolution handed to ocrleaf comes from the first page that shows an image, and the kept result serves every later page.
+- The pixels of a document are spent in the order its pages are read, and which images a spent budget skips depends on the ranges read before.

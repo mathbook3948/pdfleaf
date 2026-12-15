@@ -129,6 +129,8 @@ pub struct Document {
     structure: OnceLock<Structure>,
     headings: OnceLock<HeadingModel>,
     scratch: Mutex<Option<Scratch>>,
+    #[cfg(feature = "ocr")]
+    scans: crate::scan::Scans,
 }
 
 impl fmt::Debug for Document {
@@ -144,6 +146,8 @@ impl Document {
     /// Opens a PDF held in memory.
     pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Result<Document> {
         let bytes = bytes.into().into_boxed_slice();
+        #[cfg(feature = "ocr")]
+        let scans = crate::scan::Scans::new(bytes.len());
         let store = Store::open(bytes)?;
         let catalog = match store.trailer().get("Root") {
             Some(Object::Reference(root)) => store.shared(*root),
@@ -190,6 +194,8 @@ impl Document {
             structure: OnceLock::new(),
             headings: OnceLock::new(),
             scratch: Mutex::new(None),
+            #[cfg(feature = "ocr")]
+            scans,
         })
     }
 
@@ -209,7 +215,17 @@ impl Document {
         self.pages.len()
     }
 
+    #[cfg(test)]
     pub(crate) fn page(&self, index: usize) -> Result<Page> {
+        self.page_reading(index, true)
+    }
+
+    #[cfg(all(test, feature = "ocr"))]
+    pub(crate) fn pixels_spent(&self) -> u64 {
+        self.scans.spent()
+    }
+
+    fn page_reading(&self, index: usize, scanned: bool) -> Result<Page> {
         if index >= self.pages.len() {
             return Err(Error::new(
                 ErrorKind::PageOutOfRange,
@@ -219,7 +235,7 @@ impl Document {
                 ),
             ));
         }
-        self.read_page(&self.pages[index])
+        self.read_page(&self.pages[index], scanned)
     }
 
     /// Lays out the pages in `range`, counted from 0, as one Markdown document, each page after
@@ -228,6 +244,7 @@ impl Document {
     /// Page numbers and running headers and footers that repeat across the range are left out.
     /// Heading levels are ranked across all pages of the document, so a page has the same
     /// levels whatever range it is read in.
+    /// With the `ocr` feature, only the pages in `range` have their images read as text.
     /// A page that cannot be read appears as its marker alone, and the first error is returned
     /// only when no page in the range could be read. A bound that names a page past the end
     /// gives [`ErrorKind::PageOutOfRange`], and an unbounded end means the last page.
@@ -258,7 +275,8 @@ impl Document {
         } else {
             0..self.pages.len()
         };
-        let mut plan = Plan::scan(scope, range, known, |index| self.page(index));
+        let read = |index: usize| self.page_reading(index, range.contains(&index));
+        let mut plan = Plan::scan(scope, range.clone(), known, read);
         if let Some(error) = plan.unreadable() {
             return Err(error);
         }
@@ -267,14 +285,14 @@ impl Document {
             Some(model) => model,
             None => self
                 .headings
-                .get_or_init(|| plan.survey(self.pages.len(), |index| self.page(index).ok())),
+                .get_or_init(|| plan.survey(self.pages.len(), |index| read(index).ok())),
         };
         let mut out = String::new();
-        plan.write(model, &mut out, |index| self.page(index).ok());
+        plan.write(model, &mut out, |index| read(index).ok());
         Ok(out)
     }
 
-    fn read_page(&self, entry: &PageEntry) -> Result<Page> {
+    fn read_page(&self, entry: &PageEntry, scanned: bool) -> Result<Page> {
         work::laid_out();
         let shared;
         let page: &Dictionary = match &entry.page {
@@ -348,7 +366,16 @@ impl Document {
             held,
         )?;
         #[cfg(feature = "ocr")]
-        crate::scan::read_scans(&reader, &mut content, geometry.displayed_size());
+        if scanned {
+            crate::scan::read_scans(
+                &reader,
+                &self.scans,
+                &mut content,
+                geometry.displayed_size(),
+            );
+        }
+        #[cfg(not(feature = "ocr"))]
+        let _ = scanned;
         layout::drop_hidden(&mut content.chars, &mut content.inks);
         let mut chars = layout::insert_bullets(
             content.chars,

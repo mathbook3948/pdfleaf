@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::scan::overlap::Cover;
 use crate::text::Direction;
 use crate::text::FontStyle;
 use crate::text::Orientation;
@@ -129,6 +130,7 @@ fn spread(corners: &[(f64, f64); 4], axis: (f64, f64)) -> (f64, f64) {
 
 struct Placer<'a> {
     frame: &'a Frame,
+    cover: &'a Cover,
     displayed: (f64, f64),
     font: Arc<FontStyle>,
     reading: (f64, f64),
@@ -224,7 +226,7 @@ impl Placer<'_> {
                     step * reach.0.hypot(reach.1),
                     size,
                 ]),
-                annotation: false,
+                annotation: true,
                 clipped: false,
                 clip: None,
                 fixed: false,
@@ -241,7 +243,23 @@ impl Placer<'_> {
         let on_page = built.iter().any(|glyph| {
             glyph.x1 >= 0.0 && glyph.x0 <= width && glyph.y1 >= 0.0 && glyph.y0 <= height
         });
-        if finite && on_page {
+        let bounds = built.iter().fold(
+            [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |[x0, y0, x1, y1], glyph| {
+                [
+                    x0.min(glyph.x0),
+                    y0.min(glyph.y0),
+                    x1.max(glyph.x1),
+                    y1.max(glyph.y1),
+                ]
+            },
+        );
+        if finite && on_page && !self.cover.covers(bounds) {
             work::add(built.len());
             content.inks.extend(built.iter().map(|_| Ink::BLACK));
             content.chars.extend(built);
@@ -252,17 +270,21 @@ impl Placer<'_> {
 /// Adds the words of `found` to the glyphs of `content` and its rules to the rulings, each word
 /// with a run number from `run` on, which is left past the last one used.
 ///
-/// A word that lies wholly outside `displayed`, the size of the displayed page, is left out.
+/// A word that lies wholly outside `displayed`, the size of the displayed page, or that `cover`
+/// says lies over text the page draws itself, is left out. The glyphs are marked as annotation
+/// glyphs, so none of them makes a heading or counts toward a body size.
 pub(crate) fn place(
     found: &Found,
     frame: &Frame,
     displayed: (f64, f64),
+    cover: &Cover,
     run: &mut usize,
     content: &mut PageContent,
 ) {
     let (reading, foot) = axes(found.rotation);
     let mut placer = Placer {
         frame,
+        cover,
         displayed,
         font: Arc::new(FontStyle::default()),
         reading,

@@ -65,23 +65,24 @@ fn glyph(text: &str) -> TextChar {
     }
 }
 
-fn content_with(chars: Vec<TextChar>) -> PageContent {
-    PageContent {
-        chars,
-        ..PageContent::default()
+fn at(mut glyph: TextChar, x: f64) -> TextChar {
+    glyph.x0 = x;
+    glyph.x1 = x + 1.0;
+    glyph
+}
+
+#[test]
+fn only_inked_glyphs_the_page_drew_cover_a_word() {
+    let mut note = at(glyph("n"), 20.0);
+    note.annotation = true;
+    let mut clipped = at(glyph("c"), 30.0);
+    clipped.clipped = true;
+    let chars = vec![at(glyph("A"), 0.0), at(glyph(" "), 10.0), note, clipped];
+    let cover = Cover::of(&chars);
+    assert!(cover.covers([0.0, 0.0, 1.0, 1.0]));
+    for x in [10.0, 20.0, 30.0] {
+        assert!(!cover.covers([x, 0.0, x + 1.0, 1.0]), "{x}");
     }
-}
-
-#[test]
-fn a_page_with_a_glyph_of_text_is_not_read() {
-    assert!(has_text(&content_with(vec![glyph("A")])));
-    assert!(has_text(&content_with(vec![glyph(" "), glyph("b")])));
-}
-
-#[test]
-fn a_page_with_no_glyph_or_only_blanks_is_read() {
-    assert!(!has_text(&content_with(Vec::new())));
-    assert!(!has_text(&content_with(vec![glyph(" "), glyph("\n")])));
 }
 
 #[test]
@@ -229,4 +230,169 @@ fn an_unreadable_image_leaves_the_error_kinds_of_the_document_alone() {
             .markdown(5..6)
             .is_err_and(|error| error.kind() == ErrorKind::PageOutOfRange)
     );
+}
+
+const FIXTURE: &[u8] = include_bytes!("../tests/fixtures/scanned-g4.pdf");
+const FIXTURE_PIXELS: u64 = 1650 * 900;
+const FIRST: &str = "The harvest report covers the";
+const THIRD: &str = "Apples ripened early because summer stayed warm,";
+const THIRD_WORDS: [(&str, f64); 7] = [
+    ("Apples", 24.2),
+    ("ripened", 69.1),
+    ("early", 118.6),
+    ("because", 152.9),
+    ("summer", 206.4),
+    ("stayed", 259.7),
+    ("warm,", 303.8),
+];
+
+fn fixture_image() -> Vec<u8> {
+    let from = FIXTURE
+        .windows(8)
+        .position(|window| window == b"5 0 obj\n")
+        .unwrap()
+        + 8;
+    let to = FIXTURE
+        .windows(7)
+        .rposition(|window| window == b"\nendobj")
+        .unwrap();
+    FIXTURE[from..to].to_vec()
+}
+
+fn white_g4_image(side: usize) -> Vec<u8> {
+    image_object(
+        &format!(
+            "/Width {side} /Height {side} /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns {side} /Rows {side} >>"
+        ),
+        &vec![0xFF; side.div_ceil(8)],
+    )
+}
+
+fn text_at(mode: u8, words: &[(&str, f64)]) -> String {
+    let mut content = format!("BT /F1 11.5 Tf {mode} Tr ");
+    let (mut at, mut up) = (0.0, 145.0);
+    for (word, x) in words {
+        content.push_str(&format!("{} {up} Td ({word}) Tj ", x - at));
+        (at, up) = (*x, 0.0);
+    }
+    content.push_str("ET ");
+    content
+}
+
+fn scan_pdf(page_images: &[usize], images: &[Vec<u8>], extra: &str) -> Vec<u8> {
+    let first_page = 4 + images.len();
+    let kids: String = (0..page_images.len())
+        .map(|at| format!("{} 0 R ", first_page + 2 * at))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Pages /Kids [{kids}] /Count {} >>",
+            page_images.len()
+        )
+        .into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ];
+    objects.extend(images.iter().cloned());
+    for (at, image) in page_images.iter().enumerate() {
+        let contents = first_page + 2 * at + 1;
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 396 216] /Contents {contents} 0 R /Resources << /XObject << /Im0 {} 0 R >> /Font << /F1 3 0 R >> >> >>",
+                4 + image
+            )
+            .into_bytes(),
+        );
+        objects.push(hostile::stream_object(
+            "",
+            &format!("q 396 0 0 216 0 0 cm /Im0 Do Q {extra}"),
+        ));
+    }
+    hostile::assemble(&objects)
+}
+
+fn spent(document: &Document) -> u64 {
+    document.pixels_spent()
+}
+
+#[test]
+fn a_page_number_over_a_scan_does_not_hide_the_scanned_text() {
+    let file = scan_pdf(&[0], &[fixture_image()], "BT /F1 8 Tf 190 10 Td (1) Tj ET");
+    let text = read(file);
+    assert!(text.contains(FIRST), "{text}");
+    assert!(text.contains(THIRD), "{text}");
+    assert!(text.lines().any(|line| line.trim() == "1"), "{text}");
+}
+
+#[test]
+fn real_text_over_a_scanned_line_is_not_doubled() {
+    for mode in [0, 3] {
+        let file = scan_pdf(&[0], &[fixture_image()], &text_at(mode, &THIRD_WORDS));
+        let text = read(file);
+        assert!(text.contains(FIRST), "{mode}: {text}");
+        assert_eq!(text.matches("Apples").count(), 1, "{mode}: {text}");
+        assert_eq!(text.matches("summer").count(), 1, "{mode}: {text}");
+        assert!(text.contains(THIRD), "{mode}: {text}");
+    }
+}
+
+#[test]
+fn scanned_text_never_makes_a_heading() {
+    let text = read(scan_pdf(&[0], &[fixture_image()], ""));
+    assert!(!text.contains('#'), "{text}");
+}
+
+#[test]
+fn a_range_reads_only_the_images_of_its_pages() {
+    let images: Vec<Vec<u8>> = (0..6).map(|_| fixture_image()).collect();
+    let document = Document::from_bytes(scan_pdf(&[0, 1, 2, 3, 4, 5], &images, "")).unwrap();
+    let first = document.markdown(0..1).unwrap();
+    assert!(first.contains(FIRST), "{first}");
+    assert_eq!(spent(&document), FIXTURE_PIXELS);
+    document.markdown(2..4).unwrap();
+    assert_eq!(spent(&document), 3 * FIXTURE_PIXELS);
+    document.markdown(0..1).unwrap();
+    assert_eq!(spent(&document), 3 * FIXTURE_PIXELS);
+}
+
+fn work_to_read_pages(pages: usize) -> u64 {
+    let file = scan_pdf(&vec![0; pages], &[fixture_image()], "");
+    work::measure(|| {
+        let document = Document::from_bytes(file).unwrap();
+        let _ = document.markdown(..);
+        assert_eq!(spent(&document), FIXTURE_PIXELS);
+    })
+    .1
+}
+
+#[test]
+fn pages_that_share_one_image_read_it_once() {
+    let small = work_to_read_pages(5);
+    let large = work_to_read_pages(20);
+    assert!(large <= 5 * small + 20_000, "{small} then {large}");
+    let one = work_to_read_pages(1);
+    assert!(large <= 3 * one, "{one} then {large}");
+}
+
+const SIDE: usize = 6_300;
+
+fn work_to_read_huge(images: usize) -> u64 {
+    let bodies: Vec<Vec<u8>> = (0..images).map(|_| white_g4_image(SIDE)).collect();
+    let pages: Vec<usize> = (0..images).collect();
+    let file = scan_pdf(&pages, &bodies, "");
+    let allowed = 60_000_000 + 1_000 * file.len() as u64;
+    work::measure(|| {
+        let document = Document::from_bytes(file).unwrap();
+        let _ = document.markdown(..);
+        let read = spent(&document);
+        assert!(read <= allowed && read < 3 * (SIDE * SIDE) as u64, "{read}");
+    })
+    .1
+}
+
+#[test]
+fn images_claiming_far_more_pixels_than_their_bytes_stop_at_the_budget() {
+    let one = work_to_read_huge(1);
+    let many = work_to_read_huge(16);
+    assert!(many <= 3 * one + 50_000, "{one} then {many}");
 }

@@ -28,7 +28,14 @@ fn found(rotation: u16, text: &str, word: PixelBox, line: PixelBox) -> Found {
 fn placed(found: &Found, frame: &Frame, run: usize) -> PageContent {
     let mut content = PageContent::default();
     let mut next = run;
-    place(found, frame, PAGE, &mut next, &mut content);
+    place(
+        found,
+        frame,
+        PAGE,
+        &Cover::default(),
+        &mut next,
+        &mut content,
+    );
     content
 }
 
@@ -76,7 +83,7 @@ fn an_upright_word_is_split_evenly_along_its_box_and_stands_on_the_line_foot() {
     assert!(close(second.origin_x, 45.0) && close(second.origin_y, 52.0));
     assert!(close(second.size, 52.0));
     assert_eq!(second.direction, Direction::Rightward);
-    assert!(!second.vertical && !second.apart && !second.annotation && !second.fixed);
+    assert!(!second.vertical && !second.apart && second.annotation && !second.fixed);
     assert!(!second.clipped && second.clip.is_none() && second.cell.is_none());
     assert!(second.link.is_none() && second.tag == Tag::None);
     assert_eq!(content.inks, vec![Ink::BLACK; 4]);
@@ -185,7 +192,14 @@ fn each_word_gets_a_fresh_run_from_the_number_given() {
         bounds: [30.0, 10.0, 40.0, 30.0],
     });
     let mut run = 7;
-    place(&found, &frame(), PAGE, &mut run, &mut content);
+    place(
+        &found,
+        &frame(),
+        PAGE,
+        &Cover::default(),
+        &mut run,
+        &mut content,
+    );
     let runs: Vec<usize> = content.chars.iter().map(|glyph| glyph.run).collect();
     assert_eq!(runs, vec![7, 7, 8, 8]);
     assert_eq!(run, 9);
