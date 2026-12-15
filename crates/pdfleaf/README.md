@@ -143,13 +143,13 @@ The whole public API is `Document` with `open`, `from_bytes`, `page_count`, and 
 
 ## Optional OCR
 
-A scanned page is a picture of text, so it gives no text by default. Build with the `ocr` feature and a page whose content shows no text reads the text of the images it draws, with the [ocrleaf](https://crates.io/crates/ocrleaf) crate. The feature is off by default, and without it neither dependency is built.
+A scanned page is a picture of text, so it gives no text by default. Build with the `ocr` feature and a page reads the text of the images it draws, with the [ocrleaf](https://crates.io/crates/ocrleaf) crate. The feature is off by default, and without it neither dependency is built.
 
 ```bash
 cargo add pdfleaf --features ocr
 ```
 
-The feature changes no API, only what a scanned page gives. It reads uncompressed, Flate, LZW, and run-length samples in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, and CCITT Group 3 and Group 4 fax images. Images in other formats, such as JPEG, JPEG 2000, and JBIG2, and inline images are skipped, and so is a page that has some text of its own. ocrleaf adds about 7 MB of data to the binary.
+The feature changes no API, only what a scanned page gives. It reads uncompressed, Flate, LZW, and run-length samples in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, and CCITT Group 3 and Group 4 fax images. Images in other formats, such as JPEG, JPEG 2000, and JBIG2, and inline images are skipped. Words that lie over text the page draws itself, such as an invisible text layer, are left out. Scanned text comes out as plain paragraphs and lists: it never becomes a heading, and it does not join the lines the page draws itself. Only the pages of the range asked for are read, and each image once per document. ocrleaf adds about 7 MB of data to the binary.
 
 ## What it does not read
 
