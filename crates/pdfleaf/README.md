@@ -149,7 +149,7 @@ A scanned page is a picture of text, so it gives no text by default. Build with 
 cargo add pdfleaf --features ocr
 ```
 
-The feature changes no API, only what a scanned page gives. It reads uncompressed, Flate, LZW, and run-length samples in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, CCITT Group 3 and Group 4 fax images, JBIG2 images, and JPEG images in gray, RGB, and CMYK. JPEG 2000 images and inline images are skipped. Words that lie over text the page draws itself, such as an invisible text layer, are left out. Scanned text comes out as plain paragraphs and lists: it never becomes a heading, and it does not join the lines the page draws itself. Only the pages of the range asked for are read, and each image once per document. ocrleaf adds about 7 MB of data to the binary.
+The feature changes no API, only what a scanned page gives. It reads uncompressed, Flate, LZW, and run-length samples in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, CCITT Group 3 and Group 4 fax images, JBIG2 images, and JPEG images in gray, RGB, and CMYK, whether the page draws them as image objects or as inline images. Inline images that a scanner stacked as strips of one page are read as one image. JPEG 2000 images are skipped. Words that lie over text the page draws itself, such as an invisible text layer, are left out. Scanned text comes out as plain paragraphs and lists: it never becomes a heading, and it does not join the lines the page draws itself. Only the pages of the range asked for are read, and each image object once per document. ocrleaf adds about 7 MB of data to the binary.
 
 ## What it does not read
 

@@ -102,14 +102,14 @@ fn the_resolution_is_the_pixels_over_the_inches_of_the_x_axis() {
 
 #[test]
 fn the_largest_shown_image_is_read_first() {
-    let small = ScanImage {
+    let small = Shown::Object(ScanImage {
         entry: Object::Null,
         ctm: [10.0, 0.0, 0.0, 10.0, 0.0, 0.0],
-    };
-    let large = ScanImage {
+    });
+    let large = Shown::Object(ScanImage {
         entry: Object::Null,
         ctm: [0.0, 50.0, -40.0, 0.0, 0.0, 0.0],
-    };
+    });
     assert!(area(&large) > area(&small));
 }
 
@@ -482,4 +482,170 @@ fn pages_that_share_one_globals_stream_decode_it_once() {
     let globals = GLOBALS.len() as u64 * (1 + PIXELS_PER_FILE_BYTE / 8);
     let without = work_to_read_shared(20, false);
     assert!(large <= without + 3 * globals, "{without} then {large}");
+}
+
+fn fixture_data() -> Vec<u8> {
+    let object = fixture_image();
+    let from = object
+        .windows(7)
+        .position(|window| window == b"stream\n")
+        .unwrap()
+        + 7;
+    let to = object
+        .windows(10)
+        .rposition(|window| window == b"\nendstream")
+        .unwrap();
+    object[from..to].to_vec()
+}
+
+fn inline_image(cm: &str, dict: &str, data: &[u8]) -> Vec<u8> {
+    let mut content = format!("q {cm} cm BI {dict} /L {} ID\n", data.len()).into_bytes();
+    content.extend_from_slice(data);
+    content.extend_from_slice(b"\nEI Q\n");
+    content
+}
+
+fn inline_gray(cm: &str, width: usize, height: usize, data: &[u8]) -> Vec<u8> {
+    inline_image(cm, &format!("/W {width} /H {height} /BPC 8 /CS /G"), data)
+}
+
+fn inline_pdf(pages: &[Vec<u8>]) -> Vec<u8> {
+    let kids: String = (0..pages.len())
+        .map(|at| format!("{} 0 R ", 3 + 2 * at))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len()).into_bytes(),
+    ];
+    for (at, content) in pages.iter().enumerate() {
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 396 216] /Contents {} 0 R /Resources << /ColorSpace << /Cs1 /DeviceGray >> >> >>",
+                4 + 2 * at
+            )
+            .into_bytes(),
+        );
+        let mut object = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+        object.extend_from_slice(content);
+        object.extend_from_slice(b"\nendstream");
+        objects.push(object);
+    }
+    hostile::assemble(&objects)
+}
+
+const FAX: &str = "/W 1650 /H 900 /BPC 1 /CS /G /F /CCF /DP << /K -1 /Columns 1650 /Rows 900 >>";
+
+fn inline_fixture() -> Vec<u8> {
+    inline_pdf(&[inline_image("396 0 0 216 0 0", FAX, &fixture_data())])
+}
+
+#[test]
+fn an_inline_fax_image_reads_as_the_image_object_does() {
+    let object = read(scan_pdf(&[0], &[fixture_image()], ""));
+    let inline = read(inline_fixture());
+    assert!(inline.contains(FIRST), "{inline}");
+    assert!(inline.contains(THIRD), "{inline}");
+    assert_eq!(inline, object);
+}
+
+#[test]
+fn an_inline_image_with_a_color_space_from_the_resources_is_read() {
+    let pixels = vec![255; 120 * 90];
+    let named = inline_image("300 0 0 200 10 10", "/W 120 /H 90 /BPC 8 /CS /Cs1", &pixels);
+    let document = Document::from_bytes(inline_pdf(&[named])).unwrap();
+    document.markdown(..).unwrap();
+    assert_eq!(spent(&document), 120 * 90);
+}
+
+#[test]
+fn an_inline_image_is_charged_for_every_page_that_draws_it_and_kept_nowhere() {
+    let page = inline_gray("396 0 0 216 0 0", 120, 90, &vec![255; 120 * 90]);
+    let document = Document::from_bytes(inline_pdf(&[page.clone(), page])).unwrap();
+    document.markdown(0..1).unwrap();
+    assert_eq!(spent(&document), 120 * 90);
+    document.markdown(1..2).unwrap();
+    assert_eq!(spent(&document), 2 * 120 * 90);
+    document.markdown(..).unwrap();
+    assert_eq!(spent(&document), 4 * 120 * 90);
+}
+
+#[test]
+fn an_inline_image_that_names_jbig2_or_jpx_is_skipped() {
+    for filter in ["/JBIG2Decode", "/JPXDecode"] {
+        let page = inline_image(
+            "396 0 0 216 0 0",
+            &format!("/W 120 /H 90 /BPC 1 /CS /G /F {filter}"),
+            &[0; 64],
+        );
+        let document = Document::from_bytes(inline_pdf(&[page])).unwrap();
+        assert_eq!(document.markdown(..).unwrap().trim(), "<!-- page 1 -->");
+        assert_eq!(spent(&document), 0);
+    }
+}
+
+#[test]
+fn an_inline_image_that_claims_a_huge_size_is_skipped_cheaply() {
+    for (width, height) in [(65_535, 65_535), (6_000, 6_000), (0, 5)] {
+        let page = inline_gray("396 0 0 216 0 0", width, height, &[0; 64]);
+        let file = inline_pdf(&[page]);
+        assert_eq!(read(file.clone()).trim(), "<!-- page 1 -->");
+        let counted = work_to_read(file);
+        assert!(counted < 100_000, "{width}x{height}: {counted}");
+    }
+}
+
+#[test]
+fn truncated_inline_data_is_skipped_or_read_without_a_panic() {
+    let cut = b"q 396 0 0 216 0 0 cm BI /W 100 /H 100 /BPC 8 /CS /G ID \x00\x01\x02".to_vec();
+    assert!(read(inline_pdf(&[cut])).starts_with("<!-- page 1 -->"));
+    let short = inline_gray("396 0 0 216 0 0", 100, 100, &[7; 300]);
+    assert_eq!(read(inline_pdf(&[short])).trim(), "<!-- page 1 -->");
+    let mut data = fixture_data();
+    data.truncate(data.len() / 3);
+    let fax = inline_image("396 0 0 216 0 0", FAX, &data);
+    assert!(read(inline_pdf(&[fax])).starts_with("<!-- page 1 -->"));
+}
+
+fn many_tiny(count: usize) -> Vec<u8> {
+    let mut content = Vec::new();
+    for at in 0..count {
+        let cm = format!("8 0 0 8 {} {} ", 4 + (at % 40) * 9, 4 + (at / 40 % 20) * 9);
+        content.extend(inline_gray(&cm, 8, 8, &[255; 64]));
+    }
+    inline_pdf(&[content])
+}
+
+#[test]
+fn a_page_of_many_tiny_inline_images_costs_in_step_with_their_number() {
+    let small = work_to_read(many_tiny(100));
+    let large = work_to_read(many_tiny(400));
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
+    let document = Document::from_bytes(many_tiny(400)).unwrap();
+    document.markdown(..).unwrap();
+    let most = crate::text::interpreter::MAX_SCANS.min(MAX_READ_IMAGES) as u64;
+    assert!(spent(&document) <= most * 64 * 64, "{}", spent(&document));
+}
+
+fn strips_page(count: usize, rows: usize) -> Vec<u8> {
+    let mut content = Vec::new();
+    for at in 0..count {
+        let height = 216.0 * rows as f64 / (count * rows) as f64;
+        let cm = format!("396 0 0 {height} 0 {}", height * at as f64);
+        content.extend(inline_gray(&cm, 80, rows, &vec![255; 80 * rows]));
+    }
+    inline_pdf(&[content])
+}
+
+#[test]
+fn a_page_of_many_inline_strips_costs_in_step_with_their_number() {
+    let small = work_to_read(strips_page(16, 8));
+    let large = work_to_read(strips_page(64, 8));
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
+}
+
+#[test]
+fn inline_strips_are_read_as_one_image() {
+    let document = Document::from_bytes(strips_page(40, 8)).unwrap();
+    document.markdown(..).unwrap();
+    assert_eq!(spent(&document), 40 * 80 * 8);
 }

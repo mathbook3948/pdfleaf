@@ -68,6 +68,56 @@ fn a_generic_region_jbig2_scan_reads_as_its_text() {
 
 #[cfg(feature = "ocr")]
 #[test]
+fn an_inline_group_4_scan_reads_as_its_text() {
+    let text = markdown("scanned-inline.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+    assert_eq!(text, markdown("scanned-g4.pdf"));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_scan_cut_into_inline_strips_reads_as_its_text_whole() {
+    let text = markdown("scanned-strips.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+    assert_eq!(text, markdown("scanned-gray.pdf"));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_scan_drawn_with_a_negative_d_reads_as_the_page_it_shows() {
+    let text = markdown("scanned-gray-flipped.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+    assert_eq!(text, markdown("scanned-gray.pdf"));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_scan_drawn_with_a_negative_a_reads_as_the_page_it_shows() {
+    let text = markdown("scanned-gray-mirrored.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+    assert_eq!(text, markdown("scanned-gray.pdf"));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn inline_strips_drawn_with_a_negative_d_read_as_the_page_they_show() {
+    let text = markdown("scanned-strips-flipped.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+    assert_eq!(text, markdown("scanned-gray.pdf"));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
 fn a_scan_keeps_its_lines_in_reading_order() {
     let text = markdown("scanned-g4.pdf");
     let first = text.find("harvest").unwrap();
@@ -85,6 +135,8 @@ fn without_the_ocr_feature_a_scan_has_no_text() {
         "scanned-jpeg.pdf",
         "scanned-jbig2.pdf",
         "scanned-jbig2-generic.pdf",
+        "scanned-inline.pdf",
+        "scanned-strips.pdf",
     ] {
         assert_eq!(markdown(name).trim(), "<!-- page 1 -->", "{name}");
     }

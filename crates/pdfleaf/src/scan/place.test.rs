@@ -257,3 +257,88 @@ fn rules_along_the_axes_become_rulings_and_slanted_ones_are_dropped() {
     assert_eq!(vertical.orientation, Orientation::Vertical);
     assert!(close(vertical.at, 110.0) && close(vertical.from, 30.0) && close(vertical.to, 110.0));
 }
+
+#[test]
+fn a_frame_with_a_negative_a_maps_a_pixel_to_the_mirror_of_its_stored_column() {
+    let mirrored = Frame {
+        ctm: [-200.0, 0.0, 0.0, 100.0, 210.0, 20.0],
+        ..frame()
+    };
+    assert_eq!(mirrored.page(10.0, 10.0), (30.0, 100.0));
+    assert_eq!(frame().page(10.0, 10.0), (30.0, 100.0));
+    assert_eq!(mirrored.vector(1.0, 0.0), (2.0, 0.0));
+}
+
+#[test]
+fn a_word_read_in_a_mirrored_image_lands_where_the_page_shows_it() {
+    let mirrored = Frame {
+        ctm: [-200.0, 0.0, 0.0, 100.0, 210.0, 20.0],
+        ..frame()
+    };
+    let content = placed(
+        &found(0, "abcd", [10.0, 10.0, 40.0, 30.0], [5.0, 8.0, 60.0, 34.0]),
+        &mirrored,
+        0,
+    );
+    assert_boxes(
+        &content,
+        &[
+            [30.0, 52.0, 45.0, 104.0],
+            [45.0, 52.0, 60.0, 104.0],
+            [60.0, 52.0, 75.0, 104.0],
+            [75.0, 52.0, 90.0, 104.0],
+        ],
+    );
+    assert_eq!(content.chars[0].direction, Direction::Rightward);
+}
+
+#[test]
+fn a_word_read_upside_down_in_a_flipped_image_lands_upright_on_the_page() {
+    let flipped = Frame {
+        ctm: [200.0, 0.0, 0.0, -100.0, 10.0, 120.0],
+        ..frame()
+    };
+    let content = placed(
+        &found(
+            180,
+            "ab",
+            [60.0, 20.0, 90.0, 40.0],
+            [40.0, 16.0, 95.0, 42.0],
+        ),
+        &flipped,
+        0,
+    );
+    assert_boxes(
+        &content,
+        &[[30.0, 52.0, 60.0, 104.0], [60.0, 52.0, 90.0, 104.0]],
+    );
+    assert_eq!(content.chars[0].direction, Direction::Rightward);
+    assert!(close(content.chars[0].origin_x, 30.0));
+    assert!(close(content.chars[0].origin_y, 52.0));
+}
+
+#[test]
+fn a_rule_in_a_mirrored_image_is_mapped_through_the_mirror() {
+    let mirrored = Frame {
+        ctm: [-200.0, 0.0, 0.0, 100.0, 210.0, 20.0],
+        ..frame()
+    };
+    let mut content = PageContent::default();
+    let mut run = 0;
+    let found = Found {
+        lines: Vec::new(),
+        rules: vec![[10.0, 25.0, 40.0, 25.0]],
+        rotation: 0,
+    };
+    place(
+        &found,
+        &mirrored,
+        PAGE,
+        &Cover::default(),
+        &mut run,
+        &mut content,
+    );
+    assert_eq!(content.rulings.len(), 1);
+    let rule = &content.rulings[0];
+    assert!(close(rule.from, 30.0) && close(rule.to, 90.0) && close(rule.at, 70.0));
+}

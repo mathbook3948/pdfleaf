@@ -3,15 +3,20 @@
 //! A scanned page is an image, so its content shows no glyph. With the `ocr` feature the images
 //! the page shows are read with ocrleaf, and the words found join the page's glyphs, as
 //! annotation glyphs, where the image lies on the page. A word that lies over text the page
-//! draws itself is left out. What an image read is kept for the whole document, and a document
-//! reads only as many pixels as its size allows.
+//! draws itself is left out. What an image object read is kept for the whole document, and a
+//! document reads only as many pixels as its size allows. Inline images are read the same way for
+//! the page that draws them and kept nowhere, and inline strips that make up one image are read
+//! as one.
 
 mod fax;
+mod inline;
 mod jbig2;
 mod jpeg;
+mod mirror;
 mod overlap;
 mod place;
 mod raster;
+mod strips;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,9 +27,13 @@ use std::sync::PoisonError;
 use crate::error::Error;
 use crate::error::Result;
 use crate::filter::Tail;
+use crate::scan::mirror::Mirror;
+use crate::scan::mirror::mirrors;
 use crate::scan::overlap::Cover;
 use crate::scan::place::Found;
 use crate::scan::place::Frame;
+use crate::scan::strips::Joined;
+use crate::scan::strips::Strip;
 use crate::store::PageReader;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
@@ -33,6 +42,9 @@ use crate::syntax::resolve::Resolve;
 use crate::text::PageContent;
 use crate::text::ScanImage;
 use crate::work;
+
+pub(crate) use inline::resource_space as inline_resource_space;
+pub(crate) use inline::stream as inline_stream;
 
 const MAX_READ_IMAGES: usize = 8;
 const MAX_PAGE_PIXELS: u64 = 60_000_000;
@@ -98,13 +110,13 @@ struct Recognized {
 struct Memory {
     #[cfg(test)]
     budget: u64,
-    read: HashMap<ObjRef, Option<Arc<Recognized>>>,
+    read: HashMap<(ObjRef, bool), Option<Arc<Recognized>>>,
     globals: HashMap<ObjRef, Arc<OnceLock<jbig2::Loaded>>>,
     pixels_left: u64,
 }
 
-/// What a document has read of its images so far: the words found in each image object, or that
-/// the image cannot be read, and how many pixels the document may still read.
+/// What a document has read of its images so far: the words found in each image object, as the
+/// page shows it plain or mirrored, or that the image cannot be read, and how many pixels the document may still read.
 #[derive(Debug)]
 pub(crate) struct Scans {
     memory: Mutex<Memory>,
@@ -134,12 +146,12 @@ impl Scans {
         memory.budget - memory.pixels_left
     }
 
-    fn lookup(&self, key: ObjRef) -> Option<Option<Arc<Recognized>>> {
+    fn lookup(&self, key: (ObjRef, bool)) -> Option<Option<Arc<Recognized>>> {
         let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         memory.read.get(&key).cloned()
     }
 
-    fn remember(&self, key: ObjRef, read: Option<Arc<Recognized>>) {
+    fn remember(&self, key: (ObjRef, bool), read: Option<Arc<Recognized>>) {
         let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         memory.read.insert(key, read);
     }
@@ -222,30 +234,28 @@ fn prepare(reader: &PageReader<'_>, scan: &ScanImage) -> Result<(Stream, raster:
 
 fn recognize(
     reader: &PageReader<'_>,
-    stream: &Stream,
-    header: &raster::Header,
+    parts: &[(&Stream, &raster::Header)],
+    size: (usize, usize),
     dpi: u32,
+    mirrored: bool,
     allowance: &mut Allowance<'_>,
 ) -> Result<Recognized> {
-    let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
-    let ocr = ocrleaf::Reader::new(
-        header.width,
-        header.height,
-        Some(dpi),
-        &ocrleaf::Options::default(),
-    )
-    .map_err(|error| ocr_error(&error))?;
+    let (width, height) = size;
+    let ocr = ocrleaf::Reader::new(width, height, Some(dpi), &ocrleaf::Options::default())
+        .map_err(|error| ocr_error(&error))?;
     let mut text_reader = Recognizer {
         reader: ocr,
-        gray: vec![u8::MAX; header.width],
+        gray: vec![u8::MAX; width],
     };
-    match &tail {
-        Tail::Samples => raster::feed(header, &data, &mut text_reader)?,
-        Tail::Ccitt(parms) => fax::feed(header, &data, parms, &mut text_reader)?,
-        Tail::Jbig2(parms) => {
-            jbig2::feed(reader, allowance, header, &data, parms, &mut text_reader)?
+    let mut sink = Mirror::new(&mut text_reader, width, mirrored);
+    for (stream, header) in parts {
+        let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
+        match &tail {
+            Tail::Samples => raster::feed(header, &data, &mut sink)?,
+            Tail::Ccitt(parms) => fax::feed(header, &data, parms, &mut sink)?,
+            Tail::Jbig2(parms) => jbig2::feed(reader, allowance, header, &data, parms, &mut sink)?,
+            Tail::Dct => jpeg::feed(allowance, header, &data, &mut sink)?,
         }
-        Tail::Dct => jpeg::feed(allowance, header, &data, &mut text_reader)?,
     }
     let text = text_reader
         .reader
@@ -253,18 +263,19 @@ fn recognize(
         .map_err(|error| ocr_error(&error))?;
     Ok(Recognized {
         found: Found::of(&text),
-        width: header.width as f64,
-        height: header.height as f64,
+        width: width as f64,
+        height: height as f64,
     })
 }
 
-fn read_image(
+fn read_object(
     reader: &PageReader<'_>,
     scans: &Scans,
     scan: &ScanImage,
     page_left: &mut u64,
 ) -> Option<Arc<Recognized>> {
-    let key = scan.entry.as_reference();
+    let mirrored = mirrors(&scan.ctm);
+    let key = scan.entry.as_reference().map(|key| (key, mirrored));
     if let Some(known) = key.and_then(|key| scans.lookup(key)) {
         return known;
     }
@@ -276,9 +287,17 @@ fn read_image(
             }
             let dpi = dpi(header.width, &scan.ctm);
             let mut allowance = Allowance::new(scans, page_left);
-            recognize(reader, &stream, &header, dpi, &mut allowance)
-                .ok()
-                .map(Arc::new)
+            let size = (header.width, header.height);
+            recognize(
+                reader,
+                &[(&stream, &header)],
+                size,
+                dpi,
+                mirrored,
+                &mut allowance,
+            )
+            .ok()
+            .map(Arc::new)
         }
         Err(_) => None,
     };
@@ -288,8 +307,72 @@ fn read_image(
     read
 }
 
-fn area(scan: &ScanImage) -> f64 {
-    let [a, b, c, d, ..] = scan.ctm;
+fn read_strips(
+    reader: &PageReader<'_>,
+    scans: &Scans,
+    joined: &Joined,
+    page_left: &mut u64,
+) -> Option<Arc<Recognized>> {
+    let pixels = (joined.width * joined.height) as u64;
+    if !scans.spend(pixels, page_left) {
+        return None;
+    }
+    let dpi = dpi(joined.width, &joined.ctm);
+    let mut allowance = Allowance::new(scans, page_left);
+    let parts: Vec<(&Stream, &raster::Header)> = joined
+        .parts
+        .iter()
+        .map(|strip| (&strip.stream, &strip.header))
+        .collect();
+    let size = (joined.width, joined.height);
+    recognize(
+        reader,
+        &parts,
+        size,
+        dpi,
+        mirrors(&joined.ctm),
+        &mut allowance,
+    )
+    .ok()
+    .map(Arc::new)
+}
+
+enum Shown {
+    Object(ScanImage),
+    Strips(Joined),
+}
+
+impl Shown {
+    fn ctm(&self) -> &[f64; 6] {
+        match self {
+            Shown::Object(scan) => &scan.ctm,
+            Shown::Strips(joined) => &joined.ctm,
+        }
+    }
+}
+
+fn shown_images(reader: &PageReader<'_>, scans: Vec<ScanImage>) -> Vec<Shown> {
+    let mut shown = Vec::new();
+    let mut strips = Vec::new();
+    for scan in scans {
+        if matches!(scan.entry, Object::Stream(_)) {
+            if let Ok((stream, header)) = prepare(reader, &scan) {
+                strips.push(Strip {
+                    stream,
+                    header,
+                    ctm: scan.ctm,
+                });
+            }
+        } else {
+            shown.push(Shown::Object(scan));
+        }
+    }
+    shown.extend(strips::join(strips).into_iter().map(Shown::Strips));
+    shown
+}
+
+fn area(shown: &Shown) -> f64 {
+    let [a, b, c, d, ..] = shown.ctm();
     (a * d - b * c).abs()
 }
 
@@ -310,7 +393,7 @@ pub(crate) fn read_scans(
         return;
     }
     let cover = Cover::of(&content.chars);
-    let mut shown = std::mem::take(&mut content.scans);
+    let mut shown = shown_images(reader, std::mem::take(&mut content.scans));
     shown.sort_by(|first, second| area(second).total_cmp(&area(first)));
     let mut page_left = MAX_PAGE_PIXELS;
     let mut run = content
@@ -319,10 +402,14 @@ pub(crate) fn read_scans(
         .map(|glyph| glyph.run)
         .max()
         .map_or(0, |last| last + 1);
-    for scan in shown.iter().take(MAX_READ_IMAGES) {
-        if let Some(read) = read_image(reader, scans, scan, &mut page_left) {
+    for image in shown.iter().take(MAX_READ_IMAGES) {
+        let read = match image {
+            Shown::Object(scan) => read_object(reader, scans, scan, &mut page_left),
+            Shown::Strips(joined) => read_strips(reader, scans, joined, &mut page_left),
+        };
+        if let Some(read) = read {
             let frame = Frame {
-                ctm: scan.ctm,
+                ctm: *image.ctm(),
                 width: read.width,
                 height: read.height,
             };

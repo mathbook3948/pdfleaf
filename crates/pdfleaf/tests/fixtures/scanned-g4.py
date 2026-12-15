@@ -1,10 +1,16 @@
 """Writes the one-page scans scanned-g4.pdf, scanned-gray.pdf, scanned-jpeg.pdf, scanned-jbig2.pdf,
-and scanned-jbig2-generic.pdf, each a few lines of English text.
+scanned-jbig2-generic.pdf, scanned-inline.pdf, scanned-strips.pdf, scanned-gray-flipped.pdf,
+scanned-gray-mirrored.pdf, and scanned-strips-flipped.pdf, each a few lines of English text.
 
 scanned-g4.pdf holds a 1-bit CCITT Group 4 image and scanned-gray.pdf the same page as 8-bit gray
 under Flate. scanned-jpeg.pdf holds it as an 8-bit gray JPEG of quality 75 that a Flate filter
 wraps, scanned-jbig2.pdf as a JBIG2 text-region page with its symbols in a globals stream, and
-scanned-jbig2-generic.pdf as a JBIG2 generic-region page. No page draws any text. Run
+scanned-jbig2-generic.pdf as a JBIG2 generic-region page. scanned-inline.pdf draws the Group 4
+image as an inline image, and scanned-strips.pdf draws the gray page as inline Flate strips of
+uneven height that cut through the lines of text. scanned-gray-flipped.pdf stores the gray rows
+bottom-up and draws them with a negative d, scanned-gray-mirrored.pdf stores every row reversed and
+draws it with a negative a, and scanned-strips-flipped.pdf stores each strip bottom-up and draws
+it with a negative d, so all three look like the pages they copy. No page draws any text. Run
 `python3 scanned-g4.py` in this folder with Pillow, the jbig2 encoder of the jbig2enc package on
 the path, and DejaVu Sans at the path below.
 """
@@ -78,7 +84,8 @@ def jbig2_data(image, symbols):
             return page_file.read(), globals_file.read()
 
 
-def pdf(image_dict, data, globals_data=None):
+def pdf(image_dict, data, globals_data=None, matrix=None):
+    matrix = matrix or f"{PAGE_WIDTH_PT} 0 0 {PAGE_HEIGHT_PT} 0 0"
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -86,7 +93,7 @@ def pdf(image_dict, data, globals_data=None):
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH_PT} {PAGE_HEIGHT_PT}] "
             "/Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>"
         ).encode(),
-        stream("", f"q {PAGE_WIDTH_PT} 0 0 {PAGE_HEIGHT_PT} 0 0 cm /Im0 Do Q".encode()),
+        stream("", f"q {matrix} cm /Im0 Do Q".encode()),
         stream(image_dict, data),
     ]
     if globals_data is not None:
@@ -104,6 +111,54 @@ def pdf(image_dict, data, globals_data=None):
         f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n"
     ).encode()
     return bytes(file)
+
+
+def inline_pdf(content):
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH_PT} {PAGE_HEIGHT_PT}] /Contents 4 0 R >>".encode(),
+        stream("", content),
+    ]
+    file = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(file))
+        file += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_at = len(file)
+    file += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        file += f"{offset:010} 00000 n \n".encode()
+    file += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n"
+    ).encode()
+    return bytes(file)
+
+
+def inline_image(matrix, dictionary, data):
+    return f"q {matrix} cm BI {dictionary} /L {len(data)} ID\n".encode() + data + b"\nEI Q\n"
+
+
+def strips_content(image, flipped=False):
+    """The page as gray Flate strips drawn from the top down, cut at rows that fall inside lines.
+    When flipped, each strip is stored bottom-up and drawn with a negative d."""
+    cuts = [0, 137, 348, 508, 741, HEIGHT]
+    content = b""
+    for top, bottom in zip(cuts, cuts[1:]):
+        rows = bottom - top
+        band = image.crop((0, top, WIDTH, bottom))
+        height = PAGE_HEIGHT_PT * rows / HEIGHT
+        at = PAGE_HEIGHT_PT * (HEIGHT - bottom) / HEIGHT
+        matrix = f"{PAGE_WIDTH_PT} 0 0 {height:.6f} 0 {at:.6f}"
+        if flipped:
+            band = band.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            matrix = f"{PAGE_WIDTH_PT} 0 0 {-height:.6f} 0 {at + height:.6f}"
+        content += inline_image(
+            matrix,
+            f"/W {WIDTH} /H {rows} /BPC 8 /CS /G /F /Fl",
+            zlib.compress(band.tobytes(), 9),
+        )
+    return content
 
 
 def stream(extra, data):
@@ -148,6 +203,19 @@ def main():
                 page,
             )
         )
+    with open("scanned-inline.pdf", "wb") as out:
+        out.write(
+            inline_pdf(
+                inline_image(
+                    f"{PAGE_WIDTH_PT} 0 0 {PAGE_HEIGHT_PT} 0 0",
+                    f"/W {WIDTH} /H {HEIGHT} /BPC 1 /CS /G /F /CCF "
+                    f"/DP << /K -1 /Columns {WIDTH} /Rows {HEIGHT} /BlackIs1 false >>",
+                    fax,
+                )
+            )
+        )
+    with open("scanned-strips.pdf", "wb") as out:
+        out.write(inline_pdf(strips_content(image)))
     with open("scanned-gray.pdf", "wb") as out:
         out.write(
             pdf(
@@ -155,6 +223,27 @@ def main():
                 zlib.compress(image.tobytes(), 9),
             )
         )
+    gray = f"{common} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"
+    with open("scanned-gray-flipped.pdf", "wb") as out:
+        upside_down = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        out.write(
+            pdf(
+                gray,
+                zlib.compress(upside_down.tobytes(), 9),
+                matrix=f"{PAGE_WIDTH_PT} 0 0 {-PAGE_HEIGHT_PT} 0 {PAGE_HEIGHT_PT}",
+            )
+        )
+    with open("scanned-gray-mirrored.pdf", "wb") as out:
+        backwards = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        out.write(
+            pdf(
+                gray,
+                zlib.compress(backwards.tobytes(), 9),
+                matrix=f"{-PAGE_WIDTH_PT} 0 0 {PAGE_HEIGHT_PT} {PAGE_WIDTH_PT} 0",
+            )
+        )
+    with open("scanned-strips-flipped.pdf", "wb") as out:
+        out.write(inline_pdf(strips_content(image, True)))
 
 
 main()

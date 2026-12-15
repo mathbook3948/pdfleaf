@@ -176,6 +176,13 @@ fn reads_an_inline_image_and_continues() {
 }
 
 #[test]
+fn an_inline_image_carries_its_data_and_other_operators_carry_none() {
+    let found = operations(b"q BI /W 2 /H 2 /BPC 8 /CS /G ID \x01\x02\x03\x04\nEI Q");
+    assert_eq!(found[1].data, b"\x01\x02\x03\x04\n");
+    assert!(found[0].data.is_empty() && found[2].data.is_empty());
+}
+
+#[test]
 fn inline_image_data_may_contain_ei_like_bytes() {
     let source = b"BI /W 1 /H 1 ID \x00 EI \xFF\xFE\x00\nEI\x80 \nEI\nQ";
     let found = operations(source);
