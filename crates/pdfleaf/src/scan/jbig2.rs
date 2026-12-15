@@ -1,11 +1,15 @@
 //! The rows of a JBIG2Decode image, turned into packed 1-bit rows.
 
+use std::sync::Arc;
+
 use hayro_jbig2::DecodeSettings;
 use hayro_jbig2::Globals;
 use hayro_jbig2::Page;
 
 use crate::error::Error;
 use crate::error::Result;
+use crate::scan::Allowance;
+use crate::scan::PIXELS_PER_FILE_BYTE;
 use crate::scan::RowSink;
 use crate::scan::raster::Header;
 use crate::syntax::object::Dictionary;
@@ -13,21 +17,103 @@ use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::work;
 
-const MEMORY_LIMIT: usize = 1 << 27;
+const PAGES_HELD: u64 = 3;
+const BITS_PER_BYTE: u64 = 8;
+const WORD_BYTES: u64 = 4;
+
+/// The globals of a document that the decoder has read once: none, the decoded segments, or the
+/// failure to decode them.
+#[derive(Clone)]
+pub(super) enum Loaded {
+    Absent,
+    Ready(Arc<Globals>),
+    Failed,
+}
+
+impl std::fmt::Debug for Loaded {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Loaded::Absent => "Absent",
+            Loaded::Ready(_) => "Ready",
+            Loaded::Failed => "Failed",
+        })
+    }
+}
 
 fn jbig2_error(error: impl std::fmt::Debug) -> Error {
     Error::damaged(format!("a JBIG2 image cannot be decoded: {error:?}"))
 }
 
-fn globals_of(resolver: &impl Resolve, parms: &Dictionary) -> Result<Option<Vec<u8>>> {
-    let Some(entry) = parms.get("JBIG2Globals") else {
-        return Ok(None);
-    };
+fn input_pixels(bytes: usize) -> u64 {
+    (bytes as u64).saturating_mul(PIXELS_PER_FILE_BYTE)
+}
+
+fn settings_for(bytes: u64) -> DecodeSettings {
+    DecodeSettings {
+        strict: false,
+        memory_limit: Some(usize::try_from(bytes).unwrap_or(usize::MAX)),
+        cancel: None,
+    }
+}
+
+fn globals_stream(resolver: &impl Resolve, entry: &Object) -> Result<Option<Vec<u8>>> {
     match resolver.resolve(entry)? {
         Object::Stream(stream) => resolver.decode(&stream).map(Some),
         Object::Null => Ok(None),
         _ => Err(Error::damaged("/JBIG2Globals is not a stream")),
     }
+}
+
+fn decode_globals(
+    resolver: &impl Resolve,
+    entry: &Object,
+    charge: impl FnOnce(u64) -> Result<()>,
+) -> Result<Option<Arc<Globals>>> {
+    let Some(bytes) = globals_stream(resolver, entry)? else {
+        return Ok(None);
+    };
+    let grant = input_pixels(bytes.len());
+    charge(grant)?;
+    let limit = grant / BITS_PER_BYTE;
+    work::add(bytes.len());
+    work::add(usize::try_from(limit).unwrap_or(usize::MAX));
+    Globals::new(&bytes, &settings_for(limit))
+        .map(|globals| Some(Arc::new(globals)))
+        .map_err(jbig2_error)
+}
+
+fn globals_of(
+    resolver: &impl Resolve,
+    allowance: &mut Allowance<'_>,
+    parms: &Dictionary,
+) -> Result<Option<Arc<Globals>>> {
+    let Some(entry) = parms.get("JBIG2Globals") else {
+        return Ok(None);
+    };
+    let Some(key) = entry.as_reference() else {
+        return decode_globals(resolver, entry, |pixels| allowance.pixels(pixels));
+    };
+    let cell = allowance.globals_cell(key);
+    let loaded = cell.get_or_init(|| {
+        match decode_globals(resolver, entry, |pixels| allowance.document_pixels(pixels)) {
+            Ok(None) => Loaded::Absent,
+            Ok(Some(globals)) => Loaded::Ready(globals),
+            Err(_) => Loaded::Failed,
+        }
+    });
+    match loaded {
+        Loaded::Absent => Ok(None),
+        Loaded::Ready(globals) => Ok(Some(Arc::clone(globals))),
+        Loaded::Failed => Err(Error::damaged("the JBIG2 globals cannot be decoded")),
+    }
+}
+
+fn page_limit(header: &Header, data: &[u8]) -> u64 {
+    let row_bytes = (header.width as u64).div_ceil(32) * WORD_BYTES;
+    let page_bytes = row_bytes.saturating_mul(header.height as u64);
+    page_bytes
+        .saturating_mul(PAGES_HELD)
+        .saturating_add(input_pixels(data.len()) / BITS_PER_BYTE)
 }
 
 /// Decodes `data`, an embedded JBIG2 page with the global segments of `/JBIG2Globals` in
@@ -38,6 +124,7 @@ fn globals_of(resolver: &impl Resolve, parms: &Dictionary) -> Result<Option<Vec<
 /// gives.
 pub(crate) fn feed(
     resolver: &impl Resolve,
+    allowance: &mut Allowance<'_>,
     header: &Header,
     data: &[u8],
     parms: &Dictionary,
@@ -48,24 +135,17 @@ pub(crate) fn feed(
             "a JBIG2 image is neither gray nor a stencil mask",
         ));
     }
-    let settings = DecodeSettings {
-        strict: false,
-        memory_limit: Some(MEMORY_LIMIT),
-        cancel: None,
-    };
-    let global_data = globals_of(resolver, parms)?;
-    work::add(data.len() + global_data.as_ref().map_or(0, Vec::len));
-    let globals = global_data
-        .as_deref()
-        .map(|bytes| Globals::new(bytes, &settings))
-        .transpose()
-        .map_err(jbig2_error)?;
-    let page = Page::new_embedded(data, globals.as_ref(), &settings).map_err(jbig2_error)?;
+    let globals = globals_of(resolver, allowance, parms)?;
+    work::add(data.len());
+    let limit = page_limit(header, data);
+    let settings = settings_for(limit);
+    let page = Page::new_embedded(data, globals.as_deref(), &settings).map_err(jbig2_error)?;
     if (page.width() as usize, page.height() as usize) != (header.width, header.height) {
         return Err(Error::damaged(
             "a JBIG2 image has another size than its dictionary",
         ));
     }
+    work::add(usize::try_from(limit).unwrap_or(usize::MAX));
     let bitmap = page.decode().map_err(jbig2_error)?;
     let ink_is_set = !header.inverted();
     let mut packed = vec![0u8; header.width.div_ceil(8)];

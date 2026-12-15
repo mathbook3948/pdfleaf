@@ -3,9 +3,12 @@
 
 use super::*;
 use crate::ErrorKind;
+use crate::scan::MAX_PAGE_PIXELS;
+use crate::scan::raster;
 use crate::scan::raster::Base;
 use crate::scan::raster::Colors;
 use crate::scan::tests::Recorder;
+use crate::scan::tests::allowed;
 use crate::scan::tests::dict;
 use crate::syntax::object::Stream;
 use std::sync::Arc;
@@ -62,7 +65,11 @@ fn globals_parms() -> Dictionary {
 
 fn read(pool: &Pool, header: &Header, data: &[u8], parms: &Dictionary) -> Result<Recorder> {
     let mut recorder = Recorder::default();
-    feed(pool, header, data, parms, &mut recorder).map(|()| recorder)
+    allowed(MAX_PAGE_PIXELS, |allowance| {
+        feed(pool, allowance, header, data, parms, &mut recorder)
+    })
+    .0
+    .map(|()| recorder)
 }
 
 fn black_block_then_paper() -> Vec<Vec<u8>> {
@@ -163,18 +170,29 @@ fn a_page_that_claims_a_huge_size_ends_in_an_error_and_bounded_work() {
         (100_000, 100_000),
         (40_000, 30_000),
         (1, u32::MAX),
+        (6_000, 6_000),
     ] {
         let data = claiming(width, height);
-        let claimed = Header {
-            width: width as usize,
-            height: height as usize,
-            ..plain()
-        };
-        for header in [plain(), claimed] {
+        let mut headers = vec![plain()];
+        let (side_w, side_h) = (width as usize, height as usize);
+        if side_w <= raster::MAX_SIDE
+            && side_h <= raster::MAX_SIDE
+            && (side_w * side_h) as u64 <= raster::MAX_PIXELS
+        {
+            headers.push(Header {
+                width: side_w,
+                height: side_h,
+                ..plain()
+            });
+        }
+        for header in headers {
             let (outcome, work) =
                 work::measure(|| read(&Pool(None), &header, &data, &Dictionary::new()));
-            assert!(outcome.is_err(), "{width} by {height}");
-            assert!(work <= data.len() as u64, "{work}");
+            let bound = data.len() as u64 + 2 * page_limit(&header, &data);
+            assert!(work <= bound, "{width} by {height}: {work}");
+            if header.width == 32 {
+                assert!(outcome.is_err(), "{width} by {height}");
+            }
         }
     }
 }
@@ -197,12 +215,10 @@ fn garbage_and_truncated_jbig2_data_ends_without_a_panic_and_in_bounded_work() {
     for data in inputs {
         let (outcome, work) = work::measure(|| read(&pool, &plain(), &data, &globals_parms()));
         let _ = outcome;
-        let bound = data.len() + GLOBALS.len() + 4 * 16 + 16;
-        assert!(
-            work <= bound as u64,
-            "{work} over {bound} for {}",
-            data.len()
-        );
+        let bound = 2 * page_limit(&plain(), &data)
+            + (2 * GLOBALS.len() + data.len() + 4 * 16 + 16) as u64
+            + input_pixels(GLOBALS.len()) / 4;
+        assert!(work <= bound, "{work} over {bound} for {}", data.len());
     }
 }
 

@@ -13,6 +13,7 @@ use zune_jpeg::JpegDecoder;
 
 use crate::error::Error;
 use crate::error::Result;
+use crate::scan::Allowance;
 use crate::scan::RowSink;
 use crate::scan::raster;
 use crate::scan::raster::Base;
@@ -22,6 +23,39 @@ use crate::work;
 
 const MAX_DECODED_BYTES: u64 = raster::MAX_PIXELS;
 const MAX_SCANS: usize = 100;
+
+const SOS: u8 = 0xDA;
+const EOI: u8 = 0xD9;
+
+fn stands_alone(marker: u8) -> bool {
+    marker == 0x01 || (0xD0..=0xD8).contains(&marker)
+}
+
+fn scan_count(data: &[u8]) -> usize {
+    let mut scans = 0;
+    let mut at = 0;
+    while let Some(offset) = data
+        .get(at..)
+        .and_then(|rest| rest.iter().position(|byte| *byte == 0xFF))
+    {
+        at += offset + 1;
+        let Some(&marker) = data.get(at) else { break };
+        at += 1;
+        match marker {
+            0x00 | 0xFF => at -= usize::from(marker == 0xFF),
+            EOI => break,
+            marker if stands_alone(marker) => {}
+            marker => {
+                let Some(length) = data.get(at..at + 2) else {
+                    break;
+                };
+                at += usize::from(u16::from_be_bytes([length[0], length[1]]));
+                scans += usize::from(marker == SOS);
+            }
+        }
+    }
+    scans
+}
 
 fn jpeg_error(error: impl std::fmt::Debug) -> Error {
     Error::damaged(format!("a JPEG image cannot be decoded: {error:?}"))
@@ -103,8 +137,15 @@ fn plan_of(header: &Header, input: ColorSpace, components: usize) -> Result<Plan
 /// The decoder reads the JPEG header first, and the image is refused unless its size is the size
 /// the dictionary gives and its decoded bytes fit the pixel cap. YCbCr and RGB images that map
 /// all channels alike decode straight to luma. The samples of a CMYK or YCCK image are the
-/// stored ink values, and only the image's `/Decode` array inverts them.
-pub(crate) fn feed(header: &Header, data: &[u8], sink: &mut impl RowSink) -> Result<()> {
+/// stored ink values, and only the image's `/Decode` array inverts them. Every scan beyond the
+/// first, counted from the markers before decoding, spends the pixels of the image again from
+/// `allowance`.
+pub(crate) fn feed(
+    allowance: &mut Allowance<'_>,
+    header: &Header,
+    data: &[u8],
+    sink: &mut impl RowSink,
+) -> Result<()> {
     if header.bits != 8 || matches!(header.colors, Colors::Mask) {
         return Err(Error::unsupported(
             "a JPEG image is not 8 bits per component",
@@ -133,6 +174,9 @@ pub(crate) fn feed(header: &Header, data: &[u8], sink: &mut impl RowSink) -> Res
     if pixels * plan.out.num_components() as u64 > MAX_DECODED_BYTES {
         return Err(Error::limit("a JPEG image decodes to too many bytes"));
     }
+    let extra = (scan_count(data).saturating_sub(1) as u64).saturating_mul(pixels);
+    allowance.pixels(extra)?;
+    work::add(usize::try_from(extra).unwrap_or(usize::MAX));
     decoder.set_options(options.jpeg_set_out_colorspace(plan.out));
     let mut samples = vec![0; pixels as usize * plan.out.num_components()];
     decoder.decode_into(&mut samples).map_err(jpeg_error)?;

@@ -16,6 +16,7 @@ mod raster;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::PoisonError;
 
 use crate::error::Error;
@@ -36,7 +37,7 @@ use crate::work;
 const MAX_READ_IMAGES: usize = 8;
 const MAX_PAGE_PIXELS: u64 = 60_000_000;
 const BASE_DOCUMENT_PIXELS: u64 = 60_000_000;
-const PIXELS_PER_FILE_BYTE: u64 = 1000;
+pub(crate) const PIXELS_PER_FILE_BYTE: u64 = 1000;
 const MAX_DPI: f64 = 100_000.0;
 
 /// Where the rows of an image go.
@@ -98,6 +99,7 @@ struct Memory {
     #[cfg(test)]
     budget: u64,
     read: HashMap<ObjRef, Option<Arc<Recognized>>>,
+    globals: HashMap<ObjRef, Arc<OnceLock<jbig2::Loaded>>>,
     pixels_left: u64,
 }
 
@@ -119,6 +121,7 @@ impl Scans {
                 #[cfg(test)]
                 budget,
                 read: HashMap::new(),
+                globals: HashMap::new(),
                 pixels_left: budget,
             }),
         }
@@ -141,6 +144,22 @@ impl Scans {
         memory.read.insert(key, read);
     }
 
+    fn globals_cell(&self, key: ObjRef) -> Arc<OnceLock<jbig2::Loaded>> {
+        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(memory.globals.entry(key).or_default())
+    }
+
+    fn spend_document(&self, pixels: u64) -> bool {
+        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        match memory.pixels_left.checked_sub(pixels) {
+            Some(document) => {
+                memory.pixels_left = document;
+                true
+            }
+            None => false,
+        }
+    }
+
     fn spend(&self, pixels: u64, page_left: &mut u64) -> bool {
         let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         match (
@@ -157,6 +176,42 @@ impl Scans {
     }
 }
 
+/// The pixels a page and its document may still read, which a decoder spends for every pass it
+/// makes over an image beyond the first and for the shared data it decodes.
+pub(crate) struct Allowance<'a> {
+    scans: &'a Scans,
+    page_left: &'a mut u64,
+}
+
+impl<'a> Allowance<'a> {
+    /// The allowance of a page with `page_left` pixels left in a document that `scans` tracks.
+    pub(crate) fn new(scans: &'a Scans, page_left: &'a mut u64) -> Self {
+        Allowance { scans, page_left }
+    }
+
+    /// Spends `pixels` from the page and the document, or spends nothing and refuses.
+    pub(crate) fn pixels(&mut self, pixels: u64) -> Result<()> {
+        if self.scans.spend(pixels, self.page_left) {
+            Ok(())
+        } else {
+            Err(Error::limit("an image needs more pixels than are left"))
+        }
+    }
+
+    /// Spends `pixels` from the document alone, or spends nothing and refuses.
+    pub(crate) fn document_pixels(&self, pixels: u64) -> Result<()> {
+        if self.scans.spend_document(pixels) {
+            Ok(())
+        } else {
+            Err(Error::limit("a document needs more pixels than are left"))
+        }
+    }
+
+    fn globals_cell(&self, key: ObjRef) -> Arc<OnceLock<jbig2::Loaded>> {
+        self.scans.globals_cell(key)
+    }
+}
+
 fn prepare(reader: &PageReader<'_>, scan: &ScanImage) -> Result<(Stream, raster::Header)> {
     let Object::Stream(stream) = reader.resolve(&scan.entry)? else {
         return Err(Error::damaged("an image is not a stream"));
@@ -170,6 +225,7 @@ fn recognize(
     stream: &Stream,
     header: &raster::Header,
     dpi: u32,
+    allowance: &mut Allowance<'_>,
 ) -> Result<Recognized> {
     let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
     let ocr = ocrleaf::Reader::new(
@@ -186,8 +242,10 @@ fn recognize(
     match &tail {
         Tail::Samples => raster::feed(header, &data, &mut text_reader)?,
         Tail::Ccitt(parms) => fax::feed(header, &data, parms, &mut text_reader)?,
-        Tail::Jbig2(parms) => jbig2::feed(reader, header, &data, parms, &mut text_reader)?,
-        Tail::Dct => jpeg::feed(header, &data, &mut text_reader)?,
+        Tail::Jbig2(parms) => {
+            jbig2::feed(reader, allowance, header, &data, parms, &mut text_reader)?
+        }
+        Tail::Dct => jpeg::feed(allowance, header, &data, &mut text_reader)?,
     }
     let text = text_reader
         .reader
@@ -216,7 +274,9 @@ fn read_image(
             if !scans.spend(pixels, page_left) {
                 return None;
             }
-            recognize(reader, &stream, &header, dpi(header.width, &scan.ctm))
+            let dpi = dpi(header.width, &scan.ctm);
+            let mut allowance = Allowance::new(scans, page_left);
+            recognize(reader, &stream, &header, dpi, &mut allowance)
                 .ok()
                 .map(Arc::new)
         }

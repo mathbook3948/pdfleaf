@@ -28,6 +28,13 @@ impl RowSink for Recorder {
     }
 }
 
+pub(super) fn allowed<T>(page_left: u64, run: impl FnOnce(&mut Allowance<'_>) -> T) -> (T, u64) {
+    let scans = Scans::new(0);
+    let mut left = page_left;
+    let out = run(&mut Allowance::new(&scans, &mut left));
+    (out, scans.spent())
+}
+
 pub(super) fn name(text: &str) -> Object {
     Object::Name(Name(text.as_bytes().to_vec()))
 }
@@ -432,4 +439,47 @@ fn images_claiming_far_more_pixels_than_their_bytes_stop_at_the_budget() {
     let one = work_to_read_huge(1);
     let many = work_to_read_huge(16);
     assert!(many <= 3 * one + 50_000, "{one} then {many}");
+}
+
+const SYMBOLS: &[u8] = include_bytes!("../tests/fixtures/jbig2-symbols.jb2");
+const GLOBALS: &[u8] = include_bytes!("../tests/fixtures/jbig2-globals.jb2");
+const TINY_PIXELS: u64 = 32 * 16;
+
+fn tiny_jbig2_pdf(pages: usize, shared: bool) -> Vec<u8> {
+    let parms = if shared {
+        format!("/DecodeParms << /JBIG2Globals {} 0 R >>", 4 + pages)
+    } else {
+        String::new()
+    };
+    let extra = format!(
+        "/Width 32 /Height 16 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /JBIG2Decode {parms}"
+    );
+    let mut images = vec![image_object(&extra, SYMBOLS); pages];
+    images.push(image_object("", GLOBALS));
+    scan_pdf(&(0..pages).collect::<Vec<_>>(), &images, "")
+}
+
+fn work_to_read_shared(pages: usize, shared: bool) -> u64 {
+    let file = tiny_jbig2_pdf(pages, shared);
+    work::measure(|| {
+        let document = Document::from_bytes(file).unwrap();
+        let _ = document.markdown(..);
+        let globals = if shared {
+            GLOBALS.len() as u64 * PIXELS_PER_FILE_BYTE
+        } else {
+            0
+        };
+        assert_eq!(spent(&document), pages as u64 * TINY_PIXELS + globals);
+    })
+    .1
+}
+
+#[test]
+fn pages_that_share_one_globals_stream_decode_it_once() {
+    let small = work_to_read_shared(5, true);
+    let large = work_to_read_shared(20, true);
+    assert!(large <= 5 * small + 20_000, "{small} then {large}");
+    let globals = GLOBALS.len() as u64 * (1 + PIXELS_PER_FILE_BYTE / 8);
+    let without = work_to_read_shared(20, false);
+    assert!(large <= without + 3 * globals, "{without} then {large}");
 }

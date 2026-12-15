@@ -3,10 +3,13 @@
 
 use super::*;
 use crate::ErrorKind;
+use crate::scan::MAX_PAGE_PIXELS;
 use crate::scan::tests::Recorder;
+use crate::scan::tests::allowed;
 
 const GRAY: &[u8] = include_bytes!("../../tests/fixtures/jpeg-gray.jpg");
 const GRAY_WIDE: &[u8] = include_bytes!("../../tests/fixtures/jpeg-gray-wide.jpg");
+const PROGRESSIVE: &[u8] = include_bytes!("../../tests/fixtures/jpeg-gray-progressive.jpg");
 const RGB: &[u8] = include_bytes!("../../tests/fixtures/jpeg-rgb.jpg");
 const CMYK: &[u8] = include_bytes!("../../tests/fixtures/jpeg-cmyk-adobe.jpg");
 const YCCK: &[u8] = include_bytes!("../../tests/fixtures/jpeg-ycck-adobe.jpg");
@@ -23,7 +26,11 @@ fn header(colors: Colors, decode: Option<&[f64]>) -> Header {
 
 fn read(header: &Header, data: &[u8]) -> Result<Recorder> {
     let mut recorder = Recorder::default();
-    feed(header, data, &mut recorder).map(|()| recorder)
+    allowed(MAX_PAGE_PIXELS, |allowance| {
+        feed(allowance, header, data, &mut recorder)
+    })
+    .0
+    .map(|()| recorder)
 }
 
 fn halves(recorded: &Recorder) -> (Vec<u8>, Vec<u8>) {
@@ -237,5 +244,98 @@ fn the_work_to_read_a_jpeg_grows_in_step_with_its_pixels() {
     };
     let (_, small) = work::measure(|| read(&header(gray(), None), GRAY).unwrap());
     let (_, large) = work::measure(|| read(&wide, GRAY_WIDE).unwrap());
+    assert!(large <= 5 * small + 4_096, "{small} then {large}");
+}
+
+fn empty_scans(data: &[u8], extra: usize) -> Vec<u8> {
+    let at = data
+        .windows(2)
+        .position(|marker| marker == [0xFF, 0xDA])
+        .unwrap();
+    let length = usize::from(u16::from_be_bytes([data[at + 2], data[at + 3]]));
+    let scan = data[at..at + 2 + length].to_vec();
+    let mut out = data[..at].to_vec();
+    for _ in 0..extra {
+        out.extend_from_slice(&scan);
+    }
+    out.extend_from_slice(&data[at..]);
+    out
+}
+
+#[test]
+fn the_scans_of_a_jpeg_are_counted_from_its_markers() {
+    assert_eq!(scan_count(GRAY), 1);
+    assert!(scan_count(PROGRESSIVE) > 1);
+    let stuffed = [
+        0xFF, 0xD8, 0xFF, 0xDA, 0, 4, 0, 0, 0xFF, 0x00, 0xFF, 0xD0, 0xFF, 0xFF, 0xDA,
+    ];
+    assert_eq!(scan_count(&stuffed), 1);
+    assert_eq!(scan_count(&[0xFF, 0xDA, 0xFF]), 0);
+    assert_eq!(scan_count(&[0xFF, 0xDA, 0xFF, 0xFF]), 1);
+    assert_eq!(
+        scan_count(&empty_scans(PROGRESSIVE, 5)),
+        scan_count(PROGRESSIVE) + 5
+    );
+}
+
+#[test]
+fn a_progressive_jpeg_spends_its_pixels_once_for_every_scan() {
+    let scans = scan_count(PROGRESSIVE) as u64;
+    let (outcome, spent) = allowed(MAX_PAGE_PIXELS, |allowance| {
+        feed(
+            allowance,
+            &header(gray(), None),
+            PROGRESSIVE,
+            &mut Recorder::default(),
+        )
+    });
+    outcome.unwrap();
+    assert_eq!(spent, (scans - 1) * 16 * 8);
+    let mut recorded = Recorder::default();
+    allowed(MAX_PAGE_PIXELS, |allowance| {
+        feed(allowance, &header(gray(), None), PROGRESSIVE, &mut recorded)
+    })
+    .0
+    .unwrap();
+    black_then_white(&recorded);
+}
+
+#[test]
+fn many_empty_scans_are_refused_when_their_passes_do_not_fit() {
+    let hostile = empty_scans(PROGRESSIVE, 90);
+    let passes = (scan_count(&hostile) as u64 - 1) * 16 * 8;
+    let page_short = allowed(passes - 1, |allowance| {
+        feed(
+            allowance,
+            &header(gray(), None),
+            &hostile,
+            &mut Recorder::default(),
+        )
+    });
+    assert_eq!(page_short.0.unwrap_err().kind(), ErrorKind::LimitExceeded);
+    assert_eq!(page_short.1, 0);
+    let (outcome, spent) = allowed(passes, |allowance| {
+        feed(
+            allowance,
+            &header(gray(), None),
+            &hostile,
+            &mut Recorder::default(),
+        )
+    });
+    let _ = outcome;
+    assert_eq!(spent, passes);
+}
+
+#[test]
+fn the_work_of_empty_scans_grows_in_step_with_their_number() {
+    let work_of = |extra: usize| {
+        let data = empty_scans(PROGRESSIVE, extra);
+        work::measure(|| {
+            let _ = read(&header(gray(), None), &data);
+        })
+        .1
+    };
+    let small = work_of(20);
+    let large = work_of(80);
     assert!(large <= 5 * small + 4_096, "{small} then {large}");
 }

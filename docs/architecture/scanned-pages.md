@@ -28,14 +28,18 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - A final CCITTFaxDecode filter is decoded by the hayro-ccitt crate row by row into packed bits, and the page is never held as unpacked pixels.
 - `/K`, `/Columns`, `/Rows`, `/EndOfBlock`, `/EndOfLine`, `/EncodedByteAlign`, and `/BlackIs1` follow the PDF specification, and the image's own `/Width` and `/Height` decide the size.
 - A last JBIG2Decode filter is decoded by the hayro-jbig2 crate, which reads an embedded page without a file header, row by row into packed bits.
-- The `/JBIG2Globals` stream is resolved and decoded through the page's decoding budget and handed to the decoder with the page.
+- The `/JBIG2Globals` stream is resolved and decoded through the page's decoding budget, and the decoded globals of a stream with an object number are kept once per document and shared by every image that names it.
+- A globals stream spends 1000 pixels of the document for each of its bytes the first time it is decoded, and a globals stream written inside the image dictionary spends them from the page too for each image.
 - A black JBIG2 pixel is ink, and the image's `/Decode` array swaps ink and paper.
-- The JBIG2 decoder runs in its lenient mode with a fixed memory limit, and a page whose symbols are missing reads as blank paper.
+- The JBIG2 decoder runs in its lenient mode, and a page whose symbols are missing reads as blank paper.
+- The memory limit of a JBIG2 page is three page bitmaps plus one bit for each pixel its bytes are granted, and the limit of a globals stream is one bit for each pixel it is granted.
+- The work counter takes the memory limit of every JBIG2 decode that begins.
 - The page size of a JBIG2 image must equal the `/Width` and `/Height` of its dictionary.
 - A last DCTDecode filter is decoded by the zune-jpeg crate after its header is read, and a JPEG whose size differs from its dictionary, or whose component count differs from its color space, skips the image.
 - A YCbCr JPEG whose `/Decode` pairs are alike across channels decodes straight to luma, and any other color JPEG decodes to its own channels and goes through the raster path.
 - A JPEG decodes to at most 40 million bytes, which holds a four-component image of a quarter of the pixel cap.
 - The samples of a CMYK or YCCK JPEG are the stored ink values after the YCCK to CMYK transform, and only the image's `/Decode` array inverts them.
+- A JPEG counts its scan markers before decoding and spends the pixels of the image from the page and the document for every scan beyond the first, and one that does not fit is skipped.
 - A JPEG decodes at 8 bits per component and a stencil mask is never a JPEG.
 - Data that holds fewer than half the rows of an image skips the image, and a shorter tail is padded with white rows.
 - The resolution handed to ocrleaf is the pixels across the image divided by the inches along the transformed x axis.
