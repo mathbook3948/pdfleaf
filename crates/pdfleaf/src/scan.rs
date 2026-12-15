@@ -12,6 +12,7 @@ mod fax;
 mod inline;
 mod jbig2;
 mod jpeg;
+mod jpx;
 mod mirror;
 mod overlap;
 mod place;
@@ -232,13 +233,11 @@ fn prepare(reader: &PageReader<'_>, scan: &ScanImage) -> Result<(Stream, raster:
     Ok((stream, header))
 }
 
-fn recognize(
-    reader: &PageReader<'_>,
-    parts: &[(&Stream, &raster::Header)],
+fn read_with(
     size: (usize, usize),
     dpi: u32,
     mirrored: bool,
-    allowance: &mut Allowance<'_>,
+    feed: impl FnOnce(&mut Mirror<'_, Recognizer>) -> Result<()>,
 ) -> Result<Recognized> {
     let (width, height) = size;
     let ocr = ocrleaf::Reader::new(width, height, Some(dpi), &ocrleaf::Options::default())
@@ -247,16 +246,7 @@ fn recognize(
         reader: ocr,
         gray: vec![u8::MAX; width],
     };
-    let mut sink = Mirror::new(&mut text_reader, width, mirrored);
-    for (stream, header) in parts {
-        let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
-        match &tail {
-            Tail::Samples => raster::feed(header, &data, &mut sink)?,
-            Tail::Ccitt(parms) => fax::feed(header, &data, parms, &mut sink)?,
-            Tail::Jbig2(parms) => jbig2::feed(reader, allowance, header, &data, parms, &mut sink)?,
-            Tail::Dct => jpeg::feed(allowance, header, &data, &mut sink)?,
-        }
-    }
+    feed(&mut Mirror::new(&mut text_reader, width, mirrored))?;
     let text = text_reader
         .reader
         .finish()
@@ -266,6 +256,54 @@ fn recognize(
         width: width as f64,
         height: height as f64,
     })
+}
+
+fn recognize(
+    reader: &PageReader<'_>,
+    parts: &[(&Stream, &raster::Header)],
+    size: (usize, usize),
+    dpi: u32,
+    mirrored: bool,
+    allowance: &mut Allowance<'_>,
+) -> Result<Recognized> {
+    read_with(size, dpi, mirrored, |sink| {
+        for (stream, header) in parts {
+            let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
+            match &tail {
+                Tail::Samples => raster::feed(header, &data, sink)?,
+                Tail::Ccitt(parms) => fax::feed(header, &data, parms, sink)?,
+                Tail::Jbig2(parms) => jbig2::feed(reader, allowance, header, &data, parms, sink)?,
+                Tail::Dct => jpeg::feed(allowance, header, &data, sink)?,
+                Tail::Jpx => {
+                    return Err(Error::unsupported("a JPEG 2000 image is not a strip"));
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+fn read_jpx(
+    reader: &PageReader<'_>,
+    scans: &Scans,
+    stream: &Stream,
+    header: &raster::Header,
+    ctm: &[f64; 6],
+    page_left: &mut u64,
+) -> Result<Option<Recognized>> {
+    let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
+    if tail != Tail::Jpx {
+        return Err(Error::unsupported("an image does not end in JPXDecode"));
+    }
+    let plan = jpx::plan(header, &data, dpi(header.width, ctm))?;
+    if !scans.spend(plan.samples(), page_left) {
+        return Ok(None);
+    }
+    let size = (plan.width, plan.height);
+    read_with(size, dpi(plan.width, ctm), mirrors(ctm), |sink| {
+        jpx::feed(&plan, sink)
+    })
+    .map(Some)
 }
 
 fn read_object(
@@ -280,6 +318,13 @@ fn read_object(
         return known;
     }
     let read = match prepare(reader, scan) {
+        Ok((stream, header)) if raster::is_jpx(reader, &stream.dict) => {
+            match read_jpx(reader, scans, &stream, &header, &scan.ctm, page_left) {
+                Ok(None) => return None,
+                Ok(Some(found)) => Some(Arc::new(found)),
+                Err(_) => None,
+            }
+        }
         Ok((stream, header)) => {
             let pixels = (header.width * header.height) as u64;
             if !scans.spend(pixels, page_left) {

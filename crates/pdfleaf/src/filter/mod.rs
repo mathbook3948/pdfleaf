@@ -111,6 +111,7 @@ pub(crate) enum Tail {
     Ccitt(Dictionary),
     Jbig2(Dictionary),
     Dct,
+    Jpx,
 }
 
 #[cfg(feature = "ocr")]
@@ -120,15 +121,15 @@ fn tail_of(name: &Name, parms: Option<&Dictionary>) -> Option<Tail> {
         b"CCITTFaxDecode" | b"CCF" => Some(Tail::Ccitt(own())),
         b"JBIG2Decode" => Some(Tail::Jbig2(own())),
         b"DCTDecode" | b"DCT" => Some(Tail::Dct),
+        b"JPXDecode" => Some(Tail::Jpx),
         _ => None,
     }
 }
 
 /// The bytes of an image stream after every filter but a last `CCITTFaxDecode`, `JBIG2Decode`,
-/// or `DCTDecode`, with that filter's parameters when the chain ends in one.
+/// `DCTDecode`, or `JPXDecode`, with that filter's parameters when the chain ends in one.
 ///
-/// A chain that holds `JPXDecode`, or one of those three filters anywhere but last, is
-/// `Unsupported`.
+/// A chain that holds one of those four filters anywhere but last is `Unsupported`.
 #[cfg(feature = "ocr")]
 pub(crate) fn decode_image(raw: &[u8], dict: &Dictionary, limit: usize) -> Result<(Vec<u8>, Tail)> {
     let filters = filter_list(dict)?;

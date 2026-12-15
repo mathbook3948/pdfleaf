@@ -1,10 +1,11 @@
-"""Writes the one-page scans scanned-g4.pdf, scanned-gray.pdf, scanned-jpeg.pdf, scanned-jbig2.pdf,
-scanned-jbig2-generic.pdf, scanned-inline.pdf, scanned-strips.pdf, scanned-gray-flipped.pdf,
+"""Writes the one-page scans scanned-g4.pdf, scanned-gray.pdf, scanned-jpeg.pdf, scanned-jpx.pdf,
+scanned-jbig2.pdf, scanned-jbig2-generic.pdf, scanned-inline.pdf, scanned-strips.pdf, scanned-gray-flipped.pdf,
 scanned-gray-mirrored.pdf, and scanned-strips-flipped.pdf, each a few lines of English text.
 
 scanned-g4.pdf holds a 1-bit CCITT Group 4 image and scanned-gray.pdf the same page as 8-bit gray
 under Flate. scanned-jpeg.pdf holds it as an 8-bit gray JPEG of quality 75 that a Flate filter
-wraps, scanned-jbig2.pdf as a JBIG2 text-region page with its symbols in a globals stream, and
+wraps, scanned-jpx.pdf as a 600 dpi gray JPEG 2000 file with no /ColorSpace in its dictionary,
+scanned-jbig2.pdf as a JBIG2 text-region page with its symbols in a globals stream, and
 scanned-jbig2-generic.pdf as a JBIG2 generic-region page. scanned-inline.pdf draws the Group 4
 image as an inline image, and scanned-strips.pdf draws the gray page as inline Flate strips of
 uneven height that cut through the lines of text. scanned-gray-flipped.pdf stores the gray rows
@@ -67,6 +68,14 @@ def group4_strip(image):
 def jpeg_data(image):
     out = io.BytesIO()
     image.save(out, format="JPEG", quality=75)
+    return out.getvalue()
+
+
+def jpx_data(image):
+    """The page at twice the resolution as a JPEG 2000 file, lossy at a fixed PSNR."""
+    big = image.resize((2 * WIDTH, 2 * HEIGHT), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    big.save(out, format="JPEG2000", quality_mode="dB", quality_layers=[55], num_resolutions=6)
     return out.getvalue()
 
 
@@ -183,6 +192,14 @@ def main():
                 f"{common} /ColorSpace /DeviceGray /BitsPerComponent 8 "
                 "/Filter [/FlateDecode /DCTDecode]",
                 zlib.compress(jpeg_data(image), 9),
+            )
+        )
+    with open("scanned-jpx.pdf", "wb") as out:
+        out.write(
+            pdf(
+                f"/Type /XObject /Subtype /Image /Width {2 * WIDTH} /Height {2 * HEIGHT} "
+                "/Filter /JPXDecode",
+                jpx_data(image),
             )
         )
     page, symbols = jbig2_data(image, True)
