@@ -583,8 +583,17 @@ fn type3_names_that_carry_their_own_code_read_as_that_character() {
     )]);
     assert_eq!(
         texts(&font, b" I\xe9BA\x07"),
-        [" ", "I", "\u{E9}", "\u{2748}", "A", "\u{271E}"]
+        [" ", "I", "\u{E9}", "\u{2748}", "A", ""]
     );
+}
+
+#[test]
+fn type3_code_names_at_control_codes_are_never_read_as_dingbats() {
+    let font = type3(&[(
+        "Encoding",
+        differences(&[(16, "a16"), (17, "a17"), (27, "a27"), (28, "a29")]),
+    )]);
+    assert_eq!(texts(&font, b"\x10\x11\x1b\x1c"), ["", "", "", "\u{2722}"]);
 }
 
 #[test]
@@ -666,12 +675,12 @@ fn the_glyph_list_wins_over_the_dingbat_list() {
 }
 
 #[test]
-fn type3_reads_a_name_that_carries_its_code_before_the_dingbat_list() {
+fn type3_reads_a_name_that_carries_its_code_before_the_dingbat_list_and_never_after_it() {
     let font = type3(&[(
         "Encoding",
         differences(&[(1, "a1"), (73, "a73"), (80, "a1")]),
     )]);
-    assert_eq!(texts(&font, &[1, 73, 80]), ["\u{2701}", "I", "\u{2701}"]);
+    assert_eq!(texts(&font, &[1, 73, 80]), ["", "I", "\u{2701}"]);
 }
 
 #[test]
