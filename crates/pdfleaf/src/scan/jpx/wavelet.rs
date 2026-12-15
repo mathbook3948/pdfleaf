@@ -238,21 +238,23 @@ impl<K: Kernel> BandReader<K> {
         self.strip.resize(self.strip_rows * width, K::S::default());
         let grid_y = (cell_row - band.grid_y0) as usize;
         for grid_x in 0..band.grid_width {
-            let index = grid_y * band.grid_width + grid_x;
-            if !band.blocks[index].has_data() {
+            let Some((block, _)) = band
+                .block(grid_x, grid_y)
+                .filter(|(block, _)| block.has_data())
+            else {
                 continue;
-            }
+            };
             let cell_x = band.grid_x0 + grid_x as u32;
             let left = (cell_x << band.xcb).max(band.x0);
             let right = ((cell_x + 1) << band.xcb).min(band.x1);
-            let planes = (band.planes).saturating_sub(band.blocks[index].zero_planes());
+            let planes = (band.planes).saturating_sub(block.zero_planes());
             if planes == 0 {
                 continue;
             }
             context.gathered.clear();
             context.segments.clear();
             let mut current = None;
-            for piece in band.pieces_of(index) {
+            for piece in band.pieces_of(block) {
                 let start = piece.start as usize;
                 let range = start..start + piece.len as usize;
                 let Some(bytes) = context.data.get(range) else {

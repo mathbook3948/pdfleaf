@@ -17,6 +17,7 @@ use std::ops::Range;
 #[cfg(test)]
 thread_local! {
     static PACKET_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static STATE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static INDEXED: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
 
@@ -28,6 +29,15 @@ pub(super) fn measure_index<T>(run: impl FnOnce() -> T) -> (T, (u64, u64)) {
     let value = run();
     let after = INDEXED.with(std::cell::Cell::get);
     (value, (after.0 - before.0, after.1 - before.1))
+}
+
+/// Runs `run` and returns its value with the most bytes of code-block state, tag trees, and
+/// precinct tables a tile of the calling thread held once its packets were read.
+#[cfg(test)]
+pub(super) fn measure_state<T>(run: impl FnOnce() -> T) -> (T, usize) {
+    let before = STATE.with(|peak| peak.replace(0));
+    let value = run();
+    (value, STATE.with(|peak| peak.replace(before)))
 }
 
 /// Runs `run` and returns its value with how many packets the progressions visited on the
@@ -103,7 +113,13 @@ pub(super) struct Band {
     pub(super) grid_x0: u32,
     pub(super) grid_y0: u32,
     pub(super) grid_width: usize,
-    pub(super) blocks: Vec<Block>,
+    blocks: Vec<Block>,
+    slots: Vec<u32>,
+    bits_x: u32,
+    bits_y: u32,
+    first_x: u64,
+    first_y: u64,
+    across: usize,
     pub(super) pieces: Vec<Piece>,
     pub(super) planes: u32,
     pub(super) delta: f32,
@@ -121,9 +137,45 @@ impl Band {
         (self.y1 - self.y0) as usize
     }
 
-    /// The pieces of the block at `index` in the order its packets gave them.
-    pub(super) fn pieces_of(&self, index: usize) -> impl Iterator<Item = &Piece> {
-        let mut next = self.blocks[index].first;
+    fn chunk(&self, px: usize, py: usize) -> (usize, usize, usize, usize) {
+        let (first, second) = (self.first_x + px as u64, self.first_y + py as u64);
+        let left = (first << self.bits_x).max(u64::from(self.x0));
+        let right = ((first + 1) << self.bits_x).min(u64::from(self.x1));
+        let top = (second << self.bits_y).max(u64::from(self.y0));
+        let bottom = ((second + 1) << self.bits_y).min(u64::from(self.y1));
+        if right > left && bottom > top {
+            let cx0 = left >> self.xcb;
+            let cy0 = top >> self.ycb;
+            (
+                (cx0 - u64::from(self.grid_x0)) as usize,
+                (cy0 - u64::from(self.grid_y0)) as usize,
+                (ceil_shift(right, self.xcb) - cx0) as usize,
+                (ceil_shift(bottom, self.ycb) - cy0) as usize,
+            )
+        } else {
+            (0, 0, 0, 0)
+        }
+    }
+
+    /// The code-block at column `x` and row `y` of the grid, if a packet header reached its
+    /// precinct.
+    pub(super) fn block(&self, x: usize, y: usize) -> Option<(&Block, usize)> {
+        let cell_x = u64::from(self.grid_x0) + x as u64;
+        let cell_y = u64::from(self.grid_y0) + y as u64;
+        let px = ((cell_x << self.xcb) >> self.bits_x).checked_sub(self.first_x)? as usize;
+        let py = ((cell_y << self.ycb) >> self.bits_y).checked_sub(self.first_y)? as usize;
+        let base = *self.slots.get(py * self.across + px)?;
+        if base == NONE {
+            return None;
+        }
+        let (cx, cy, width, _) = self.chunk(px, py);
+        let index = base as usize + (y - cy) * width + (x - cx);
+        Some((self.blocks.get(index)?, index))
+    }
+
+    /// The pieces of `block` in the order its packets gave them.
+    pub(super) fn pieces_of(&self, block: &Block) -> impl Iterator<Item = &Piece> {
+        let mut next = block.first;
         std::iter::from_fn(move || {
             let piece = self.pieces.get(next as usize)?;
             next = piece.next;
@@ -133,6 +185,7 @@ impl Band {
 
     pub(super) fn bytes(&self) -> usize {
         self.blocks.capacity() * std::mem::size_of::<Block>()
+            + self.slots.capacity() * std::mem::size_of::<u32>()
             + self.pieces.capacity() * std::mem::size_of::<Piece>()
     }
 }
@@ -186,10 +239,9 @@ impl TagTree {
 }
 
 struct PrecinctBand {
-    x: usize,
-    y: usize,
     width: usize,
     height: usize,
+    base: usize,
     inclusion: TagTree,
     zero_planes: TagTree,
 }
@@ -203,11 +255,31 @@ struct Precinct {
 pub(super) struct Resolution {
     pub(super) bands: Vec<Band>,
     precincts: Vec<Option<Box<Precinct>>>,
-    x0: u32,
-    y0: u32,
-    ppx: u32,
-    ppy: u32,
-    pw: usize,
+}
+
+impl Resolution {
+    #[cfg(test)]
+    fn bytes(&self) -> usize {
+        let tree = |tree: &TagTree| {
+            tree.nodes.capacity() * std::mem::size_of::<(u32, u32)>()
+                + tree.levels.capacity() * std::mem::size_of::<(usize, usize)>()
+        };
+        self.precincts.capacity() * std::mem::size_of::<Option<Box<Precinct>>>()
+            + self
+                .precincts
+                .iter()
+                .flatten()
+                .map(|precinct| {
+                    std::mem::size_of::<Precinct>()
+                        + precinct.bands.capacity() * std::mem::size_of::<PrecinctBand>()
+                        + precinct
+                            .bands
+                            .iter()
+                            .map(|band| tree(&band.inclusion) + tree(&band.zero_planes))
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    }
 }
 
 impl std::fmt::Debug for Resolution {
@@ -335,6 +407,7 @@ struct Packets<'a> {
     headers: Option<(Vec<u8>, usize)>,
     sop: bool,
     eph: bool,
+    blocks_left: u64,
 }
 
 impl Packets<'_> {
@@ -654,47 +727,37 @@ pub(super) fn tile_area(siz: &super::marker::Siz, index: usize) -> (u32, u32, u3
 }
 
 impl Precinct {
-    fn build(resolution: &Resolution, index: usize) -> Precinct {
-        let px = (index % resolution.pw) as u64;
-        let py = (index / resolution.pw) as u64;
-        let first = (u64::from(resolution.x0) >> resolution.ppx) + px;
-        let second = (u64::from(resolution.y0) >> resolution.ppy) + py;
-        let halve = u32::from(resolution.bands.len() > 1);
-        let (bits_x, bits_y) = (resolution.ppx - halve, resolution.ppy - halve);
-        let bands = resolution
-            .bands
-            .iter()
-            .map(|band| {
-                let left = (first << bits_x).max(u64::from(band.x0));
-                let right = ((first + 1) << bits_x).min(u64::from(band.x1));
-                let top = (second << bits_y).max(u64::from(band.y0));
-                let bottom = ((second + 1) << bits_y).min(u64::from(band.y1));
-                let (x, y, width, height) = if right > left && bottom > top {
-                    let cx0 = left >> band.xcb;
-                    let cy0 = top >> band.ycb;
-                    (
-                        (cx0 - u64::from(band.grid_x0)) as usize,
-                        (cy0 - u64::from(band.grid_y0)) as usize,
-                        (ceil_shift(right, band.xcb) - cx0) as usize,
-                        (ceil_shift(bottom, band.ycb) - cy0) as usize,
-                    )
-                } else {
-                    (0, 0, 0, 0)
-                };
-                PrecinctBand {
-                    x,
-                    y,
-                    width,
-                    height,
-                    inclusion: TagTree::new(width, height),
-                    zero_planes: TagTree::new(width, height),
-                }
-            })
-            .collect();
-        Precinct {
-            layers_seen: 0,
-            bands,
+    fn populate(&mut self, bands: &mut [Band], index: usize, left: &mut u64) -> Result<()> {
+        let too_many = || Error::limit("a JPEG 2000 tile has more code-blocks than its bytes hold");
+        let (px, py) = (index % bands[0].across, index / bands[0].across);
+        let mut count = 0u64;
+        for band in bands.iter() {
+            let (_, _, width, height) = band.chunk(px, py);
+            count += width as u64 * height as u64;
         }
+        *left = left.checked_sub(count).ok_or_else(too_many)?;
+        for band in bands.iter_mut() {
+            let (_, _, width, height) = band.chunk(px, py);
+            let base = band.blocks.len();
+            let slot = u32::try_from(base).map_err(|_| too_many())?;
+            if slot == NONE {
+                return Err(too_many());
+            }
+            band.slots[index] = slot;
+            band.blocks.resize(base + width * height, Block::new());
+            #[cfg(test)]
+            INDEXED.with(|total| {
+                total.set((total.get().0 + (width * height) as u64, total.get().1));
+            });
+            self.bands.push(PrecinctBand {
+                width,
+                height,
+                base,
+                inclusion: TagTree::new(width, height),
+                zero_planes: TagTree::new(width, height),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -712,7 +775,7 @@ fn read_header(
     for (at, (band, inside)) in bands.iter_mut().zip(precinct.bands.iter_mut()).enumerate() {
         for cy in 0..inside.height {
             for cx in 0..inside.width {
-                let index = (inside.y + cy) * band.grid_width + inside.x + cx;
+                let index = inside.base + cy * inside.width + cx;
                 let style = band.style;
                 let block = &mut band.blocks[index];
                 let included = if block.seen {
@@ -784,7 +847,10 @@ impl Tile {
         let (params, packed) = stream.tile_params(parts)?;
         let area = tile_area(&stream.siz, index);
         let (mut tile, grids) = Tile::build(stream, &params, area, wanted)?;
-        tile.fill(stream, &params, parts, &packed, &grids)?;
+        let filled = tile.fill(stream, &params, parts, &packed, &grids);
+        #[cfg(test)]
+        STATE.with(|peak| peak.set(peak.get().max(tile.state_bytes())));
+        filled?;
         for band in tile
             .comps
             .iter_mut()
@@ -794,6 +860,17 @@ impl Tile {
             band.pieces.shrink_to_fit();
         }
         Ok(tile)
+    }
+
+    #[cfg(test)]
+    fn state_bytes(&self) -> usize {
+        self.comps
+            .iter()
+            .flat_map(|comp| comp.resolutions.iter())
+            .map(|resolution| {
+                resolution.bands.iter().map(Band::bytes).sum::<usize>() + resolution.bytes()
+            })
+            .sum()
     }
 
     fn build(
@@ -922,13 +999,6 @@ impl Tile {
                     {
                         return Err(Error::limit("a JPEG 2000 tile has too many code-blocks"));
                     }
-                    #[cfg(test)]
-                    INDEXED.with(|count| {
-                        count.set((
-                            count.get().0 + (grid_width * grid_height) as u64,
-                            count.get().1,
-                        ))
-                    });
                     bands.push(Band {
                         orient: *orient,
                         x0: bx0 as u32,
@@ -940,7 +1010,13 @@ impl Tile {
                         grid_x0: gx0 as u32,
                         grid_y0: gy0 as u32,
                         grid_width,
-                        blocks: vec![Block::new(); grid_width * grid_height],
+                        blocks: Vec::new(),
+                        slots: vec![NONE; pw * ph],
+                        bits_x: ppx - u32::from(resolution > 0),
+                        bits_y: ppy - u32::from(resolution > 0),
+                        first_x: rx0 >> ppx,
+                        first_y: ry0 >> ppy,
+                        across: pw,
                         pieces: Vec::new(),
                         planes,
                         delta,
@@ -951,15 +1027,7 @@ impl Tile {
                 }
                 let mut precincts = Vec::new();
                 precincts.resize_with(pw * ph, || None);
-                resolutions.push(Resolution {
-                    bands,
-                    precincts,
-                    x0: rx0 as u32,
-                    y0: ry0 as u32,
-                    ppx,
-                    ppy,
-                    pw,
-                });
+                resolutions.push(Resolution { bands, precincts });
             }
             comps.push(TileComp {
                 x0: tcx0 as u32,
@@ -1013,6 +1081,7 @@ impl Tile {
             headers: any_packed.then_some((headers, 0)),
             sop: params.cod.sop,
             eph: params.cod.eph,
+            blocks_left: (stream.data.len() as u64).saturating_mul(8),
         };
         let layers = u32::from(params.cod.layers);
         let default = Progression {
@@ -1080,8 +1149,10 @@ impl Tile {
         let (component, resolution_at, precinct_at) = at;
         let resolution = &mut self.comps[component].resolutions[resolution_at];
         if resolution.precincts[precinct_at].is_none() {
-            let built = Precinct::build(resolution, precinct_at);
-            resolution.precincts[precinct_at] = Some(Box::new(built));
+            resolution.precincts[precinct_at] = Some(Box::new(Precinct {
+                layers_seen: 0,
+                bands: Vec::new(),
+            }));
         }
         let Resolution {
             bands, precincts, ..
@@ -1109,6 +1180,9 @@ impl Tile {
             };
             if slice.is_empty() {
                 return Ok(Flow::Stop);
+            }
+            if slice[0] & 0x80 != 0 && precinct.bands.is_empty() {
+                precinct.populate(bands, precinct_at, &mut packets.blocks_left)?;
             }
             let mut bits = Bits::new(slice);
             if read_header(&mut bits, bands, precinct, layer, scratch).is_none() {

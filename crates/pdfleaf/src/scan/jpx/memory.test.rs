@@ -131,3 +131,40 @@ fn the_pages_decode_to_what_opj_decompress_writes() {
         }
     }
 }
+
+fn claiming(data: &[u8], side: u32) -> Vec<u8> {
+    let at = data
+        .windows(2)
+        .position(|pair| pair == [0xFF, 0x51])
+        .unwrap()
+        + 6;
+    let mut crafted = data.to_vec();
+    for field in [0, 4, 16, 20] {
+        crafted[at + field..at + field + 4].copy_from_slice(&side.to_be_bytes());
+    }
+    crafted
+}
+
+#[test]
+fn a_claimed_page_of_tiny_blocks_under_large_precincts_holds_bytes_in_step_with_the_input() {
+    let data = std::fs::read(format!(
+        "{}/tests/fixtures/jpx-matrix/gray-block-4x4.j2k",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let side = 6300u32;
+    let crafted = claiming(&data, side);
+    let plan = plan(&header(side as usize, side as usize), &crafted, WORKING_DPI).unwrap();
+    let (outcome, state) = tile::measure_state(|| feed(&plan, &mut Recorder::default()));
+    println!(
+        "{} input bytes, {state} bytes of tile state, outcome {:?}",
+        crafted.len(),
+        outcome.as_ref().map(|_| ()).map_err(|error| error.kind())
+    );
+    let per_block = std::mem::size_of::<tile::Block>() + 4 * std::mem::size_of::<(u32, u32)>();
+    let allowed = 8 * crafted.len() * per_block;
+    assert!(
+        state <= allowed,
+        "{state} bytes of state, {allowed} allowed"
+    );
+}
