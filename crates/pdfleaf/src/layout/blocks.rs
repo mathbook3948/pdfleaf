@@ -6,6 +6,7 @@ use crate::work;
 
 const MAX_LINE_PITCH: f64 = 1.55;
 const MAX_LOOSE_PITCH: f64 = 1.8;
+const MAX_SPACED_PITCH: f64 = 3.6;
 const LEADING_STEP: f64 = 0.05;
 const LEADING_SLACK: f64 = 0.1;
 const MIN_LEADING_SAMPLES: u32 = 3;
@@ -503,14 +504,16 @@ fn runs_on(line: &Line) -> bool {
         .trim_end()
         .chars()
         .next_back()
-        .is_some_and(|char| char.is_alphabetic() || char == ',' || char == '-')
+        .is_some_and(|char| {
+            char.is_alphabetic() || matches!(char, ',' | '-' | '\u{3001}' | '\u{FF0C}')
+        })
 }
 
 fn continues_sentence(line: &Line) -> bool {
     line.text
         .chars()
         .find(|char| char.is_alphanumeric())
-        .is_some_and(char::is_lowercase)
+        .is_some_and(|char| char.is_alphabetic() && !char.is_uppercase())
 }
 
 fn same_size(a: f64, b: f64) -> bool {
@@ -589,10 +592,9 @@ impl Leading {
             if let Some(step) = Type::agreed_step(&kind.steps) {
                 let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
                 kind.limit = pitch.clamp(MAX_LINE_PITCH, MAX_LOOSE_PITCH);
-            } else if kind.steps.is_empty()
-                && let Some(step) = Type::agreed_step(&kind.loose)
-            {
-                kind.limit = step as f64 * LEADING_STEP + LEADING_SLACK;
+            } else if let Some(step) = Type::agreed_step(&kind.loose) {
+                let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
+                kind.limit = pitch.min(MAX_SPACED_PITCH);
             }
             work::add(kind.steps.len() + kind.loose.len());
         }

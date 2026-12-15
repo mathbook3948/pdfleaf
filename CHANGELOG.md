@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A double spaced page reads its paragraphs as paragraphs, where each line came out as a paragraph of its own. A type of text whose wrapped lines all sit more than one and four fifths lines apart takes that pitch as its leading, judged only from lines that run on, a line starting in lower case below one ending in a letter, a comma, or a hyphen, so a column of labels set far apart still keeps its lines apart.
+- A double spaced page reads its paragraphs as paragraphs, where each line came out as a paragraph of its own. A type of text whose ordinary wrapped lines agree on no leading takes the pitch of its wrapped lines further apart, up to triple spacing, judged only from lines that run on: a line starting in lower case, or in a script without case such as Hangul, below one ending in a letter, a comma, or a hyphen. A column of labels set far apart still keeps its lines apart.
 - Glyphs of a CFF font that its charset names by one of the expert standard strings, such as the `ffi` and `ffl` ligatures of TeX fonts, old style figures, and small capitals, read as their text, where `efficient` came out as `e cient`.
 - Small capitals, old style figures, superior and inferior figures named the Adobe way, such as `Asmall` and `oneoldstyle`, read as their plain letters and digits instead of invisible private use characters.
 
