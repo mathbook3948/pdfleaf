@@ -7,6 +7,8 @@
 //! reads only as many pixels as its size allows.
 
 mod fax;
+mod jbig2;
+mod jpeg;
 mod overlap;
 mod place;
 mod raster;
@@ -18,6 +20,7 @@ use std::sync::PoisonError;
 
 use crate::error::Error;
 use crate::error::Result;
+use crate::filter::Tail;
 use crate::scan::overlap::Cover;
 use crate::scan::place::Found;
 use crate::scan::place::Frame;
@@ -168,8 +171,8 @@ fn recognize(
     header: &raster::Header,
     dpi: u32,
 ) -> Result<Recognized> {
-    let (data, parms) = reader.decode_image(stream, header.decode_limit())?;
-    let reader = ocrleaf::Reader::new(
+    let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
+    let ocr = ocrleaf::Reader::new(
         header.width,
         header.height,
         Some(dpi),
@@ -177,12 +180,14 @@ fn recognize(
     )
     .map_err(|error| ocr_error(&error))?;
     let mut text_reader = Recognizer {
-        reader,
+        reader: ocr,
         gray: vec![u8::MAX; header.width],
     };
-    match &parms {
-        Some(parms) => fax::feed(header, &data, parms, &mut text_reader)?,
-        None => raster::feed(header, &data, &mut text_reader)?,
+    match &tail {
+        Tail::Samples => raster::feed(header, &data, &mut text_reader)?,
+        Tail::Ccitt(parms) => fax::feed(header, &data, parms, &mut text_reader)?,
+        Tail::Jbig2(parms) => jbig2::feed(reader, header, &data, parms, &mut text_reader)?,
+        Tail::Dct => jpeg::feed(header, &data, &mut text_reader)?,
     }
     let text = text_reader
         .reader

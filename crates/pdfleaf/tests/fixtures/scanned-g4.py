@@ -1,11 +1,18 @@
-"""Writes scanned-g4.pdf and scanned-gray.pdf, one-page scans of a few lines of English text.
+"""Writes the one-page scans scanned-g4.pdf, scanned-gray.pdf, scanned-jpeg.pdf, scanned-jbig2.pdf,
+and scanned-jbig2-generic.pdf, each a few lines of English text.
 
 scanned-g4.pdf holds a 1-bit CCITT Group 4 image and scanned-gray.pdf the same page as 8-bit gray
-under Flate. Neither page draws any text. Run `python3 scanned-g4.py` in this folder with Pillow
-installed and DejaVu Sans at the path below.
+under Flate. scanned-jpeg.pdf holds it as an 8-bit gray JPEG of quality 75 that a Flate filter
+wraps, scanned-jbig2.pdf as a JBIG2 text-region page with its symbols in a globals stream, and
+scanned-jbig2-generic.pdf as a JBIG2 generic-region page. No page draws any text. Run
+`python3 scanned-g4.py` in this folder with Pillow, the jbig2 encoder of the jbig2enc package on
+the path, and DejaVu Sans at the path below.
 """
 
 import io
+import os
+import subprocess
+import tempfile
 import zlib
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -51,7 +58,27 @@ def group4_strip(image):
     return out.getvalue()[offset : offset + count]
 
 
-def pdf(image_dict, data):
+def jpeg_data(image):
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=75)
+    return out.getvalue()
+
+
+def jbig2_data(image, symbols):
+    """The embedded page of the jbig2 encoder, and its globals when it codes symbols."""
+    with tempfile.TemporaryDirectory() as folder:
+        source = os.path.join(folder, "page.png")
+        image.convert("1", dither=Image.Dither.NONE).save(source)
+        if not symbols:
+            page = subprocess.run(["jbig2", "-p", source], check=True, capture_output=True)
+            return page.stdout, None
+        root = os.path.join(folder, "out")
+        subprocess.run(["jbig2", "-s", "-p", "-b", root, source], check=True, cwd=folder)
+        with open(root + ".sym", "rb") as globals_file, open(root + ".0000", "rb") as page_file:
+            return page_file.read(), globals_file.read()
+
+
+def pdf(image_dict, data, globals_data=None):
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -62,6 +89,8 @@ def pdf(image_dict, data):
         stream("", f"q {PAGE_WIDTH_PT} 0 0 {PAGE_HEIGHT_PT} 0 0 cm /Im0 Do Q".encode()),
         stream(image_dict, data),
     ]
+    if globals_data is not None:
+        objects.append(stream("", globals_data))
     file = bytearray(b"%PDF-1.7\n")
     offsets = []
     for number, body in enumerate(objects, 1):
@@ -91,6 +120,32 @@ def main():
                 f"{common} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
                 f"/DecodeParms << /K -1 /Columns {WIDTH} /Rows {HEIGHT} /BlackIs1 false >>",
                 fax,
+            )
+        )
+    with open("scanned-jpeg.pdf", "wb") as out:
+        out.write(
+            pdf(
+                f"{common} /ColorSpace /DeviceGray /BitsPerComponent 8 "
+                "/Filter [/FlateDecode /DCTDecode]",
+                zlib.compress(jpeg_data(image), 9),
+            )
+        )
+    page, symbols = jbig2_data(image, True)
+    with open("scanned-jbig2.pdf", "wb") as out:
+        out.write(
+            pdf(
+                f"{common} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode "
+                "/DecodeParms << /JBIG2Globals 6 0 R >>",
+                page,
+                symbols,
+            )
+        )
+    page, _ = jbig2_data(image, False)
+    with open("scanned-jbig2-generic.pdf", "wb") as out:
+        out.write(
+            pdf(
+                f"{common} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode",
+                page,
             )
         )
     with open("scanned-gray.pdf", "wb") as out:

@@ -41,6 +41,33 @@ fn a_gray_flate_scan_reads_as_its_text() {
 
 #[cfg(feature = "ocr")]
 #[test]
+fn a_jpeg_scan_under_flate_reads_as_its_text() {
+    let text = markdown("scanned-jpeg.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_jbig2_scan_with_globals_reads_as_its_text() {
+    let text = markdown("scanned-jbig2.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_generic_region_jbig2_scan_reads_as_its_text() {
+    let text = markdown("scanned-jbig2-generic.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+}
+
+#[cfg(feature = "ocr")]
+#[test]
 fn a_scan_keeps_its_lines_in_reading_order() {
     let text = markdown("scanned-g4.pdf");
     let first = text.find("harvest").unwrap();
@@ -52,7 +79,13 @@ fn a_scan_keeps_its_lines_in_reading_order() {
 #[cfg(not(feature = "ocr"))]
 #[test]
 fn without_the_ocr_feature_a_scan_has_no_text() {
-    for name in ["scanned-g4.pdf", "scanned-gray.pdf"] {
+    for name in [
+        "scanned-g4.pdf",
+        "scanned-gray.pdf",
+        "scanned-jpeg.pdf",
+        "scanned-jbig2.pdf",
+        "scanned-jbig2-generic.pdf",
+    ] {
         assert_eq!(markdown(name).trim(), "<!-- page 1 -->", "{name}");
     }
 }

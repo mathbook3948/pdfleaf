@@ -202,6 +202,43 @@ fn damaged_ccitt_data_is_skipped_or_read_without_a_panic() {
 }
 
 #[test]
+fn damaged_jpeg_and_jbig2_data_is_skipped_or_read_without_a_panic() {
+    let junk: Vec<u8> = (0..4000u32).map(|at| (at * 7 + 3) as u8).collect();
+    let mut jpeg_like = vec![
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0xFF, 0xFF, 0xFF, 0xFF,
+    ];
+    jpeg_like.extend_from_slice(&junk);
+    for extra in [
+        "/Width 800 /Height 600 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode",
+        "/Width 800 /Height 600 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode",
+        "/Width 800 /Height 600 /BitsPerComponent 8 /ColorSpace /DeviceCMYK /Decode [1 0 1 0 1 0 1 0] /Filter /DCTDecode",
+        "/Width 800 /Height 600 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /JBIG2Decode",
+        "/Width 800 /Height 600 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 99 0 R >>",
+        "/Width 800 /Height 600 /BitsPerComponent 1 /ImageMask true /Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 5 0 R >>",
+    ] {
+        for data in [&junk, &jpeg_like] {
+            let markdown = read(image_pdf(extra, data, 1));
+            assert!(markdown.starts_with("<!-- page 1 -->"), "{extra}");
+        }
+    }
+}
+
+#[test]
+fn images_that_claim_huge_sizes_in_their_codec_headers_cost_little() {
+    let mut jpeg = vec![
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0xFF, 0xFF, 0xFF, 0xFF,
+    ];
+    jpeg.extend_from_slice(&[0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9]);
+    let dct = "/BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode";
+    for size in ["/Width 65535 /Height 65535", "/Width 6000 /Height 6000"] {
+        let file = image_pdf(&format!("{size} {dct}"), &jpeg, 1);
+        assert_eq!(read(file.clone()).trim(), "<!-- page 1 -->");
+        let counted = work_to_read(file);
+        assert!(counted < 100_000, "{counted}");
+    }
+}
+
+#[test]
 fn a_page_with_many_images_reads_in_bounded_work() {
     let small = work_to_read(image_pdf(&gray(32, 32), &[255; 32 * 32], 100));
     let large = work_to_read(image_pdf(&gray(32, 32), &[255; 32 * 32], 400));

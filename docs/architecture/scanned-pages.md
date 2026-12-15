@@ -8,7 +8,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 
 ## Decisions
 
-- The `ocr` Cargo feature adds the ocrleaf and hayro-ccitt dependencies and changes no public API, and a build without it holds neither crate.
+- The `ocr` Cargo feature adds the ocrleaf, hayro-ccitt, hayro-jbig2, zune-jpeg, and zune-core dependencies and changes no public API, and a build without it holds none of them.
 - Each recorded image is read, whether or not the page draws text of its own.
 - A word whose box holds the middle of the box of an inked glyph the page drew itself, or whose middle that glyph's box holds, is left out, and the glyphs the page drew itself are those present before any word is placed that are not annotation glyphs or clipped away.
 - The boxes of the page's own glyphs go into a grid of cells about one line tall, and a word is looked up only in the cells its box touches, with a fixed bound on the boxes looked at per cell.
@@ -24,8 +24,19 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - Color is reduced to gray by luma weights, with CMYK taken through RGB by `(1 - C)(1 - K)`.
 - A 16-bit sample is read by its high byte.
 - The filters before an image filter run through the existing filter module and the page's decoding budget, and the stream comes from the store with its decryption applied.
+- A last image filter, which is CCITTFaxDecode, JBIG2Decode, or DCTDecode, is left to the scan module, and one that is not last skips the image.
 - A final CCITTFaxDecode filter is decoded by the hayro-ccitt crate row by row into packed bits, and the page is never held as unpacked pixels.
 - `/K`, `/Columns`, `/Rows`, `/EndOfBlock`, `/EndOfLine`, `/EncodedByteAlign`, and `/BlackIs1` follow the PDF specification, and the image's own `/Width` and `/Height` decide the size.
+- A last JBIG2Decode filter is decoded by the hayro-jbig2 crate, which reads an embedded page without a file header, row by row into packed bits.
+- The `/JBIG2Globals` stream is resolved and decoded through the page's decoding budget and handed to the decoder with the page.
+- A black JBIG2 pixel is ink, and the image's `/Decode` array swaps ink and paper.
+- The JBIG2 decoder runs in its lenient mode with a fixed memory limit, and a page whose symbols are missing reads as blank paper.
+- The page size of a JBIG2 image must equal the `/Width` and `/Height` of its dictionary.
+- A last DCTDecode filter is decoded by the zune-jpeg crate after its header is read, and a JPEG whose size differs from its dictionary, or whose component count differs from its color space, skips the image.
+- A YCbCr JPEG whose `/Decode` pairs are alike across channels decodes straight to luma, and any other color JPEG decodes to its own channels and goes through the raster path.
+- A JPEG decodes to at most 40 million bytes, which holds a four-component image of a quarter of the pixel cap.
+- The samples of a CMYK or YCCK JPEG are the stored ink values after the YCCK to CMYK transform, and only the image's `/Decode` array inverts them.
+- A JPEG decodes at 8 bits per component and a stencil mask is never a JPEG.
 - Data that holds fewer than half the rows of an image skips the image, and a shorter tail is padded with white rows.
 - The resolution handed to ocrleaf is the pixels across the image divided by the inches along the transformed x axis.
 - A pixel maps to the image-space point `(x / width, 1 - y / height)` and then through the recorded matrix onto the displayed page.
@@ -41,8 +52,6 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 
 - A 1-bit image reaches ocrleaf as 8-bit gray rows, and its packed rows stay unused while ocrleaf 0.1.0 reads them worse than gray.
 - Inline images are not read.
-- DCT (JPEG) images are not read.
-- JBIG2 images are not read.
 - JPX (JPEG 2000) images are not read.
 - Separation, DeviceN, and Lab images are not read.
 - The resolution handed to ocrleaf comes from the first page that shows an image, and the kept result serves every later page.
