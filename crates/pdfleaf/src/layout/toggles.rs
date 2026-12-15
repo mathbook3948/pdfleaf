@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::hash::Seeded;
 use crate::text::Direction;
@@ -69,7 +71,9 @@ fn nearest(
 /// the glyph lies to the left, with a space between them, and takes the glyph's annotation flag.
 /// The glyphs of the appearance of a seated box are left out. A mark with no glyph on its line,
 /// or one left once seating has cost a fixed multiple of the glyphs and marks of the page, is
-/// left out instead, and its appearance stays.
+/// left out instead, and its appearance stays. A seated mark also takes the glyph's tag of the
+/// logical structure, and a second mark of the same state on the same box, as a field's widget
+/// listed twice gives, is left out with its appearance.
 pub(crate) fn seat(chars: &mut Vec<TextChar>, toggles: Vec<Toggle>) {
     if toggles.is_empty() {
         return;
@@ -107,6 +111,7 @@ pub(crate) fn seat(chars: &mut Vec<TextChar>, toggles: Vec<Toggle>) {
     let mut budget = SEATING_WORK_PER_GLYPH.saturating_mul(chars.len() + toggles.len());
     let mut seated: Vec<(usize, TextChar)> = Vec::with_capacity(toggles.len());
     let mut dropped: Vec<Range<usize>> = Vec::new();
+    let mut shown: HashSet<([u64; 4], Arc<str>), Seeded> = HashSet::with_hasher(Seeded::new());
     for toggle in toggles {
         let mut mark = toggle.glyph;
         let lines = rows.get(&(mark.direction, mark.vertical));
@@ -123,14 +128,19 @@ pub(crate) fn seat(chars: &mut Vec<TextChar>, toggles: Vec<Toggle>) {
         let Some((_, place, neighbour)) = found else {
             continue;
         };
+        dropped.push(toggle.appearance);
+        let bits = [mark.x0, mark.y0, mark.x1, mark.y1].map(f64::to_bits);
+        if !shown.insert((bits, Arc::clone(&mark.text))) {
+            continue;
+        }
         mark.annotation = chars[neighbour].annotation;
+        mark.tag = chars[neighbour].tag;
         mark.text = match place == neighbour {
             true => format!("{} ", mark.text),
             false => format!(" {}", mark.text),
         }
         .into();
         seated.push((place, mark));
-        dropped.push(toggle.appearance);
     }
     dropped.retain(|range| !range.is_empty());
     dropped.sort_by_key(|range| range.start);
@@ -148,3 +158,7 @@ pub(crate) fn seat(chars: &mut Vec<TextChar>, toggles: Vec<Toggle>) {
     out.extend(pending.map(|(_, mark)| mark));
     *chars = out;
 }
+
+#[cfg(test)]
+#[path = "toggles.test.rs"]
+mod tests;

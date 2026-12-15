@@ -567,7 +567,8 @@ fn tall_boxes(boxes: usize, lines: usize) -> Vec<u8> {
     ];
     for index in 0..boxes {
         let state = format!("/AS /Yes /AP << /N << /Yes {} 0 R >> >>", 7 + 2 * index);
-        objects.push(check_box([20.0, 100.0, 80.0, 700.0], &state).into_bytes());
+        let x = 20.0 + index as f64 * 0.01;
+        objects.push(check_box([x, 100.0, x + 60.0, 700.0], &state).into_bytes());
         objects.push(stream_object(
             "/Type /XObject /Subtype /Form /BBox [0 0 60 600] /Resources << /Font << /F1 5 0 R >> >>",
             &format!("BT /F1 8 Tf 2 300 Td (Tick{index}) Tj ET"),
