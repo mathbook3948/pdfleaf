@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::scan::mirror::mirrors;
 use crate::scan::overlap::Cover;
 use crate::text::Direction;
 use crate::text::FontStyle;
@@ -73,6 +74,9 @@ impl Found {
 
 /// Where an image lies on the page: its size in pixels and the matrix, as `a b c d e f`, that
 /// maps its unit square onto the upright page.
+///
+/// The pixels a recognizer read are those of the image with each row reversed when the matrix
+/// mirrors, so `x` of a pixel stands for `width - x` of the stored image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Frame {
     pub(crate) ctm: [f64; 6],
@@ -83,12 +87,18 @@ pub(crate) struct Frame {
 impl Frame {
     fn page(&self, x: f64, y: f64) -> (f64, f64) {
         let [a, b, c, d, e, f] = self.ctm;
+        let x = if mirrors(&self.ctm) {
+            self.width - x
+        } else {
+            x
+        };
         let (across, up) = (x / self.width, 1.0 - y / self.height);
         (a * across + c * up + e, b * across + d * up + f)
     }
 
     fn vector(&self, x: f64, y: f64) -> (f64, f64) {
         let [a, b, c, d, ..] = self.ctm;
+        let x = if mirrors(&self.ctm) { -x } else { x };
         let (across, up) = (x / self.width, -y / self.height);
         (a * across + c * up, b * across + d * up)
     }

@@ -19,12 +19,14 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - The interpreter records each image XObject the page shows, stencil masks included, with its object entry and the matrix in force, and leaves out an image that is hidden or outside the clipping path.
 - The interpreter records each inline image the same way, with its bytes, its dictionary expanded to the keys and values of an image XObject, and the matrix in force, and an inline image goes through every rule of an image XObject.
 - The abbreviated keys, color space names, and filter names of an inline image dictionary are expanded to the full ones of Tables 92 and 93 of ISO 32000-2, and where both forms of a key are present the full key wins.
-- An inline color space name that is not an abbreviation or a device name is replaced by its entry in the page's `/ColorSpace` resources.
+- An inline color space name that is not an abbreviation or a device name, or that is the base of an inline indexed space, is replaced by its entry in the page's `/ColorSpace` resources.
 - An inline image that names JBIG2Decode or JPXDecode is not recorded.
 - An inline image has no object number, its result is kept nowhere, and every page that draws it spends its pixels from the page and the document.
 - Inline images that share a width, a color space, a bit depth, a decode array, an x axis, and a row pitch, and touch along the y axis, are joined in recording order into one image that feeds one recognizer, top row first.
 - Axes, pitches, and edges are alike when they differ by at most one pixel of the image, and a joined image stays within the side and pixel limits of a single image.
 - A joined image takes the x axis of its first strip and the extent from the lowest edge to the highest edge of its strips, spends its pixels once for the whole, and is one of the 8 images a page reads, ordered by its whole area.
+- An image whose matrix has a negative determinant is fed with the pixels of each row in reverse order, whatever its filter, and the placer maps a recognized x to the image width minus x before the matrix, which leaves the recognizer an upright page that it may report turned 180 degrees.
+- A kept result is keyed by the image object and by whether its matrix mirrors.
 - A joined image is skipped when any of its strips cannot be decoded.
 - A page records at most 64 images, inline ones included, reads at most 8 of them, largest displayed area first, and reads at most 60 million pixels in all.
 - An image over 40 million pixels or 65535 pixels on a side is skipped.

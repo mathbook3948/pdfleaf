@@ -68,11 +68,24 @@ fn is_device(name: &Name) -> bool {
             .any(|device| name.is(device))
 }
 
+fn is_indexed(items: &[Object]) -> bool {
+    items
+        .first()
+        .and_then(Object::as_name)
+        .is_some_and(|name| name.is("I") || name.is("Indexed"))
+}
+
 /// The name of the colour space a dictionary asks for that only the page's `/ColorSpace`
 /// resources can explain, or `None` when the name is one of the abbreviations and device names.
+/// The name is the colour space itself, or the base of an indexed colour space.
 pub(crate) fn resource_space(dict: &Dictionary) -> Option<&Name> {
     let value = dict.get("CS").or_else(|| dict.get("ColorSpace"))?;
-    value.as_name().filter(|name| !is_device(name))
+    let name = match value {
+        Object::Array(items) if is_indexed(items) => items.get(1)?.as_name(),
+        Object::Array(_) => None,
+        other => other.as_name(),
+    };
+    name.filter(|name| !is_device(name))
 }
 
 fn expand_space(value: &Object, resource: Option<&Object>) -> Object {
@@ -86,6 +99,9 @@ fn expand_space(value: &Object, resource: Option<&Object>) -> Object {
                 .iter()
                 .enumerate()
                 .map(|(at, item)| match (at, item) {
+                    (1, Object::Name(name)) if is_indexed(items) && !is_device(name) => {
+                        resource.cloned().unwrap_or_else(|| item.clone())
+                    }
                     (0 | 1, Object::Name(_)) => expand_name(&SPACES, item),
                     _ => item.clone(),
                 })
@@ -114,9 +130,10 @@ fn expand_filters(value: &Object) -> Result<Object> {
 
 /// The dictionary of the image XObject that an inline image dictionary stands for.
 ///
-/// A colour space name that is not an abbreviation is replaced by `resource`, the entry the
-/// page's `/ColorSpace` resources hold under that name. An inline image that names `JBIG2Decode`
-/// or `JPXDecode`, which the specification does not allow there, is `Unsupported`.
+/// A colour space name that is not an abbreviation, or that is the base of an indexed colour
+/// space, is replaced by `resource`, the entry the page's `/ColorSpace` resources hold under that
+/// name. An inline image that names `JBIG2Decode` or `JPXDecode`, which the specification does not
+/// allow there, is `Unsupported`.
 pub(crate) fn expand(dict: &Dictionary, resource: Option<&Object>) -> Result<Dictionary> {
     let mut out = Dictionary::new();
     for (key, value) in dict.iter() {

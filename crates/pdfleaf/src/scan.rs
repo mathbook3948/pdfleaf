@@ -12,6 +12,7 @@ mod fax;
 mod inline;
 mod jbig2;
 mod jpeg;
+mod mirror;
 mod overlap;
 mod place;
 mod raster;
@@ -26,6 +27,8 @@ use std::sync::PoisonError;
 use crate::error::Error;
 use crate::error::Result;
 use crate::filter::Tail;
+use crate::scan::mirror::Mirror;
+use crate::scan::mirror::mirrors;
 use crate::scan::overlap::Cover;
 use crate::scan::place::Found;
 use crate::scan::place::Frame;
@@ -107,13 +110,13 @@ struct Recognized {
 struct Memory {
     #[cfg(test)]
     budget: u64,
-    read: HashMap<ObjRef, Option<Arc<Recognized>>>,
+    read: HashMap<(ObjRef, bool), Option<Arc<Recognized>>>,
     globals: HashMap<ObjRef, Arc<OnceLock<jbig2::Loaded>>>,
     pixels_left: u64,
 }
 
-/// What a document has read of its images so far: the words found in each image object, or that
-/// the image cannot be read, and how many pixels the document may still read.
+/// What a document has read of its images so far: the words found in each image object, as the
+/// page shows it plain or mirrored, or that the image cannot be read, and how many pixels the document may still read.
 #[derive(Debug)]
 pub(crate) struct Scans {
     memory: Mutex<Memory>,
@@ -143,12 +146,12 @@ impl Scans {
         memory.budget - memory.pixels_left
     }
 
-    fn lookup(&self, key: ObjRef) -> Option<Option<Arc<Recognized>>> {
+    fn lookup(&self, key: (ObjRef, bool)) -> Option<Option<Arc<Recognized>>> {
         let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         memory.read.get(&key).cloned()
     }
 
-    fn remember(&self, key: ObjRef, read: Option<Arc<Recognized>>) {
+    fn remember(&self, key: (ObjRef, bool), read: Option<Arc<Recognized>>) {
         let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         memory.read.insert(key, read);
     }
@@ -234,6 +237,7 @@ fn recognize(
     parts: &[(&Stream, &raster::Header)],
     size: (usize, usize),
     dpi: u32,
+    mirrored: bool,
     allowance: &mut Allowance<'_>,
 ) -> Result<Recognized> {
     let (width, height) = size;
@@ -243,15 +247,14 @@ fn recognize(
         reader: ocr,
         gray: vec![u8::MAX; width],
     };
+    let mut sink = Mirror::new(&mut text_reader, width, mirrored);
     for (stream, header) in parts {
         let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
         match &tail {
-            Tail::Samples => raster::feed(header, &data, &mut text_reader)?,
-            Tail::Ccitt(parms) => fax::feed(header, &data, parms, &mut text_reader)?,
-            Tail::Jbig2(parms) => {
-                jbig2::feed(reader, allowance, header, &data, parms, &mut text_reader)?
-            }
-            Tail::Dct => jpeg::feed(allowance, header, &data, &mut text_reader)?,
+            Tail::Samples => raster::feed(header, &data, &mut sink)?,
+            Tail::Ccitt(parms) => fax::feed(header, &data, parms, &mut sink)?,
+            Tail::Jbig2(parms) => jbig2::feed(reader, allowance, header, &data, parms, &mut sink)?,
+            Tail::Dct => jpeg::feed(allowance, header, &data, &mut sink)?,
         }
     }
     let text = text_reader
@@ -271,7 +274,8 @@ fn read_object(
     scan: &ScanImage,
     page_left: &mut u64,
 ) -> Option<Arc<Recognized>> {
-    let key = scan.entry.as_reference();
+    let mirrored = mirrors(&scan.ctm);
+    let key = scan.entry.as_reference().map(|key| (key, mirrored));
     if let Some(known) = key.and_then(|key| scans.lookup(key)) {
         return known;
     }
@@ -284,9 +288,16 @@ fn read_object(
             let dpi = dpi(header.width, &scan.ctm);
             let mut allowance = Allowance::new(scans, page_left);
             let size = (header.width, header.height);
-            recognize(reader, &[(&stream, &header)], size, dpi, &mut allowance)
-                .ok()
-                .map(Arc::new)
+            recognize(
+                reader,
+                &[(&stream, &header)],
+                size,
+                dpi,
+                mirrored,
+                &mut allowance,
+            )
+            .ok()
+            .map(Arc::new)
         }
         Err(_) => None,
     };
@@ -314,9 +325,16 @@ fn read_strips(
         .map(|strip| (&strip.stream, &strip.header))
         .collect();
     let size = (joined.width, joined.height);
-    recognize(reader, &parts, size, dpi, &mut allowance)
-        .ok()
-        .map(Arc::new)
+    recognize(
+        reader,
+        &parts,
+        size,
+        dpi,
+        mirrors(&joined.ctm),
+        &mut allowance,
+    )
+    .ok()
+    .map(Arc::new)
 }
 
 enum Shown {

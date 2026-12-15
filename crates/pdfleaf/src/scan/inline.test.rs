@@ -89,6 +89,29 @@ fn a_color_space_name_that_is_not_an_abbreviation_comes_from_the_resources() {
 }
 
 #[test]
+fn the_base_of_an_indexed_space_named_in_the_resources_comes_from_them() {
+    let base = Object::Array(vec![name("ICCBased"), Object::Null]);
+    let table = Object::String(vec![0, 0, 0, 255, 255, 255]);
+    let space = Object::Array(vec![
+        name("I"),
+        name("Cs0"),
+        Object::Integer(1),
+        table.clone(),
+    ]);
+    let image = dict(&[("CS", space)]);
+    assert_eq!(resource_space(&image), Some(&Name(b"Cs0".to_vec())));
+    let full = expand(&image, Some(&base)).unwrap();
+    let Some(Object::Array(items)) = full.get("ColorSpace") else {
+        panic!("no colour space array");
+    };
+    assert_eq!(items[0], name("Indexed"));
+    assert_eq!(items[1], base);
+    assert_eq!(items[3], table);
+    let separation = Object::Array(vec![name("Separation"), name("Spot")]);
+    assert_eq!(resource_space(&dict(&[("CS", separation)])), None);
+}
+
+#[test]
 fn an_abbreviated_or_device_space_needs_no_resource() {
     for space in ["G", "RGB", "CMYK", "DeviceGray", "DeviceRGB"] {
         assert_eq!(
