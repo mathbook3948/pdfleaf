@@ -649,3 +649,113 @@ fn inline_strips_are_read_as_one_image() {
     document.markdown(..).unwrap();
     assert_eq!(spent(&document), 40 * 80 * 8);
 }
+
+const JPX_GRAY: &[u8] = include_bytes!("../tests/fixtures/jpx-gray.jp2");
+const JPX_CODESTREAM: &[u8] = include_bytes!("../tests/fixtures/jpx-gray.j2k");
+const JPX_LARGE: &[u8] = include_bytes!("../tests/fixtures/jpx-gray-large.jp2");
+
+fn jpx_pdf(extra: &str, data: &[u8], matrix: &str) -> Vec<u8> {
+    hostile::assemble(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >> >>".to_vec(),
+        hostile::stream_object("", &format!("q {matrix} cm /Im0 Do Q")),
+        image_object(&format!("{extra} /Filter /JPXDecode"), data),
+    ])
+}
+
+fn pixels_read(file: Vec<u8>) -> u64 {
+    let document = Document::from_bytes(file).unwrap();
+    let _ = document.markdown(..);
+    spent(&document)
+}
+
+#[test]
+fn a_jpeg_2000_image_with_no_color_space_or_depth_is_read_and_spends_its_samples() {
+    let matrix = "400 0 0 200 50 50";
+    let file = jpx_pdf("/Width 64 /Height 32", JPX_GRAY, matrix);
+    assert_eq!(pixels_read(file), 64 * 32);
+    let file = jpx_pdf("/Width 64 /Height 32", JPX_CODESTREAM, matrix);
+    assert_eq!(pixels_read(file), 64 * 32);
+}
+
+#[test]
+fn a_dense_jpeg_2000_image_spends_only_the_pixels_of_the_level_it_decodes() {
+    let dictionary = "/Width 256 /Height 128 /ColorSpace /DeviceGray /BitsPerComponent 8";
+    let drawn = |width: f64| format!("{width} 0 0 {} 50 50", width / 2.0);
+    let dpi_of = |width: f64| (256.0 * 72.0 / width).round() as u64;
+    for (width, pixels) in [
+        (400.0, 256 * 128),
+        (256.0 * 72.0 / 599.0, 256 * 128),
+        (256.0 * 72.0 / 600.0, 128 * 64),
+        (256.0 * 72.0 / 1200.0, 64 * 32),
+    ] {
+        assert!(dpi_of(width) > 0);
+        let file = jpx_pdf(dictionary, JPX_LARGE, &drawn(width));
+        assert_eq!(pixels_read(file), pixels, "{width}");
+    }
+}
+
+#[test]
+fn a_jpeg_2000_image_that_does_not_match_its_dictionary_is_skipped_and_spends_nothing() {
+    for extra in [
+        "/Width 63 /Height 32",
+        "/Width 64 /Height 32 /ColorSpace /DeviceRGB",
+        "/Width 64 /Height 32 /ImageMask true",
+    ] {
+        let file = jpx_pdf(extra, JPX_GRAY, "400 0 0 200 50 50");
+        assert_eq!(pixels_read(file.clone()), 0, "{extra}");
+        assert_eq!(read(file).trim(), "<!-- page 1 -->", "{extra}");
+    }
+}
+
+fn claiming_size(data: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut data = data.to_vec();
+    let at = data
+        .windows(4)
+        .position(|marker| marker == [0xFF, 0x4F, 0xFF, 0x51])
+        .unwrap()
+        + 8;
+    data[at..at + 4].copy_from_slice(&width.to_be_bytes());
+    data[at + 4..at + 8].copy_from_slice(&height.to_be_bytes());
+    data
+}
+
+#[test]
+fn damaged_jpeg_2000_data_is_skipped_or_read_without_a_panic() {
+    let junk: Vec<u8> = (0..4000u32).map(|at| (at * 7 + 3) as u8).collect();
+    let mut codestream_like = JPX_CODESTREAM[..60].to_vec();
+    codestream_like.extend_from_slice(&junk);
+    for data in [junk, codestream_like, JPX_GRAY[..100].to_vec(), Vec::new()] {
+        for extra in [
+            "/Width 64 /Height 32",
+            "/Width 64 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8",
+            "/Width 800 /Height 600 /ColorSpace /DeviceRGB",
+        ] {
+            let markdown = read(jpx_pdf(extra, &data, "400 0 0 200 50 50"));
+            assert!(markdown.starts_with("<!-- page 1 -->"), "{extra}");
+        }
+    }
+}
+
+#[test]
+fn jpeg_2000_images_that_claim_huge_sizes_in_their_headers_cost_little() {
+    for side in [65_535, 40_000] {
+        let claimed = claiming_size(JPX_CODESTREAM, side, side);
+        let extra = format!("/Width {side} /Height {side} /ColorSpace /DeviceGray");
+        let file = jpx_pdf(&extra, &claimed, "400 0 0 300 50 50");
+        assert_eq!(pixels_read(file.clone()), 0, "{side}");
+        assert_eq!(read(file.clone()).trim(), "<!-- page 1 -->", "{side}");
+        let counted = work_to_read(file);
+        assert!(counted < 100_000, "{counted}");
+    }
+}
+
+#[test]
+fn the_work_to_read_a_jpeg_2000_page_grows_in_step_with_its_pixels() {
+    let matrix = "400 0 0 200 50 50";
+    let work_of = |dictionary: &str, data: &[u8]| work_to_read(jpx_pdf(dictionary, data, matrix));
+    let one = work_of("/Width 64 /Height 32", JPX_GRAY);
+    let many = work_of("/Width 256 /Height 128", JPX_LARGE);
+    assert!(many <= 20 * one + 4_096, "{one} then {many}");
+}

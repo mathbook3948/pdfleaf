@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
+- The optional `ocr` feature reads JPEG 2000 images, `JPXDecode`, with the hayro-jpeg2000 crate. An image whose resolution is at least twice what the recognizer works at is decoded with its finest resolution levels left out, so a 600 dpi scan is read at 300 dpi and holds a quarter of the memory. The dictionary may leave out `/ColorSpace` and `/BitsPerComponent`, and the color space of the file then applies.
 - The optional `ocr` feature reads inline images, `BI ... ID ... EI`, the way it reads image objects, in every color space and filter it reads for image objects except JBIG2, which an inline image may not use. Inline images that a scanner stacked as strips of one page are read as one image, so a line of text that falls across two strips is read whole. An inline image is read again on every page that draws it.
 
 ## 0.1.10

@@ -411,7 +411,7 @@ mod image_chains {
     }
 
     #[test]
-    fn a_last_jbig2_or_dct_filter_is_left_for_the_caller() {
+    fn a_last_jbig2_dct_or_jpx_filter_is_left_for_the_caller() {
         let globals = parms(&[("JBIG2Globals", 7)]);
         let dictionary = chain(
             vec!["ASCIIHexDecode", "JBIG2Decode"],
@@ -429,12 +429,15 @@ mod image_chains {
         let (_, found) =
             decode_image(b"x", &dict(vec![("Filter", name_object("DCT"))]), 100).unwrap();
         assert_eq!(found, Tail::Dct);
+        let dictionary = chain(vec!["ASCIIHexDecode", "JPXDecode"], vec![]);
+        let (bytes, found) = decode_image(&hex_of(&[3, 4]), &dictionary, 100).unwrap();
+        assert_eq!((bytes, found), (vec![3, 4], Tail::Jpx));
     }
 
     #[test]
-    fn other_image_filters_and_one_that_is_not_last_are_unsupported() {
+    fn an_image_filter_that_is_not_last_is_unsupported() {
         for filters in [
-            vec!["JPXDecode"],
+            vec!["JPXDecode", "FlateDecode"],
             vec!["CCITTFaxDecode", "FlateDecode"],
             vec!["DCTDecode", "FlateDecode"],
             vec!["JBIG2Decode", "ASCIIHexDecode"],

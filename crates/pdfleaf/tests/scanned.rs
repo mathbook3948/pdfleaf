@@ -133,11 +133,21 @@ fn without_the_ocr_feature_a_scan_has_no_text() {
         "scanned-g4.pdf",
         "scanned-gray.pdf",
         "scanned-jpeg.pdf",
+        "scanned-jpx.pdf",
         "scanned-jbig2.pdf",
         "scanned-jbig2-generic.pdf",
         "scanned-inline.pdf",
         "scanned-strips.pdf",
     ] {
         assert_eq!(markdown(name).trim(), "<!-- page 1 -->", "{name}");
+    }
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_jpeg_2000_scan_reads_as_its_text() {
+    let text = markdown("scanned-jpx.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
     }
 }
