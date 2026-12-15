@@ -48,6 +48,7 @@ mod html;
 mod layout;
 mod list;
 mod markdown;
+mod outline;
 mod page;
 mod plan;
 mod punctuation;

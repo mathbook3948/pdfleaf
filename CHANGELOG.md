@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- The document outline, the bookmarks of the catalog's `/Outlines`, now counts as evidence for headings, as the structure tree of a tagged PDF does. A text block on the page an entry points at whose words equal the words of its title is a heading of the depth of that entry, at any size, where a section heading set at body size in italic, or in small capitals smaller than the body, came out as a plain paragraph. The words are compared in lower case and without punctuation, after the leading numbers, single letters, and Roman numerals that label a section are left out, so `III-A Google DeepDream` finds `A. Google DeepDream`. A destination may be an array, a name in the catalog's `/Dests`, a string in the `/Names` name tree, or a `GoTo` action, and when several blocks match, the one whose top edge is nearest to the destination's top is taken. A block the structure tree tags keeps its own tags, a block that is no upright text is never taken, and a file with no outline reads as before.
+
 ### Fixed
 
 - A double spaced page reads its paragraphs as paragraphs, where each line came out as a paragraph of its own. A type of text whose ordinary wrapped lines agree on no leading takes the pitch of its wrapped lines further apart, up to triple spacing, judged only from lines that run on: a line starting in lower case, or in a script without case such as Hangul, below one ending in a letter, a comma, or a hyphen. A column of labels set far apart still keeps its lines apart.

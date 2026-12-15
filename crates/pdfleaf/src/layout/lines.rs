@@ -82,12 +82,14 @@ pub(crate) struct Line {
 /// What the logical structure of a tagged document makes of the glyphs of a line.
 ///
 /// `Cell` is a cell of the `table` the glyphs are all in, named by `id`, and `Cells` is the table
-/// they are in when they are in two or more cells of it. The other variants are those of `Tag`.
+/// they are in when they are in two or more cells of it. `Bookmarked` is a heading that an entry
+/// of the document outline points at. The other variants are those of `Tag`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LineTag {
     #[default]
     None,
     Heading(u8),
+    Bookmarked(u8),
     Paragraph,
     Cell {
         table: u32,

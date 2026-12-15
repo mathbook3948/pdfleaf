@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::syntax::object::ObjRef;
 use crate::text::ink::Ink;
 
-mod alt;
+pub(crate) mod alt;
 mod clip;
 pub(crate) mod ink;
 pub(crate) mod interpreter;
