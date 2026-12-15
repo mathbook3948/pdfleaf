@@ -174,6 +174,7 @@ fn the_matrix_has_every_feature_the_decoder_reads() {
         "layers",
         "block-4x4",
         "precinct-8",
+        "precinct-2x4",
         "size-1x1",
         "size-1000x3",
         "16bit",

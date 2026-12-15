@@ -52,6 +52,9 @@ gray-precinct-64	gray-precinct-64.j2k	96	80	1	reversible	8c883ea9	c1d8031c	93b27
 gray-precinct-small	gray-precinct-small.j2k	96	80	1	reversible	8c883ea9	c1d8031c	93b27d9e
 gray-precinct-8	gray-precinct-8.j2k	96	80	1	reversible	8c883ea9	c1d8031c	93b27d9e
 gray-precinct-halving	gray-precinct-halving.j2k	96	80	1	reversible	8c883ea9	c1d8031c	93b27d9e
+gray-precinct-2x4	gray-precinct-2x4.j2k	96	80	1	reversible	8c883ea9	-	-
+gray-precinct-4x4-levels	gray-precinct-4x4-levels.j2k	96	80	1	reversible	8c883ea9	c1d8031c	-
+gray-precinct-4x2-lossy-layers	gray-precinct-4x2-lossy-layers.j2k	96	80	1	irreversible	-	-	-
 gray-block-4x4	gray-block-4x4.j2k	96	80	1	reversible	8c883ea9	c1d8031c	93b27d9e
 gray-lossy-block-4x4	gray-lossy-block-4x4.j2k	96	80	1	irreversible	-	-	-
 gray-block-8x8	gray-block-8x8.j2k	96	80	1	reversible	8c883ea9	c1d8031c	93b27d9e

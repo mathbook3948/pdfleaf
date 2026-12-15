@@ -253,7 +253,8 @@ impl<K: Kernel> BandReader<K> {
             context.segments.clear();
             let mut current = None;
             for piece in band.pieces_of(index) {
-                let range = piece.start..piece.start + piece.len as usize;
+                let start = piece.start as usize;
+                let range = start..start + piece.len as usize;
                 let Some(bytes) = context.data.get(range) else {
                     continue;
                 };

@@ -56,7 +56,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - The JPEG 2000 decoder is written from ITU-T T.800 and refuses the Part 2 extensions.
 - The decoder reads one row of tiles at a time and pulls its rows through an incremental inverse wavelet, and it never holds a decoded image.
 - The compressed bytes of a code-block stay in the input as ranges, and a code-block is decoded when its rows are first needed.
-- The work of the tier-1 decoder is capped at three passes for each bit plane, and the number of code-blocks and precincts is capped by the area of their band.
+- The work of the tier-1 decoder is capped at three passes for each bit plane, the number of code-blocks of a band is at most the samples of the band, and the number of precincts of a resolution is at most the bytes of the codestream.
 - A truncated or damaged codestream decodes the packets that are present, and the rest of the picture is left at its mid value.
 - A JPX image may leave out `/ColorSpace` and `/BitsPerComponent`, the color space of the codestream then applies, and `/Decode`, `/SMaskInData`, and an alpha channel are not read.
 - A color space the dictionary gives must have the component count of the codestream, and for an indexed one the samples are the indices.
@@ -64,7 +64,8 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - The recognizer is handed the size and the resolution of the level a JPX image decodes at, and the placer maps its words through the same matrix.
 - A JPX image spends its decoded width times height times component count from the page and the document before it decodes, and one that does not fit is skipped.
 - The component count of a JPX image is the largest of the SIZ markers of every codestream box the file holds, read before the decoder runs and counted against the cap whichever box the decoder takes, and an image with more than five components, which is a CMYK color and an alpha channel, or with more than 40 million samples is skipped.
-- The memory a JPX decode holds is a strip of rows for each wavelet level plus one row of code-blocks for each band, which does not grow with the height of the page.
+- The memory a JPX decode holds is a strip of rows for each wavelet level plus an index that takes 16 bytes for each code-block of the tile and 16 bytes for each stored segment of compressed bytes, which is proportional to the input and does not hold a decoded sample.
+- A segment of a code-block that holds no bytes is folded into the passes of the segment before it when both belong to one codeword segment.
 - Data that holds fewer than half the rows of an image skips the image, and a shorter tail is padded with white rows.
 - The resolution handed to ocrleaf is the pixels across the image divided by the inches along the transformed x axis.
 - A pixel maps to the image-space point `(x / width, 1 - y / height)` and then through the recorded matrix onto the displayed page.

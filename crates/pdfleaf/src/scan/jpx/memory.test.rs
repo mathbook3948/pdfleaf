@@ -55,6 +55,25 @@ fn a_decode_holds_a_band_of_rows_and_not_the_image() {
     }
 }
 
+fn with_height(data: &[u8], height: usize) -> Vec<u8> {
+    let at = data
+        .windows(2)
+        .position(|pair| pair == [0xFF, 0x51])
+        .unwrap()
+        + 6
+        + 4;
+    let mut shorter = data.to_vec();
+    shorter[at..at + 4].copy_from_slice(&(height as u32).to_be_bytes());
+    shorter
+}
+
+fn held_with_index(data: &[u8], width: usize, height: usize) -> (usize, usize) {
+    let ((held, _), (blocks, pieces)) = tile::measure_index(|| held_by(data, width, height, 0));
+    let index = blocks as usize * std::mem::size_of::<tile::Block>()
+        + pieces as usize * std::mem::size_of::<tile::Piece>();
+    (held, index)
+}
+
 #[test]
 fn what_a_decode_holds_does_not_grow_with_the_height_of_the_page() {
     let (data, width, height, _) = read_large("large-lossless");
@@ -62,16 +81,27 @@ fn what_a_decode_holds_does_not_grow_with_the_height_of_the_page() {
     let (tiled_data, _, _, _) = read_large("large-lossless-tiled");
     let (tiled, _) = held_by(&tiled_data, width, height, 0);
     assert!(tiled <= full + full / 2, "{tiled} against {full}");
-    let at = data
-        .windows(2)
-        .position(|pair| pair == [0xFF, 0x51])
-        .unwrap()
-        + 6
-        + 4;
-    let mut shorter = data.clone();
-    shorter[at..at + 4].copy_from_slice(&((height / 2) as u32).to_be_bytes());
-    let (half, _) = held_by(&shorter, width, height / 2, 0);
-    assert!(half <= full, "{half} against {full}");
+}
+
+#[test]
+fn doubling_the_height_adds_only_the_code_block_index_it_takes_in() {
+    for name in ["large-lossless", "large-lossy", "large-small-blocks-layers"] {
+        let (data, width, height, _) = read_large(name);
+        let (full, full_index) = held_with_index(&data, width, height);
+        let (half, half_index) =
+            held_with_index(&with_height(&data, height / 2), width, height / 2);
+        println!(
+            "{name}: {half} bytes at {} rows, {full} at {height}, index {half_index} and {full_index}",
+            height / 2
+        );
+        assert!(full_index > half_index, "{name}");
+        let one_row = width * std::mem::size_of::<f32>();
+        assert!(
+            full <= half + (full_index - half_index) + one_row,
+            "{name}: {full} against {half} with {} bytes of index more and a row of {one_row}",
+            full_index - half_index
+        );
+    }
 }
 
 #[test]

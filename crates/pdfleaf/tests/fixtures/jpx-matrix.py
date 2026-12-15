@@ -246,6 +246,9 @@ for name, args in [
     ("precinct-small", ["-c", "[16,16],[16,16],[32,32]", "-b", "16,16"]),
     ("precinct-8", ["-c", "[8,8]", "-b", "4,4", "-n", "3"]),
     ("precinct-halving", ["-c", "[64,64],[32,32]", "-n", "4", "-b", "16,16"]),
+    ("precinct-2x4", ["-c", "[2,4],[2,4]", "-n", "1", "-b", "4,4"]),
+    ("precinct-4x4-levels", ["-c", "[4,4],[4,4],[4,4]", "-n", "2"]),
+    ("precinct-4x2-lossy-layers", ["-c", "[4,2],[4,2]", "-n", "1", "-b", "4,4", "-I", "-r", "6,3"]),
 ]:
     case("gray-%s" % name, 96, 80, args=args)
 for blocks in ("4,4", "8,8", "16,16", "32,32", "64,16", "16,64", "4,64", "64,4", "32,8", "8,32", "64,64"):
@@ -383,7 +386,8 @@ def build(directory):
 
 def large(directory):
     """Pages too big for the matrix, mostly white with a few features, which the tests of the
-    memory a decode holds read: 1536 by 4096 gray, untiled and in tiles, and a smooth lossy one."""
+    memory a decode holds read: 1536 by 4096 gray, untiled and in tiles, a smooth lossy one, and a
+    512 by 1024 one with 4 by 4 code-blocks in three layers."""
     listing = []
     width, height = 1536, 4096
     white = bytes([255]) * width
@@ -415,6 +419,16 @@ def large(directory):
             lossless = "-I" not in args
             checks = [opj_crc(target, reduce) if lossless else "-" for reduce in range(3)]
             listing.append((name, name + ".j2k", width, height, 1, "reversible" if lossless else "irreversible", *checks))
+        small_width, small_height = 512, 1024
+        textured = bytearray()
+        for y in range(small_height):
+            textured += bytes([(30 + x * 120 // small_width + y * 60 // small_height + (x * 7 + y * 13) % 11 * 3) & 255 for x in range(small_width)])
+        layered = os.path.join(work, "layered.pgm")
+        open(layered, "wb").write(b"P5\n%d %d\n255\n" % (small_width, small_height) + bytes(textured))
+        target = os.path.join(directory, "large-small-blocks-layers.j2k")
+        run(["opj_compress", "-i", layered, "-o", target, "-n", "6", "-I", "-b", "4,4", "-r", "100,50,25"])
+        assert os.path.getsize(target) < 20000, os.path.getsize(target)
+        listing.append(("large-small-blocks-layers", "large-small-blocks-layers.j2k", small_width, small_height, 1, "irreversible", "-", "-", "-"))
     return listing
 
 

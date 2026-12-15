@@ -17,6 +17,17 @@ use std::ops::Range;
 #[cfg(test)]
 thread_local! {
     static PACKET_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static INDEXED: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// Runs `run` and returns its value with how many code-blocks and how many compressed pieces
+/// the index of the calling thread took in while it ran.
+#[cfg(test)]
+pub(super) fn measure_index<T>(run: impl FnOnce() -> T) -> (T, (u64, u64)) {
+    let before = INDEXED.with(std::cell::Cell::get);
+    let value = run();
+    let after = INDEXED.with(std::cell::Cell::get);
+    (value, (after.0 - before.0, after.1 - before.1))
 }
 
 /// Runs `run` and returns its value with how many packets the progressions visited on the
@@ -34,33 +45,29 @@ const EPH: [u8; 2] = [0xFF, 0x92];
 const SOP_LENGTH: usize = 6;
 const MAX_LENGTH_BITS: u32 = 32;
 const MAX_ZERO_PLANES: u32 = 255;
-const SMALL_GRID: u64 = 256;
-const USUAL_BLOCK_SIDE: u64 = 4;
 
 /// One code-block of a subband, with what the packet headers said about it.
 #[derive(Clone, Debug)]
 pub(super) struct Block {
+    first: u32,
+    last: u32,
+    segment: u16,
+    segment_passes: u16,
     zero_planes: u8,
     length_bits: u8,
     seen: bool,
-    passes: u16,
-    segment: u16,
-    segment_passes: u16,
-    first: u32,
-    last: u32,
 }
 
 impl Block {
     fn new() -> Block {
         Block {
+            first: NONE,
+            last: NONE,
+            segment: 0,
+            segment_passes: 0,
             zero_planes: 0,
             length_bits: 3,
             seen: false,
-            passes: 0,
-            segment: 0,
-            segment_passes: 0,
-            first: NONE,
-            last: NONE,
         }
     }
 
@@ -76,11 +83,11 @@ impl Block {
 /// A run of bytes of one codeword segment of a code-block, as a range of the codestream.
 #[derive(Clone, Debug)]
 pub(super) struct Piece {
-    pub(super) start: usize,
+    pub(super) start: u32,
     pub(super) len: u32,
+    next: u32,
     pub(super) passes: u16,
     pub(super) segment: u16,
-    next: u32,
 }
 
 /// One subband of a resolution, with its grid of code-blocks.
@@ -618,11 +625,6 @@ impl Walk<'_> {
     }
 }
 
-fn tolerated_cells(width: u64, height: u64) -> u64 {
-    ((width.div_ceil(USUAL_BLOCK_SIDE) + 1) * (height.div_ceil(USUAL_BLOCK_SIDE) + 1))
-        .max(SMALL_GRID)
-}
-
 fn shift_ceil_signed(value: i64, bits: u32) -> u64 {
     ((value + (1i64 << bits) - 1) >> bits) as u64
 }
@@ -757,7 +759,6 @@ fn read_header(
                         passes: take as u16,
                         len,
                     });
-                    block.passes = block.passes.saturating_add(take as u16);
                     block.segment_passes = block.segment_passes.saturating_add(take as u16);
                     if usize::from(block.segment_passes) >= limit {
                         block.segment = block.segment.saturating_add(1);
@@ -784,6 +785,14 @@ impl Tile {
         let area = tile_area(&stream.siz, index);
         let (mut tile, grids) = Tile::build(stream, &params, area, wanted)?;
         tile.fill(stream, &params, parts, &packed, &grids)?;
+        for band in tile
+            .comps
+            .iter_mut()
+            .flat_map(|comp| comp.resolutions.iter_mut())
+            .flat_map(|resolution| resolution.bands.iter_mut())
+        {
+            band.pieces.shrink_to_fit();
+        }
         Ok(tile)
     }
 
@@ -855,7 +864,7 @@ impl Tile {
                 let halve = u32::from(resolution > 0);
                 let xcb = u32::from(style.xcb).min(ppx - halve);
                 let ycb = u32::from(style.ycb).min(ppy - halve);
-                if pw as u64 * ph as u64 > tolerated_cells(rx1 - rx0, ry1 - ry0) {
+                if pw as u64 * ph as u64 > stream.data.len() as u64 {
                     return Err(Error::limit("a JPEG 2000 tile has too many precincts"));
                 }
                 let orients: &[Orient] = if resolution == 0 {
@@ -909,10 +918,17 @@ impl Tile {
                     };
                     let (grid_width, grid_height) = ((gx1 - gx0) as usize, (gy1 - gy0) as usize);
                     if grid_width as u64 * grid_height as u64
-                        > tolerated_cells(bx1.saturating_sub(bx0), by1.saturating_sub(by0))
+                        > bx1.saturating_sub(bx0) * by1.saturating_sub(by0)
                     {
                         return Err(Error::limit("a JPEG 2000 tile has too many code-blocks"));
                     }
+                    #[cfg(test)]
+                    INDEXED.with(|count| {
+                        count.set((
+                            count.get().0 + (grid_width * grid_height) as u64,
+                            count.get().1,
+                        ))
+                    });
                     bands.push(Band {
                         orient: *orient,
                         x0: bx0 as u32,
@@ -1120,21 +1136,37 @@ impl Tile {
             let len = (contribution.len as usize).min(range.len());
             let band = &mut bands[contribution.band];
             if band.record {
-                let index = band.pieces.len() as u32;
-                band.pieces.push(Piece {
-                    start: range.start,
-                    len: len as u32,
-                    passes: contribution.passes,
-                    segment: contribution.segment,
-                    next: NONE,
-                });
                 let block = &mut band.blocks[contribution.block];
-                if block.first == NONE {
-                    block.first = index;
+                let continues = len == 0
+                    && band
+                        .pieces
+                        .get(block.last as usize)
+                        .is_some_and(|piece| piece.segment == contribution.segment);
+                if continues {
+                    let piece = &mut band.pieces[block.last as usize];
+                    piece.passes = piece.passes.saturating_add(contribution.passes);
                 } else {
-                    band.pieces[block.last as usize].next = index;
+                    let too_far = || Error::limit("a JPEG 2000 codestream is too long to index");
+                    let index = u32::try_from(band.pieces.len()).map_err(|_| too_far())?;
+                    if index == NONE {
+                        return Err(too_far());
+                    }
+                    #[cfg(test)]
+                    INDEXED.with(|count| count.set((count.get().0, count.get().1 + 1)));
+                    band.pieces.push(Piece {
+                        start: u32::try_from(range.start).map_err(|_| too_far())?,
+                        len: len as u32,
+                        next: NONE,
+                        passes: contribution.passes,
+                        segment: contribution.segment,
+                    });
+                    if block.first == NONE {
+                        block.first = index;
+                    } else {
+                        band.pieces[block.last as usize].next = index;
+                    }
+                    block.last = index;
                 }
-                band.blocks[contribution.block].last = index;
             }
             packets.advance(len);
             if len < contribution.len as usize {
