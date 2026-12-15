@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Changed
+
+- The optional `ocr` feature decodes JPEG images with a decoder of its own in place of the zune-jpeg crate, which lowers its memory. A sequential JPEG is decoded one band of rows at a time and holds a few rows instead of the whole picture, and a progressive JPEG keeps coefficients only for the components it reads, 2 bytes each, instead of the whole decoded picture. Gray pixels, luma, and ink samples differ from the earlier decoder by one level at most, and colors of a picture with subsampled chroma by a few levels, and the zune-jpeg and zune-core crates are no longer dependencies of the feature.
+
 ### Added
 
 - The optional `ocr` feature reads inline images, `BI ... ID ... EI`, the way it reads image objects, in every color space and filter it reads for image objects except JBIG2, which an inline image may not use. Inline images that a scanner stacked as strips of one page are read as one image, so a line of text that falls across two strips is read whole. An inline image is read again on every page that draws it.

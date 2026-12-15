@@ -8,7 +8,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 
 ## Decisions
 
-- The `ocr` Cargo feature adds the ocrleaf, hayro-ccitt, hayro-jbig2, zune-jpeg, and zune-core dependencies and changes no public API, and a build without it holds none of them.
+- The `ocr` Cargo feature adds the ocrleaf, hayro-ccitt, and hayro-jbig2 dependencies and changes no public API, and a build without it holds none of them.
 - Each recorded image is read, whether or not the page draws text of its own.
 - A word whose box holds the middle of the box of an inked glyph the page drew itself, or whose middle that glyph's box holds, is left out, and the glyphs the page drew itself are those present before any word is placed that are not annotation glyphs or clipped away.
 - The boxes of the page's own glyphs go into a grid of cells about one line tall, and a word is looked up only in the cells its box touches, with a fixed bound on the boxes looked at per cell.
@@ -46,12 +46,23 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - The memory limit of a JBIG2 page is three page bitmaps plus one bit for each pixel its bytes are granted, and the limit of a globals stream is one bit for each pixel it is granted.
 - The work counter takes the memory limit of every JBIG2 decode that begins.
 - The page size of a JBIG2 image must equal the `/Width` and `/Height` of its dictionary.
-- A last DCTDecode filter is decoded by the zune-jpeg crate after its header is read, and a JPEG whose size differs from its dictionary, or whose component count differs from its color space, skips the image.
-- A YCbCr JPEG whose `/Decode` pairs are alike across channels decodes straight to luma, and any other color JPEG decodes to its own channels and goes through the raster path.
+- A last DCTDecode filter is decoded by pdfleaf's own decoder after its header is read, and a JPEG whose size differs from its dictionary, or whose component count differs from its color space, skips the image.
+- The decoder reads baseline, extended sequential, and progressive Huffman-coded JPEG of 8 bits per component, with one to four components, any sampling factors, interleaved or separate scans, and restart intervals, and a JPEG of another coding, precision, or component count skips the image.
+- A sequential JPEG whose first scan holds every component that is read is decoded one band of block rows at a time, hands each image row to the sink once the band after it is decoded, and holds a number of bands that does not grow with the height of the image.
+- Any other JPEG, which is every progressive one and every sequential one that codes its components in separate scans, keeps the quantized coefficients of the components it reads, 2 bytes each, until its last scan, and keeps at most 80 million of them.
+- A JPEG that is gray, or that is YCbCr with `/Decode` pairs alike across channels, is read from its first component alone, and the Huffman data of the other components is decoded to advance, kept nowhere, and never transformed.
+- A scan that holds none of the components that are read is skipped, and a progressive JPEG stores no coefficients for the components that are not read.
+- The color space of a three-component JPEG is RGB when its Adobe transform is 0, or when it has no Adobe or JFIF marker and its component ids are R, G, and B, and YCbCr otherwise, and a four-component JPEG is YCCK when its Adobe transform is 2 and CMYK otherwise.
+- A component sampled at half the resolution of the finest one along an axis is upsampled along that axis by a triangle filter that weights the two nearest samples 3 to 1, rows first and then columns, each pass rounded to a whole sample, and the samples beyond the image edge are those of the blocks that pad it.
+- A component sampled at any other ratio repeats its nearest sample.
+- The inverse DCT is a separable single-precision transform with the level shift, rounded and clamped to 8 bits.
+- A JPEG that ends early or breaks inside its entropy-coded data keeps the rows complete before the break and reads white below them, and one that keeps fewer than half its rows skips the image.
+- A restart marker that is missing or out of order ends its scan, and the blocks of a progressive JPEG that no scan reached are mid-gray.
+- A JPEG decodes at most 100 scans, and a broken scan of a JPEG that keeps coefficients does not stop the scans after it.
 - A JPEG decodes to at most 40 million bytes, which holds a four-component image of a quarter of the pixel cap.
 - The samples of a CMYK or YCCK JPEG are the stored ink values after the YCCK to CMYK transform, and only the image's `/Decode` array inverts them.
 - A JPEG counts its scan markers before decoding and spends the pixels of the image from the page and the document for every scan beyond the first, and one that does not fit is skipped.
-- A JPEG decodes at 8 bits per component and a stencil mask is never a JPEG.
+- A stencil mask is never a JPEG.
 - Data that holds fewer than half the rows of an image skips the image, and a shorter tail is padded with white rows.
 - The resolution handed to ocrleaf is the pixels across the image divided by the inches along the transformed x axis.
 - A pixel maps to the image-space point `(x / width, 1 - y / height)` and then through the recorded matrix onto the displayed page.

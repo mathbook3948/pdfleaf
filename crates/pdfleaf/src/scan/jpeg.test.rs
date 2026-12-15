@@ -6,6 +6,7 @@ use crate::ErrorKind;
 use crate::scan::MAX_PAGE_PIXELS;
 use crate::scan::tests::Recorder;
 use crate::scan::tests::allowed;
+use zune_core::colorspace::ColorSpace;
 
 const GRAY: &[u8] = include_bytes!("../../tests/fixtures/jpeg-gray.jpg");
 const GRAY_WIDE: &[u8] = include_bytes!("../../tests/fixtures/jpeg-gray-wide.jpg");
@@ -338,4 +339,355 @@ fn the_work_of_empty_scans_grows_in_step_with_their_number() {
     let small = work_of(20);
     let large = work_of(80);
     assert!(large <= 5 * small + 4_096, "{small} then {large}");
+}
+
+mod matrix {
+    use super::*;
+    use zune_core::bytestream::ZCursor;
+
+    use zune_core::options::DecoderOptions;
+    use zune_jpeg::JpegDecoder;
+
+    pub(super) struct Case {
+        pub(super) name: String,
+        pub(super) kind: String,
+        pub(super) label: String,
+        pub(super) coding: String,
+        pub(super) restart: usize,
+        pub(super) width: usize,
+        pub(super) height: usize,
+        pub(super) data: Vec<u8>,
+    }
+
+    pub(super) fn cases() -> Vec<Case> {
+        let folder =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/jpeg-matrix");
+        let manifest = std::fs::read_to_string(folder.join("manifest.tsv")).unwrap();
+        manifest
+            .lines()
+            .map(|line| {
+                let fields: Vec<&str> = line.split('\t').collect();
+                Case {
+                    name: fields[0].to_string(),
+                    kind: fields[1].to_string(),
+                    label: fields[2].to_string(),
+                    coding: fields[3].to_string(),
+                    restart: fields[4].parse().unwrap(),
+                    width: fields[6].parse().unwrap(),
+                    height: fields[7].parse().unwrap(),
+                    data: std::fs::read(folder.join(fields[0])).unwrap(),
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn oracle(data: &[u8], space: ColorSpace) -> Option<Vec<u8>> {
+        let options = DecoderOptions::default().jpeg_set_out_colorspace(space);
+        let mut decoder = JpegDecoder::new_with_options(ZCursor::new(data), options);
+        decoder.decode().ok()
+    }
+
+    pub(super) fn ours(data: &[u8], keep: Keep) -> Result<Vec<u8>> {
+        let mut samples = Vec::new();
+        let decoder = Decoder::new(data)?;
+        decoder.decode(keep, |row| {
+            samples.extend_from_slice(row);
+            Ok(())
+        })?;
+        Ok(samples)
+    }
+
+    pub(super) struct Gap {
+        pub(super) max: u8,
+        pub(super) mean: f64,
+    }
+
+    pub(super) fn gap(ours: &[u8], theirs: &[u8]) -> Gap {
+        assert_eq!(ours.len(), theirs.len());
+        let mut max = 0;
+        let mut sum = 0u64;
+        for (a, b) in ours.iter().zip(theirs) {
+            let diff = a.abs_diff(*b);
+            max = max.max(diff);
+            sum += u64::from(diff);
+        }
+        Gap {
+            max,
+            mean: sum as f64 / ours.len().max(1) as f64,
+        }
+    }
+
+    pub(super) fn space_of_kind(kind: &str) -> (ColorSpace, Keep) {
+        match kind {
+            "gray" => (ColorSpace::Luma, Keep::First),
+            "rgb" => (ColorSpace::RGB, Keep::All),
+            "cmyk" => (ColorSpace::CMYK, Keep::All),
+            _ => (ColorSpace::YCCK, Keep::All),
+        }
+    }
+}
+
+struct Bound {
+    max: u8,
+    mean: f64,
+}
+
+fn bound_of(case: &matrix::Case) -> Bound {
+    let max = match (case.kind.as_str(), case.label.as_str()) {
+        ("rgb", "444") => 2,
+        ("rgb", _) => 3,
+        _ => 1,
+    };
+    Bound { max, mean: 0.2 }
+}
+
+#[test]
+fn every_picture_of_the_matrix_decodes_within_a_few_levels_of_the_oracle() {
+    let cases = matrix::cases();
+    assert!(cases.len() > 250);
+    let mut worst_max = 0;
+    let mut worst_mean = 0.0f64;
+    for case in &cases {
+        let (space, keep) = matrix::space_of_kind(&case.kind);
+        let theirs = matrix::oracle(&case.data, space).unwrap();
+        let mut ours = matrix::ours(&case.data, keep).unwrap();
+        if case.kind == "rgb" {
+            ycc_to_rgb(&mut ours);
+        }
+        let gap = matrix::gap(&ours, &theirs);
+        let bound = bound_of(case);
+        assert!(gap.max <= bound.max, "{} max {}", case.name, gap.max);
+        assert!(gap.mean <= bound.mean, "{} mean {}", case.name, gap.mean);
+        worst_max = worst_max.max(gap.max);
+        worst_mean = worst_mean.max(gap.mean);
+    }
+    assert!(worst_max >= 1 && worst_mean > 0.0);
+}
+
+#[test]
+fn the_luma_of_every_color_picture_is_within_one_level_of_the_oracle() {
+    for case in matrix::cases().iter().filter(|case| case.kind == "rgb") {
+        let theirs = matrix::oracle(&case.data, ColorSpace::Luma).unwrap();
+        let ours = matrix::ours(&case.data, Keep::First).unwrap();
+        let gap = matrix::gap(&ours, &theirs);
+        assert!(gap.max <= 1, "{} max {}", case.name, gap.max);
+    }
+}
+
+#[test]
+fn the_manifest_describes_its_files() {
+    for case in matrix::cases() {
+        let has = |marker: u8| case.data.windows(2).any(|pair| pair == [0xFF, marker]);
+        assert_eq!(has(0xDD), case.restart > 0, "{}", case.name);
+        assert_eq!(has(0xC2), case.coding == "progressive", "{}", case.name);
+        assert_eq!(has(0xC0), case.coding != "progressive", "{}", case.name);
+        let info = Decoder::new(&case.data).unwrap().info();
+        assert_eq!((info.width, info.height), (case.width, case.height));
+        assert_eq!(
+            info.ids.len(),
+            if case.kind == "gray" {
+                1
+            } else if case.kind == "rgb" {
+                3
+            } else {
+                4
+            }
+        );
+    }
+}
+
+#[test]
+fn every_picture_of_the_matrix_reads_through_feed_as_the_rows_of_its_size() {
+    for case in matrix::cases() {
+        let colors = match case.kind.as_str() {
+            "gray" => gray(),
+            "rgb" => rgb(),
+            _ => cmyk(),
+        };
+        let sized = Header {
+            width: case.width,
+            height: case.height,
+            ..header(colors, None)
+        };
+        let recorded = read(&sized, &case.data).unwrap();
+        assert_eq!(recorded.gray.len(), case.height, "{}", case.name);
+        assert!(recorded.gray.iter().all(|row| row.len() == case.width));
+    }
+}
+
+#[test]
+fn a_picture_cut_at_every_seventh_byte_reads_without_a_panic_and_in_bounded_work() {
+    for case in matrix::cases().iter().filter(|case| case.width < 100) {
+        let colors = match case.kind.as_str() {
+            "gray" => gray(),
+            "rgb" => rgb(),
+            _ => cmyk(),
+        };
+        let sized = Header {
+            width: case.width,
+            height: case.height,
+            ..header(colors, None)
+        };
+        let pixel_bytes = 2 * 4 * case.width * case.height;
+        for cut in (0..case.data.len()).step_by(7) {
+            let data = &case.data[..cut];
+            let (outcome, work) = work::measure(|| read(&sized, data));
+            if let Ok(recorded) = outcome {
+                assert_eq!(recorded.gray.len(), case.height);
+            }
+            assert!(
+                work <= (cut + pixel_bytes + 4096 * scan_count(data)) as u64,
+                "{} {cut} {work}",
+                case.name
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cut_gray_picture_keeps_the_rows_it_decoded_and_reads_white_below_them() {
+    let case = matrix::cases()
+        .into_iter()
+        .find(|case| {
+            case.name == "gray---baseline-r0-q95-1000x3.jpg"
+                || case.name == "gray---baseline-r0-q95-40x24.jpg"
+        })
+        .unwrap();
+    let sized = Header {
+        width: case.width,
+        height: case.height,
+        ..header(gray(), None)
+    };
+    let full = read(&sized, &case.data).unwrap();
+    let mut shorter = 0;
+    for cut in (case.data.len() / 2..case.data.len()).step_by(3) {
+        let Ok(recorded) = read(&sized, &case.data[..cut]) else {
+            continue;
+        };
+        assert_eq!(recorded.gray.len(), case.height);
+        let kept = recorded
+            .gray
+            .iter()
+            .zip(&full.gray)
+            .take_while(|(row, original)| row == original)
+            .count();
+        assert!(
+            recorded.gray[kept..]
+                .iter()
+                .all(|row| row.iter().all(|pixel| *pixel == 255)),
+            "{cut}"
+        );
+        shorter += usize::from(kept < case.height);
+    }
+    assert!(shorter > 0);
+}
+
+#[test]
+fn a_jpeg_of_which_fewer_than_half_the_rows_decode_is_skipped() {
+    let case = matrix::cases()
+        .into_iter()
+        .find(|case| case.name == "gray---baseline-r0-q95-40x24.jpg")
+        .unwrap();
+    let sized = Header {
+        width: case.width,
+        height: case.height,
+        ..header(gray(), None)
+    };
+    let sos = case
+        .data
+        .windows(2)
+        .position(|pair| pair == [0xFF, 0xDA])
+        .unwrap();
+    let error = read(&sized, &case.data[..sos + 14]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Damaged);
+}
+
+#[test]
+fn a_progressive_picture_cut_after_its_first_scans_reads_as_a_blurred_picture() {
+    let case = matrix::cases()
+        .into_iter()
+        .find(|case| case.name == "gray---progressive-r0-q95-40x24.jpg")
+        .unwrap();
+    let theirs = matrix::oracle(&case.data, ColorSpace::Luma).unwrap();
+    let scans: Vec<usize> = case
+        .data
+        .windows(2)
+        .enumerate()
+        .filter(|(_, pair)| *pair == [0xFF, 0xDA])
+        .map(|(at, _)| at)
+        .collect();
+    assert!(scans.len() > 3);
+    let mut previous = u64::MAX;
+    for scan in &scans[1..] {
+        let mut cut = case.data[..*scan].to_vec();
+        cut.extend_from_slice(&[0xFF, 0xD9]);
+        let ours = matrix::ours(&cut, Keep::First).unwrap();
+        let error: u64 = ours
+            .iter()
+            .zip(&theirs)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        assert!(error <= previous, "{error} {previous}");
+        previous = error;
+    }
+}
+
+#[test]
+fn a_progressive_picture_keeps_coefficients_only_for_the_components_it_reads() {
+    let case = matrix::cases()
+        .into_iter()
+        .find(|case| case.name == "rgb-420-progressive-r0-q95-40x24.jpg")
+        .unwrap();
+    let held = |keep| work::measure_held(|| matrix::ours(&case.data, keep).unwrap()).1;
+    let first = held(Keep::First);
+    let all = held(Keep::All);
+    let luma_blocks = 6 * 4;
+    let chroma_blocks = 2 * 3 * 2;
+    assert!(first >= 2 * 64 * luma_blocks, "{first}");
+    assert!(all >= 2 * 64 * (luma_blocks + chroma_blocks), "{all}");
+    assert!(all - first >= 2 * 64 * chroma_blocks, "{first} {all}");
+}
+
+#[test]
+fn a_sequential_picture_holds_bands_and_not_coefficients() {
+    let case = matrix::cases()
+        .into_iter()
+        .find(|case| case.name == "rgb-420-baseline-r0-q95-40x24.jpg")
+        .unwrap();
+    let held = work::measure_held(|| matrix::ours(&case.data, Keep::All).unwrap()).1;
+    assert!(held < 2 * 64 * (6 * 4 + 12), "{held}");
+}
+
+#[test]
+fn pictures_with_flipped_bytes_read_without_a_panic_and_in_bounded_work() {
+    let mut state = 20_240_601u32;
+    let mut next = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as usize
+    };
+    for case in matrix::cases().iter().filter(|case| case.width < 100) {
+        let colors = match case.kind.as_str() {
+            "gray" => gray(),
+            "rgb" => rgb(),
+            _ => cmyk(),
+        };
+        let sized = Header {
+            width: case.width,
+            height: case.height,
+            ..header(colors, None)
+        };
+        for _ in 0..12 {
+            let mut data = case.data.clone();
+            for _ in 0..1 + next() % 6 {
+                let at = next() % data.len();
+                data[at] = next() as u8;
+            }
+            let (_, work) = work::measure(|| read(&sized, &data));
+            let blocks_per_scan = (case.width + 31) * (case.height + 31) / 64 * 4;
+            let passes = scan_count(&data).saturating_sub(1) * case.width * case.height;
+            let visits = scan_count(&data) * blocks_per_scan;
+            let bound = data.len() + 2 * 4 * case.width * case.height + passes + visits;
+            assert!(work <= bound as u64, "{} {work}", case.name);
+        }
+    }
 }

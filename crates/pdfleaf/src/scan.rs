@@ -8,6 +8,7 @@
 //! the page that draws them and kept nowhere, and inline strips that make up one image are read
 //! as one.
 
+mod dct;
 mod fax;
 mod inline;
 mod jbig2;
