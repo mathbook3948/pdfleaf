@@ -17,11 +17,13 @@ const LOOKAHEAD_AFTER_EI: usize = 32;
 /// One operator of a content stream with the operands that came before it.
 ///
 /// An inline image comes as `BI` with its dictionary, then a hash of the bytes of its dictionary
-/// and its data, which names the image without decoding it.
+/// and its data, which names the image without decoding it. `data` holds the bytes between `ID`
+/// and `EI` of an inline image and is empty for every other operator.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Operation<'a> {
     pub(crate) operator: &'a [u8],
     pub(crate) operands: Vec<Object>,
+    pub(crate) data: &'a [u8],
 }
 
 /// Reads the operations of a content stream and skips whatever is malformed.
@@ -85,6 +87,7 @@ impl<'a> ContentParser<'a> {
                 Object::Dictionary(dict),
                 Object::Integer(hasher.finish() as i64),
             ],
+            data,
         })
     }
 
@@ -133,6 +136,7 @@ impl<'a> Iterator for ContentParser<'a> {
                         return Some(Operation {
                             operator: keyword,
                             operands: std::mem::take(&mut self.operands),
+                            data: &[],
                         });
                     }
                 },

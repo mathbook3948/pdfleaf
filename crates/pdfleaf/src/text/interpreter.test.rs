@@ -2361,11 +2361,97 @@ fn the_images_kept_for_reading_are_capped() {
 }
 
 #[cfg(feature = "ocr")]
+fn inline_scans(content: &str, spaces: &[(&str, Object)]) -> Vec<ScanImage> {
+    let mut found = resources(&[]);
+    found.insert(
+        Name(b"ColorSpace".to_vec()),
+        Object::Dictionary(dict(spaces)),
+    );
+    let content = Arc::from(content.as_bytes());
+    extract_page(
+        &Objects(HashMap::new()),
+        &[content],
+        &found,
+        &page(200.0, 100.0),
+        &PageMarks::untagged(&config(false, &[], &[])),
+        None,
+        Vec::new(),
+    )
+    .unwrap()
+    .scans
+}
+
+#[cfg(feature = "ocr")]
 #[test]
-fn an_inline_image_is_not_kept_for_reading() {
-    let scans = scans_with(
+fn an_inline_image_is_kept_with_its_bytes_expanded_dictionary_and_matrix() {
+    let scans = inline_scans(
+        "q 60 0 0 30 40 30 cm BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID 00 ff 00 ff> EI Q",
         &[],
-        "q 6 0 0 6 40 30 cm BI /W 2 /H 2 /IM true /BPC 1 ID abcd EI Q",
+    );
+    assert_eq!(scans.len(), 1);
+    assert_eq!(scans[0].ctm, [60.0, 0.0, 0.0, 30.0, 40.0, 30.0]);
+    let Object::Stream(stream) = &scans[0].entry else {
+        panic!("{:?}", scans[0].entry);
+    };
+    assert!(stream.raw.starts_with(b"00 ff 00 ff>"));
+    assert_eq!(stream.dict.get("Width"), Some(&Object::Integer(2)));
+    assert_eq!(
+        stream.dict.get("ColorSpace"),
+        Some(&Object::Name(Name(b"DeviceGray".to_vec())))
+    );
+    assert_eq!(
+        stream.dict.get("Filter"),
+        Some(&Object::Name(Name(b"ASCIIHexDecode".to_vec())))
+    );
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn an_inline_image_takes_a_named_color_space_from_the_resources() {
+    let space = Object::Array(vec![
+        Object::Name(Name(b"Indexed".to_vec())),
+        Object::Name(Name(b"DeviceRGB".to_vec())),
+        Object::Integer(1),
+        Object::String(vec![0, 0, 0, 255, 255, 255]),
+    ]);
+    let scans = inline_scans(
+        "q 20 0 0 20 10 10 cm BI /W 1 /H 1 /BPC 8 /CS /Cs1 ID \x01 EI Q",
+        &[("Cs1", space.clone())],
+    );
+    let Object::Stream(stream) = &scans[0].entry else {
+        panic!("no stream");
+    };
+    assert_eq!(stream.dict.get("ColorSpace"), Some(&space));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn an_inline_jbig2_image_is_not_kept() {
+    let scans = inline_scans(
+        "q 20 0 0 20 10 10 cm BI /W 8 /H 8 /BPC 1 /CS /G /F /JBIG2Decode ID abcdefgh EI Q",
+        &[],
     );
     assert!(scans.is_empty());
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn an_inline_image_outside_the_page_or_the_clip_is_not_kept() {
+    let image = "BI /W 1 /H 1 /BPC 8 /CS /G ID \x01 EI";
+    assert!(inline_scans(&format!("q 20 0 0 20 500 500 cm {image} Q"), &[]).is_empty());
+    assert!(
+        inline_scans(
+            &format!("0 0 10 10 re W n q 20 0 0 20 100 50 cm {image} Q"),
+            &[]
+        )
+        .is_empty()
+    );
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn the_inline_images_kept_for_reading_are_capped() {
+    let image = "q 20 0 0 20 10 10 cm BI /W 1 /H 1 /BPC 8 /CS /G ID \x01 EI Q ";
+    let scans = inline_scans(&image.repeat(MAX_SCANS + 20), &[]);
+    assert_eq!(scans.len(), MAX_SCANS);
 }

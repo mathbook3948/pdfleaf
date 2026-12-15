@@ -1,10 +1,13 @@
 """Writes the one-page scans scanned-g4.pdf, scanned-gray.pdf, scanned-jpeg.pdf, scanned-jbig2.pdf,
-and scanned-jbig2-generic.pdf, each a few lines of English text.
+scanned-jbig2-generic.pdf, scanned-inline.pdf, and scanned-strips.pdf, each a few lines of English
+text.
 
 scanned-g4.pdf holds a 1-bit CCITT Group 4 image and scanned-gray.pdf the same page as 8-bit gray
 under Flate. scanned-jpeg.pdf holds it as an 8-bit gray JPEG of quality 75 that a Flate filter
 wraps, scanned-jbig2.pdf as a JBIG2 text-region page with its symbols in a globals stream, and
-scanned-jbig2-generic.pdf as a JBIG2 generic-region page. No page draws any text. Run
+scanned-jbig2-generic.pdf as a JBIG2 generic-region page. scanned-inline.pdf draws the Group 4
+image as an inline image, and scanned-strips.pdf draws the gray page as inline Flate strips of
+uneven height that cut through the lines of text. No page draws any text. Run
 `python3 scanned-g4.py` in this folder with Pillow, the jbig2 encoder of the jbig2enc package on
 the path, and DejaVu Sans at the path below.
 """
@@ -106,6 +109,49 @@ def pdf(image_dict, data, globals_data=None):
     return bytes(file)
 
 
+def inline_pdf(content):
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH_PT} {PAGE_HEIGHT_PT}] /Contents 4 0 R >>".encode(),
+        stream("", content),
+    ]
+    file = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(file))
+        file += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_at = len(file)
+    file += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        file += f"{offset:010} 00000 n \n".encode()
+    file += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n"
+    ).encode()
+    return bytes(file)
+
+
+def inline_image(matrix, dictionary, data):
+    return f"q {matrix} cm BI {dictionary} /L {len(data)} ID\n".encode() + data + b"\nEI Q\n"
+
+
+def strips_content(image):
+    """The page as gray Flate strips drawn from the top down, cut at rows that fall inside lines."""
+    cuts = [0, 137, 348, 508, 741, HEIGHT]
+    content = b""
+    for top, bottom in zip(cuts, cuts[1:]):
+        rows = bottom - top
+        band = image.crop((0, top, WIDTH, bottom))
+        height = PAGE_HEIGHT_PT * rows / HEIGHT
+        at = PAGE_HEIGHT_PT * (HEIGHT - bottom) / HEIGHT
+        content += inline_image(
+            f"{PAGE_WIDTH_PT} 0 0 {height:.6f} 0 {at:.6f}",
+            f"/W {WIDTH} /H {rows} /BPC 8 /CS /G /F /Fl",
+            zlib.compress(band.tobytes(), 9),
+        )
+    return content
+
+
 def stream(extra, data):
     return f"<< {extra} /Length {len(data)} >>\nstream\n".encode() + data + b"\nendstream"
 
@@ -148,6 +194,19 @@ def main():
                 page,
             )
         )
+    with open("scanned-inline.pdf", "wb") as out:
+        out.write(
+            inline_pdf(
+                inline_image(
+                    f"{PAGE_WIDTH_PT} 0 0 {PAGE_HEIGHT_PT} 0 0",
+                    f"/W {WIDTH} /H {HEIGHT} /BPC 1 /CS /G /F /CCF "
+                    f"/DP << /K -1 /Columns {WIDTH} /Rows {HEIGHT} /BlackIs1 false >>",
+                    fax,
+                )
+            )
+        )
+    with open("scanned-strips.pdf", "wb") as out:
+        out.write(inline_pdf(strips_content(image)))
     with open("scanned-gray.pdf", "wb") as out:
         out.write(
             pdf(

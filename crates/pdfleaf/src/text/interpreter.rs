@@ -343,6 +343,28 @@ enum Image {
     Other,
 }
 
+#[cfg(feature = "ocr")]
+enum Source<'a> {
+    Entry(&'a Object),
+    Inline {
+        dict: &'a Dictionary,
+        data: &'a [u8],
+        space: Option<Object>,
+    },
+}
+
+#[cfg(feature = "ocr")]
+impl Source<'_> {
+    fn entry(&self) -> Option<Object> {
+        match self {
+            Source::Entry(entry) => Some((*entry).clone()),
+            Source::Inline { dict, data, space } => {
+                crate::scan::inline_stream(dict, space.as_ref(), data).ok()
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Scope {
     id: u32,
@@ -350,6 +372,8 @@ struct Scope {
     properties: Option<Option<Dictionary>>,
     marks: Marks,
     xobjects: Option<Option<Dictionary>>,
+    #[cfg(feature = "ocr")]
+    color_spaces: Option<Option<Dictionary>>,
     images: HashMap<Vec<u8>, Image>,
     loaded: HashMap<Vec<u8>, Option<Arc<Font>>>,
 }
@@ -763,7 +787,21 @@ impl<'a> Interpreter<'a> {
                         })
                     });
                 let hash = operands.get(1).and_then(Object::as_integer).unwrap_or(0);
-                self.place_picture(stencil, PicId::Inline(hash as u64), None);
+                #[cfg(feature = "ocr")]
+                let space = self.inline_space(operands.first(), resources, scope);
+                self.place_picture(
+                    stencil,
+                    PicId::Inline(hash as u64),
+                    #[cfg(feature = "ocr")]
+                    operands
+                        .first()
+                        .and_then(Object::as_dictionary)
+                        .map(|dict| Source::Inline {
+                            dict,
+                            data: operation.data,
+                            space,
+                        }),
+                );
             }
             b"g" | b"rg" | b"k" | b"sc" | b"scn" | b"cs" => {
                 if let Some(ink) = Ink::from_operator(operation.operator, operands, &values) {
@@ -1057,7 +1095,12 @@ impl<'a> Interpreter<'a> {
         match scope.images.get(name) {
             Some(Image::Shown { stencil, id }) => {
                 let (stencil, id) = (*stencil, id.clone());
-                self.place_picture(stencil, id, Some(&entry));
+                self.place_picture(
+                    stencil,
+                    id,
+                    #[cfg(feature = "ocr")]
+                    Some(Source::Entry(&entry)),
+                );
                 return;
             }
             Some(Image::Hidden) => return,
@@ -1098,7 +1141,12 @@ impl<'a> Interpreter<'a> {
                                     id: id.clone(),
                                 },
                             );
-                            self.place_picture(stencil, id, Some(&entry));
+                            self.place_picture(
+                                stencil,
+                                id,
+                                #[cfg(feature = "ocr")]
+                                Some(Source::Entry(&entry)),
+                            );
                         }
                         return;
                     }
@@ -1109,9 +1157,32 @@ impl<'a> Interpreter<'a> {
         self.draw_form(&entry, resources, depth);
     }
 
-    fn place_picture(&mut self, stencil: bool, id: PicId, shown: Option<&Object>) {
-        #[cfg(not(feature = "ocr"))]
-        let _ = shown;
+    #[cfg(feature = "ocr")]
+    fn inline_space(
+        &self,
+        dict: Option<&Object>,
+        resources: &Dictionary,
+        scope: &mut Scope,
+    ) -> Option<Object> {
+        if self.hidden > 0 || self.scans.len() >= MAX_SCANS {
+            return None;
+        }
+        let name = crate::scan::inline_resource_space(dict?.as_dictionary()?)?;
+        let key = String::from_utf8_lossy(name.as_bytes()).into_owned();
+        scope
+            .color_spaces
+            .get_or_insert_with(|| dictionary_of(self.resolver, resources, "ColorSpace"))
+            .as_ref()?
+            .get(&key)
+            .cloned()
+    }
+
+    fn place_picture(
+        &mut self,
+        stencil: bool,
+        id: PicId,
+        #[cfg(feature = "ocr")] shown: Option<Source<'_>>,
+    ) {
         if self.hidden > 0 {
             return;
         }
@@ -1135,15 +1206,16 @@ impl<'a> Interpreter<'a> {
             self.grow_figure([x0, y0, x1, y1]);
         }
         #[cfg(feature = "ocr")]
-        if let Some(entry) = shown
+        if let Some(source) = shown
             && finite
             && width > 0.0
             && height > 0.0
             && self.scans.len() < MAX_SCANS
+            && let Some(entry) = source.entry()
         {
             let ctm = self.state.ctm;
             self.scans.push(ScanImage {
-                entry: entry.clone(),
+                entry,
                 ctm: [ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f],
             });
         }

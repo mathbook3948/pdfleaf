@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Added
+
+- The optional `ocr` feature reads inline images, `BI ... ID ... EI`, the way it reads image objects, in every color space and filter it reads for image objects except JBIG2, which an inline image may not use. Inline images that a scanner stacked as strips of one page are read as one image, so a line of text that falls across two strips is read whole. An inline image is read again on every page that draws it.
+
 ## 0.1.10
 
 ### Added
