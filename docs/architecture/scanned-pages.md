@@ -8,7 +8,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 
 ## Decisions
 
-- The `ocr` Cargo feature adds the ocrleaf, hayro-ccitt, and hayro-jbig2 dependencies and changes no public API, and a build without it holds none of them.
+- The `ocr` Cargo feature adds the ocrleaf, hayro-ccitt, hayro-jbig2, and hayro-jpeg2000 dependencies and changes no public API, and a build without it holds none of them.
 - Each recorded image is read, whether or not the page draws text of its own.
 - A word whose box holds the middle of the box of an inked glyph the page drew itself, or whose middle that glyph's box holds, is left out, and the glyphs the page drew itself are those present before any word is placed that are not annotation glyphs or clipped away.
 - The boxes of the page's own glyphs go into a grid of cells about one line tall, and a word is looked up only in the cells its box touches, with a fixed bound on the boxes looked at per cell.
@@ -35,7 +35,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - Color is reduced to gray by luma weights, with CMYK taken through RGB by `(1 - C)(1 - K)`.
 - A 16-bit sample is read by its high byte.
 - The filters before an image filter run through the existing filter module and the page's decoding budget, and the stream comes from the store with its decryption applied.
-- A last image filter, which is CCITTFaxDecode, JBIG2Decode, or DCTDecode, is left to the scan module, and one that is not last skips the image.
+- A last image filter, which is CCITTFaxDecode, JBIG2Decode, DCTDecode, or JPXDecode, is left to the scan module, and one that is not last skips the image.
 - A final CCITTFaxDecode filter is decoded by the hayro-ccitt crate row by row into packed bits, and the page is never held as unpacked pixels.
 - `/K`, `/Columns`, `/Rows`, `/EndOfBlock`, `/EndOfLine`, `/EncodedByteAlign`, and `/BlackIs1` follow the PDF specification, and the image's own `/Width` and `/Height` decide the size.
 - A last JBIG2Decode filter is decoded by the hayro-jbig2 crate, which reads an embedded page without a file header, row by row into packed bits.
@@ -63,6 +63,14 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - The samples of a CMYK or YCCK JPEG are the stored ink values after the YCCK to CMYK transform, and only the image's `/Decode` array inverts them.
 - A JPEG counts its scan markers before decoding and spends the pixels of the image from the page and the document for every scan beyond the first, and one that does not fit is skipped.
 - A stencil mask is never a JPEG.
+- A last JPXDecode filter is decoded by the hayro-jpeg2000 crate after its header is read, and a file whose size differs from its dictionary skips the image.
+- A JPX image may leave out `/ColorSpace` and `/BitsPerComponent`, the color space of the codestream then applies, and `/Decode`, `/SMaskInData`, and an alpha channel are not read.
+- A color space the dictionary gives must have the component count of the codestream, and for an indexed one the samples are the indices.
+- A JPX image decodes with its finest resolution levels left out while its resolution stays at or above 300 dpi, the resolution ocrleaf averages a page down to.
+- The recognizer is handed the size and the resolution of the level a JPX image decodes at, and the placer maps its words through the same matrix.
+- A JPX image spends its decoded width times height times component count from the page and the document before it decodes, and one that does not fit is skipped.
+- The component count of a JPX image is the largest of the SIZ markers of every codestream box the file holds, read before the decoder runs and counted against the cap whichever box the decoder takes, and an image with more than five components, which is a CMYK color and an alpha channel, or with more than 40 million samples is skipped.
+- The JPX decoder has no memory limit, and the cap on samples bounds the memory it asks for.
 - Data that holds fewer than half the rows of an image skips the image, and a shorter tail is padded with white rows.
 - The resolution handed to ocrleaf is the pixels across the image divided by the inches along the transformed x axis.
 - A pixel maps to the image-space point `(x / width, 1 - y / height)` and then through the recorded matrix onto the displayed page.
@@ -78,7 +86,8 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 
 - A 1-bit image reaches ocrleaf as 8-bit gray rows, and its packed rows stay unused while ocrleaf 0.1.0 reads them worse than gray.
 - Image objects that a page stacks as strips are read one by one.
-- JPX (JPEG 2000) images are not read.
+- A JPX image over 40 million pixels in its dictionary is skipped, though a coarser level might fit the cap.
+- The memory of a JPX decode is bounded only by the cap on samples, which is looser than the byte limits of the other decoders.
 - Separation, DeviceN, and Lab images are not read.
 - The resolution handed to ocrleaf comes from the first page that shows an image, and the kept result serves every later page.
 - The pixels of a document are spent in the order its pages are read, and which images a spent budget skips depends on the ranges read before.

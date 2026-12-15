@@ -59,6 +59,7 @@ impl Base {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Colors {
     Mask,
+    Codestream,
     Plain(Base),
     Indexed {
         base: Base,
@@ -71,6 +72,7 @@ impl Colors {
     fn components(&self) -> usize {
         match self {
             Colors::Mask => 1,
+            Colors::Codestream => Base::Cmyk.components(),
             Colors::Plain(base) => base.components(),
             Colors::Indexed { .. } => 1,
         }
@@ -96,6 +98,18 @@ fn entry(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Object {
         .unwrap_or(Object::Null)
 }
 
+/// Whether the last filter of an image dictionary is `JPXDecode`.
+pub(crate) fn is_jpx(resolver: &dyn Resolve, dict: &Dictionary) -> bool {
+    let last = match entry(resolver, dict, "Filter") {
+        Object::Array(items) => items
+            .last()
+            .and_then(|item| resolver.resolve(item).ok())
+            .unwrap_or(Object::Null),
+        other => other,
+    };
+    last.as_name().is_some_and(|name| name.is("JPXDecode"))
+}
+
 fn side(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Result<usize> {
     let value = entry(resolver, dict, key)
         .as_integer()
@@ -113,17 +127,21 @@ impl Header {
             return Err(Error::limit("an image has more pixels than pdfleaf reads"));
         }
         let mask = entry(resolver, dict, "ImageMask") == Object::Boolean(true);
+        let jpx = is_jpx(resolver, dict);
         let (bits, colors) = if mask {
             (1, Colors::Mask)
         } else {
             let bits = match entry(resolver, dict, "BitsPerComponent").as_integer() {
                 Some(bits @ (1 | 2 | 4 | 8 | 16)) => bits as usize,
+                _ if jpx => 8,
                 _ => return Err(Error::damaged("an image has no usable /BitsPerComponent")),
             };
-            let space = dict
-                .get("ColorSpace")
-                .ok_or_else(|| Error::damaged("an image has no /ColorSpace"))?;
-            (bits, colors_of(resolver, space)?)
+            let colors = match dict.get("ColorSpace") {
+                Some(space) => colors_of(resolver, space)?,
+                None if jpx => Colors::Codestream,
+                None => return Err(Error::damaged("an image has no /ColorSpace")),
+            };
+            (bits, colors)
         };
         if matches!(colors, Colors::Indexed { .. }) && bits > 8 {
             return Err(Error::damaged("an indexed image has more than 8 bits"));
