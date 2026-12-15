@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A form whose `/AcroForm` sets `/NeedAppearances`, asking viewers to draw its fields again from their values, shows the value of each text field, where a stale appearance that still showed an older text came out instead. A value with characters beyond Latin-1 keeps the appearance.
+
 ## 0.1.9
 
 ### Added

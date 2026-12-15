@@ -36,16 +36,19 @@ const DEFAULT_SIZE: f64 = 12.0;
 const SMALLEST_SIZE: f64 = 4.0;
 
 /// What the interactive form of the document sets for every field that does not say it itself:
-/// the default appearance string, the quadding, and the fonts of the default resources.
+/// the default appearance string, the quadding, and the fonts of the default resources, and
+/// whether it asks viewers to rebuild the appearances of its fields.
 #[derive(Debug, Default)]
 pub(crate) struct AcroForm {
     default_appearance: Option<Arc<Face>>,
     quadding: i64,
     fonts: Option<Object>,
+    rebuilds: bool,
 }
 
 impl AcroForm {
-    /// Reads `/DA`, `/Q`, and the `/Font` of `/DR` from the `/AcroForm` of the document catalog.
+    /// Reads `/DA`, `/Q`, the `/Font` of `/DR`, and `/NeedAppearances` from the `/AcroForm` of the
+    /// document catalog.
     pub(crate) fn read(resolver: &dyn Resolve, catalog: &Dictionary) -> AcroForm {
         let Some(form) = dictionary_of(resolver, catalog, "AcroForm") else {
             return AcroForm::default();
@@ -60,10 +63,14 @@ impl AcroForm {
             .unwrap_or(0);
         let fonts = dictionary_of(resolver, &form, "DR")
             .and_then(|resources| resources.get("Font").cloned());
+        let rebuilds = form
+            .get("NeedAppearances")
+            .is_some_and(|entry| matches!(resolved(resolver, entry), Object::Boolean(true)));
         AcroForm {
             default_appearance,
             quadding,
             fonts,
+            rebuilds,
         }
     }
 }
@@ -95,11 +102,17 @@ struct Face {
     size: f64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Value {
+    bytes: Arc<[u8]>,
+    whole: bool,
+}
+
 #[derive(Clone, Default)]
 struct Inherited {
     field: Option<Option<Field>>,
     flags: Option<Option<i64>>,
-    value: Option<Option<Arc<[u8]>>>,
+    value: Option<Option<Value>>,
     face: Option<Option<Arc<Face>>>,
     quadding: Option<Option<i64>>,
 }
@@ -442,6 +455,13 @@ impl Interpreter<'_> {
         if secret || field == Field::Button && flags & PUSH_BUTTON != 0 {
             return;
         }
+        let rebuilt = form.rebuilds
+            && matches!(kind, Kind::Widget)
+            && field == Field::Text
+            && matches!(&attributes.value, Some(Some(value)) if value.whole);
+        if rebuilt && self.place_value(annotation, &attributes, rect, (form, cache)) {
+            return;
+        }
         let appearance = self.appearance(annotation);
         let has_appearance = appearance.is_some();
         let drew =
@@ -550,16 +570,16 @@ impl Interpreter<'_> {
         attributes: &Inherited,
         rect: [f64; 4],
         (form, cache): (&AcroForm, &mut Cache),
-    ) {
-        let Some(Some(value)) = &attributes.value else {
-            return;
+    ) -> bool {
+        let Some(Some(Value { bytes: value, .. })) = &attributes.value else {
+            return false;
         };
         let face = match &attributes.face {
             Some(face) => face.clone(),
             None => form.default_appearance.clone(),
         };
         let Some(face) = face else {
-            return;
+            return false;
         };
         let resources = cache.resources.get_or_insert_with(|| {
             let fonts = form.fonts.as_ref()?;
@@ -571,13 +591,13 @@ impl Interpreter<'_> {
             Some(resources)
         });
         let Some(resources) = resources.as_ref() else {
-            return;
+            return false;
         };
         let Some(fonts) = resources.get("Font").and_then(Object::as_dictionary) else {
-            return;
+            return false;
         };
         let Some(font) = self.load_font(&face.name, fonts) else {
-            return;
+            return false;
         };
         let quadding = attributes.quadding.flatten().unwrap_or(form.quadding);
         let flags = attributes.flags.flatten().unwrap_or(0);
@@ -601,13 +621,14 @@ impl Interpreter<'_> {
         let Some(content) =
             line_content(&font, size, &lines, (width, height), (quadding, multiline))
         else {
-            return;
+            return false;
         };
         self.run_content(&content, local, (font, size));
+        true
     }
 }
 
-fn value_bytes(resolver: &dyn Resolve, value: &Object) -> Option<Arc<[u8]>> {
+fn value_bytes(resolver: &dyn Resolve, value: &Object) -> Option<Value> {
     let text = match value {
         Object::String(bytes) => decode_text(bytes),
         Object::Array(items) => {
@@ -622,7 +643,11 @@ fn value_bytes(resolver: &dyn Resolve, value: &Object) -> Option<Arc<[u8]>> {
         _ => return None,
     };
     let bytes = font_bytes_keeping_breaks(&text);
-    (!bytes.iter().all(|byte| byte.is_ascii_whitespace())).then(|| Arc::from(bytes))
+    let whole = bytes.len() == text.chars().count();
+    (!bytes.iter().all(|byte| byte.is_ascii_whitespace())).then(|| Value {
+        bytes: Arc::from(bytes),
+        whole,
+    })
 }
 
 fn font_bytes_keeping_breaks(text: &str) -> Vec<u8> {
