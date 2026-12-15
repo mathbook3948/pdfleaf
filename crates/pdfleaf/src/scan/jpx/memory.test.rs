@@ -22,6 +22,27 @@ fn read_large(name: &str) -> (Vec<u8>, usize, usize, Vec<&'static str>) {
     )
 }
 
+fn per_bit(blocks_across: usize) -> usize {
+    let levels = usize::BITS as usize - blocks_across.leading_zeros() as usize + 1;
+    let node = std::mem::size_of::<((u8, u32, u32), (u32, u32))>() + 1;
+    std::mem::size_of::<tile::Block>() + std::mem::size_of::<(u32, u32)>() + 2 * 4 * levels * node
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
 fn header(width: usize, height: usize) -> Header {
     Header {
         width,
@@ -69,7 +90,8 @@ fn with_height(data: &[u8], height: usize) -> Vec<u8> {
 
 fn held_with_index(data: &[u8], width: usize, height: usize) -> (usize, usize) {
     let ((held, _), (blocks, pieces)) = tile::measure_index(|| held_by(data, width, height, 0));
-    let index = blocks as usize * std::mem::size_of::<tile::Block>()
+    let index = blocks as usize
+        * (std::mem::size_of::<tile::Block>() + std::mem::size_of::<(u32, u32)>())
         + pieces as usize * std::mem::size_of::<tile::Piece>();
     (held, index)
 }
@@ -116,18 +138,8 @@ fn the_pages_decode_to_what_opj_decompress_writes() {
                 Ok(())
             })
             .unwrap();
-            let mut crc = u32::MAX;
-            for byte in &bytes {
-                crc ^= u32::from(*byte);
-                for _ in 0..8 {
-                    crc = if crc & 1 == 1 {
-                        (crc >> 1) ^ 0xEDB8_8320
-                    } else {
-                        crc >> 1
-                    };
-                }
-            }
-            assert_eq!(format!("{:08x}", !crc), *check, "{name} at level {level}");
+            let crc = crc32(&bytes);
+            assert_eq!(format!("{crc:08x}"), *check, "{name} at level {level}");
         }
     }
 }
@@ -161,10 +173,89 @@ fn a_claimed_page_of_tiny_blocks_under_large_precincts_holds_bytes_in_step_with_
         crafted.len(),
         outcome.as_ref().map(|_| ()).map_err(|error| error.kind())
     );
-    let per_block = std::mem::size_of::<tile::Block>() + 4 * std::mem::size_of::<(u32, u32)>();
-    let allowed = 8 * crafted.len() * per_block;
+    let allowed = 8 * crafted.len() * per_bit(side as usize / 4);
     assert!(
         state <= allowed,
         "{state} bytes of state, {allowed} allowed"
     );
+}
+
+fn rows_of(data: &[u8], width: usize, height: usize, dpi: u32) -> Result<Vec<u8>> {
+    let plan = plan(&header(width, height), data, dpi)?;
+    let mut bytes = Vec::new();
+    rows(&plan, |row| {
+        bytes.extend_from_slice(row);
+        Ok(())
+    })?;
+    Ok(bytes)
+}
+
+#[test]
+fn a_page_of_tiny_blocks_that_a_few_bits_exclude_decodes_like_opj_decompress() {
+    let (data, width, height, checks) = read_large("sparse-lossless");
+    let blocks = (width / 4) * (height / 4);
+    assert!(
+        blocks > 8 * data.len(),
+        "{blocks} blocks, {} bytes",
+        data.len()
+    );
+    for (level, check) in checks.iter().enumerate() {
+        let bytes = rows_of(&data, width, height, WORKING_DPI << level).unwrap();
+        assert_eq!(format!("{:08x}", crc32(&bytes)), *check, "level {level}");
+    }
+}
+
+#[test]
+fn a_lossy_page_of_tiny_blocks_that_a_few_bits_exclude_decodes_like_hayro() {
+    use hayro_jpeg2000::DecodeSettings;
+    use hayro_jpeg2000::DecoderContext;
+    use hayro_jpeg2000::Image;
+    let (data, width, height, _) = read_large("sparse-lossy");
+    assert!((width / 4) * (height / 4) > 8 * data.len());
+    let ours = rows_of(&data, width, height, 0).unwrap();
+    let settings = DecodeSettings {
+        resolve_palette_indices: true,
+        strict: false,
+        target_resolution: None,
+        cancel: None,
+    };
+    let image = Image::new(&data, &settings).unwrap();
+    let mut context = DecoderContext::default();
+    let theirs = image.decode(&mut context).unwrap();
+    let theirs = theirs.data_u8().unwrap();
+    assert_eq!(ours.len(), theirs.len());
+    let worst = ours
+        .iter()
+        .zip(theirs.iter())
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(worst <= 2, "{worst}");
+}
+
+#[test]
+fn the_state_of_a_precinct_that_a_few_bits_exclude_follows_the_bits_read() {
+    for name in ["sparse-lossless", "sparse-lossy"] {
+        let (data, width, height, _) = read_large(name);
+        let (state, rows) = {
+            let plan = plan(&header(width, height), &data, 0).unwrap();
+            let (outcome, state) = tile::measure_state(|| feed(&plan, &mut Recorder::default()));
+            outcome.unwrap();
+            (state, plan.height)
+        };
+        let blocks = (width / 4) * (height / 4);
+        let allowed = 8 * data.len() * per_bit(width.max(height) / 4);
+        println!(
+            "{name}: {rows} rows, {blocks} blocks, {} bytes, {state} bytes of state, {allowed} allowed",
+            data.len()
+        );
+        assert!(
+            state <= allowed,
+            "{name}: {state} bytes of state, {allowed} allowed"
+        );
+        assert!(
+            state < blocks * std::mem::size_of::<tile::Block>(),
+            "{name}: {state} bytes of state for {blocks} blocks"
+        );
+    }
 }

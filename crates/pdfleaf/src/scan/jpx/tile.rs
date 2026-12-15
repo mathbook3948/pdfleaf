@@ -12,12 +12,16 @@ use super::t1::Orient;
 use super::t1::Style;
 use crate::error::Error;
 use crate::error::Result;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::collections::HashMap;
 use std::ops::Range;
 
 #[cfg(test)]
 thread_local! {
     static PACKET_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static STATE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static HEADER_WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static INDEXED: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
 
@@ -49,6 +53,15 @@ pub(super) fn measure_packet_visits<T>(run: impl FnOnce() -> T) -> (T, u64) {
     (value, PACKET_VISITS.with(std::cell::Cell::get) - before)
 }
 
+/// Runs `run` and returns its value with how many tag-tree nodes and already included
+/// code-blocks the packet headers of the calling thread visited while it ran.
+#[cfg(test)]
+pub(super) fn measure_header_work<T>(run: impl FnOnce() -> T) -> (T, u64) {
+    let before = HEADER_WORK.with(std::cell::Cell::get);
+    let value = run();
+    (value, HEADER_WORK.with(std::cell::Cell::get) - before)
+}
+
 const NONE: u32 = u32::MAX;
 const SOP: [u8; 2] = [0xFF, 0x91];
 const EPH: [u8; 2] = [0xFF, 0x92];
@@ -65,19 +78,17 @@ pub(super) struct Block {
     segment_passes: u16,
     zero_planes: u8,
     length_bits: u8,
-    seen: bool,
 }
 
 impl Block {
-    fn new() -> Block {
+    fn new(zero_planes: u8) -> Block {
         Block {
             first: NONE,
             last: NONE,
             segment: 0,
             segment_passes: 0,
-            zero_planes: 0,
+            zero_planes,
             length_bits: 3,
-            seen: false,
         }
     }
 
@@ -115,6 +126,7 @@ pub(super) struct Band {
     pub(super) grid_width: usize,
     blocks: Vec<Block>,
     slots: Vec<u32>,
+    members: Vec<Vec<(u32, u32)>>,
     bits_x: u32,
     bits_y: u32,
     first_x: u64,
@@ -157,8 +169,7 @@ impl Band {
         }
     }
 
-    /// The code-block at column `x` and row `y` of the grid, if a packet header reached its
-    /// precinct.
+    /// The code-block at column `x` and row `y` of the grid, if a packet header included it.
     pub(super) fn block(&self, x: usize, y: usize) -> Option<(&Block, usize)> {
         let cell_x = u64::from(self.grid_x0) + x as u64;
         let cell_y = u64::from(self.grid_y0) + y as u64;
@@ -169,7 +180,9 @@ impl Band {
             return None;
         }
         let (cx, cy, width, _) = self.chunk(px, py);
-        let index = base as usize + (y - cy) * width + (x - cx);
+        let key = u32::try_from((y - cy) * width + (x - cx)).ok()?;
+        let members = self.members.get(base as usize)?;
+        let index = members[members.binary_search_by_key(&key, |member| member.0).ok()?].1 as usize;
         Some((self.blocks.get(index)?, index))
     }
 
@@ -186,22 +199,27 @@ impl Band {
     pub(super) fn bytes(&self) -> usize {
         self.blocks.capacity() * std::mem::size_of::<Block>()
             + self.slots.capacity() * std::mem::size_of::<u32>()
+            + self.members.capacity() * std::mem::size_of::<Vec<(u32, u32)>>()
+            + self
+                .members
+                .iter()
+                .map(|members| members.capacity() * std::mem::size_of::<(u32, u32)>())
+                .sum::<usize>()
             + self.pieces.capacity() * std::mem::size_of::<Piece>()
     }
 }
 
 struct TagTree {
     levels: Vec<(usize, usize)>,
-    nodes: Vec<(u32, u32)>,
+    nodes: HashMap<(u8, u32, u32), (u32, u32)>,
 }
 
 impl TagTree {
     fn new(width: usize, height: usize) -> TagTree {
         let mut levels = Vec::new();
-        let (mut w, mut h, mut offset) = (width, height, 0);
+        let (mut w, mut h) = (width, height);
         loop {
-            levels.push((offset, w));
-            offset += w * h;
+            levels.push((w, h));
             if w <= 1 && h <= 1 {
                 break;
             }
@@ -210,38 +228,59 @@ impl TagTree {
         }
         TagTree {
             levels,
-            nodes: vec![(NONE, 0); offset],
+            nodes: HashMap::new(),
         }
+    }
+
+    fn settle(
+        &mut self,
+        at: (usize, usize, usize),
+        low: u32,
+        threshold: u32,
+        bits: &mut Bits<'_>,
+    ) -> Option<(u32, u32)> {
+        let (level, x, y) = at;
+        let node = self
+            .nodes
+            .entry((level as u8, x as u32, y as u32))
+            .or_insert((NONE, 0));
+        let mut low = low;
+        if low > node.1 {
+            node.1 = low;
+        } else {
+            low = node.1;
+        }
+        while low < threshold && low < node.0 {
+            if bits.bit()? == 1 {
+                node.0 = low;
+            } else {
+                low += 1;
+            }
+        }
+        node.1 = low;
+        Some(*node)
     }
 
     fn decode(&mut self, x: usize, y: usize, threshold: u32, bits: &mut Bits<'_>) -> Option<bool> {
         let mut low = 0;
-        let mut leaf = 0;
-        for (level, (offset, width)) in self.levels.iter().enumerate().rev() {
-            leaf = offset + (y >> level) * width + (x >> level);
-            let node = &mut self.nodes[leaf];
-            if low > node.1 {
-                node.1 = low;
-            } else {
-                low = node.1;
-            }
-            while low < threshold && low < node.0 {
-                if bits.bit()? == 1 {
-                    node.0 = low;
-                } else {
-                    low += 1;
-                }
-            }
-            node.1 = low;
+        let mut value = NONE;
+        for level in (0..self.levels.len()).rev() {
+            (value, low) = self.settle((level, x >> level, y >> level), low, threshold, bits)?;
         }
-        Some(self.nodes[leaf].0 < threshold)
+        Some(value < threshold)
+    }
+
+    #[cfg(test)]
+    fn bytes(&self) -> usize {
+        self.nodes.capacity() * (std::mem::size_of::<((u8, u32, u32), (u32, u32))>() + 1)
+            + self.levels.capacity() * std::mem::size_of::<(usize, usize)>()
     }
 }
 
 struct PrecinctBand {
     width: usize,
     height: usize,
-    base: usize,
+    slot: usize,
     inclusion: TagTree,
     zero_planes: TagTree,
 }
@@ -260,10 +299,6 @@ pub(super) struct Resolution {
 impl Resolution {
     #[cfg(test)]
     fn bytes(&self) -> usize {
-        let tree = |tree: &TagTree| {
-            tree.nodes.capacity() * std::mem::size_of::<(u32, u32)>()
-                + tree.levels.capacity() * std::mem::size_of::<(usize, usize)>()
-        };
         self.precincts.capacity() * std::mem::size_of::<Option<Box<Precinct>>>()
             + self
                 .precincts
@@ -275,7 +310,7 @@ impl Resolution {
                         + precinct
                             .bands
                             .iter()
-                            .map(|band| tree(&band.inclusion) + tree(&band.zero_planes))
+                            .map(|band| band.inclusion.bytes() + band.zero_planes.bytes())
                             .sum::<usize>()
                 })
                 .sum::<usize>()
@@ -407,7 +442,6 @@ struct Packets<'a> {
     headers: Option<(Vec<u8>, usize)>,
     sop: bool,
     eph: bool,
-    blocks_left: u64,
 }
 
 impl Packets<'_> {
@@ -727,32 +761,22 @@ pub(super) fn tile_area(siz: &super::marker::Siz, index: usize) -> (u32, u32, u3
 }
 
 impl Precinct {
-    fn populate(&mut self, bands: &mut [Band], index: usize, left: &mut u64) -> Result<()> {
-        let too_many = || Error::limit("a JPEG 2000 tile has more code-blocks than its bytes hold");
+    fn populate(&mut self, bands: &mut [Band], index: usize) -> Result<()> {
+        let too_many = || Error::limit("a JPEG 2000 precinct has too many code-blocks");
         let (px, py) = (index % bands[0].across, index / bands[0].across);
-        let mut count = 0u64;
-        for band in bands.iter() {
-            let (_, _, width, height) = band.chunk(px, py);
-            count += width as u64 * height as u64;
-        }
-        *left = left.checked_sub(count).ok_or_else(too_many)?;
         for band in bands.iter_mut() {
             let (_, _, width, height) = band.chunk(px, py);
-            let base = band.blocks.len();
-            let slot = u32::try_from(base).map_err(|_| too_many())?;
+            u32::try_from(width as u64 * height as u64).map_err(|_| too_many())?;
+            let slot = u32::try_from(band.members.len()).map_err(|_| too_many())?;
             if slot == NONE {
                 return Err(too_many());
             }
             band.slots[index] = slot;
-            band.blocks.resize(base + width * height, Block::new());
-            #[cfg(test)]
-            INDEXED.with(|total| {
-                total.set((total.get().0 + (width * height) as u64, total.get().1));
-            });
+            band.members.push(Vec::new());
             self.bands.push(PrecinctBand {
                 width,
                 height,
-                base,
+                slot: slot as usize,
                 inclusion: TagTree::new(width, height),
                 zero_planes: TagTree::new(width, height),
             });
@@ -773,64 +797,141 @@ fn read_header(
         return Some(());
     }
     for (at, (band, inside)) in bands.iter_mut().zip(precinct.bands.iter_mut()).enumerate() {
-        for cy in 0..inside.height {
-            for cx in 0..inside.width {
-                let index = inside.base + cy * inside.width + cx;
-                let style = band.style;
-                let block = &mut band.blocks[index];
-                let included = if block.seen {
-                    bits.bit()? == 1
-                } else {
-                    inside.inclusion.decode(cx, cy, layer + 1, bits)?
-                };
-                if !included {
-                    continue;
-                }
-                if !block.seen {
-                    let mut threshold = 1;
-                    while !inside.zero_planes.decode(cx, cy, threshold, bits)? {
-                        threshold += 1;
-                        if threshold > MAX_ZERO_PLANES {
-                            return None;
-                        }
-                    }
-                    block.zero_planes = (threshold - 1) as u8;
-                    block.seen = true;
-                }
-                let mut passes = read_passes(bits)?;
-                while bits.bit()? == 1 {
-                    block.length_bits = block.length_bits.saturating_add(1);
-                    if u32::from(block.length_bits) > MAX_LENGTH_BITS {
-                        return None;
-                    }
-                }
-                while passes > 0 {
-                    let limit = style.segment_limit(usize::from(block.segment));
-                    let room = limit
-                        .saturating_sub(usize::from(block.segment_passes))
-                        .max(1);
-                    let take = (passes as usize).min(room) as u32;
-                    let width = u32::from(block.length_bits) + floor_log2(take);
-                    if width > MAX_LENGTH_BITS {
-                        return None;
-                    }
-                    let len = bits.bits(width)?;
-                    out.push(Contribution {
-                        band: at,
-                        block: index,
-                        segment: block.segment,
-                        passes: take as u16,
-                        len,
-                    });
-                    block.segment_passes = block.segment_passes.saturating_add(take as u16);
-                    if usize::from(block.segment_passes) >= limit {
-                        block.segment = block.segment.saturating_add(1);
-                        block.segment_passes = 0;
-                    }
-                    passes -= take;
+        if inside.width > 0 && inside.height > 0 {
+            let before = std::mem::take(&mut band.members[inside.slot]);
+            let mut after = Vec::with_capacity(before.len());
+            let mut next = 0;
+            let layout = Layout {
+                at,
+                layer,
+                before: &before,
+            };
+            let read = read_band(bits, band, inside, &layout, &mut next, &mut after, out);
+            after.extend_from_slice(&before[next..]);
+            band.members[inside.slot] = after;
+            read?;
+        }
+    }
+    Some(())
+}
+
+struct Layout<'a> {
+    at: usize,
+    layer: u32,
+    before: &'a [(u32, u32)],
+}
+
+fn read_band(
+    bits: &mut Bits<'_>,
+    band: &mut Band,
+    inside: &mut PrecinctBand,
+    layout: &Layout<'_>,
+    next: &mut usize,
+    after: &mut Vec<(u32, u32)>,
+    out: &mut Vec<Contribution>,
+) -> Option<()> {
+    let threshold = layout.layer + 1;
+    let width = inside.width as u64;
+    let top = inside.inclusion.levels.len() - 1;
+    let mut queue = BinaryHeap::new();
+    queue.push(Reverse((0u64, 0usize, 0usize, 0usize, 0u32)));
+    loop {
+        let included = layout.before.get(*next).copied();
+        let node_first = queue.peek().map(|Reverse(node)| node.0);
+        if let Some((key, index)) = included
+            && node_first.is_none_or(|first| u64::from(key) < first)
+        {
+            #[cfg(test)]
+            HEADER_WORK.with(|work| work.set(work.get() + 1));
+            *next += 1;
+            after.push((key, index));
+            if bits.bit()? == 1 {
+                read_block(bits, band, layout.at, index as usize, out)?;
+            }
+            continue;
+        }
+        let Some(Reverse((first, depth, x, y, low))) = queue.pop() else {
+            return Some(());
+        };
+        #[cfg(test)]
+        HEADER_WORK.with(|work| work.set(work.get() + 1));
+        let level = top - depth;
+        if level == 0 && included.is_some_and(|(key, _)| u64::from(key) == first) {
+            continue;
+        }
+        let (value, low) = inside
+            .inclusion
+            .settle((level, x, y), low, threshold, bits)?;
+        if value >= threshold {
+            continue;
+        }
+        if level > 0 {
+            let (across, down) = inside.inclusion.levels[level - 1];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (cx, cy) = (2 * x + dx, 2 * y + dy);
+                if cx < across && cy < down {
+                    let (left, upper) = ((cx as u64) << (level - 1), (cy as u64) << (level - 1));
+                    queue.push(Reverse((upper * width + left, depth + 1, cx, cy, low)));
                 }
             }
+            continue;
         }
+        let mut threshold = 1;
+        while !inside.zero_planes.decode(x, y, threshold, bits)? {
+            threshold += 1;
+            if threshold > MAX_ZERO_PLANES {
+                return None;
+            }
+        }
+        let index = u32::try_from(band.blocks.len()).ok()?;
+        band.blocks.push(Block::new((threshold - 1) as u8));
+        #[cfg(test)]
+        INDEXED.with(|total| total.set((total.get().0 + 1, total.get().1)));
+        after.push((first as u32, index));
+        read_block(bits, band, layout.at, index as usize, out)?;
+    }
+}
+
+fn read_block(
+    bits: &mut Bits<'_>,
+    band: &mut Band,
+    at: usize,
+    index: usize,
+    out: &mut Vec<Contribution>,
+) -> Option<()> {
+    let style = band.style;
+    let block = &mut band.blocks[index];
+    let mut passes = read_passes(bits)?;
+    while bits.bit()? == 1 {
+        block.length_bits = block.length_bits.saturating_add(1);
+        if u32::from(block.length_bits) > MAX_LENGTH_BITS {
+            return None;
+        }
+    }
+    while passes > 0 {
+        let limit = style.segment_limit(usize::from(block.segment));
+        let room = limit
+            .saturating_sub(usize::from(block.segment_passes))
+            .max(1);
+        let take = (passes as usize).min(room) as u32;
+        let width = u32::from(block.length_bits) + floor_log2(take);
+        if width > MAX_LENGTH_BITS {
+            return None;
+        }
+        let len = bits.bits(width)?;
+        out.push(Contribution {
+            band: at,
+            block: index,
+            segment: block.segment,
+            passes: take as u16,
+            len,
+        });
+        block.segment_passes = block.segment_passes.saturating_add(take as u16);
+        if usize::from(block.segment_passes) >= limit {
+            block.segment = block.segment.saturating_add(1);
+            block.segment_passes = 0;
+        }
+        passes -= take;
     }
     Some(())
 }
@@ -858,6 +959,9 @@ impl Tile {
             .flat_map(|resolution| resolution.bands.iter_mut())
         {
             band.pieces.shrink_to_fit();
+            band.blocks.shrink_to_fit();
+            band.members.iter_mut().for_each(Vec::shrink_to_fit);
+            band.members.shrink_to_fit();
         }
         Ok(tile)
     }
@@ -1012,6 +1116,7 @@ impl Tile {
                         grid_width,
                         blocks: Vec::new(),
                         slots: vec![NONE; pw * ph],
+                        members: Vec::new(),
                         bits_x: ppx - u32::from(resolution > 0),
                         bits_y: ppy - u32::from(resolution > 0),
                         first_x: rx0 >> ppx,
@@ -1081,7 +1186,6 @@ impl Tile {
             headers: any_packed.then_some((headers, 0)),
             sop: params.cod.sop,
             eph: params.cod.eph,
-            blocks_left: (stream.data.len() as u64).saturating_mul(8),
         };
         let layers = u32::from(params.cod.layers);
         let default = Progression {
@@ -1182,7 +1286,7 @@ impl Tile {
                 return Ok(Flow::Stop);
             }
             if slice[0] & 0x80 != 0 && precinct.bands.is_empty() {
-                precinct.populate(bands, precinct_at, &mut packets.blocks_left)?;
+                precinct.populate(bands, precinct_at)?;
             }
             let mut bits = Bits::new(slice);
             if read_header(&mut bits, bands, precinct, layer, scratch).is_none() {

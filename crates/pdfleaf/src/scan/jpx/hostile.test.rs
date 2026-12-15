@@ -388,3 +388,57 @@ fn passes_beyond_the_bit_planes_of_a_block_are_not_run() {
     assert!(visits > 0);
     assert!(visits <= MAX_PASSES * 2 * 96 * 80);
 }
+
+fn blank_page(side: u32) -> Vec<u8> {
+    let mut size = vec![0, 0];
+    for value in [side, side, 0, 0, side, side, 0, 0] {
+        size.extend_from_slice(&value.to_be_bytes());
+    }
+    size.extend_from_slice(&[0, 1, 7, 1, 1]);
+    let mut data = vec![0xFF, 0x4F];
+    data.extend(segment(0x51, &size));
+    data.extend(segment(0x52, &[0, 0, 0, 1, 0, 0, 0, 0, 0, 1]));
+    data.extend(segment(0x5C, &[0x40, 0x40]));
+    data.extend(segment(0x90, &[0, 0, 0, 0, 0, 0, 0, 1]));
+    data.extend_from_slice(&[0xFF, 0x93, 0x80, 0xFF, 0xD9]);
+    data
+}
+
+#[test]
+fn a_packet_that_excludes_every_block_of_a_precinct_costs_one_node_for_each_level_of_its_tree() {
+    let work = |side: u32| {
+        let data = blank_page(side);
+        let (outcome, work) =
+            tile::measure_header_work(|| decode(&data, side as usize, side as usize));
+        outcome.unwrap();
+        work
+    };
+    let sides = [256u32, 512, 1024, 2048, 4096];
+    let counts: Vec<u64> = sides.iter().map(|side| work(*side)).collect();
+    println!("{counts:?} nodes for {sides:?} samples across, 4 by 4 blocks");
+    for pair in counts.windows(2) {
+        assert!(pair[1] <= pair[0] + 1, "{counts:?}");
+    }
+    assert_eq!(counts[0], 1, "{counts:?}");
+}
+
+#[test]
+fn the_header_work_of_a_page_that_a_few_bits_exclude_follows_the_bits_and_not_the_blocks() {
+    for name in ["sparse-lossless", "sparse-lossy"] {
+        let path = format!(
+            "{}/tests/fixtures/jpx-large/{name}.j2k",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let data = std::fs::read(path).unwrap();
+        let (outcome, work) = tile::measure_header_work(|| decode(&data, 1000, 1400));
+        outcome.unwrap();
+        let blocks = 250u64 * 350;
+        let levels = 10u64;
+        println!(
+            "{name}: {work} visits for {blocks} blocks and {} bytes",
+            data.len()
+        );
+        assert!(work <= 4 * levels * 8 * data.len() as u64, "{name}: {work}");
+        assert!(work < blocks, "{name}: {work}");
+    }
+}

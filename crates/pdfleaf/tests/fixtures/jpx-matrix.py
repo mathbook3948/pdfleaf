@@ -429,6 +429,34 @@ def large(directory):
         run(["opj_compress", "-i", layered, "-o", target, "-n", "6", "-I", "-b", "4,4", "-r", "100,50,25"])
         assert os.path.getsize(target) < 20000, os.path.getsize(target)
         listing.append(("large-small-blocks-layers", "large-small-blocks-layers.j2k", small_width, small_height, 1, "irreversible", "-", "-", "-"))
+    return listing + sparse(directory)
+
+
+def sparse(directory):
+    """A white page of 1000 by 1400 with 20 black pixels, in 4 by 4 code-blocks under precincts
+    that take in a whole band, lossless and lossy. Each has about 87000 code-blocks and fewer than
+    3600 bytes, and its packets exclude nearly every block in a few bits."""
+    listing = []
+    width, height = 1000, 1400
+    noise = lcg(7)
+    rows = [bytearray([255]) * width for _ in range(height)]
+    for _ in range(20):
+        x = ((next(noise) << 15) | next(noise)) % width
+        y = ((next(noise) << 15) | next(noise)) % height
+        rows[y][x] = 0
+    with tempfile.TemporaryDirectory() as work:
+        page = os.path.join(work, "page.pgm")
+        open(page, "wb").write(b"P5\n%d %d\n255\n" % (width, height) + b"".join(map(bytes, rows)))
+        for name, args in [
+            ("sparse-lossless", ["-n", "6", "-b", "4,4"]),
+            ("sparse-lossy", ["-n", "6", "-b", "4,4", "-I", "-r", "400"]),
+        ]:
+            target = os.path.join(directory, name + ".j2k")
+            run(["opj_compress", "-i", page, "-o", target] + args)
+            assert os.path.getsize(target) < 3600, (name, os.path.getsize(target))
+            lossless = "-I" not in args
+            checks = [opj_crc(target, reduce) if lossless else "-" for reduce in range(3)]
+            listing.append((name, name + ".j2k", width, height, 1, "reversible" if lossless else "irreversible", *checks))
     return listing
 
 
