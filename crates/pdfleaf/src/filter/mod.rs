@@ -103,25 +103,43 @@ fn finish(decoded: Option<Vec<u8>>, raw: &[u8], limit: usize) -> Result<Vec<u8>>
     }
 }
 
-/// The bytes of an image stream after every filter but a last `CCITTFaxDecode`, with that
-/// filter's parameters when the chain ends in it.
-///
-/// A chain that holds `DCTDecode`, `JPXDecode`, `JBIG2Decode`, or a `CCITTFaxDecode` that is not
-/// last is `Unsupported`.
+/// What is left of an image stream after every filter that [`decode_image`] runs.
 #[cfg(feature = "ocr")]
-pub(crate) fn decode_image(
-    raw: &[u8],
-    dict: &Dictionary,
-    limit: usize,
-) -> Result<(Vec<u8>, Option<Dictionary>)> {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Tail {
+    Samples,
+    Ccitt(Dictionary),
+    Jbig2(Dictionary),
+    Dct,
+}
+
+#[cfg(feature = "ocr")]
+fn tail_of(name: &Name, parms: Option<&Dictionary>) -> Option<Tail> {
+    let own = || parms.cloned().unwrap_or_default();
+    match name.as_bytes() {
+        b"CCITTFaxDecode" | b"CCF" => Some(Tail::Ccitt(own())),
+        b"JBIG2Decode" => Some(Tail::Jbig2(own())),
+        b"DCTDecode" | b"DCT" => Some(Tail::Dct),
+        _ => None,
+    }
+}
+
+/// The bytes of an image stream after every filter but a last `CCITTFaxDecode`, `JBIG2Decode`,
+/// or `DCTDecode`, with that filter's parameters when the chain ends in one.
+///
+/// A chain that holds `JPXDecode`, or one of those three filters anywhere but last, is
+/// `Unsupported`.
+#[cfg(feature = "ocr")]
+pub(crate) fn decode_image(raw: &[u8], dict: &Dictionary, limit: usize) -> Result<(Vec<u8>, Tail)> {
     let filters = filter_list(dict)?;
     let parms = parms_list(dict);
     let mut decoded: Option<Vec<u8>> = None;
     for (index, name) in filters.iter().enumerate() {
         let stage_parms = stage_parms(parms, index)?;
-        if matches!(name.as_bytes(), b"CCITTFaxDecode" | b"CCF") && index + 1 == filters.len() {
-            let bytes = finish(decoded, raw, limit)?;
-            return Ok((bytes, Some(stage_parms.cloned().unwrap_or_default())));
+        if index + 1 == filters.len()
+            && let Some(tail) = tail_of(name, stage_parms)
+        {
+            return Ok((finish(decoded, raw, limit)?, tail));
         }
         let filter = Filter::from_name(name)?;
         let input = decoded.as_deref().unwrap_or(raw);
@@ -129,7 +147,7 @@ pub(crate) fn decode_image(
             decoded = Some(apply(filter, input, stage_parms, limit)?);
         }
     }
-    finish(decoded, raw, limit).map(|bytes| (bytes, None))
+    finish(decoded, raw, limit).map(|bytes| (bytes, Tail::Samples))
 }
 
 /// The first `limit` bytes of what [`decode`] would produce, or all of it when that is shorter.

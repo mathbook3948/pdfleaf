@@ -28,6 +28,13 @@ impl RowSink for Recorder {
     }
 }
 
+pub(super) fn allowed<T>(page_left: u64, run: impl FnOnce(&mut Allowance<'_>) -> T) -> (T, u64) {
+    let scans = Scans::new(0);
+    let mut left = page_left;
+    let out = run(&mut Allowance::new(&scans, &mut left));
+    (out, scans.spent())
+}
+
 pub(super) fn name(text: &str) -> Object {
     Object::Name(Name(text.as_bytes().to_vec()))
 }
@@ -198,6 +205,43 @@ fn damaged_ccitt_data_is_skipped_or_read_without_a_panic() {
     ] {
         let markdown = read(image_pdf(extra, &junk, 1));
         assert!(markdown.starts_with("<!-- page 1 -->"), "{extra}");
+    }
+}
+
+#[test]
+fn damaged_jpeg_and_jbig2_data_is_skipped_or_read_without_a_panic() {
+    let junk: Vec<u8> = (0..4000u32).map(|at| (at * 7 + 3) as u8).collect();
+    let mut jpeg_like = vec![
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0xFF, 0xFF, 0xFF, 0xFF,
+    ];
+    jpeg_like.extend_from_slice(&junk);
+    for extra in [
+        "/Width 800 /Height 600 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode",
+        "/Width 800 /Height 600 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode",
+        "/Width 800 /Height 600 /BitsPerComponent 8 /ColorSpace /DeviceCMYK /Decode [1 0 1 0 1 0 1 0] /Filter /DCTDecode",
+        "/Width 800 /Height 600 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /JBIG2Decode",
+        "/Width 800 /Height 600 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 99 0 R >>",
+        "/Width 800 /Height 600 /BitsPerComponent 1 /ImageMask true /Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 5 0 R >>",
+    ] {
+        for data in [&junk, &jpeg_like] {
+            let markdown = read(image_pdf(extra, data, 1));
+            assert!(markdown.starts_with("<!-- page 1 -->"), "{extra}");
+        }
+    }
+}
+
+#[test]
+fn images_that_claim_huge_sizes_in_their_codec_headers_cost_little() {
+    let mut jpeg = vec![
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0xFF, 0xFF, 0xFF, 0xFF,
+    ];
+    jpeg.extend_from_slice(&[0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9]);
+    let dct = "/BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode";
+    for size in ["/Width 65535 /Height 65535", "/Width 6000 /Height 6000"] {
+        let file = image_pdf(&format!("{size} {dct}"), &jpeg, 1);
+        assert_eq!(read(file.clone()).trim(), "<!-- page 1 -->");
+        let counted = work_to_read(file);
+        assert!(counted < 100_000, "{counted}");
     }
 }
 
@@ -395,4 +439,47 @@ fn images_claiming_far_more_pixels_than_their_bytes_stop_at_the_budget() {
     let one = work_to_read_huge(1);
     let many = work_to_read_huge(16);
     assert!(many <= 3 * one + 50_000, "{one} then {many}");
+}
+
+const SYMBOLS: &[u8] = include_bytes!("../tests/fixtures/jbig2-symbols.jb2");
+const GLOBALS: &[u8] = include_bytes!("../tests/fixtures/jbig2-globals.jb2");
+const TINY_PIXELS: u64 = 32 * 16;
+
+fn tiny_jbig2_pdf(pages: usize, shared: bool) -> Vec<u8> {
+    let parms = if shared {
+        format!("/DecodeParms << /JBIG2Globals {} 0 R >>", 4 + pages)
+    } else {
+        String::new()
+    };
+    let extra = format!(
+        "/Width 32 /Height 16 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /JBIG2Decode {parms}"
+    );
+    let mut images = vec![image_object(&extra, SYMBOLS); pages];
+    images.push(image_object("", GLOBALS));
+    scan_pdf(&(0..pages).collect::<Vec<_>>(), &images, "")
+}
+
+fn work_to_read_shared(pages: usize, shared: bool) -> u64 {
+    let file = tiny_jbig2_pdf(pages, shared);
+    work::measure(|| {
+        let document = Document::from_bytes(file).unwrap();
+        let _ = document.markdown(..);
+        let globals = if shared {
+            GLOBALS.len() as u64 * PIXELS_PER_FILE_BYTE
+        } else {
+            0
+        };
+        assert_eq!(spent(&document), pages as u64 * TINY_PIXELS + globals);
+    })
+    .1
+}
+
+#[test]
+fn pages_that_share_one_globals_stream_decode_it_once() {
+    let small = work_to_read_shared(5, true);
+    let large = work_to_read_shared(20, true);
+    assert!(large <= 5 * small + 20_000, "{small} then {large}");
+    let globals = GLOBALS.len() as u64 * (1 + PIXELS_PER_FILE_BYTE / 8);
+    let without = work_to_read_shared(20, false);
+    assert!(large <= without + 3 * globals, "{without} then {large}");
 }

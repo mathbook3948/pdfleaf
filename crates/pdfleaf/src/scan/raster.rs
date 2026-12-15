@@ -40,7 +40,7 @@ impl Base {
         }
     }
 
-    fn gray(self, values: &[f64]) -> u8 {
+    pub(crate) fn gray(self, values: &[f64]) -> u8 {
         let luma = |red: f64, green: f64, blue: f64| 0.299 * red + 0.587 * green + 0.114 * blue;
         let unit = match (self, values) {
             (Base::Gray, [gray]) => *gray,
@@ -146,7 +146,7 @@ impl Header {
         })
     }
 
-    fn components(&self) -> usize {
+    pub(crate) fn components(&self) -> usize {
         self.colors.components()
     }
 

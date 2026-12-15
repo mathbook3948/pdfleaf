@@ -382,13 +382,13 @@ mod image_chains {
     }
 
     #[test]
-    fn a_chain_with_no_image_filter_decodes_fully_and_has_no_parms() {
-        let (bytes, parms) =
+    fn a_chain_with_no_image_filter_decodes_fully_and_has_no_tail() {
+        let (bytes, tail) =
             decode_image(&hex_of(b"abc"), &chain(vec!["ASCIIHexDecode"], vec![]), 100).unwrap();
         assert_eq!(bytes, b"abc");
-        assert!(parms.is_none());
-        let (bytes, parms) = decode_image(b"raw", &Dictionary::new(), 100).unwrap();
-        assert_eq!((bytes.as_slice(), parms), (&b"raw"[..], None));
+        assert_eq!(tail, Tail::Samples);
+        let (bytes, tail) = decode_image(b"raw", &Dictionary::new(), 100).unwrap();
+        assert_eq!((bytes.as_slice(), tail), (&b"raw"[..], Tail::Samples));
     }
 
     #[test]
@@ -400,21 +400,44 @@ mod image_chains {
         );
         let (bytes, found) = decode_image(&hex_of(&[1, 2, 3]), &dictionary, 100).unwrap();
         assert_eq!(bytes, vec![1, 2, 3]);
-        assert_eq!(Some(Object::Dictionary(found.unwrap())), Some(fax));
+        let Tail::Ccitt(found) = found else {
+            panic!("not CCITT");
+        };
+        assert_eq!(Some(Object::Dictionary(found)), Some(fax));
         let (bytes, found) =
             decode_image(b"fax", &dict(vec![("Filter", name_object("CCF"))]), 100).unwrap();
         assert_eq!(bytes, b"fax");
-        assert_eq!(found, Some(Dictionary::new()));
+        assert_eq!(found, Tail::Ccitt(Dictionary::new()));
     }
 
     #[test]
-    fn other_image_filters_and_a_ccitt_filter_that_is_not_last_are_unsupported() {
+    fn a_last_jbig2_or_dct_filter_is_left_for_the_caller() {
+        let globals = parms(&[("JBIG2Globals", 7)]);
+        let dictionary = chain(
+            vec!["ASCIIHexDecode", "JBIG2Decode"],
+            vec![Object::Null, globals.clone()],
+        );
+        let (bytes, found) = decode_image(&hex_of(&[9, 8]), &dictionary, 100).unwrap();
+        assert_eq!(bytes, vec![9, 8]);
+        let Tail::Jbig2(found) = found else {
+            panic!("not JBIG2");
+        };
+        assert_eq!(Some(Object::Dictionary(found)), Some(globals));
+        let dictionary = chain(vec!["ASCIIHexDecode", "DCTDecode"], vec![]);
+        let (bytes, found) = decode_image(&hex_of(&[1, 2]), &dictionary, 100).unwrap();
+        assert_eq!((bytes, found), (vec![1, 2], Tail::Dct));
+        let (_, found) =
+            decode_image(b"x", &dict(vec![("Filter", name_object("DCT"))]), 100).unwrap();
+        assert_eq!(found, Tail::Dct);
+    }
+
+    #[test]
+    fn other_image_filters_and_one_that_is_not_last_are_unsupported() {
         for filters in [
-            vec!["DCTDecode"],
             vec!["JPXDecode"],
-            vec!["JBIG2Decode"],
             vec!["CCITTFaxDecode", "FlateDecode"],
-            vec!["ASCIIHexDecode", "DCTDecode"],
+            vec!["DCTDecode", "FlateDecode"],
+            vec!["JBIG2Decode", "ASCIIHexDecode"],
         ] {
             let error = decode_image(&hex_of(b"x"), &chain(filters, vec![]), 100).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Unsupported);
