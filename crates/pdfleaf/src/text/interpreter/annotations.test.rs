@@ -109,6 +109,17 @@ fn without_the_request_the_appearance_wins_over_the_value() {
 }
 
 #[test]
+fn a_choice_field_keeps_its_appearance_when_asked_to_rebuild() {
+    let combo = "<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /Opt [[(US) (Filled)]] /V (US) /Rect [100 700 200 720] /AP << /N 7 0 R >> >>";
+    let text = read(file(REBUILT, &[combo], &[appearance(FILLED)]));
+    assert_eq!(
+        (count(&text, "Filled"), count(&text, "US")),
+        (1, 0),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_value_beyond_latin_1_keeps_the_appearance_even_when_asked_to_rebuild() {
     let bytes = file(
         REBUILT,

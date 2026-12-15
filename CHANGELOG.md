@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A form whose `/AcroForm` sets `/NeedAppearances`, asking viewers to draw its fields again from their values, shows the value of each text and choice field, where a stale appearance that still showed an older text came out instead. A value with characters beyond Latin-1 keeps the appearance.
+- A form whose `/AcroForm` sets `/NeedAppearances`, asking viewers to draw its fields again from their values, shows the value of each text field, where a stale appearance that still showed an older text came out instead. A value with characters beyond Latin-1 keeps the appearance.
 
 ## 0.1.9
 

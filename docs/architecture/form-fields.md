@@ -25,7 +25,8 @@ A filled form keeps what its fields hold in widget annotations, and a page's con
 - A `/DA` size of 0 is 12 points for a field of several lines and the box height less its padding, from 4 to 12 points, for one line.
 - A value is encoded to the font's codes from its Latin-1 range, so characters beyond it are left out, and a value with no font to draw it in is left out.
 - A value follows `/Q` for its alignment and the widget's `/MK /R` for its quarter turn, and a field of several lines wraps its words to the width of the box and breaks at the line breaks of the value.
-- When the AcroForm's `/NeedAppearances` is true, a text or choice field whose `/V` is wholly within Latin-1 places its value as a field with no appearance does, and draws its appearance only when the value cannot be placed.
+- When the AcroForm's `/NeedAppearances` is true, a text field whose `/V` is wholly within Latin-1 places its value as a field with no appearance does, and draws its appearance only when the value cannot be placed.
+- A choice field draws its appearance even then, and places its `/V`, which may be an export value that `/Opt` shows under another text, only when that appearance draws no glyph.
 - A password field draws nothing, and a check box or a radio button draws only what its appearance draws and never gets text from `/V`.
 - A free text annotation with no usable normal appearance, meaning no `/AP /N` or one that is not a stream, draws its `/Contents`, decoded as a PDF text string, inside its `/Rect` as UTF-16 codes of a built-in two-byte font that carry their own Unicode text, and one that has an appearance is read only from it.
 - A free text annotation breaks lines only at the line breaks of its `/Contents`, sets its size from its own `/DA`, uses 12 points when the size is missing or zero, follows its `/Q` and its `/Rotate` in quarter turns, and draws characters beyond Latin-1 as they are.

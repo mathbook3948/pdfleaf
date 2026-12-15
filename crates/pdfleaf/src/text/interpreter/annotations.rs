@@ -457,7 +457,7 @@ impl Interpreter<'_> {
         }
         let rebuilt = form.rebuilds
             && matches!(kind, Kind::Widget)
-            && matches!(field, Field::Text | Field::Choice)
+            && field == Field::Text
             && matches!(&attributes.value, Some(Some(value)) if value.whole);
         if rebuilt && self.place_value(annotation, &attributes, rect, (form, cache)) {
             return;
