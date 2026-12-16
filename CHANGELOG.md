@@ -12,6 +12,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - The optional `ocr` feature requires ocrleaf 0.1.2 and hands 1-bit images to it as packed bits, where it expanded each row to 8-bit gray, which saves copying and lets ocrleaf skip its own binarization at 200 to 300 dpi. The text read is the same.
 
+### Fixed
+
+- An object that fails to load, such as an image whose dictionary holds an unterminated string, is parsed once for the whole document, where every page that used it parsed it again, so 200 pages that share one such object no longer cost 200 parses. An object stream that fails to open after it is decoded is decoded once for the whole document, where every member it holds decoded it again.
+
 ## 0.1.11
 
 ### Changed
