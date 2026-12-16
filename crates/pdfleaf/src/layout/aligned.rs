@@ -85,7 +85,8 @@ struct Run<'a> {
     header: usize,
     rows: usize,
     last_row: usize,
-    gap_sum: f64,
+    air_sum: f64,
+    airs: usize,
     gaps: usize,
     scanned: std::cell::Cell<usize>,
 }
@@ -209,7 +210,8 @@ impl<'a> Run<'a> {
             header: 0,
             rows: 0,
             last_row: 0,
-            gap_sum: 0.0,
+            air_sum: 0.0,
+            airs: 0,
             gaps: 0,
             scanned: std::cell::Cell::new(0),
         }
@@ -221,9 +223,13 @@ impl<'a> Run<'a> {
         if entry.is_row {
             if let Some(last) = self.entries.last() {
                 let pitch = last.baseline - entry.baseline;
-                if pitch > last.limit * last.size.max(entry.size) {
-                    self.gap_sum += pitch;
+                let size = last.size.max(entry.size);
+                if pitch > last.limit * size {
                     self.gaps += 1;
+                }
+                if pitch > MAX_LINE_PITCH * size {
+                    self.air_sum += pitch;
+                    self.airs += 1;
                 }
             }
             self.rows += 1;
@@ -1103,9 +1109,9 @@ fn wraps_across(left: &[&Line], right: &[&Line]) -> bool {
 }
 
 fn row_limit(run: &Run, size: f64) -> f64 {
-    let air = match run.gaps {
+    let air = match run.airs {
         0 => MAX_ROW_PITCH * size,
-        gaps => (GAP_GROWTH * run.gap_sum / gaps as f64).min(MAX_ROW_PITCH * size),
+        airs => (GAP_GROWTH * run.air_sum / airs as f64).min(MAX_ROW_PITCH * size),
     };
     air.max(run.entries.last().map_or(MAX_LINE_PITCH, |last| last.limit) * size)
 }

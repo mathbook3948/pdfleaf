@@ -34,6 +34,8 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `text` also returns the box of every painted subpath and every placed image, as `figure-text.md` decides, and `layout` takes the labels of a chart or a diagram out of the lines of a page before it looks for tables that aligned text implies.
 - A short line one line pitch below a line of more words that the figure leaves out, flush with its left edge and in its style and size, is the wrapped tail of that line and is no label, and a third line that continues the second is left out as well.
 - `layout` learns the leading of each kind of line on a page once from how its lines with letters wrap, never from rows of figures or dot leaders alone, and the aligned text detector, the plain text detector, and the stacking of lines into blocks all judge a line pitch by it, where the fixed limit applies only to a kind of line with no leading learned.
+- `layout` judges how far apart the rows of a table may stand by the gaps between its own rows, never by the leading of prose.
+- `layout` does not run a line set in past the indent of a paragraph onto a line above by the learned leading, unless the block opens with a marker.
 - A column of aligned text runs on as prose when a line of two or more words is full before the next line, measured against the right edge of the column itself, with no minimum width.
 - A link annotation's box is mapped into the displayed page with the same transform as the glyphs, and a glyph in several boxes takes the smallest.
 - Link boxes are bucketed by horizontal band of the page, so a glyph only meets the boxes that reach its band.

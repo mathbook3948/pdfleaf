@@ -215,13 +215,14 @@ impl TextBlock {
         pitch > 0.0
             && (pitch <= limit * size || self.hangs_under_marker(last, line, leading, limit))
             && (pitch <= MAX_LINE_PITCH * size
-                || (leading.is_regular(last) && !starts_item(line))
                 || self.hangs_under_marker(last, line, leading, limit)
-                || (!last.ends_in_set_apart_cell()
+                || (!self.is_set_in_under(line, size)
                     && !starts_item(line)
-                    && leading
-                        .margin(last)
-                        .is_some_and(|margin| wraps_onto(last, line, margin))))
+                    && (leading.is_regular(last)
+                        || (!last.ends_in_set_apart_cell()
+                            && leading
+                                .margin(last)
+                                .is_some_and(|margin| wraps_onto(last, line, margin))))))
             && !last.ends_in_page_number()
             && ratio <= MAX_SIZE_RATIO
             && last.rect.horizontal_overlap(&line.rect) > 0.0
@@ -257,13 +258,24 @@ impl TextBlock {
             .is_some_and(|margin| wraps_onto(last, line, margin))
     }
 
+    fn is_indented(&self, line: &Line, size: f64) -> bool {
+        line.rect.x0 - self.rect.x0 > INDENT * size
+    }
+
+    fn is_set_in_under(&self, line: &Line, size: f64) -> bool {
+        self.is_indented(line, size)
+            && !self.lines.first().is_some_and(|first| {
+                first.bullet > 0 || starts_item(first) || opens_with_mark(first)
+            })
+    }
+
     fn starts_paragraph(&self, last: &Line, line: &Line, size: f64) -> bool {
         let flush = (line.rect.x0 - self.rect.x0).abs() <= SAME_EDGE * size;
         if !flush && Self::is_centered_with(last, line, size) {
             return false;
         }
         let ends_short = last.rect.x1 < self.rect.x1 - SHORT_LINE * self.rect.width();
-        let indented = line.rect.x0 - self.rect.x0 > INDENT * size;
+        let indented = self.is_indented(line, size);
         if self.lines.len() > 1 && ends_short && indented {
             return true;
         }
@@ -318,6 +330,13 @@ struct Margin {
 
 fn has_letters(line: &Line) -> bool {
     line.text.chars().any(char::is_alphabetic)
+}
+
+fn opens_with_mark(line: &Line) -> bool {
+    line.text
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| !word.chars().any(char::is_alphanumeric))
 }
 
 fn starts_item(line: &Line) -> bool {

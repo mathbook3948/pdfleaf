@@ -2411,3 +2411,68 @@ fn the_rows_of_a_table_of_figures_do_not_teach_the_leading_of_the_page() {
     let leading = Leading::of_page(&lines);
     assert!(leading.limit(&lines[0]) <= MAX_LINE_PITCH);
 }
+
+fn prose_at(top: f64, pitch: f64) -> Vec<Line> {
+    BODY.iter()
+        .take(4)
+        .enumerate()
+        .map(|(step, text)| line(text, 72.0, top - pitch * step as f64))
+        .collect()
+}
+
+#[test]
+fn a_paragraph_a_few_lines_below_a_table_at_the_leading_of_the_page_stays_out_of_it() {
+    let pitch = 1.556 * SIZE;
+    let glossary = [
+        ["Bow", "The front of a boat"],
+        ["Stern", "The back end of it"],
+        ["Port", "The left side facing forward"],
+        ["Starboard", "The right side facing forward"],
+        ["Keel", "The spine along the bottom"],
+        ["Hull", "The watertight body"],
+    ];
+    for gap in [2.0, 3.0, 3.3, 4.0, 6.0] {
+        let mut lines = prose_at(720.0, pitch);
+        for (step, cells) in glossary.iter().enumerate() {
+            lines.extend(row(cells, &XS, 640.0 - pitch * step as f64));
+        }
+        let last = 640.0 - pitch * (glossary.len() - 1) as f64;
+        lines.extend(prose_at(last - gap * 10.0, pitch));
+        let leading = Leading::of_page(&lines);
+        let (tables, _, rest) = super::detect(lines, &leading);
+        let texts: Vec<String> = crate::layout::blocks::build_with(rest, &leading)
+            .iter()
+            .map(|block| {
+                let lines: Vec<&str> = block.lines.iter().map(|line| line.text.as_str()).collect();
+                lines.join(" ")
+            })
+            .collect();
+        assert_eq!(tables.len(), 1, "gap {gap}: {texts:?}");
+        assert_eq!(tables[0].rows, glossary.len(), "gap {gap}");
+        assert_eq!(texts.len(), 2, "gap {gap}: {texts:?}");
+    }
+}
+
+#[test]
+fn a_question_above_indented_options_keeps_its_own_line() {
+    let pitch = 1.556 * SIZE;
+    let mut lines = prose_at(720.0, pitch);
+    lines.push(line("How often do you read the news?", 72.0, 650.0));
+    let options = [
+        "( ) Yes, every day",
+        "( ) Most days",
+        "( ) Some days",
+        "( ) Rarely or never",
+    ];
+    for (step, text) in options.iter().enumerate() {
+        lines.push(line(text, 90.0, 650.0 - pitch * (step + 1) as f64));
+    }
+    lines.extend(prose_at(560.0, pitch));
+    let (_, texts) = read(lines);
+    assert!(
+        texts
+            .iter()
+            .any(|text| text == "How often do you read the news?"),
+        "{texts:?}"
+    );
+}
