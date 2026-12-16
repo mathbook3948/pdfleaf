@@ -433,3 +433,103 @@ fn peeking_follows_references_and_keeps_nothing() {
     );
     assert!(store.cache.lock().unwrap().is_empty());
 }
+
+#[test]
+fn an_object_that_fails_to_load_fails_the_same_way_without_a_second_parse() {
+    let store = simple(&[(3, "<< /Bad (unterminated"), (4, "3 0 R")]);
+
+    let (first, parsed) = work::measure(|| store.shared(reference(3)));
+    let (second, again) = work::measure(|| store.shared(reference(3)));
+    let (peeked, peeking) = work::measure(|| store.peek(reference(3)));
+    let (chained, chaining) = work::measure(|| store.shared(reference(4)));
+
+    let error = first.unwrap_err();
+    assert!(parsed > 0);
+    assert_eq!(second.unwrap_err(), error);
+    assert_eq!(peeked.unwrap_err(), error);
+    assert_eq!(chained.unwrap_err(), error);
+    assert_eq!((again, peeking), (0, 0));
+    assert!(chaining < parsed);
+    assert!(store.object(reference(3)).is_err());
+}
+
+const BROKEN_DECODED: usize = 1 << 20;
+
+fn members_of_a_broken_container(members: u32) -> Vec<u8> {
+    let mut builder = Builder::new();
+    builder.object(1, CATALOG);
+    builder.object(2, PAGES);
+    let data = flate(&vec![b'0'; BROKEN_DECODED]);
+    builder.stream(
+        3,
+        "/Type /ObjStm /N 100000000 /First 10 /Filter /FlateDecode",
+        &data.len().to_string(),
+        &data,
+    );
+    let own = builder.buf.len();
+    let size = 5 + members;
+    let mut rows = row(0, 0, 65535);
+    for (_, offset) in builder.offsets.clone() {
+        rows.extend(row(1, offset as u32, 0));
+    }
+    rows.extend(row(1, own as u32, 0));
+    for index in 0..members {
+        rows.extend(row(2, 3, index as u16));
+    }
+    builder.stream(
+        4,
+        &format!("/Type /XRef /Size {size} /W [1 4 2] /Root 1 0 R"),
+        &rows.len().to_string(),
+        &rows,
+    );
+    builder.finish(own)
+}
+
+fn work_to_fail_each_member(members: u32) -> u64 {
+    let store = open(members_of_a_broken_container(members)).unwrap();
+    work::measure(|| {
+        for member in 0..members {
+            let _ = store.object(reference(5 + member));
+        }
+    })
+    .1
+}
+
+#[test]
+fn members_of_a_container_that_fails_to_open_decode_it_once() {
+    let small = work_to_fail_each_member(8);
+    let large = work_to_fail_each_member(32);
+    assert!(small >= BROKEN_DECODED as u64, "{small}");
+    assert!(
+        large - small < BROKEN_DECODED as u64,
+        "{small} then {large}"
+    );
+}
+
+#[test]
+fn a_remembered_failure_outlasts_the_raw_streams_dropped_for_room() {
+    let mut objects = Objects::default();
+    objects.insert_failure(1, Error::damaged("failed"));
+    for number in 2..5 {
+        let stream = Stream {
+            dict: Dictionary::default(),
+            raw: vec![0; MAX_CACHED_RAW / 2].into(),
+        };
+        objects.insert(number, Arc::new(Object::Stream(stream)));
+    }
+    assert_eq!(objects.failure(1), Some(Error::damaged("failed")));
+}
+
+#[test]
+fn a_container_that_failed_to_open_outlasts_the_containers_dropped_for_room() {
+    let mut containers = Containers::default();
+    containers.insert((1, 0), Err(Error::damaged("failed")));
+    for number in 2..5 {
+        let container = ObjectStream {
+            data: vec![0; MAX_CACHED_CONTAINERS / 2],
+            offsets: Vec::new(),
+        };
+        containers.insert((number, 0), Ok(Arc::new(container)));
+    }
+    assert!(containers.get((1, 0)).is_some_and(|found| found.is_err()));
+}

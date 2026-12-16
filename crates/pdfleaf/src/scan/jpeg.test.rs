@@ -248,7 +248,7 @@ fn the_work_to_read_a_jpeg_grows_in_step_with_its_pixels() {
     assert!(large <= 5 * small + 4_096, "{small} then {large}");
 }
 
-fn empty_scans(data: &[u8], extra: usize) -> Vec<u8> {
+pub(in crate::scan) fn empty_scans(data: &[u8], extra: usize) -> Vec<u8> {
     let at = data
         .windows(2)
         .position(|marker| marker == [0xFF, 0xDA])
