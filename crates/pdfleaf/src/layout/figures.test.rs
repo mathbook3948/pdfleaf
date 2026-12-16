@@ -568,6 +568,39 @@ fn a_long_line_beside_the_labels_of_a_row_and_not_between_them_stays_text() {
     assert!(!markdown.contains("Alpha Beta"), "{markdown}");
 }
 
+#[test]
+fn the_tail_of_a_wrapped_caption_stays_with_its_line_and_out_of_the_figure() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &text(
+            397.0,
+            540.0,
+            8.0,
+            "Distribution of the harvest of the coastal farms in 2019-",
+        )
+        + &text(397.0, 531.0, 8.0, "2020");
+    let markdown = read(&content);
+    assert!(
+        markdown.ends_with(
+            "2019 2020 2021\n\nDistribution of the harvest of the coastal farms in 2019-2020"
+        ),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn short_labels_stacked_under_a_chart_still_join_the_figure() {
+    let content = paragraph(72.0, 700.0, &FIRST)
+        + &bar_chart(360.0, 560.0)
+        + &text(397.0, 540.0, 8.0, "Alpha")
+        + &text(397.0, 531.0, 8.0, "Beta");
+    let markdown = read(&content);
+    assert!(
+        markdown.ends_with("2019 2020 2021\n\nAlpha\n\nBeta"),
+        "{markdown}"
+    );
+}
+
 fn label(x: f64, baseline: f64, size: f64, words: &str) -> Line {
     Line {
         mono: None,

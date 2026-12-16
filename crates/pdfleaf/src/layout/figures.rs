@@ -3,6 +3,7 @@ use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::layout::aligned::MAX_LINE_PITCH;
+use crate::layout::blocks;
 use crate::layout::legends;
 use crate::layout::legends::Legend;
 use crate::list::Marker;
@@ -261,6 +262,33 @@ fn is_label(line: &Line) -> bool {
     words.clone().next().is_some()
         && (words.all(is_numeric)
             || (word_count(&line.text) <= MAX_LABEL_WORDS && Marker::parse(&line.text).is_none()))
+}
+
+fn wrapped_tails(lines: &[Line], found: &[Cluster]) -> Vec<bool> {
+    let mut order: Vec<usize> = (0..lines.len()).collect();
+    order.sort_by(|&a, &b| lines[b].baseline.total_cmp(&lines[a].baseline));
+    let mut tails = vec![false; lines.len()];
+    for (place, &at) in order.iter().enumerate() {
+        let line = &lines[at];
+        if !is_label(line) {
+            continue;
+        }
+        let reach = MAX_LINE_PITCH * line.size.max(1.0);
+        tails[at] = order[..place]
+            .iter()
+            .rev()
+            .take_while(|&&above| lines[above].baseline - line.baseline <= reach)
+            .any(|&above| {
+                let over = &lines[above];
+                blocks::wraps_below(over, line)
+                    && (tails[above]
+                        || (!is_label(over)
+                            && !found
+                                .iter()
+                                .any(|cluster| contains(&cluster.rect, center(&over.rect)))))
+            });
+    }
+    tails
 }
 
 fn center(rect: &Rect) -> (f64, f64) {
@@ -792,6 +820,7 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
             }
         }
     }
+    let wrapped = wrapped_tails(&lines, &found);
     let mut claimed: Vec<Vec<usize>> = vec![Vec::new(); found.len()];
     let mut owner: Vec<Option<usize>> = vec![None; lines.len()];
     for (at, line) in lines.iter().enumerate() {
@@ -800,7 +829,9 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
         }
         let taken = found.iter().position(|cluster| {
             contains(&cluster.rect, center(&line.rect))
-                || (is_label(line) && gap(&line.rect, &cluster.rect) <= REACH * line.size)
+                || (is_label(line)
+                    && !wrapped[at]
+                    && gap(&line.rect, &cluster.rect) <= REACH * line.size)
         });
         if let Some(slot) = taken {
             claimed[slot].push(at);
@@ -812,7 +843,7 @@ pub(crate) fn detect(drawn: &Drawn, lines: Vec<Line>) -> (Vec<Figure>, Vec<Line>
         .map(|claimed| bands_of(claimed, &lines))
         .collect();
     for (at, line) in lines.iter().enumerate() {
-        if owner[at].is_some() || tail_key[at].is_some() {
+        if owner[at].is_some() || tail_key[at].is_some() || wrapped[at] {
             continue;
         }
         let between = found.iter().enumerate().position(|(slot, cluster)| {
