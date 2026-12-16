@@ -14,6 +14,7 @@ fn glyph(text: &str, x: f64, clipped: bool) -> TextChar {
         size: 10.0,
         direction: Direction::Rightward,
         vertical: false,
+        mirrored: false,
         font: Arc::new(crate::text::FontStyle::default()),
         link: None,
         run: 0,

@@ -236,6 +236,7 @@ struct Placed {
     direction: Option<Direction>,
     cell: Option<[f64; 4]>,
     vertical: bool,
+    mirrored: bool,
 }
 
 impl Placed {
@@ -295,6 +296,7 @@ impl Placed {
             direction: quarter.or(tilted),
             cell,
             vertical,
+            mirrored: !vertical && matrix.a * matrix.d - matrix.b * matrix.c < 0.0,
         }
     }
 }
@@ -1059,6 +1061,7 @@ impl<'a> Interpreter<'a> {
                     size: (size * font.em(self.resolver) * matrix.c.hypot(matrix.d)).abs(),
                     direction,
                     vertical: placed.vertical,
+                    mirrored: placed.mirrored && !font.is_type3(),
                     font: Arc::clone(&style),
                     link: None,
                     run: self.run,

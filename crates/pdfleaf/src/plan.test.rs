@@ -114,6 +114,7 @@ fn text(word: &str) -> crate::layout::TextBlock {
         rect: Rect::default(),
         tilted: false,
         direction: crate::text::Direction::Rightward,
+        mirrored: false,
         figure: false,
         vertical: false,
     }

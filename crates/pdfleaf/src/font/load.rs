@@ -1216,6 +1216,12 @@ impl Font {
         self.measured
     }
 
+    /// Whether the glyphs are drawn by procedures of the page, whose own drawing decides which
+    /// way up they stand, so that no matrix tells whether they are mirrored.
+    pub(crate) fn is_type3(&self) -> bool {
+        self.type3.is_some()
+    }
+
     /// Whether the font writes top to bottom.
     pub(crate) fn is_vertical(&self) -> bool {
         self.vertical

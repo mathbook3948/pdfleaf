@@ -68,6 +68,9 @@ mod angled;
 #[path = "hostile.test.rs"]
 mod hostile;
 #[cfg(test)]
+#[path = "mirrored.test.rs"]
+mod mirrored;
+#[cfg(test)]
 #[path = "scaling.test.rs"]
 mod scaling;
 

@@ -44,6 +44,7 @@ fn glyph(text: &str, x: f64, baseline: f64, width: f64, style: Arc<FontStyle>) -
         size: SIZE,
         direction: Direction::Rightward,
         vertical: false,
+        mirrored: false,
         font: style,
         link: None,
         run: 0,

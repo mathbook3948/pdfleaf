@@ -15,6 +15,7 @@ fn glyph(text: &str, x: f64, baseline: f64) -> TextChar {
         size: SIZE,
         direction: Direction::Rightward,
         vertical: false,
+        mirrored: false,
         font: Arc::new(FontStyle::default()),
         link: None,
         run: 0,

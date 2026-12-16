@@ -379,6 +379,7 @@ fn block_of(group: Group, lines: &mut [Option<Line>]) -> TextBlock {
         rect,
         tilted: false,
         direction: Direction::Rightward,
+        mirrored: false,
         figure: false,
         code: true,
         entry: None,

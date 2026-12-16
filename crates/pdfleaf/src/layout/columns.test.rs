@@ -15,6 +15,7 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         size: 10.0,
         direction: Direction::Rightward,
         vertical: false,
+        mirrored: false,
         font: Arc::new(crate::text::FontStyle::default()),
         link: None,
         run: 0,

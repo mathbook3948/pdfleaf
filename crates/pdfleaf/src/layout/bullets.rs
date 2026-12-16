@@ -463,6 +463,7 @@ pub(crate) fn insert(
                 size: char.size,
                 direction: Direction::Rightward,
                 vertical: false,
+                mirrored: false,
                 font: Arc::clone(&font),
                 link: None,
                 run: char.run,

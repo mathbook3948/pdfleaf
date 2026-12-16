@@ -106,6 +106,7 @@ impl Figure {
             lines: self.lines,
             tilted: false,
             direction: Direction::Rightward,
+            mirrored: false,
             figure: true,
             code: false,
             entry: None,

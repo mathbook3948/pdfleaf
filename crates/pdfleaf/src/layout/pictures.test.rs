@@ -58,6 +58,7 @@ fn text(label: &str, x0: f64, x1: f64, top: f64) -> Item {
         rect,
         tilted: false,
         direction: crate::text::Direction::Rightward,
+        mirrored: false,
         figure: false,
         vertical: false,
     }))

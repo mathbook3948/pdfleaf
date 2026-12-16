@@ -13,6 +13,7 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
         size: 10.0,
         direction,
         vertical: false,
+        mirrored: false,
         font: Arc::new(crate::text::FontStyle::default()),
         link: None,
         run: 0,
@@ -294,4 +295,78 @@ fn shaded_cells_never_replace_a_table_the_rulings_found() {
         shaded(four_cells(), &rulings, grids),
         lay_out(four_cells(), &rulings)
     );
+}
+
+fn mirrored_glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
+    TextChar {
+        mirrored: true,
+        origin_y: y + 8.0,
+        ..glyph(text, x, y, direction)
+    }
+}
+
+fn box_of(chars: &[TextChar]) -> [f64; 4] {
+    let edge = |pick: fn(&TextChar) -> f64, fold: fn(f64, f64) -> f64| {
+        chars.iter().map(pick).reduce(fold).unwrap()
+    };
+    [
+        edge(|c| c.x0, f64::min),
+        edge(|c| c.y0, f64::min),
+        edge(|c| c.x1, f64::max),
+        edge(|c| c.y1, f64::max),
+    ]
+}
+
+#[test]
+fn mirrored_lines_read_top_to_bottom_and_each_left_to_right() {
+    let chars = vec![
+        mirrored_glyph("a", 110.0, 200.0, Direction::Leftward),
+        mirrored_glyph("b", 100.0, 200.0, Direction::Leftward),
+        mirrored_glyph("c", 110.0, 180.0, Direction::Leftward),
+        mirrored_glyph("d", 100.0, 180.0, Direction::Leftward),
+    ];
+
+    assert_eq!(texts(&lay_out(chars, &[])), vec!["ab", "cd"]);
+}
+
+#[test]
+fn a_mirrored_group_is_apart_from_the_plain_one() {
+    let chars = vec![
+        glyph("a", 0.0, 100.0, Direction::Rightward),
+        glyph("b", 10.0, 100.0, Direction::Rightward),
+        mirrored_glyph("x", 300.0, 100.0, Direction::Rightward),
+        mirrored_glyph("y", 310.0, 100.0, Direction::Rightward),
+        mirrored_glyph("z", 320.0, 100.0, Direction::Rightward),
+    ];
+    let blocks = lay_out(chars, &[]);
+
+    assert_eq!(texts(&blocks), vec!["xyz", "ab"]);
+}
+
+#[test]
+fn the_page_box_of_a_mirrored_block_is_the_box_of_its_glyphs() {
+    for direction in [
+        Direction::Rightward,
+        Direction::Leftward,
+        Direction::Upward,
+        Direction::Downward,
+    ] {
+        let chars: Vec<TextChar> = [(0.0, 50.0), (10.0, 50.0), (0.0, 30.0), (10.0, 30.0)]
+            .into_iter()
+            .map(|(x, y)| mirrored_glyph("a", 100.0 + x, 200.0 + y, direction))
+            .collect();
+        let [x0, y0, x1, y1] = box_of(&chars);
+        let blocks = lay_out(chars, &[]);
+        let rects: Vec<Rect> = blocks
+            .iter()
+            .filter_map(|block| block.as_text().map(TextBlock::page_rect))
+            .collect();
+        let page = rects.iter().fold(rects[0], |all, rect| all.union(*rect));
+
+        assert_eq!(
+            [page.x0, page.y0, page.x1, page.y1],
+            [x0, y0, x1, y1],
+            "{direction:?}"
+        );
+    }
 }

@@ -775,6 +775,7 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
         rect: number.rect.union(title.rect),
         tilted: number.tilted,
         direction: number.direction,
+        mirrored: number.mirrored,
         figure: number.figure,
         code: false,
         vertical: number.vertical,
