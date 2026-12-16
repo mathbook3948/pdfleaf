@@ -3,6 +3,13 @@ use crate::layout::order::Item;
 use crate::work;
 use std::collections::BinaryHeap;
 
+fn placed(block: &Block) -> crate::layout::Rect {
+    match block {
+        Block::Text(text) => text.page_rect(),
+        other => other.rect(),
+    }
+}
+
 /// Puts each picture into a finished reading order without moving anything in it.
 ///
 /// A picture goes after the last item that holds both its left edge and its top. Else it goes
@@ -22,7 +29,7 @@ pub(crate) fn insert(ordered: Vec<Item>, pictures: Vec<Block>) -> Vec<Item> {
             .saturating_mul(pictures.len().ilog2() as usize + 1),
     );
     by_top.sort_by(|&a, &b| {
-        let (a, b) = (pictures[a].rect(), pictures[b].rect());
+        let (a, b) = (placed(&pictures[a]), placed(&pictures[b]));
         b.y1.total_cmp(&a.y1).then(a.x0.total_cmp(&b.x0))
     });
     let mut before: Vec<Vec<usize>> = vec![Vec::new(); ordered.len()];
@@ -120,7 +127,7 @@ fn holders(ordered: &[Item], pictures: &[Block], by_top: &[usize]) -> Vec<Option
     let mut next = 0;
     let mut held = vec![None; pictures.len()];
     for &picture in by_top {
-        let edge = pictures[picture].rect();
+        let edge = placed(&pictures[picture]);
         while let Some(&at) = by_bottom.get(next) {
             let rect = ordered[at].rect();
             if rect.y1 <= edge.y1 {
@@ -165,7 +172,7 @@ impl Bands {
     fn new(pictures: &[Block], by_top: &[usize]) -> Bands {
         let mut xs: Vec<f64> = pictures
             .iter()
-            .flat_map(|picture| [picture.rect().x0, picture.rect().x1])
+            .flat_map(|picture| [placed(picture).x0, placed(picture).x1])
             .collect();
         xs.sort_by(f64::total_cmp);
         xs.dedup();
@@ -173,29 +180,29 @@ impl Bands {
         let mut nodes = vec![Vec::new(); 2 * width];
         work::add(by_top.len() * (width.ilog2() as usize + 1));
         for &picture in by_top {
-            let rect = pictures[picture].rect();
+            let rect = placed(&pictures[picture]);
             let (low, high) = leaves(&xs, rect.x0, rect.x1);
             decompose(width, low, high, |node| nodes[node].push(picture));
         }
         let mut left: Vec<usize> = (0..pictures.len()).collect();
-        left.sort_by(|&a, &b| pictures[a].rect().x0.total_cmp(&pictures[b].rect().x0));
+        left.sort_by(|&a, &b| placed(&pictures[a]).x0.total_cmp(&placed(&pictures[b]).x0));
         let count = pictures.len();
         let mut seat = vec![0; count];
         let mut best = vec![None; 2 * count];
         for (place, &picture) in left.iter().enumerate() {
             seat[picture] = place;
-            best[count + place] = Some((pictures[picture].rect().y1, picture));
+            best[count + place] = Some((placed(&pictures[picture]).y1, picture));
         }
         for node in (1..count).rev() {
             best[node] = stronger(best[2 * node], best[2 * node + 1]);
         }
         Bands {
             heads: vec![0; nodes.len()],
-            tops: pictures.iter().map(|picture| picture.rect().y1).collect(),
+            tops: pictures.iter().map(|picture| placed(picture).y1).collect(),
             done: vec![false; count],
             starts: left
                 .iter()
-                .map(|&picture| pictures[picture].rect().x0)
+                .map(|&picture| placed(&pictures[picture]).x0)
                 .collect(),
             seat,
             best,

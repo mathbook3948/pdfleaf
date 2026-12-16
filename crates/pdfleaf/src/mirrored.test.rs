@@ -77,3 +77,44 @@ fn a_flipped_text_matrix_over_a_type3_font_keeps_the_order_of_the_page() {
     let second = text.find("ba").unwrap();
     assert!(first < second, "{text}");
 }
+
+#[test]
+fn mirrored_text_above_plain_text_reads_first() {
+    let text = read(
+        "BT /F1 12 Tf -1 0 0 1 250 700 Tm (Mirrored on top) Tj ET \
+         BT /F1 12 Tf 1 0 0 1 100 600 Tm (Normal text below) Tj ET",
+    );
+    assert_eq!(text, "Mirrored on top\n\nNormal text below");
+}
+
+#[test]
+fn a_mirrored_paragraph_reads_between_the_plain_text_around_it() {
+    let text = read(
+        "BT /F1 12 Tf 100 700 Td (Normal before) Tj ET \
+         BT /F1 12 Tf 14 TL -100 Tz 250 500 Td (First mirrored line) Tj T* \
+         (Second mirrored line) Tj ET \
+         BT /F1 12 Tf 100 300 Td (Normal after) Tj ET",
+    );
+    assert_eq!(
+        text,
+        "Normal before\n\nFirst mirrored line Second mirrored line\n\nNormal after"
+    );
+}
+
+#[test]
+fn a_vertically_flipped_footer_line_reads_after_the_body() {
+    let text = read(
+        "BT /F1 12 Tf 100 700 Td (Body text above) Tj ET \
+         BT /F1 12 Tf 1 0 0 -1 100 40 Tm (Flipped footer line) Tj ET",
+    );
+    assert_eq!(text, "Body text above\n\nFlipped footer line");
+}
+
+#[test]
+fn a_quarter_turned_stamp_keeps_its_place_after_the_body() {
+    let text = read(
+        "BT /F1 12 Tf 100 700 Td (Body text above) Tj ET \
+         BT /F1 12 Tf 0 1 -1 0 30 300 Tm (Stamp) Tj ET",
+    );
+    assert_eq!(text, "Body text above\n\nStamp");
+}

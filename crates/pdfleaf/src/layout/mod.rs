@@ -102,7 +102,9 @@ pub(crate) fn lay_out(
 /// right are put in tables.
 ///
 /// The described `pictures` take their place in the reading order of the largest group of upright
-/// glyphs that read left to right, or come after every block when the page has none.
+/// glyphs that read left to right, or come after every block when the page has none. So do the
+/// blocks of a mirrored group of horizontal glyphs, by their box on the page, when the page has
+/// such a largest group.
 pub(crate) fn lay_out_with(
     chars: &mut Vec<TextChar>,
     rulings: &[Ruling],
@@ -142,25 +144,21 @@ pub(crate) fn lay_out_with(
     }
     let mut order: Vec<usize> = (0..keys.len()).collect();
     order.sort_by_key(|&slot| std::cmp::Reverse(keys[slot].1));
-    let mut pictures = Some(pictures);
-    let mut seat = |direction: Direction, vertical: bool, mirrored: bool| match direction
-        == Direction::Rightward
-        && !vertical
-        && !mirrored
-    {
-        true => pictures.take().unwrap_or_default(),
-        false => Vec::new(),
+    let in_flow = |(direction, vertical, mirrored): (Direction, bool, bool)| {
+        !vertical && !mirrored && direction == Direction::Rightward
     };
+    let reads_in_flow = |(direction, vertical, mirrored): (Direction, bool, bool)| {
+        mirrored && !vertical && matches!(direction, Direction::Rightward | Direction::Leftward)
+    };
+    let has_flow = keys.iter().any(|&(key, _)| in_flow(key));
     if let [slot] = order[..] {
-        let ((direction, vertical, mirrored), _) = keys[slot];
-        let seated = seat(direction, vertical, mirrored);
-        let mut blocks = lay_out_group(
-            (direction, vertical, mirrored),
-            chars,
-            (rulings, shading, drawn, cells),
-            &seated,
-        );
-        blocks.extend(unseated(pictures));
+        let key = keys[slot].0;
+        let (seated, left) = match in_flow(key) {
+            true => (pictures, Vec::new()),
+            false => (Vec::new(), pictures),
+        };
+        let mut blocks = lay_out_group(key, chars, (rulings, shading, drawn, cells), &seated);
+        blocks.extend(unseated(Some(left)));
         return blocks;
     }
     let mut rank = vec![0; keys.len()];
@@ -174,18 +172,35 @@ pub(crate) fn lay_out_with(
     for (char, slot) in chars.drain(..).zip(slot_of) {
         groups[rank[slot]].push(char);
     }
-    let mut blocks = Vec::new();
-    for (slot, mut group) in order.into_iter().zip(groups) {
-        let ((direction, vertical, mirrored), _) = keys[slot];
-        let seated = seat(direction, vertical, mirrored);
-        blocks.extend(lay_out_group(
-            (direction, vertical, mirrored),
+    let (flowing, rest): (Vec<_>, Vec<_>) = order
+        .into_iter()
+        .zip(groups)
+        .partition(|&(slot, _)| has_flow && reads_in_flow(keys[slot].0));
+    let mut seated = pictures;
+    for (slot, mut group) in flowing {
+        seated.extend(lay_out_group(
+            keys[slot].0,
             &mut group,
             (rulings, shading, drawn, cells),
-            &seated,
+            &[],
         ));
     }
-    blocks.extend(unseated(pictures));
+    let mut seated = Some(seated);
+    let mut blocks = Vec::new();
+    for (slot, mut group) in rest {
+        let key = keys[slot].0;
+        let held = match in_flow(key) {
+            true => seated.take().unwrap_or_default(),
+            false => Vec::new(),
+        };
+        blocks.extend(lay_out_group(
+            key,
+            &mut group,
+            (rulings, shading, drawn, cells),
+            &held,
+        ));
+    }
+    blocks.extend(unseated(seated));
     blocks
 }
 

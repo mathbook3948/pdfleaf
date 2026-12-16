@@ -340,7 +340,40 @@ fn a_mirrored_group_is_apart_from_the_plain_one() {
     ];
     let blocks = lay_out(chars, &[]);
 
-    assert_eq!(texts(&blocks), vec!["xyz", "ab"]);
+    assert_eq!(texts(&blocks), vec!["ab", "xyz"]);
+}
+
+#[test]
+fn a_mirrored_horizontal_group_is_seated_in_the_plain_flow_by_its_page_box() {
+    let line = |text: &str, y: f64, mirrored: bool| -> Vec<TextChar> {
+        text.chars()
+            .enumerate()
+            .map(|(at, c)| {
+                let (x, direction) = match mirrored {
+                    true => (60.0 - 10.0 * at as f64, Direction::Leftward),
+                    false => (10.0 * at as f64, Direction::Rightward),
+                };
+                let base = glyph(&c.to_string(), x, y, direction);
+                match mirrored {
+                    true => TextChar {
+                        mirrored: true,
+                        origin_y: y + 8.0,
+                        ..base
+                    },
+                    false => base,
+                }
+            })
+            .collect()
+    };
+    let mut chars = line("plain top", 300.0, false);
+    chars.extend(line("flip mid", 200.0, true));
+    chars.extend(line("plain low long", 100.0, false));
+    let blocks = lay_out(chars, &[]);
+
+    assert_eq!(
+        texts(&blocks),
+        vec!["plain top", "flip mid", "plain low long"]
+    );
 }
 
 #[test]

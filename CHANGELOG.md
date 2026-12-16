@@ -12,6 +12,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - Text shown at a negative horizontal scale, such as `-100 Tz`, which mirrors the glyphs and runs them leftward, reads as text, where it came out one letter per paragraph. It is read like text under a mirrored text matrix.
 - Mirrored text, set under a mirrored text matrix or a negative `Tz`, with several lines reads its lines top to bottom, where they came out in reverse order, merged into one paragraph.
+- Mirrored text above or between plain text reads in its place on the page, where it came after all the plain text.
 
 ## 0.1.11
 
