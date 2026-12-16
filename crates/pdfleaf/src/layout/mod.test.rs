@@ -1,4 +1,5 @@
 use super::*;
+use crate::text::Drawing;
 use std::sync::Arc;
 
 fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
@@ -402,4 +403,91 @@ fn the_page_box_of_a_mirrored_block_is_the_box_of_its_glyphs() {
             "{direction:?}"
         );
     }
+}
+
+fn picture(kind: crate::text::DrawingKind, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Drawing {
+    Drawing {
+        x0,
+        y0,
+        x1,
+        y1,
+        kind,
+        slants: 0,
+        ink: crate::text::ink::Ink::BLACK,
+        filled: true,
+    }
+}
+
+fn read_with_pictures(chars: Vec<TextChar>, pictures: &[Drawing]) -> Vec<String> {
+    let mut chars = chars;
+    let page = Rect {
+        x0: 0.0,
+        y0: 0.0,
+        x1: 600.0,
+        y1: 800.0,
+    };
+    let drawn = Drawn {
+        drawings: pictures,
+        page,
+    };
+    let blocks = super::lay_out(
+        &mut chars,
+        &[],
+        &Default::default(),
+        &drawn,
+        &[],
+        &mut Default::default(),
+    );
+    texts(&blocks)
+}
+
+fn row(word: &str, x: f64, y: f64) -> Vec<TextChar> {
+    word.chars()
+        .enumerate()
+        .map(|(at, char)| {
+            glyph(
+                &char.to_string(),
+                x + 10.0 * at as f64,
+                y,
+                Direction::Rightward,
+            )
+        })
+        .collect()
+}
+
+fn two_columns_and_a_caption() -> Vec<TextChar> {
+    let mut chars = row("Caption", 340.0, 600.0);
+    chars.extend(row("Left", 50.0, 300.0));
+    chars.extend(row("Right", 290.0, 300.0));
+    chars.extend(row("Bottom", 290.0, 100.0));
+    chars.extend(row("Under", 50.0, 100.0));
+    chars
+}
+
+#[test]
+fn a_picture_across_the_gutter_keeps_the_caption_before_the_columns() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 330.0, 700.0));
+    let read = read_with_pictures(two_columns_and_a_caption(), &[image]);
+    assert_eq!(read, ["Caption", "Left", "Under", "Right", "Bottom"]);
+}
+
+#[test]
+fn a_picture_inside_one_column_leaves_the_order() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 250.0, 700.0));
+    let read = read_with_pictures(two_columns_and_a_caption(), &[image]);
+    assert_eq!(read, ["Left", "Under", "Caption", "Right", "Bottom"]);
+}
+
+#[test]
+fn a_picture_behind_a_line_leaves_the_order() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 295.0, 330.0, 700.0));
+    let read = read_with_pictures(two_columns_and_a_caption(), &[image]);
+    assert_eq!(read, ["Left", "Under", "Caption", "Right", "Bottom"]);
+}
+
+#[test]
+fn a_backdrop_picture_leaves_the_order() {
+    let image = picture(crate::text::DrawingKind::Image, (0.0, 0.0, 600.0, 800.0));
+    let read = read_with_pictures(two_columns_and_a_caption(), &[image]);
+    assert_eq!(read, ["Left", "Under", "Caption", "Right", "Bottom"]);
 }

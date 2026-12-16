@@ -45,7 +45,7 @@ fn ordered(blocks: Vec<Block>) -> Vec<Block> {
         .into_iter()
         .filter_map(|item| match item {
             Item::Block(block) => Some(block),
-            Item::Placed(_) | Item::Panels { .. } => None,
+            Item::Placed(_) | Item::Panels { .. } | Item::Obstacle(_) => None,
         })
         .collect()
 }

@@ -84,6 +84,10 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - The column start allowance is smaller than a paragraph indent, so the indented first lines of paragraphs do not count as lines starting at the column edge.
 - The narrow gutter floor is wider than a word space, so the gap between two words of a line is never taken for a gutter.
 - Bands that make no such slice are cut from the top as before, so the text below a spanning block still splits into columns when it has a gap of its own.
+- A placed image that is no backdrop, lies in no figure, and overlaps no line of text or table is an obstacle of the cut, which takes up room in the gaps and bands and is never put in the order.
+- A page keeps at most a fixed number of such obstacles, the largest first.
+- Where a region has no column gap with its obstacles but has one without them, and an obstacle lies across that gap, the region is cut into the items wholly above the topmost such obstacle, the items level with it, and the items wholly below it, read in that order.
+- Obstacles take no part in the size, the numbering, the baselines, or the facing blocks of a region.
 - A table is one unit of the cut, with the box of its grid, so the text around it is cut as it would be around any other block.
 - Blocks that share baselines across most of a horizontal group read row by row, so the entries of a list set in columns keep the pairs they sit in.
 - Blocks on the two sides of a column gap read row by row when every block that faces another across the gap starts with a marker of a numbered lane, and the pairs of blocks whose markers are of one lane and count on from the left one to the right one along a baseline outnumber the pairs that count on down each side, with at least two rows that each hold such a pair, so a grid of choices keeps its order whatever lane each question uses.
