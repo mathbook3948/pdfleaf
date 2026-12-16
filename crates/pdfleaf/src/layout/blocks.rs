@@ -19,6 +19,7 @@ const SHORT_LINE: f64 = 0.15;
 const INDENT: f64 = 0.8;
 const SAME_EDGE: f64 = 0.1;
 const SAME_CENTER: f64 = 0.5;
+const MIN_SHAPE_REPEATS: usize = 2;
 const OPEN_BLOCKS_SCANNED: usize = 32;
 
 /// Lines that read as one unit, such as a paragraph, a heading, or a list.
@@ -204,10 +205,14 @@ impl TextBlock {
         }
     }
 
-    fn continues_with(&self, line: &Line, leading: &Leading) -> bool {
+    fn continues_with(&self, line: &Line, leading: &Leading, role: Option<Role>) -> bool {
         let Some(last) = self.lines.last() else {
             return false;
         };
+        if role == Some(Role::Restart) {
+            return false;
+        }
+        let shaped = role == Some(Role::Continue) && !starts_item(line);
         let size = last.size.max(line.size).max(1.0);
         let pitch = last.baseline - line.baseline;
         let ratio = last.size.max(line.size) / last.size.min(line.size).max(0.01);
@@ -215,6 +220,7 @@ impl TextBlock {
         pitch > 0.0
             && (pitch <= limit * size || self.hangs_under_marker(last, line, leading, limit))
             && (pitch <= MAX_LINE_PITCH * size
+                || shaped
                 || self.hangs_under_marker(last, line, leading, limit)
                 || (!self.is_set_in_under(line, size)
                     && !starts_item(line)
@@ -591,34 +597,40 @@ impl Leading {
         for kind in &mut leading.kinds {
             kind.settle();
         }
+        let shapes = shapes_of(lines);
         for (at, line) in lines.iter().enumerate() {
             let from = at.saturating_sub(OPEN_BLOCKS_SCANNED);
             work::add(at - from + 1);
             let size = line.size.max(1.0);
             let window = &lines[from..at];
-            let above = window.iter().rev().copied().find(|above| {
-                let pitch = above.baseline - line.baseline;
-                pitch > 0.0
-                    && style_of(above) == style_of(line)
-                    && same_size(above.size, line.size)
-                    && above.rect.horizontal_overlap(&line.rect) > 0.0
-                    && line.rect.x0 >= above.rect.x0 - SAME_EDGE * size
-                    && line.rect.x0 - above.rect.x0 <= MAX_WRAP_SHIFT * size
+            let shaped = shapes.roles[at] == Some(Role::Continue) && !starts_item(line);
+            let shaped_above = shapes.above[at].filter(|_| shaped).map(|over| lines[over]);
+            let above = shaped_above.or_else(|| {
+                window.iter().rev().copied().find(|above| {
+                    let pitch = above.baseline - line.baseline;
+                    pitch > 0.0
+                        && style_of(above) == style_of(line)
+                        && same_size(above.size, line.size)
+                        && above.rect.horizontal_overlap(&line.rect) > 0.0
+                        && line.rect.x0 >= above.rect.x0 - SAME_EDGE * size
+                        && line.rect.x0 - above.rect.x0 <= MAX_WRAP_SHIFT * size
+                })
             });
             let Some(above) = above else {
                 continue;
             };
-            if !leading
+            let wraps = leading
                 .margin(above)
-                .is_some_and(|margin| wraps_onto(above, line, margin))
-            {
+                .is_some_and(|margin| wraps_onto(above, line, margin));
+            if !wraps && !shaped {
                 continue;
             }
             let center = (above.rect.x0 + above.rect.x1) / 2.0;
             let adjacent = window.iter().rev().copied().find(|over| {
                 over.baseline > line.baseline && over.rect.horizontal_overlap(&line.rect) > 0.0
             });
-            if adjacent.is_some_and(|over| std::ptr::eq(over, above))
+            if wraps
+                && adjacent.is_some_and(|over| std::ptr::eq(over, above))
                 && let Some(kind) = leading.kinds.iter().position(|kind| kind.is(above))
             {
                 leading.kinds[kind].fulls.push((center, above.rect.x1));
@@ -728,14 +740,15 @@ pub(crate) fn build_with(mut lines: Vec<Line>, leading: &Leading) -> Vec<TextBlo
             .total_cmp(&a.baseline)
             .then(a.rect.x0.total_cmp(&b.rect.x0))
     });
+    let roles = shapes_of(&lines.iter().collect::<Vec<_>>()).roles;
     let mut blocks: Vec<TextBlock> = Vec::new();
-    for line in lines {
+    for (line, role) in lines.into_iter().zip(roles) {
         work::add(blocks.len().min(OPEN_BLOCKS_SCANNED) + 1);
         let target = blocks
             .iter_mut()
             .rev()
             .take(OPEN_BLOCKS_SCANNED)
-            .filter(|block| block.continues_with(&line, leading))
+            .filter(|block| block.continues_with(&line, leading, role))
             .min_by(|a, b| distance(a, &line).total_cmp(&distance(b, &line)));
         match target {
             Some(block) => block.push(line),
@@ -749,6 +762,97 @@ pub(crate) fn build_with(mut lines: Vec<Line>, leading: &Leading) -> Vec<TextBlo
             .and_then(|last| leading.right_margin(last));
     }
     blocks
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    Restart,
+    Continue,
+}
+
+#[derive(Debug, Default)]
+struct Shapes {
+    roles: Vec<Option<Role>>,
+    above: Vec<Option<usize>>,
+}
+
+fn shapes_of(lines: &[&Line]) -> Shapes {
+    let mut above_of: Vec<Option<usize>> = Vec::with_capacity(lines.len());
+    let mut run_of: Vec<usize> = Vec::with_capacity(lines.len());
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let from = at.saturating_sub(OPEN_BLOCKS_SCANNED);
+        work::add(at - from + 1);
+        let size = line.size.max(1.0);
+        let above = (from..at).rev().find(|&over| {
+            let over = lines[over];
+            let pitch = over.baseline - line.baseline;
+            pitch > 0.0
+                && pitch <= MAX_LOOSE_PITCH * size.max(over.size)
+                && same_size(over.size, line.size)
+                && over.rect.horizontal_overlap(&line.rect) > 0.0
+        });
+        above_of.push(above);
+        let run = above.map_or_else(
+            || {
+                runs.push(Vec::new());
+                runs.len() - 1
+            },
+            |over| run_of[over],
+        );
+        run_of.push(run);
+        runs[run].push(at);
+    }
+    let mut roles = vec![None; lines.len()];
+    for run in &runs {
+        let chained = run
+            .windows(2)
+            .all(|pair| above_of[pair[1]] == Some(pair[0]));
+        if run.len() > 1 && chained {
+            shape_of(lines, run, &mut roles);
+        }
+    }
+    Shapes {
+        roles,
+        above: above_of,
+    }
+}
+
+fn shape_of(lines: &[&Line], run: &[usize], roles: &mut [Option<Role>]) {
+    work::add(run.len());
+    let x0 = |at: usize| lines[at].rect.x0;
+    let left = run.iter().map(|&at| x0(at)).fold(f64::INFINITY, f64::min);
+    let size = |at: usize| lines[at].size.max(1.0);
+    let Some(edge) = run
+        .iter()
+        .map(|&at| x0(at))
+        .find(|x| x - left > INDENT * size(run[0]))
+    else {
+        return;
+    };
+    let at_edge = |at: usize, edge: f64| (x0(at) - edge).abs() <= SAME_EDGE * size(at);
+    if !run.iter().all(|&at| at_edge(at, left) || at_edge(at, edge)) {
+        return;
+    }
+    let set_in: Vec<bool> = run.iter().map(|&at| at_edge(at, edge)).collect();
+    let opens_set_in = set_in[0];
+    let shown = set_in
+        .windows(2)
+        .filter(|pair| pair[0] == opens_set_in && pair[1] != opens_set_in)
+        .count();
+    let mixed = set_in
+        .windows(2)
+        .any(|pair| pair[0] == opens_set_in && pair[1] == opens_set_in);
+    let cut = opens_set_in && !set_in.windows(2).any(|pair| !pair[0] && !pair[1]);
+    if shown < MIN_SHAPE_REPEATS || mixed || cut {
+        return;
+    }
+    for (&at, &set_in) in run.iter().zip(&set_in) {
+        roles[at] = Some(match set_in == opens_set_in {
+            true => Role::Restart,
+            false => Role::Continue,
+        });
+    }
 }
 
 fn distance(block: &TextBlock, line: &Line) -> f64 {

@@ -954,3 +954,132 @@ fn lower_case_lines_set_further_apart_than_triple_spacing_stay_apart() {
     );
     assert_eq!(blocks.len(), 5, "{:?}", texts(&blocks));
 }
+
+fn set_at(rows: &[(&str, f64)], pitch: f64) -> Vec<Line> {
+    rows.iter()
+        .enumerate()
+        .map(|(at, (text, x0))| {
+            let width = text.chars().count() as f64 * 4.5;
+            line(text, *x0, x0 + width, 700.0 - pitch * at as f64, 9.0)
+        })
+        .collect()
+}
+
+const PITCH: f64 = 14.0;
+
+#[test]
+fn paragraphs_that_open_indented_and_run_on_flush_keep_their_lines_at_a_loose_pitch() {
+    let rows = [
+        (
+            "This paragraph opens with an indent and carries on across",
+            90.0,
+        ),
+        (
+            "several lines that start at the margin the way book text",
+            72.0,
+        ),
+        (
+            "usually does when the leading is loose and airy enough.",
+            72.0,
+        ),
+        (
+            "A second paragraph opens indented as well and it also",
+            90.0,
+        ),
+        ("runs on across two lines at the margin of the page.", 72.0),
+    ];
+    let blocks = build(set_at(&rows, PITCH));
+    assert_eq!(
+        texts(&blocks),
+        vec![
+            vec![rows[0].0, rows[1].0, rows[2].0],
+            vec![rows[3].0, rows[4].0]
+        ],
+    );
+}
+
+#[test]
+fn entries_that_open_flush_and_hang_indented_keep_apart_at_a_loose_pitch() {
+    let entries = [
+        (
+            "Smith, J. and Brown, K. A study of tides along the northern",
+            72.0,
+        ),
+        (
+            "coast with notes on the harbour walls. Journal of Coasts 12.",
+            90.0,
+        ),
+        (
+            "Jones, P. Notes on wind and wave over a long winter season",
+            72.0,
+        ),
+        ("in the south. Sea Review 4, pages 10 to 20.", 90.0),
+    ];
+    let mut lines = set_at(&entries, PITCH);
+    lines.extend(BODY.iter().enumerate().map(|(at, text)| {
+        line(
+            text,
+            72.0,
+            72.0 + text.len() as f64 * 4.5,
+            500.0 - PITCH * at as f64,
+            9.0,
+        )
+    }));
+    lines.extend(BODY.iter().enumerate().map(|(at, text)| {
+        line(
+            text,
+            72.0,
+            72.0 + text.len() as f64 * 4.5,
+            800.0 - PITCH * at as f64,
+            9.0,
+        )
+    }));
+    let blocks = build(lines);
+    let found: Vec<Vec<&str>> = texts(&blocks)
+        .into_iter()
+        .filter(|b| b[0].len() > 50)
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            vec![entries[0].0, entries[1].0],
+            vec![entries[2].0, entries[3].0]
+        ],
+    );
+}
+
+#[test]
+fn a_question_above_indented_options_keeps_its_own_line_at_a_loose_pitch() {
+    let rows = [
+        (
+            "How often do you read the news and the weekly reviews?",
+            72.0,
+        ),
+        (
+            "( ) Yes, every day of the week or on most of the days",
+            90.0,
+        ),
+        ("( ) Most days", 90.0),
+        ("( ) Some days", 90.0),
+        ("( ) Rarely or never", 90.0),
+    ];
+    let blocks = build(set_at(&rows, PITCH));
+    assert_eq!(texts(&blocks)[0], vec![rows[0].0]);
+}
+
+#[test]
+fn a_flush_line_above_indented_lines_that_does_not_repeat_the_shape_stays_apart() {
+    let rows = [
+        (
+            "How often do you read the news and the weekly reviews?",
+            72.0,
+        ),
+        ("Yes, every day of the week or on most of the days we", 90.0),
+        (
+            "do read it from the first page to the last page of it",
+            90.0,
+        ),
+    ];
+    let blocks = build(set_at(&rows, PITCH));
+    assert_eq!(texts(&blocks)[0], vec![rows[0].0]);
+}
