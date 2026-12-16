@@ -283,6 +283,19 @@ impl TextBlock {
     }
 }
 
+/// Whether `line` sits one ordinary line below `above`, flush with its left edge and in the same
+/// style and size, so that a reader takes it for the wrapped tail of `above`.
+pub(super) fn wraps_below(above: &Line, line: &Line) -> bool {
+    let size = above.size.max(line.size).max(1.0);
+    let pitch = above.baseline - line.baseline;
+    pitch > 0.0
+        && pitch <= MAX_LINE_PITCH * size
+        && style_of(above) == style_of(line)
+        && same_size(above.size, line.size)
+        && (line.rect.x0 - above.rect.x0).abs() <= SAME_EDGE * size
+        && above.rect.horizontal_overlap(&line.rect) > 0.0
+}
+
 fn wraps_onto(last: &Line, line: &Line, margin: Margin) -> bool {
     let size = last.size.max(line.size).max(1.0);
     let left_of_marker = line.rect.x0 < last.rect.x0 - SAME_EDGE * size && starts_item(last);
