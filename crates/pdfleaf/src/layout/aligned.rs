@@ -30,7 +30,7 @@ const MAX_HEADER_WRAPS: usize = 3;
 const MIN_GROW_ROWS: usize = 2;
 const MAX_GROWN_ROWS: usize = 16;
 const MAX_CLUSTER_GROUPS: usize = 6;
-const HEADER_GAP: f64 = 0.6;
+pub(super) const HEADER_GAP: f64 = 0.6;
 const BAND_GAP: f64 = 0.4;
 const HEADER_COVER: (usize, usize) = (1, 2);
 const MAX_HEADER_NUMBERS: usize = 2;
@@ -1223,12 +1223,13 @@ fn header_rows(grid: &Grid) -> usize {
 
 fn header_spans(grid: &Grid, lines: &[Option<Line>]) -> (Members, Spans) {
     let header = header_rows(grid);
-    work::add((header + grid.rows) * grid.cols);
+    work::add(header * grid.cols);
     let mut members = grid.cells.clone();
     let mut spans = HashMap::new();
     let reach = |members: &Members, row: usize, col: usize| {
         let (x0, x1) = extent_of(&members[row][col], lines)?;
         let reach = hits(&grid.bands, x0, x1).end.saturating_sub(col).max(1);
+        work::add(reach);
         let free = members[row][col + 1..]
             .iter()
             .take(reach - 1)
@@ -1271,7 +1272,10 @@ fn header_spans(grid: &Grid, lines: &[Option<Line>]) -> (Members, Spans) {
             };
             let row_span = 1 + members[row + 1..header]
                 .iter()
-                .take_while(|below| below[col..col + col_span].iter().all(Vec::is_empty))
+                .take_while(|below| {
+                    work::add(col_span);
+                    below[col..col + col_span].iter().all(Vec::is_empty)
+                })
                 .count();
             if col_span > 1 || row_span > 1 {
                 spans.insert((row, col), (row_span, col_span));

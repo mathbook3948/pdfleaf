@@ -1,6 +1,7 @@
 use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::aligned::HEADER_GAP;
 use crate::layout::aligned::MAX_LINE_PITCH;
 use crate::layout::join_inline;
 use crate::layout::lines;
@@ -1053,18 +1054,43 @@ impl Grid {
         work::add(built.len());
         self.regions.iter().zip(built).any(|(region, lines)| {
             let reached = self.banded && region.row == 0;
-            let mut baselines: Vec<(f64, f64)> = lines
-                .iter()
-                .map(|line| (line.baseline, line.size))
-                .collect();
-            baselines.sort_by(|a, b| b.0.total_cmp(&a.0));
             reached
                 && (region.row_span > 1 || region.col_span > 1)
-                && baselines
-                    .windows(2)
-                    .any(|pair| pair[0].0 - pair[1].0 > MAX_LINE_PITCH * pair[0].1.max(pair[1].1))
+                && (stands_apart(lines) || sets_columns_apart(lines))
         })
     }
+}
+
+fn stands_apart(lines: &[Line]) -> bool {
+    let mut baselines: Vec<(f64, f64)> = lines
+        .iter()
+        .map(|line| (line.baseline, line.size))
+        .collect();
+    baselines.sort_by(|a, b| b.0.total_cmp(&a.0));
+    baselines
+        .windows(2)
+        .any(|pair| pair[0].0 - pair[1].0 > MAX_LINE_PITCH * pair[0].1.max(pair[1].1))
+}
+
+fn sets_columns_apart(lines: &[Line]) -> bool {
+    let mut words: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for line in lines {
+        match line.word_spans() {
+            Some(spans) => words.extend(
+                spans
+                    .iter()
+                    .map(|(_, x0, x1)| (line.baseline, line.size, *x0, *x1)),
+            ),
+            None => words.push((line.baseline, line.size, line.rect.x0, line.rect.x1)),
+        }
+    }
+    work::add(words.len());
+    words.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.total_cmp(&b.2)));
+    words.windows(2).any(|pair| {
+        let size = pair[0].1.max(pair[1].1);
+        (pair[0].0 - pair[1].0).abs() <= SAME_LINE * size
+            && pair[1].2 - pair[0].3 >= HEADER_GAP * size
+    })
 }
 
 fn merge_empty_rows(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {

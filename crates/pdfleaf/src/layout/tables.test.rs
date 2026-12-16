@@ -846,3 +846,55 @@ fn a_strip_the_verticals_reach_into_keeps_every_cell_when_all_of_them_cross_it()
     let (tables, _) = detect(&rulings, header_strip_chars());
     assert!(!tables[0].has_spans());
 }
+
+fn open_labels_rulings() -> Vec<Ruling> {
+    vec![
+        hline(150.0, 0.0, 300.0),
+        hline(100.0, 0.0, 300.0),
+        hline(50.0, 0.0, 300.0),
+        vline(0.0, 50.0, 200.0),
+        vline(100.0, 50.0, 150.0),
+        vline(200.0, 50.0, 150.0),
+        vline(300.0, 50.0, 200.0),
+    ]
+}
+
+fn open_labels_body() -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    chars.extend(word("Ann", 10.0, 110.0));
+    chars.extend(word("1", 110.0, 110.0));
+    chars.extend(word("2", 210.0, 110.0));
+    chars.extend(word("Bob", 10.0, 60.0));
+    chars.extend(word("3", 110.0, 60.0));
+    chars.extend(word("4", 210.0, 60.0));
+    chars
+}
+
+#[test]
+fn labels_on_one_baseline_in_an_open_strip_stay_one_cell_for_each_column() {
+    let mut chars = open_labels_body();
+    chars.extend(word("Name", 10.0, 160.0));
+    chars.extend(word("Left", 110.0, 160.0));
+    chars.extend(word("Right", 210.0, 160.0));
+    let (tables, rest) = detect(&open_labels_rulings(), chars);
+    assert!(rest.is_empty());
+    assert!(!tables[0].has_spans());
+    assert_eq!(texts(&tables[0])[0], vec!["Name", "Left", "Right"]);
+}
+
+#[test]
+fn two_line_labels_in_an_open_strip_stay_one_cell_for_each_column() {
+    let mut chars = open_labels_body();
+    for (at, (above, below)) in [("Full", "name"), ("Left", "side"), ("Right", "side")]
+        .into_iter()
+        .enumerate()
+    {
+        let x = 10.0 + 100.0 * at as f64;
+        chars.extend(word(above, x, 175.0));
+        chars.extend(word(below, x, 160.0));
+    }
+    let (tables, rest) = detect(&open_labels_rulings(), chars);
+    assert!(rest.is_empty());
+    assert!(!tables[0].has_spans());
+    assert_eq!(texts(&tables[0])[0][0], "Full name");
+}

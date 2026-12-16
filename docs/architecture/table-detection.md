@@ -22,6 +22,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A grid reaches past its outer rulings where the horizontal rulings run beyond the outer verticals, or the verticals beyond the last horizontal, and only over a strip that holds text, so a ruling that overshoots a table over empty space adds nothing.
 - The strip a grid reaches over above its top row is cut into cells where a vertical ruling crosses it, and cells it leaves joined across a missing vertical, or down into the first row of the grid where the horizontal ruling is missing, are one spanning cell, as the corner cells beside it are.
 - A strip whose joined cell would hold lines further apart than the lines of one wrapped paragraph is read with one cell for each ruling.
+- A strip whose joined cell would hold words on one baseline set apart by a header gap is read with one cell for each ruling.
 - A grid is not a table when most of its cells that hold text hold glyphs taller than the cell, since staff lines and gauges are not cells.
 - A band of a grid whose lines share baselines in every column, in at least three rows with no line of wrapped prose in it, or in two rows when every row has a line that ends in dot leaders, is read as one row for each baseline.
 - The first lines of a band are one row while each sits closer to the line above it than the median pitch of the band's lines and than every pitch below it, even when every column holds one, and the first line that does not ends the row.
