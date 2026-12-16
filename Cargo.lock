@@ -53,7 +53,7 @@ checksum = "7c2d1134db000fa03c6c821126569284d648920f1f233d6fae7ce4d438783490"
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",
