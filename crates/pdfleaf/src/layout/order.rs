@@ -52,6 +52,10 @@ impl Item {
 /// right, and where it has no such gap, into its bands between horizontal gaps, read top to
 /// bottom. Consecutive bands that share a column gap with prose wrapping at it are cut into
 /// columns together, so two columns above or below a full-width figure read column by column.
+/// The lines that start at the right edge of a gap count only against the blocks that could
+/// have started there: a block whose lines all start past the edge but inside the extent of the
+/// column that is flush at it, as an indented quotation or the labels of a chart are, is set in
+/// as a whole and counts for nothing.
 /// A gap is a column gap when it is wider than four fifths of the font size, or when it is
 /// narrower and lines of prose wrap at its left edge and start at its right edge. When `rows`
 /// is set, a region whose blocks on the two sides of a gap start on shared baselines, as the
@@ -281,6 +285,8 @@ fn wrapped_at(blocks: &[Item], gaps: &[(f64, f64)], size: f64) -> Vec<bool> {
     let reach = EDGE_TOLERANCE * size;
     let mut ends = vec![[0_usize; 2]; gaps.len()];
     let mut starts = vec![[0_usize; 2]; gaps.len()];
+    let mut columns = vec![f64::NEG_INFINITY; gaps.len()];
+    let mut parts = Vec::new();
     for block in blocks.iter().filter_map(Item::as_text) {
         work::add(block.lines.len());
         if block.lines.len() < 2 {
@@ -294,12 +300,39 @@ fn wrapped_at(blocks: &[Item], gaps: &[(f64, f64)], size: f64) -> Vec<bool> {
                 ends[index][1] += usize::from(line.is_full_before(&pair[1], lo));
             }
         }
-        for line in &block.lines {
-            let index = gaps.partition_point(|gap| gap.1 <= line.rect.x0);
-            if let Some(index) = index.checked_sub(1) {
-                starts[index][0] += 1;
-                starts[index][1] += usize::from(line.rect.x0 - gaps[index].1 <= reach);
+        let mut at: Vec<(usize, bool, f64, f64)> = block
+            .lines
+            .iter()
+            .filter_map(|line| {
+                let index = gaps
+                    .partition_point(|gap| gap.1 <= line.rect.x0)
+                    .checked_sub(1)?;
+                let near = line.rect.x0 - gaps[index].1 <= reach;
+                Some((index, near, line.rect.x0, line.rect.x1))
+            })
+            .collect();
+        at.sort_unstable_by_key(|part| part.0);
+        for group in at.chunk_by(|a, b| a.0 == b.0) {
+            let index = group[0].0;
+            let near = group.iter().filter(|part| part.1).count();
+            let x0 = group
+                .iter()
+                .map(|part| part.2)
+                .fold(f64::INFINITY, f64::min);
+            let x1 = group
+                .iter()
+                .map(|part| part.3)
+                .fold(f64::NEG_INFINITY, f64::max);
+            if near > 0 {
+                columns[index] = columns[index].max(x1);
             }
+            parts.push((index, group.len(), near, x0));
+        }
+    }
+    for (index, all, near, x0) in parts {
+        if near > 0 || x0 >= columns[index] {
+            starts[index][0] += all;
+            starts[index][1] += near;
         }
     }
     let prose = |[all, near]: [usize; 2]| {

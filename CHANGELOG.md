@@ -15,6 +15,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - The wrapped tail of a caption, such as the `2020)` that ends a line of a chart caption, stays with the line it continues, where it was taken as a label of the chart and read apart from its line.
+- Two columns read column by column when the right column holds an indented quotation or a chart, where the lines of such a block, set in as a whole, counted against the column and the page read band by band.
 - An object that fails to load, such as an image whose dictionary holds an unterminated string, is parsed once for the whole document, where every page that used it parsed it again, so 200 pages that share one such object no longer cost 200 parses. An object stream that fails to open after it is decoded is decoded once for the whole document, where every member it holds decoded it again.
 
 - Text shown at a negative horizontal scale, such as `-100 Tz`, which mirrors the glyphs and runs them leftward, reads as text, where it came out one letter per paragraph. It is read like text under a mirrored text matrix.

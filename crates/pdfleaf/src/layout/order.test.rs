@@ -768,3 +768,63 @@ fn a_figure_of_four_digits_before_a_word_is_no_bare_number_that_counts() {
     let blocks = grid(&["2019 a", "2020 b", "2021 c", "2022 d"], 2);
     assert_eq!(texts(blocks), vec!["2019 a", "2021 c", "2020 b", "2022 d"]);
 }
+
+#[test]
+fn indented_quotes_in_the_right_column_do_not_hide_the_gutter_from_the_bands_above_a_footer() {
+    let blocks = vec![
+        paragraph("L0", 0.0, 200.0, 1_000.0, 4),
+        paragraph("Q0", 260.0, 420.0, 990.0, 4),
+        paragraph("L1", 0.0, 200.0, 900.0, 4),
+        paragraph("R1", 220.0, 420.0, 890.0, 3),
+        paragraph("L2", 0.0, 200.0, 800.0, 4),
+        paragraph("Q2", 260.0, 420.0, 790.0, 8),
+        block("Footer", 0.0, 380.0, 20.0),
+    ];
+    assert_eq!(
+        labels(blocks),
+        vec!["L0", "L1", "L2", "Q0", "R1", "Q2", "Footer"]
+    );
+}
+
+#[test]
+fn a_quote_set_in_as_a_whole_does_not_count_against_the_gutter() {
+    let blocks = vec![
+        paragraph("L0", 0.0, 200.0, 1_000.0, 4),
+        paragraph("Q0", 260.0, 420.0, 990.0, 12),
+        paragraph("L1", 0.0, 200.0, 900.0, 4),
+        paragraph("R1", 206.0, 420.0, 890.0, 3),
+        paragraph("L2", 0.0, 200.0, 800.0, 4),
+        paragraph("R2", 206.0, 420.0, 790.0, 3),
+        paragraph("L3", 0.0, 200.0, 700.0, 4),
+        paragraph("Q3", 260.0, 420.0, 690.0, 12),
+    ];
+    assert_eq!(
+        labels(blocks),
+        vec!["L0", "L1", "L2", "L3", "Q0", "R1", "R2", "Q3"]
+    );
+}
+
+#[test]
+fn a_table_across_two_columns_keeps_the_bands_around_it_apart() {
+    let blocks = vec![
+        paragraph("A1", 0.0, 200.0, 1_000.0, 4),
+        paragraph("A2", 206.0, 400.0, 990.0, 4),
+        paragraph("A3", 406.0, 600.0, 980.0, 9),
+        paragraph("A4", 0.0, 200.0, 900.0, 4),
+        paragraph("A5", 206.0, 400.0, 890.0, 4),
+        paragraph("A6", 406.0, 600.0, 880.0, 9),
+        block("Table", 206.0, 600.0, 800.0),
+        paragraph("B1", 0.0, 200.0, 700.0, 4),
+        paragraph("B2", 206.0, 400.0, 690.0, 4),
+        paragraph("B3", 406.0, 600.0, 680.0, 9),
+        paragraph("B4", 0.0, 200.0, 600.0, 4),
+        paragraph("B5", 206.0, 400.0, 590.0, 4),
+        paragraph("B6", 406.0, 600.0, 580.0, 9),
+    ];
+    assert_eq!(
+        labels(blocks),
+        vec![
+            "A1", "A2", "A3", "A4", "A5", "A6", "Table", "B1", "B4", "B2", "B5", "B3", "B6"
+        ]
+    );
+}
