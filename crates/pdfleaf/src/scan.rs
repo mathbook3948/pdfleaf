@@ -5,7 +5,7 @@
 //! annotation glyphs, where the image lies on the page. A word that lies over text the page
 //! draws itself is left out. What an image object read is kept for the whole document, and a
 //! document reads only as many pixels as its size allows. Inline images are read the same way for
-//! the page that draws them and kept nowhere, and inline strips that make up one image are read
+//! the page that draws them and kept nowhere, and images that make up one page as strips are read
 //! as one.
 
 mod dct;
@@ -103,13 +103,13 @@ struct Recognized {
 struct Memory {
     #[cfg(test)]
     budget: u64,
-    read: HashMap<(ObjRef, bool), Option<Arc<Recognized>>>,
+    read: HashMap<Vec<(ObjRef, bool)>, Option<Arc<Recognized>>>,
     globals: HashMap<ObjRef, Arc<OnceLock<jbig2::Loaded>>>,
     pixels_left: u64,
 }
 
-/// What a document has read of its images so far: the words found in each image object, as the
-/// page shows it plain or mirrored, or that the image cannot be read, and how many pixels the document may still read.
+/// What a document has read of its images so far: the words found in each image object, or in
+/// each ordered run of image objects read as one, as the page shows it plain or mirrored, or that the image cannot be read, and how many pixels the document may still read.
 #[derive(Debug)]
 pub(crate) struct Scans {
     memory: Mutex<Memory>,
@@ -139,12 +139,12 @@ impl Scans {
         memory.budget - memory.pixels_left
     }
 
-    fn lookup(&self, key: (ObjRef, bool)) -> Option<Option<Arc<Recognized>>> {
+    fn lookup(&self, key: &[(ObjRef, bool)]) -> Option<Option<Arc<Recognized>>> {
         let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        memory.read.get(&key).cloned()
+        memory.read.get(key).cloned()
     }
 
-    fn remember(&self, key: (ObjRef, bool), read: Option<Arc<Recognized>>) {
+    fn remember(&self, key: Vec<(ObjRef, bool)>, read: Option<Arc<Recognized>>) {
         let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         memory.read.insert(key, read);
     }
@@ -295,43 +295,24 @@ fn read_jpx(
     .map(Some)
 }
 
-fn read_object(
+fn read_jpx_object(
     reader: &PageReader<'_>,
     scans: &Scans,
     scan: &ScanImage,
     page_left: &mut u64,
 ) -> Option<Arc<Recognized>> {
     let mirrored = mirrors(&scan.ctm);
-    let key = scan.entry.as_reference().map(|key| (key, mirrored));
-    if let Some(known) = key.and_then(|key| scans.lookup(key)) {
+    let key = scan.entry.as_reference().map(|key| vec![(key, mirrored)]);
+    if let Some(known) = key.as_deref().and_then(|key| scans.lookup(key)) {
         return known;
     }
     let read = match prepare(reader, scan) {
-        Ok((stream, header)) if raster::is_jpx(reader, &stream.dict) => {
+        Ok((stream, header)) => {
             match read_jpx(reader, scans, &stream, &header, &scan.ctm, page_left) {
                 Ok(None) => return None,
                 Ok(Some(found)) => Some(Arc::new(found)),
                 Err(_) => None,
             }
-        }
-        Ok((stream, header)) => {
-            let pixels = (header.width * header.height) as u64;
-            if !scans.spend(pixels, page_left) {
-                return None;
-            }
-            let dpi = dpi(header.width, &scan.ctm);
-            let mut allowance = Allowance::new(scans, page_left);
-            let size = (header.width, header.height);
-            recognize(
-                reader,
-                &[(&stream, &header)],
-                size,
-                dpi,
-                mirrored,
-                &mut allowance,
-            )
-            .ok()
-            .map(Arc::new)
         }
         Err(_) => None,
     };
@@ -347,6 +328,15 @@ fn read_strips(
     joined: &Joined,
     page_left: &mut u64,
 ) -> Option<Arc<Recognized>> {
+    let mirrored = mirrors(&joined.ctm);
+    let key = joined.keys().map(|keys| {
+        keys.into_iter()
+            .map(|key| (key, mirrored))
+            .collect::<Vec<_>>()
+    });
+    if let Some(known) = key.as_deref().and_then(|key| scans.lookup(key)) {
+        return known;
+    }
     let pixels = (joined.width * joined.height) as u64;
     if !scans.spend(pixels, page_left) {
         return None;
@@ -359,27 +349,24 @@ fn read_strips(
         .map(|strip| (&strip.stream, &strip.header))
         .collect();
     let size = (joined.width, joined.height);
-    recognize(
-        reader,
-        &parts,
-        size,
-        dpi,
-        mirrors(&joined.ctm),
-        &mut allowance,
-    )
-    .ok()
-    .map(Arc::new)
+    let read = recognize(reader, &parts, size, dpi, mirrored, &mut allowance)
+        .ok()
+        .map(Arc::new);
+    if let Some(key) = key {
+        scans.remember(key, read.clone());
+    }
+    read
 }
 
 enum Shown {
-    Object(ScanImage),
+    Jpx(ScanImage),
     Strips(Joined),
 }
 
 impl Shown {
     fn ctm(&self) -> &[f64; 6] {
         match self {
-            Shown::Object(scan) => &scan.ctm,
+            Shown::Jpx(scan) => &scan.ctm,
             Shown::Strips(joined) => &joined.ctm,
         }
     }
@@ -389,16 +376,18 @@ fn shown_images(reader: &PageReader<'_>, scans: Vec<ScanImage>) -> Vec<Shown> {
     let mut shown = Vec::new();
     let mut strips = Vec::new();
     for scan in scans {
-        if matches!(scan.entry, Object::Stream(_)) {
-            if let Ok((stream, header)) = prepare(reader, &scan) {
-                strips.push(Strip {
-                    stream,
-                    header,
-                    ctm: scan.ctm,
-                });
-            }
+        let Ok((stream, header)) = prepare(reader, &scan) else {
+            continue;
+        };
+        if raster::is_jpx(reader, &stream.dict) {
+            shown.push(Shown::Jpx(scan));
         } else {
-            shown.push(Shown::Object(scan));
+            strips.push(Strip {
+                key: scan.entry.as_reference(),
+                stream,
+                header,
+                ctm: scan.ctm,
+            });
         }
     }
     shown.extend(strips::join(strips).into_iter().map(Shown::Strips));
@@ -438,7 +427,7 @@ pub(crate) fn read_scans(
         .map_or(0, |last| last + 1);
     for image in shown.iter().take(MAX_READ_IMAGES) {
         let read = match image {
-            Shown::Object(scan) => read_object(reader, scans, scan, &mut page_left),
+            Shown::Jpx(scan) => read_jpx_object(reader, scans, scan, &mut page_left),
             Shown::Strips(joined) => read_strips(reader, scans, joined, &mut page_left),
         };
         if let Some(read) = read {

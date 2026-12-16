@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- The optional `ocr` feature reads image objects that a scanner or converter stacked as strips of one page as one image, as it does for inline strips, so a line of text that falls across two strips is read whole. Strips of different filters join, and the read is kept for the document under the ordered list of its image objects. JPEG 2000 images are still read alone.
+
 ### Changed
 
 - The optional `ocr` feature requires ocrleaf 0.1.2 and hands 1-bit images to it as packed bits, where it expanded each row to 8-bit gray, which held 8 times the row bytes. The text read is the same.

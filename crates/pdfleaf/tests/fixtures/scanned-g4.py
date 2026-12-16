@@ -1,6 +1,7 @@
 """Writes the one-page scans scanned-g4.pdf, scanned-gray.pdf, scanned-jpeg.pdf, scanned-jpx.pdf,
 scanned-jbig2.pdf, scanned-jbig2-generic.pdf, scanned-inline.pdf, scanned-strips.pdf, scanned-gray-flipped.pdf,
-scanned-gray-mirrored.pdf, scanned-strips-flipped.pdf, and scanned-g4-turned.pdf, each a few lines of English text.
+scanned-gray-mirrored.pdf, scanned-strips-flipped.pdf, scanned-g4-turned.pdf, scanned-xstrips.pdf, and
+scanned-xstrips-mixed.pdf, each a few lines of English text.
 
 scanned-g4.pdf holds a 1-bit CCITT Group 4 image and scanned-gray.pdf the same page as 8-bit gray
 under Flate. scanned-jpeg.pdf holds it as an 8-bit gray JPEG of quality 75 that a Flate filter
@@ -12,7 +13,9 @@ uneven height that cut through the lines of text. scanned-gray-flipped.pdf store
 bottom-up and draws them with a negative d, scanned-gray-mirrored.pdf stores every row reversed and
 draws it with a negative a, and scanned-strips-flipped.pdf stores each strip bottom-up and draws
 it with a negative d, so all three look like the pages they copy. scanned-g4-turned.pdf holds the
-Group 4 page unchanged and draws it with a half turn, so its text reads upside down. No page draws any text. Run
+Group 4 page unchanged and draws it with a half turn, so its text reads upside down. scanned-xstrips.pdf
+draws the gray page as five image objects of uneven height that cut through the lines of text, each
+under Flate, and scanned-xstrips-mixed.pdf cuts it the same way with every other object a JPEG. No page draws any text. Run
 `python3 scanned-g4.py` in this folder with Pillow, the jbig2 encoder of the jbig2enc package on
 the path, and DejaVu Sans at the path below.
 """
@@ -152,9 +155,8 @@ def inline_image(matrix, dictionary, data):
 def strips_content(image, flipped=False):
     """The page as gray Flate strips drawn from the top down, cut at rows that fall inside lines.
     When flipped, each strip is stored bottom-up and drawn with a negative d."""
-    cuts = [0, 137, 348, 508, 741, HEIGHT]
     content = b""
-    for top, bottom in zip(cuts, cuts[1:]):
+    for top, bottom in zip(CUTS, CUTS[1:]):
         rows = bottom - top
         band = image.crop((0, top, WIDTH, bottom))
         height = PAGE_HEIGHT_PT * rows / HEIGHT
@@ -169,6 +171,61 @@ def strips_content(image, flipped=False):
             zlib.compress(band.tobytes(), 9),
         )
     return content
+
+
+CUTS = [0, 137, 348, 508, 741, HEIGHT]
+
+
+def xstrips_pdf(image, jpeg_at=()):
+    """The page as gray image objects drawn from the top down, cut at rows that fall inside lines.
+    The strips at the positions in jpeg_at are JPEGs and the others Flate."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        None,
+        None,
+    ]
+    names, content = "", b""
+    for at, (top, bottom) in enumerate(zip(CUTS, CUTS[1:])):
+        rows = bottom - top
+        band = image.crop((0, top, WIDTH, bottom))
+        if at in jpeg_at:
+            data, kind = jpeg_data(band), "/DCTDecode"
+        else:
+            data, kind = zlib.compress(band.tobytes(), 9), "/FlateDecode"
+        objects.append(
+            stream(
+                f"/Type /XObject /Subtype /Image /Width {WIDTH} /Height {rows} "
+                f"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter {kind}",
+                data,
+            )
+        )
+        names += f"/S{at} {5 + at} 0 R "
+        height = PAGE_HEIGHT_PT * rows / HEIGHT
+        below = PAGE_HEIGHT_PT * (HEIGHT - bottom) / HEIGHT
+        content += f"q {PAGE_WIDTH_PT} 0 0 {height:.6f} 0 {below:.6f} cm /S{at} Do Q\n".encode()
+    objects[2] = (
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH_PT} {PAGE_HEIGHT_PT}] "
+        f"/Contents 4 0 R /Resources << /XObject << {names}>> >> >>"
+    ).encode()
+    objects[3] = stream("", content)
+    return assemble(objects)
+
+
+def assemble(objects):
+    file = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(file))
+        file += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref_at = len(file)
+    file += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        file += f"{offset:010} 00000 n \n".encode()
+    file += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n"
+    ).encode()
+    return bytes(file)
 
 
 def stream(extra, data):
@@ -271,6 +328,10 @@ def main():
         )
     with open("scanned-strips-flipped.pdf", "wb") as out:
         out.write(inline_pdf(strips_content(image, True)))
+    with open("scanned-xstrips.pdf", "wb") as out:
+        out.write(xstrips_pdf(image))
+    with open("scanned-xstrips-mixed.pdf", "wb") as out:
+        out.write(xstrips_pdf(image, jpeg_at=(1, 3)))
 
 
 main()

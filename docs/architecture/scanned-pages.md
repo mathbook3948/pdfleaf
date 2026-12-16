@@ -22,11 +22,14 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - An inline color space name that is not an abbreviation or a device name, or that is the base of an inline indexed space, is replaced by its entry in the page's `/ColorSpace` resources.
 - An inline image that names JBIG2Decode or JPXDecode is not recorded.
 - An inline image has no object number, its result is kept nowhere, and every page that draws it spends its pixels from the page and the document.
-- Inline images that share a width, a color space, a bit depth, a decode array, an x axis, and a row pitch, and touch along the y axis, are joined in recording order into one image that feeds one recognizer, top row first.
+- Images, inline or image objects, that share a width, a color space, a bit depth, a decode array, an x axis, and a row pitch, and touch along the y axis, are joined in recording order into one image that feeds one recognizer, top row first.
+- Strips of different filters join, each decoding through its own filter path row by row, and no strip is held whole.
+- A JPEG 2000 image object is never a strip and is read alone.
 - Axes, pitches, and edges are alike when they differ by at most one pixel of the image, and a joined image stays within the side and pixel limits of a single image.
 - A joined image takes the x axis of its first strip and the extent from the lowest edge to the highest edge of its strips, spends its pixels once for the whole, and is one of the 8 images a page reads, ordered by its whole area.
 - An image whose matrix has a negative determinant is fed with the pixels of each row in reverse order, whatever its filter, and the placer maps a recognized x to the image width minus x before the matrix, which leaves the recognizer an upright page that it may report turned 180 degrees.
-- A kept result is keyed by the image object and by whether its matrix mirrors.
+- A kept result is keyed by the ordered list of the image objects it reads, each with whether the matrix mirrors, which for a single image object is that object alone.
+- A joined image with an inline strip has no object list and is kept nowhere.
 - A joined image is skipped when any of its strips cannot be decoded.
 - A page records at most 64 images, inline ones included, reads at most 8 of them, largest displayed area first, and reads at most 60 million pixels in all.
 - An image over 40 million pixels or 65535 pixels on a side is skipped.
@@ -92,7 +95,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 
 ## Open
 
-- Image objects that a page stacks as strips are read one by one.
+- Image objects that a page stacks as one picture, such as a logo drawn in bands, are read as one image and may read worse than they did apart.
 - A JPX image over 40 million pixels in its dictionary is skipped, though a coarser level might fit the cap.
 - The memory a JPX decode holds is counted at its row buffers and not at the allocator, and a tile that spans the page holds strips as wide as the page.
 - Separation, DeviceN, and Lab images are not read.
