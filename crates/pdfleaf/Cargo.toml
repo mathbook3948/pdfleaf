@@ -23,7 +23,7 @@ include = [
 
 [dependencies]
 miniz_oxide = "0.8"
-ocrleaf = { version = "0.1", optional = true }
+ocrleaf = { version = "0.1.2", optional = true }
 hayro-ccitt = { version = "0.6", optional = true, default-features = false }
 hayro-jbig2 = { version = "0.5", optional = true, default-features = false, features = ["std"] }
 
