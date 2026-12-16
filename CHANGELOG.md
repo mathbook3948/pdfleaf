@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A column of wrapped prose beside a narrow column of wrapped prose, such as a boxed sidebar set in the same size and leading as the body, stays two paragraphs, where it came out as a table of the two columns. Lines stand a line apart at the leading that the page's own wrapped lines show, where a fixed limit cut it short, and the lines of a narrow column run on by the width of the column itself.
+
 ## 0.1.12
 
 ### Added

@@ -5,6 +5,14 @@ use std::sync::Arc;
 
 const SIZE: f64 = 10.0;
 
+fn unlearned() -> &'static Leading {
+    Box::leak(Box::default())
+}
+
+fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
+    super::detect(lines, &Leading::default())
+}
+
 fn words_of(text: &str, x: f64) -> Vec<(f64, f64)> {
     let mut at = x;
     text.split(' ')
@@ -271,7 +279,7 @@ fn two_lines_of_flowing_text_are_too_little_to_call_a_column_prose() {
     assert_eq!(tables.len(), 1);
 }
 
-fn description_grid() -> (Vec<Line>, Grid) {
+fn description_grid() -> (Vec<Line>, Grid<'static>) {
     let mut lines = Vec::new();
     let mut cells = Vec::new();
     for (step, text) in WRAPPED.iter().enumerate() {
@@ -288,6 +296,7 @@ fn description_grid() -> (Vec<Line>, Grid) {
         cells.push(row);
     }
     let grid = Grid {
+        leading: unlearned(),
         rows: 6,
         aligned: 6,
         cols: 3,
@@ -2038,12 +2047,15 @@ fn a_header_row_that_sits_flush_with_the_entries_below_it_still_makes_a_table() 
     assert!(panels.is_empty());
 }
 
-fn run_of(lines: &[Line], held: usize) -> Run {
-    let mut run = Run::default();
+fn run_of(lines: &[Line], held: usize) -> Run<'static> {
+    let mut run = Run::new(unlearned());
     for index in 0..held {
         let members = [&lines[index]];
         let bands = widen(&run.bands, &members).unwrap();
-        run.push(entry_of(index, vec![index], lines, false), bands);
+        run.push(
+            entry_of(index, vec![index], lines, unlearned(), false),
+            bands,
+        );
     }
     run
 }
@@ -2255,4 +2267,94 @@ fn the_work_on_tables_with_centered_headers_grows_in_step_with_their_number() {
     assert_eq!(grown.0.len(), 2_000);
     assert!(grown.0.iter().all(|table| table.rows == 6));
     assert!(large <= 4 * small + 1_000, "{small} then {large}");
+}
+
+const BODY: [&str; 10] = [
+    "Check your emotions. If a claim",
+    "causes strong emotion, anger or",
+    "pride, you must fact-check this",
+    "claim. Remember that we more",
+    "readily accept information that",
+    "confirms our beliefs and we tend",
+    "to think less critically about",
+    "that kind of information than",
+    "challenges our beliefs, which we",
+    "must weigh with care.",
+];
+
+const SIDEBAR: [&str; 10] = [
+    "In these",
+    "chapters we're",
+    "focusing on",
+    "researching a",
+    "wicked problem,",
+    "but the SIFT",
+    "method is a",
+    "great thing to",
+    "use before you",
+    "share it widely.",
+];
+
+fn beside_a_sidebar(pitch: f64) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for step in 0..BODY.len() {
+        let baseline = 700.0 - pitch * step as f64;
+        lines.push(line(BODY[step], 72.0, baseline));
+        lines.push(line(SIDEBAR[step], 330.0, baseline));
+    }
+    lines
+}
+
+fn read(lines: Vec<Line>) -> (usize, Vec<String>) {
+    let leading = Leading::of_page(&lines);
+    let (tables, _, rest) = super::detect(lines, &leading);
+    let blocks = crate::layout::blocks::build_with(rest, &leading);
+    let texts = blocks
+        .iter()
+        .map(|block| {
+            let lines: Vec<&str> = block.lines.iter().map(|line| line.text.as_str()).collect();
+            lines.join(" ")
+        })
+        .collect();
+    (tables.len(), texts)
+}
+
+#[test]
+fn a_column_of_prose_beside_a_narrow_column_of_prose_at_the_leading_of_the_page_stays_text() {
+    let (tables, texts) = read(beside_a_sidebar(1.556 * SIZE));
+    assert_eq!(tables, 0);
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert_eq!(texts[0], BODY.join(" "));
+    assert_eq!(texts[1], SIDEBAR.join(" "));
+}
+
+#[test]
+fn a_narrow_column_of_wrapped_lines_is_judged_by_its_own_measure() {
+    let lines: Vec<Line> = SIDEBAR
+        .iter()
+        .enumerate()
+        .map(|(step, text)| line(text, 330.0, 700.0 - 15.56 * step as f64))
+        .collect();
+    let leading = Leading::of_page(&lines);
+    let column: Vec<&Line> = lines.iter().collect();
+    assert!(is_prose_column(&column, &leading));
+}
+
+#[test]
+fn a_table_of_short_text_cells_at_the_same_leading_stays_a_table() {
+    let rows = [
+        ["Ada Lovelace", "Lead engineer", "London"],
+        ["Alan Turing", "Cryptanalyst", "Wilmslow"],
+        ["Grace Hopper", "Rear admiral", "New York"],
+        ["Edsger Dijkstra", "Professor", "Nuenen"],
+        ["Barbara Liskov", "Institute professor", "Boston"],
+        ["Donald Knuth", "Emeritus professor", "Stanford"],
+    ];
+    let mut lines = Vec::new();
+    for (step, cells) in rows.iter().enumerate() {
+        lines.extend(row(cells, &XS, 700.0 - 15.56 * step as f64));
+    }
+    let (tables, texts) = read(lines);
+    assert_eq!(tables, 1);
+    assert!(texts.is_empty(), "{texts:?}");
 }

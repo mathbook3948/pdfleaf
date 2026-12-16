@@ -1,4 +1,8 @@
 use super::*;
+
+fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
+    super::detect(lines, &Leading::default())
+}
 use crate::layout::Mono;
 use crate::layout::Rect;
 use crate::layout::plain_runs;
@@ -139,7 +143,7 @@ fn a_single_space_between_words_is_no_column() {
         "one walked in the rain",
     ];
     let lines = page(&rows);
-    assert!(plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines, &Leading::default()).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty());
     assert_eq!(left, lines);
@@ -148,7 +152,7 @@ fn a_single_space_between_words_is_no_column() {
 #[test]
 fn a_column_of_one_cell_is_no_table() {
     let lines = page(&["apples", "bananas", "cherries", "dates", "figs"]);
-    assert!(plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines, &Leading::default()).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty());
     assert_eq!(left, lines);
@@ -163,7 +167,7 @@ fn assignments_padded_to_a_column_are_code() {
         "BRIGHT   = 4",
         "LIMIT    = 100",
     ]);
-    assert!(plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines, &Leading::default()).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
     assert_eq!(texts(&left), texts(&lines));
@@ -177,7 +181,7 @@ fn trailing_comments_in_a_column_are_code() {
         "size   limit     # the cap",
         "wide   narrow    # the width",
     ]);
-    assert!(plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines, &Leading::default()).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
     assert_eq!(texts(&left), texts(&lines));
@@ -191,7 +195,7 @@ fn rows_with_a_semicolon_are_code() {
         "int  ccc = 3;",
         "int  dd  = 4;",
     ]);
-    assert!(plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines, &Leading::default()).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
     assert_eq!(left, lines);
@@ -208,7 +212,7 @@ fn only_a_few_gapped_rows_among_prose_lines_are_no_table() {
         "Yours   sincerely",
         "confirm that the order was shipped",
     ]);
-    assert!(plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines, &Leading::default()).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty());
     assert_eq!(left, lines);
@@ -227,12 +231,18 @@ fn a_page_with_prose_in_another_font_is_left_to_the_gaps_between_words() {
 #[test]
 fn a_block_that_no_table_takes_in_is_whole_again() {
     let lines = page(&NUMBERS);
-    let plan = plan_for(&lines);
+    let plan = plan_for(&lines, &Leading::default());
     let done = cut_by(lines.clone(), &plan);
     assert!(done.cut.len() > lines.len());
     assert!(done.held.is_empty() && done.rules.is_empty());
     assert_eq!(
-        restore(done.cut, done.originals, &done.held, &plan.blocks),
+        restore(
+            done.cut,
+            done.originals,
+            &done.held,
+            &plan.blocks,
+            &Leading::default()
+        ),
         lines
     );
 }
@@ -301,7 +311,7 @@ fn a_prose_row_slipped_into_the_last_column_of_a_table_block_is_no_table() {
         "1964  112    228    154",
     ];
     let lines = page(&rows);
-    assert!(plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines, &Leading::default()).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
     assert_eq!(left, lines);
@@ -489,7 +499,7 @@ fn a_listing_with_aligned_trailing_comments_stays_whole() {
         "return total         -- show the answer to the caller of this routine now",
     ];
     let lines = page(&rows);
-    assert!(plan_for(&lines).cuts.is_empty());
+    assert!(plan_for(&lines, &Leading::default()).cuts.is_empty());
     let (tables, _, left) = detect(lines.clone());
     assert!(tables.is_empty(), "{tables:?}");
     assert_eq!(texts(&left), texts(&lines));

@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::blocks::Leading;
 use crate::layout::median;
 use crate::layout::tables::Cell;
 use crate::layout::tables::Panels;
@@ -44,6 +45,7 @@ const WIDE_GAP: f64 = 2.0;
 const MIN_FLOWS: usize = 2;
 pub(super) const MIN_FLOW_WIDTH: f64 = 6.0;
 const MIN_FLOW_WORDS: usize = 3;
+const MIN_RUN_WORDS: usize = 2;
 const WORDY_SHARE: (usize, usize) = (3, 4);
 const MAX_GUTTERS: usize = 1;
 const FIGURES_SHARE: (usize, usize) = (1, 2);
@@ -69,11 +71,13 @@ struct Entry {
     members: Vec<usize>,
     baseline: f64,
     size: f64,
+    limit: f64,
     is_row: bool,
 }
 
-#[derive(Debug, Default)]
-struct Run {
+#[derive(Debug)]
+struct Run<'a> {
+    leading: &'a Leading,
     entries: Vec<Entry>,
     bands: Vec<Band>,
     settled: Vec<Band>,
@@ -174,7 +178,8 @@ pub(super) fn is_number(text: &str) -> bool {
     digits > 0 && allowed && !marker
 }
 
-struct Grid {
+struct Grid<'a> {
+    leading: &'a Leading,
     rows: usize,
     aligned: usize,
     cols: usize,
@@ -193,14 +198,30 @@ fn fold(finished: &mut [f64], cells: &[Vec<Vec<usize>>], folded: &mut usize, lin
     *folded = cells.len();
 }
 
-impl Run {
+impl<'a> Run<'a> {
+    fn new(leading: &'a Leading) -> Self {
+        Run {
+            leading,
+            entries: Vec::new(),
+            bands: Vec::new(),
+            settled: Vec::new(),
+            spans: HashMap::new(),
+            header: 0,
+            rows: 0,
+            last_row: 0,
+            gap_sum: 0.0,
+            gaps: 0,
+            scanned: std::cell::Cell::new(0),
+        }
+    }
+
     fn push(&mut self, entry: Entry, bands: Vec<Band>) {
         work::add(bands.len() + 1);
         self.bands = bands;
         if entry.is_row {
             if let Some(last) = self.entries.last() {
                 let pitch = last.baseline - entry.baseline;
-                if pitch > MAX_LINE_PITCH * last.size.max(entry.size) {
+                if pitch > last.limit * last.size.max(entry.size) {
                     self.gap_sum += pitch;
                     self.gaps += 1;
                 }
@@ -346,7 +367,7 @@ impl Run {
         }
     }
 
-    fn grid(&self, lines: &[Line]) -> Grid {
+    fn grid(&self, lines: &[Line]) -> Grid<'a> {
         let cols = self.settled.len();
         let edges = Edges::of(self, lines);
         let mut cells: Vec<Vec<Vec<usize>>> = Vec::with_capacity(self.rows);
@@ -360,7 +381,7 @@ impl Run {
             let above = at.checked_sub(1).map(|above| &self.entries[above]);
             let pitch = above.map_or(f64::INFINITY, |above| above.baseline - entry.baseline);
             if entry.is_row {
-                let continues = pitch <= MAX_LINE_PITCH * entry.size
+                let continues = pitch <= entry.limit * entry.size
                     && cells.last().is_some_and(|cell| {
                         entry.members.iter().all(|index| {
                             self.col_of(*index, lines).is_some_and(|col| {
@@ -403,7 +424,7 @@ impl Run {
                 let typical = *row_pitch.get_or_insert_with(|| median(direct.iter().copied()));
                 pitch < typical - TIGHT_PITCH * entry.size
             };
-            let loose = at < self.header && pitch > MAX_LINE_PITCH * entry.size;
+            let loose = at < self.header && pitch > entry.limit * entry.size;
             let wraps = cells.last().is_some_and(|cell| match inner {
                 true => !loose && edges.wraps_inside(col, &cell[col], &lines[*index], lines),
                 false => wraps_after(finished[col], &cell[col], &lines[*index], lines, tight),
@@ -426,6 +447,7 @@ impl Run {
             && !direct.is_empty()
             && median(direct.iter().copied()) > median(inside.iter().copied()) + TIGHT_PITCH * size;
         Grid {
+            leading: self.leading,
             rows: cells.len(),
             aligned,
             cols,
@@ -564,12 +586,13 @@ fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usi
     *cells = joined;
 }
 
-struct Edges {
+struct Edges<'a> {
+    leading: &'a Leading,
     reach: Vec<f64>,
 }
 
-impl Edges {
-    fn of(run: &Run, lines: &[Line]) -> Self {
+impl<'a> Edges<'a> {
+    fn of(run: &Run<'a>, lines: &[Line]) -> Self {
         let mut reach = vec![f64::NEG_INFINITY; run.settled.len()];
         for line in run.entries.iter().flat_map(|entry| &entry.members) {
             if run.spans.contains_key(line) {
@@ -579,14 +602,18 @@ impl Edges {
                 reach[col] = reach[col].max(lines[*line].rect.x1);
             }
         }
-        Edges { reach }
+        Edges {
+            leading: run.leading,
+            reach,
+        }
     }
 
     fn flows(&self, col: usize, cell: &[usize], next: &Line, lines: &[Line]) -> bool {
         cell.last()
             .map(|index| &lines[*index])
             .is_some_and(|above| {
-                above.baseline - next.baseline <= MAX_LINE_PITCH * above.size.max(next.size)
+                above.baseline - next.baseline
+                    <= self.leading.limit(above) * above.size.max(next.size)
                     && leads_on(above, next, self.reach[col])
             })
     }
@@ -648,15 +675,22 @@ fn starts_entry(text: &str) -> bool {
         .is_some_and(|char| char.is_uppercase() || char.is_numeric())
 }
 
-pub(super) fn is_wordy(text: &str) -> bool {
-    let words = text.split_whitespace().count();
+fn is_lettered(text: &str) -> bool {
     let (letters, marks) = text
         .chars()
         .filter(|char| !char.is_whitespace())
         .fold((0usize, 0usize), |(letters, marks), char| {
             (letters + usize::from(char.is_alphabetic()), marks + 1)
         });
-    words >= MIN_FLOW_WORDS && letters * WORDY_SHARE.1 >= marks * WORDY_SHARE.0
+    letters * WORDY_SHARE.1 >= marks * WORDY_SHARE.0
+}
+
+pub(super) fn is_wordy(text: &str) -> bool {
+    text.split_whitespace().count() >= MIN_FLOW_WORDS && is_lettered(text)
+}
+
+fn is_worded(text: &str) -> bool {
+    text.split_whitespace().count() >= MIN_RUN_WORDS && is_lettered(text)
 }
 
 fn is_hyphenated(text: &str) -> bool {
@@ -672,8 +706,7 @@ pub(super) fn runs_on(above: &Line, below: &Line, edge: f64) -> bool {
 }
 
 fn leads_on(above: &Line, below: &Line, edge: f64) -> bool {
-    above.rect.width() >= MIN_FLOW_WIDTH * above.size
-        && is_wordy(&above.text)
+    is_worded(&above.text)
         && (ends_sentence(&above.text) || !starts_entry(&below.text))
         && above.is_full_before(below, edge)
 }
@@ -704,7 +737,11 @@ impl Flow {
     }
 }
 
-fn flow_of(column: &[&Line], cells: impl Iterator<Item = (usize, usize)>) -> Flow {
+fn flow_of(
+    column: &[&Line],
+    cells: impl Iterator<Item = (usize, usize)>,
+    leading: &Leading,
+) -> Flow {
     work::add(column.len());
     let edge = column
         .iter()
@@ -726,7 +763,7 @@ fn flow_of(column: &[&Line], cells: impl Iterator<Item = (usize, usize)>) -> Flo
         let (first, last) = (column[first], column[last]);
         if let Some(above) = previous {
             let pitch = above.baseline - first.baseline;
-            if pitch > 0.0 && pitch <= MAX_LINE_PITCH * above.size.max(first.size) {
+            if pitch > 0.0 && pitch <= leading.limit(above) * above.size.max(first.size) {
                 flow.pairs += 1;
                 let stops = ends_sentence(&above.text);
                 let leads = leads_on(above, first, edge);
@@ -743,11 +780,11 @@ fn flow_of(column: &[&Line], cells: impl Iterator<Item = (usize, usize)>) -> Flo
 
 /// Whether `column`, lines one under the other from the top, flow into each other as the lines
 /// of a column of prose do.
-pub(super) fn is_prose_column(column: &[&Line]) -> bool {
-    flow_of(column, (0..column.len()).map(|at| (at, at))).is_prose()
+pub(super) fn is_prose_column(column: &[&Line], leading: &Leading) -> bool {
+    flow_of(column, (0..column.len()).map(|at| (at, at)), leading).is_prose()
 }
 
-impl Grid {
+impl Grid<'_> {
     fn column_flow(&self, col: usize, lines: &[Line]) -> Flow {
         let mut column: Vec<&Line> = Vec::new();
         let mut cells: Vec<(usize, usize)> = Vec::new();
@@ -758,7 +795,7 @@ impl Grid {
             }
         }
         work::add(self.cells.len());
-        flow_of(&column, cells.into_iter())
+        flow_of(&column, cells.into_iter(), self.leading)
     }
 
     fn reads_as_prose(&self, lines: &[Line]) -> bool {
@@ -1004,7 +1041,13 @@ fn row_groups(lines: &[Line]) -> Vec<Vec<usize>> {
     groups
 }
 
-fn entry_of(ordinal: usize, group: Vec<usize>, lines: &[Line], is_row: bool) -> Entry {
+fn entry_of(
+    ordinal: usize,
+    group: Vec<usize>,
+    lines: &[Line],
+    leading: &Leading,
+    is_row: bool,
+) -> Entry {
     let size = group
         .iter()
         .map(|index| lines[*index].size)
@@ -1012,6 +1055,7 @@ fn entry_of(ordinal: usize, group: Vec<usize>, lines: &[Line], is_row: bool) -> 
     Entry {
         group: ordinal,
         baseline: lines[group[0]].baseline,
+        limit: leading.limit(&lines[group[0]]),
         members: group,
         size,
         is_row,
@@ -1063,7 +1107,7 @@ fn row_limit(run: &Run, size: f64) -> f64 {
         0 => MAX_ROW_PITCH * size,
         gaps => (GAP_GROWTH * run.gap_sum / gaps as f64).min(MAX_ROW_PITCH * size),
     };
-    air.max(MAX_LINE_PITCH * size)
+    air.max(run.entries.last().map_or(MAX_LINE_PITCH, |last| last.limit) * size)
 }
 
 fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
@@ -1073,7 +1117,7 @@ fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
     let pitch = last.baseline - entry.baseline;
     let ratio = last.size.max(entry.size) / last.size.min(entry.size).max(0.01);
     let limit = match entry.is_row {
-        false => MAX_LINE_PITCH * size,
+        false => entry.limit * size,
         true => row_limit(run, size),
     };
     if pitch < MIN_LINE_PITCH * size || pitch > limit || (!entry.is_row && ratio > MAX_SIZE_RATIO) {
@@ -1142,7 +1186,7 @@ fn page_number(text: &str) -> Option<(bool, u32)> {
     list::roman_value(text).map(|value| (true, value))
 }
 
-impl Grid {
+impl Grid<'_> {
     fn reads_as_contents(&self, lines: &[Line]) -> bool {
         work::add(self.cells.len() * self.cols);
         if self.cols < MIN_COLUMNS {
@@ -1234,7 +1278,7 @@ fn reference_kind(text: &str) -> Reference {
     }
 }
 
-impl Grid {
+impl Grid<'_> {
     fn is_kept(&self, lines: &[Line]) -> bool {
         self.is_table(lines) || self.reads_as_index(lines)
     }
@@ -1542,7 +1586,7 @@ fn read_as_lines(grid: &Grid, slots: &mut [Option<Line>]) -> Vec<Line> {
     out
 }
 
-impl Run {
+impl<'a> Run<'a> {
     fn header_rows(&self, lines: &[Line]) -> usize {
         if self.header > 0 {
             return 0;
@@ -1569,8 +1613,8 @@ impl Run {
             .map_or(0, |at| at + 1)
     }
 
-    fn below(&self, lead: usize, lines: &[Line]) -> Option<Run> {
-        let mut body = Run::default();
+    fn below(&self, lead: usize, lines: &[Line]) -> Option<Run<'a>> {
+        let mut body = Run::new(self.leading);
         body.spans.clone_from(&self.spans);
         for entry in &self.entries[lead..] {
             let members: Vec<&Line> = entry.members.iter().map(|index| &lines[*index]).collect();
@@ -1582,7 +1626,12 @@ impl Run {
     }
 }
 
-fn finish(run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usize) -> Option<Grid> {
+fn finish<'a>(
+    run: Run<'a>,
+    page: &mut Page,
+    groups: &[Vec<usize>],
+    floor: &mut usize,
+) -> Option<Grid<'a>> {
     if run.entries.is_empty() {
         return None;
     }
@@ -1605,12 +1654,12 @@ fn finish(run: Run, page: &mut Page, groups: &[Vec<usize>], floor: &mut usize) -
     finish_run(run, page, groups, floor)
 }
 
-fn finish_run(
-    mut run: Run,
+fn finish_run<'a>(
+    mut run: Run<'a>,
     page: &mut Page,
     groups: &[Vec<usize>],
     floor: &mut usize,
-) -> Option<Grid> {
+) -> Option<Grid<'a>> {
     run.consolidate(&page.lines);
     let grid = run.grid(&page.lines);
     if grid.is_choices(&page.lines) {
@@ -1902,7 +1951,7 @@ fn is_prose_cell(line: &Line, col: usize, below: &[Below], edges: &Edges) -> boo
         && below.iter().filter(|next| next.col == col).any(|next| {
             let pitch = line.baseline - next.line.baseline;
             pitch > 0.0
-                && pitch <= MAX_LINE_PITCH * line.size.max(next.line.size)
+                && pitch <= edges.leading.limit(line) * line.size.max(next.line.size)
                 && leads_on(line, &next.line, reach)
         })
 }
@@ -2056,6 +2105,7 @@ fn grow_upward(
                 members,
                 baseline: above.baseline,
                 size: above.size,
+                limit: run.leading.limit(&above.piece.lines[0]),
                 is_row,
             };
             let mut made = page.put(&old, above.piece.lines);
@@ -2272,7 +2322,7 @@ fn cut_at_gaps(line: &Line, gaps: &[(f64, f64)]) -> Option<Vec<Line>> {
     Some(line.split_at_words(&spans, &cuts))
 }
 
-fn reopen(page: &mut Page, run: &Run, entry: &Entry) -> Option<Run> {
+fn reopen<'a>(page: &mut Page, run: &Run<'a>, entry: &Entry) -> Option<Run<'a>> {
     let gaps = fused_gaps(run, entry, &page.lines);
     if gaps.is_empty() {
         return None;
@@ -2306,7 +2356,7 @@ fn reopen(page: &mut Page, run: &Run, entry: &Entry) -> Option<Run> {
         .iter()
         .map(|index| &page.lines[*index])
         .collect();
-    let mut rebuilt = Run::default();
+    let mut rebuilt = Run::new(run.leading);
     let opened = match widen(&[], &members) {
         Some(bands) if first.is_row => {
             rebuilt.push(first.clone(), bands);
@@ -2336,9 +2386,9 @@ fn reopen(page: &mut Page, run: &Run, entry: &Entry) -> Option<Run> {
     Some(rebuilt)
 }
 
-fn rebuilt(orphan: Entry, run: &Run, lines: &[Line]) -> Option<Run> {
+fn rebuilt<'a>(orphan: Entry, run: &Run<'a>, lines: &[Line]) -> Option<Run<'a>> {
     let members: Vec<&Line> = orphan.members.iter().map(|index| &lines[*index]).collect();
-    let mut rebuilt = Run::default();
+    let mut rebuilt = Run::new(run.leading);
     rebuilt.push(orphan, widen(&[], &members)?);
     for entry in &run.entries {
         let bands = continues(&rebuilt, entry, lines)?;
@@ -2366,7 +2416,7 @@ fn adopt(page: &mut Page, run: &mut Run, orphan: &Entry) {
 /// Finds tables drawn without rulings from lines of text that sit apart on one baseline.
 ///
 /// Returns the tables and the lines that belong to none of them, in their original order.
-pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
+pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
     let groups = row_groups(&lines);
     let mut page = Page {
         dead: vec![false; lines.len()],
@@ -2374,12 +2424,12 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
         swaps: Vec::new(),
     };
     let mut grids: Vec<Grid> = Vec::new();
-    let mut run = Run::default();
+    let mut run = Run::new(leading);
     let mut orphan: Option<Entry> = None;
     let mut floor = 0;
     for (ordinal, group) in groups.iter().enumerate() {
         let is_row = group.len() >= 2;
-        let mut entry = entry_of(ordinal, group.clone(), &page.lines, is_row);
+        let mut entry = entry_of(ordinal, group.clone(), &page.lines, leading, is_row);
         let mut bands = continues(&run, &entry, &page.lines);
         if bands.is_none()
             && let Some(reopened) = reopen(&mut page, &run, &entry)
@@ -2407,7 +2457,7 @@ pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
             _ => None,
         };
         grids.extend(finish(
-            std::mem::take(&mut run),
+            std::mem::replace(&mut run, Run::new(leading)),
             &mut page,
             &groups,
             &mut floor,
