@@ -10,7 +10,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Changed
 
-- The optional `ocr` feature requires ocrleaf 0.1.2 and hands 1-bit images to it as packed bits, where it expanded each row to 8-bit gray, which held 8 times the row bytes. The text read is the same.
+- The optional `ocr` feature requires ocrleaf 0.1.2 and hands 1-bit images to it as packed bits, where it expanded each row to 8-bit gray, which saves copying and lets ocrleaf skip its own binarization at 200 to 300 dpi. The text read is the same.
 
 ## 0.1.11
 

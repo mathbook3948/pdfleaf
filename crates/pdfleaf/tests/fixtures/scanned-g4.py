@@ -334,4 +334,5 @@ def main():
         out.write(xstrips_pdf(image, jpeg_at=(1, 3)))
 
 
-main()
+if __name__ == "__main__":
+    main()

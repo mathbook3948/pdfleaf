@@ -20,6 +20,7 @@ mod place;
 mod raster;
 mod strips;
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -109,7 +110,8 @@ struct Memory {
 }
 
 /// What a document has read of its images so far: the words found in each image object, or in
-/// each ordered run of image objects read as one, as the page shows it plain or mirrored, or that the image cannot be read, and how many pixels the document may still read.
+/// each ordered run of image objects read as one, as the page shows it plain or mirrored, or that
+/// the image cannot be read, and how many pixels the document may still read.
 #[derive(Debug)]
 pub(crate) struct Scans {
     memory: Mutex<Memory>,
@@ -186,12 +188,17 @@ impl Scans {
 pub(crate) struct Allowance<'a> {
     scans: &'a Scans,
     page_left: &'a mut u64,
+    refused: Cell<bool>,
 }
 
 impl<'a> Allowance<'a> {
     /// The allowance of a page with `page_left` pixels left in a document that `scans` tracks.
     pub(crate) fn new(scans: &'a Scans, page_left: &'a mut u64) -> Self {
-        Allowance { scans, page_left }
+        Allowance {
+            scans,
+            page_left,
+            refused: Cell::new(false),
+        }
     }
 
     /// Spends `pixels` from the page and the document, or spends nothing and refuses.
@@ -199,6 +206,7 @@ impl<'a> Allowance<'a> {
         if self.scans.spend(pixels, self.page_left) {
             Ok(())
         } else {
+            self.refused.set(true);
             Err(Error::limit("an image needs more pixels than are left"))
         }
     }
@@ -208,8 +216,13 @@ impl<'a> Allowance<'a> {
         if self.scans.spend_document(pixels) {
             Ok(())
         } else {
+            self.refused.set(true);
             Err(Error::limit("a document needs more pixels than are left"))
         }
+    }
+
+    fn refused(&self) -> bool {
+        self.refused.get()
     }
 
     fn globals_cell(&self, key: ObjRef) -> Arc<OnceLock<jbig2::Loaded>> {
@@ -349,9 +362,11 @@ fn read_strips(
         .map(|strip| (&strip.stream, &strip.header))
         .collect();
     let size = (joined.width, joined.height);
-    let read = recognize(reader, &parts, size, dpi, mirrored, &mut allowance)
-        .ok()
-        .map(Arc::new);
+    let read = recognize(reader, &parts, size, dpi, mirrored, &mut allowance);
+    if read.is_err() && allowance.refused() {
+        return None;
+    }
+    let read = read.ok().map(Arc::new);
     if let Some(key) = key {
         scans.remember(key, read.clone());
     }

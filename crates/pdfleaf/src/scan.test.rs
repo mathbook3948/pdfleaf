@@ -914,3 +914,42 @@ fn a_joined_image_with_a_strip_that_cannot_be_decoded_is_skipped_and_kept_unread
     document.markdown(1..2).unwrap();
     assert_eq!(spent(&document), first);
 }
+
+fn white_g4(width: usize, height: usize) -> Vec<u8> {
+    image_object(
+        &format!(
+            "/Width {width} /Height {height} /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns {width} /Rows {height} >>"
+        ),
+        &vec![0xFF; width.div_ceil(8)],
+    )
+}
+
+#[test]
+fn an_image_refused_on_a_page_with_no_budget_left_is_read_on_a_later_page() {
+    let progressive = include_bytes!("../tests/fixtures/jpeg-gray-progressive.jpg");
+    let jpeg_pixels = 16 * 8;
+    let cost = jpeg::scan_count(progressive) as u64 * jpeg_pixels;
+    let (wide, high) = (8_000, 5_000);
+    let filler_width = 400;
+    let rest = MAX_PAGE_PIXELS - (wide * high) as u64 - 2 * jpeg_pixels;
+    let filler_height = rest as usize / filler_width;
+    let left = MAX_PAGE_PIXELS - (wide * high + filler_width * filler_height) as u64;
+    assert!((jpeg_pixels..cost).contains(&left), "{left} {cost}");
+    let images = [
+        white_g4(wide, high),
+        white_g4(filler_width, filler_height),
+        image_object(&format!("{} /Filter /DCTDecode", gray(16, 8)), progressive),
+    ];
+    let first = "q 396 0 0 216 0 0 cm /S0 Do Q q 300 0 0 100 0 0 cm /S1 Do Q \
+        q 40 0 0 20 0 0 cm /S2 Do Q\n";
+    let second = "q 40 0 0 20 0 0 cm /S2 Do Q\n";
+    let file = xstrip_pdf(
+        &[first.as_bytes().to_vec(), second.as_bytes().to_vec()],
+        &images,
+    );
+    let document = Document::from_bytes(file).unwrap();
+    document.markdown(0..1).unwrap();
+    let before = spent(&document);
+    document.markdown(1..2).unwrap();
+    assert_eq!(spent(&document) - before, cost);
+}

@@ -14,7 +14,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - The boxes of the page's own glyphs go into a grid of cells about one line tall, and a word is looked up only in the cells its box touches, with a fixed bound on the boxes looked at per cell.
 - The glyphs of OCR words are annotation glyphs, which never make a heading and never count toward a body size or the statistics of the heading survey.
 - Only pages inside the range asked for are read with OCR, and a page read again outside that range for the heading survey is read without it.
-- The words, rules, and size of an image are kept per image object for the whole document and placed on each page through that page's matrix, and an image that cannot be read stays kept as unreadable.
+- The words, rules, and size of an image are kept per image object for the whole document and placed on each page through that page's matrix, and an image that cannot be read stays kept as unreadable, which an image stopped at a pixel limit is not.
 - A document reads at most 60 million pixels plus 1000 pixels for each byte of the file, a kept result spends none, and an image that does not fit in what is left is skipped and read as nothing.
 - The interpreter records each image XObject the page shows, stencil masks included, with its object entry and the matrix in force, and leaves out an image that is hidden or outside the clipping path.
 - The interpreter records each inline image the same way, with its bytes, its dictionary expanded to the keys and values of an image XObject, and the matrix in force, and an inline image goes through every rule of an image XObject.
@@ -31,6 +31,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - A kept result is keyed by the ordered list of the image objects it reads, each with whether the matrix mirrors, which for a single image object is that object alone.
 - A joined image with an inline strip has no object list and is kept nowhere.
 - A joined image is skipped when any of its strips cannot be decoded.
+- One image object stacked k times joins into one read of k times its pixels, within the same side, pixel, and page limits.
 - A page records at most 64 images, inline ones included, reads at most 8 of them, largest displayed area first, and reads at most 60 million pixels in all.
 - An image over 40 million pixels or 65535 pixels on a side is skipped.
 - Samples of 1, 2, 4, 8, and 16 bits in DeviceGray, CalGray, DeviceRGB, CalRGB, DeviceCMYK, ICCBased, and Indexed color spaces are turned into 8-bit gray, or into packed bits when the image is 1-bit gray or a stencil mask.
