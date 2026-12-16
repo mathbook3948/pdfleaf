@@ -32,6 +32,16 @@ fn a_group_4_scan_reads_as_its_text() {
 
 #[cfg(feature = "ocr")]
 #[test]
+fn a_four_line_group_4_scan_drawn_with_a_half_turn_reads_as_its_text() {
+    let text = markdown("scanned-g4-turned.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+    assert_eq!(text, markdown("scanned-g4.pdf"));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
 fn a_gray_flate_scan_reads_as_its_text() {
     let text = markdown("scanned-gray.pdf");
     for sentence in SENTENCES {

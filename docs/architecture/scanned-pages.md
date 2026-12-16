@@ -85,13 +85,13 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - A glyph takes its baseline and its size from the box of the line the word is in, and the words of a line share both.
 - Each word is one run of its own, numbered past every run of the page, in the default font style and black.
 - A rule lying along the x or y axis of the page becomes a ruling and a slanted rule is dropped.
+- A 1-bit image reaches ocrleaf as packed bits, in the polarity of PDF with 0 black, and its padding bits are ignored.
 - An image that cannot be decoded or read is skipped, and the page still reads.
 - The work counter counts the bytes and rows an image feeds, and the page's decoding budget bounds the bytes it decodes.
 - The tests that read a page need the feature, and the default test run asserts that a scanned page gives no text.
 
 ## Open
 
-- A 1-bit image reaches ocrleaf as 8-bit gray rows, and its packed rows stay unused while ocrleaf 0.1.0 reads them worse than gray.
 - Image objects that a page stacks as strips are read one by one.
 - A JPX image over 40 million pixels in its dictionary is skipped, though a coarser level might fit the cap.
 - The memory a JPX decode holds is counted at its row buffers and not at the allocator, and a tile that spans the page holds strips as wide as the page.

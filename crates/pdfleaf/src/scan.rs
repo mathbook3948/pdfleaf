@@ -43,7 +43,6 @@ use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
 use crate::text::PageContent;
 use crate::text::ScanImage;
-use crate::work;
 
 pub(crate) use inline::resource_space as inline_resource_space;
 pub(crate) use inline::stream as inline_stream;
@@ -69,7 +68,6 @@ fn ocr_error(error: &ocrleaf::Error) -> Error {
 
 struct Recognizer {
     reader: ocrleaf::Reader,
-    gray: Vec<u8>,
 }
 
 impl RowSink for Recognizer {
@@ -78,15 +76,8 @@ impl RowSink for Recognizer {
     }
 
     fn push_bits(&mut self, row: &[u8]) -> Result<()> {
-        for (at, pixel) in self.gray.iter_mut().enumerate() {
-            let white = row
-                .get(at >> 3)
-                .is_some_and(|byte| byte & (0x80 >> (at & 7)) != 0);
-            *pixel = if white { u8::MAX } else { 0 };
-        }
-        work::add(self.gray.len());
         self.reader
-            .push_row(&self.gray)
+            .push_bits(row)
             .map_err(|error| ocr_error(&error))
     }
 }
@@ -243,10 +234,7 @@ fn read_with(
     let (width, height) = size;
     let ocr = ocrleaf::Reader::new(width, height, Some(dpi), &ocrleaf::Options::default())
         .map_err(|error| ocr_error(&error))?;
-    let mut text_reader = Recognizer {
-        reader: ocr,
-        gray: vec![u8::MAX; width],
-    };
+    let mut text_reader = Recognizer { reader: ocr };
     feed(&mut Mirror::new(&mut text_reader, width, mirrored))?;
     let text = text_reader
         .reader
