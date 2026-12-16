@@ -2,7 +2,7 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
-## Unreleased
+## 0.1.12
 
 ### Added
 
@@ -15,9 +15,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - An object that fails to load, such as an image whose dictionary holds an unterminated string, is parsed once for the whole document, where every page that used it parsed it again, so 200 pages that share one such object no longer cost 200 parses. An object stream that fails to open after it is decoded is decoded once for the whole document, where every member it holds decoded it again.
-
 - Text shown at a negative horizontal scale, such as `-100 Tz`, which mirrors the glyphs and runs them leftward, reads as text, where it came out one letter per paragraph. It is read like text under a mirrored text matrix.
-
 - Mirrored text, set under a mirrored text matrix or a negative `Tz`, with several lines reads its lines top to bottom, where they came out in reverse order, merged into one paragraph.
 - Mirrored text that shares columns or rows with plain text reads in its place in the page cut, where it came after all the plain text.
 
