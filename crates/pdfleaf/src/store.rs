@@ -90,12 +90,21 @@ struct ObjectStream {
 #[derive(Debug, Default)]
 struct Objects {
     held: HashMap<u32, Arc<Object>>,
+    failed: HashMap<u32, Error>,
     raw: usize,
 }
 
 impl Objects {
     fn get(&self, number: u32) -> Option<Arc<Object>> {
         self.held.get(&number).cloned()
+    }
+
+    fn failure(&self, number: u32) -> Option<Error> {
+        self.failed.get(&number).cloned()
+    }
+
+    fn insert_failure(&mut self, number: u32, error: Error) {
+        self.failed.insert(number, error);
     }
 
     fn insert(&mut self, number: u32, object: Arc<Object>) {
@@ -330,28 +339,33 @@ impl Store {
     }
 
     fn peek_one(&self, reference: ObjRef) -> Result<Arc<Object>> {
-        let cached = self
-            .cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(reference.number);
+        let number = reference.number;
+        let cached = {
+            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+            match cache.failure(number) {
+                Some(error) => return Err(error),
+                None => cache.get(number),
+            }
+        };
         match cached {
             Some(object) => Ok(object),
-            None => self.load(reference.number).map(Arc::new),
+            None => self.load_remembering(number).map(Arc::new),
         }
     }
 
     fn object_unweighed(&self, reference: ObjRef) -> Result<Arc<Object>> {
         let number = reference.number;
-        let cached = self
-            .cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(number);
+        let cached = {
+            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+            match cache.failure(number) {
+                Some(error) => return Err(error),
+                None => cache.get(number),
+            }
+        };
         if let Some(object) = cached {
             return Ok(object);
         }
-        let object = Arc::new(self.load(number)?);
+        let object = Arc::new(self.load_remembering(number)?);
         self.cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -389,6 +403,17 @@ impl Store {
             })
             .take(limit)
             .collect()
+    }
+
+    fn load_remembering(&self, number: u32) -> Result<Object> {
+        let loaded = self.load(number);
+        if let Err(error) = &loaded {
+            self.cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert_failure(number, error.clone());
+        }
+        loaded
     }
 
     fn load(&self, number: u32) -> Result<Object> {

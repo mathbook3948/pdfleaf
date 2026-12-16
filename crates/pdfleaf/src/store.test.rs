@@ -433,3 +433,22 @@ fn peeking_follows_references_and_keeps_nothing() {
     );
     assert!(store.cache.lock().unwrap().is_empty());
 }
+
+#[test]
+fn an_object_that_fails_to_load_fails_the_same_way_without_a_second_parse() {
+    let store = simple(&[(3, "<< /Bad (unterminated"), (4, "3 0 R")]);
+
+    let (first, parsed) = work::measure(|| store.shared(reference(3)));
+    let (second, again) = work::measure(|| store.shared(reference(3)));
+    let (peeked, peeking) = work::measure(|| store.peek(reference(3)));
+    let (chained, chaining) = work::measure(|| store.shared(reference(4)));
+
+    let error = first.unwrap_err();
+    assert!(parsed > 0);
+    assert_eq!(second.unwrap_err(), error);
+    assert_eq!(peeked.unwrap_err(), error);
+    assert_eq!(chained.unwrap_err(), error);
+    assert_eq!((again, peeking), (0, 0));
+    assert!(chaining < parsed);
+    assert!(store.object(reference(3)).is_err());
+}

@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- An object that fails to load, such as an image whose dictionary holds an unterminated string, is parsed once for the whole document, where every page that used it parsed it again, so 200 pages that share one such object no longer cost 200 parses.
+
 ## 0.1.11
 
 ### Changed
