@@ -120,10 +120,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Before the table.
 
-| Fruit prices | | Unit |
-| --- | --- | --- |
-| Apple | 1.20 | kg |
-| Pear | 2.50 | kg |
+<table>
+<tr><th colspan="2">Fruit prices</th><th>Unit</th></tr>
+<tr><td>Apple</td><td>1.20</td><td>kg</td></tr>
+<tr><td>Pear</td><td>2.50</td><td>kg</td></tr>
+</table>
 
 After the table.
 ```
@@ -134,7 +135,7 @@ After the table.
 
 - 단순(simple) 폰트, Type 3 폰트, 복합(composite) 폰트의 텍스트. 유니코드 매핑이 없는 폰트는 임베드된 폰트 파일로 읽고, 임베드되지 않은 CJK 폰트는 한중일 문자 컬렉션과 레거시 CMap으로 읽습니다.
 - 다단, 사이드바, 캡션이 섞인 페이지의 읽기 순서. 세로쓰기는 오른쪽 열부터 한 열씩 읽습니다.
-- 표. 테두리가 있는 표는 병합된 셀까지, 테두리가 없는 표는 열을 맞춰 놓은 텍스트에서 찾아 GitHub 표로 만듭니다.
+- 표. 테두리가 있는 표와, 테두리가 없는 표를 열을 맞춰 놓은 텍스트에서 찾아 GitHub 표로 만듭니다. 행이나 열을 병합한 셀이 있는 표는 GitHub 표가 병합을 나타낼 수 없어 HTML 표로 만듭니다.
 - 문서 전체를 기준으로 정한 제목 수준, 중첩된 글머리 기호 목록과 번호 목록(라틴 문자, 전각, 원문자, 한자 숫자), 굵게와 기울임, 웹, 메일, FTP 링크, 그리고 `[^n]` 형식의 각주.
 - 위첨자와 아래첨자(`<sup>`, `<sub>`).
 - 페이지 번호와 반복되는 헤더, 푸터. 여러 페이지를 함께 읽을 때만 걸러 냅니다. 한 페이지만 봐서는 무엇이 반복되는지 알 수 없기 때문입니다.

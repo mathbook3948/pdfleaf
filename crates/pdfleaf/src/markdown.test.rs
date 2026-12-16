@@ -38,9 +38,9 @@ pub(super) fn styled(text: &str, size: f64, bold: bool) -> Line {
     }
 }
 
-type Part = (&'static str, bool, bool, Option<&'static str>);
+pub(super) type Part = (&'static str, bool, bool, Option<&'static str>);
 
-fn plain(text: &'static str) -> Part {
+pub(super) fn plain(text: &'static str) -> Part {
     (text, false, false, None)
 }
 
@@ -52,11 +52,11 @@ fn italic(text: &'static str) -> Part {
     (text, false, true, None)
 }
 
-fn linked(text: &'static str, url: &'static str) -> Part {
+pub(super) fn linked(text: &'static str, url: &'static str) -> Part {
     (text, false, false, Some(url))
 }
 
-fn rich(parts: &[Part]) -> Line {
+pub(super) fn rich(parts: &[Part]) -> Line {
     let mut inline = Inline::default();
     for (text, bold, italic, link) in parts {
         inline.push(

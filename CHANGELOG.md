@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Changed
+
+- A table with a cell that spans rows or columns is written as an HTML table with `rowspan` and `colspan`, where a GitHub table could only leave the covered cells empty. The first row is its `th` cells, links are anchors, and the text is escaped for HTML. A table with no spanning cell is still a GitHub table.
+
 ### Fixed
 
 - A caption beside a photo that spans the gap between two columns reads before both columns, where the gap ran through the photo and the page was cut into columns first. A column that runs on beside such a photo stays one column, and a picture shorter than a line leaves the order alone.

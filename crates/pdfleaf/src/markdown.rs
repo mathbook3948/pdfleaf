@@ -25,6 +25,10 @@ use crate::text::Direction;
 use crate::text::FontStyle;
 use crate::work;
 
+mod spanned;
+
+use spanned::Spanned;
+
 const MAX_BLANK_LINES: usize = 3;
 const MAX_INDENT: usize = 200;
 const MAX_LEADING: f64 = 1.4;
@@ -38,6 +42,7 @@ enum Markup {
     Item(Item),
     Entry(usize, Inline),
     Table(Vec<Vec<Inline>>),
+    Spanned(Spanned),
     Code(String),
     Image(String),
 }
@@ -491,6 +496,7 @@ pub(crate) fn render_marked(
                 out.append(escape_line_start(render_inline(text, true), 2));
             }
             Markup::Table(rows) => out.append(render_table(rows)),
+            Markup::Spanned(table) => out.append(table.render()),
             Markup::Code(text) => out.push_str(text),
             Markup::Image(alt) => out.push_str(&image_markup(alt)),
         }
@@ -672,6 +678,9 @@ fn image_markup(alt: &str) -> String {
 }
 
 fn table_markup(table: &Table) -> Vec<Markup> {
+    if table.has_spans() {
+        return vec![Markup::Spanned(Spanned::of(table))];
+    }
     vec![Markup::Table(table.rows())]
 }
 
@@ -1534,3 +1543,7 @@ mod literal;
 #[cfg(test)]
 #[path = "markdown.code.test.rs"]
 mod inline_code;
+
+#[cfg(test)]
+#[path = "markdown.spanned.test.rs"]
+mod spanned_tables;

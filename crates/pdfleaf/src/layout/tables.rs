@@ -55,6 +55,13 @@ pub(crate) struct Table {
 }
 
 impl Table {
+    /// Whether a cell covers more than one row or column.
+    pub(crate) fn has_spans(&self) -> bool {
+        self.cells
+            .iter()
+            .any(|cell| cell.row_span > 1 || cell.col_span > 1)
+    }
+
     /// The text and styles of each grid cell, row by row, with the cells a spanning cell covers empty.
     pub(crate) fn rows(&self) -> Vec<Vec<Inline>> {
         let mut grid = vec![vec![Inline::default(); self.cols]; self.rows];
