@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Changed
 
-- A table with a cell that spans rows or columns is written as an HTML table with `rowspan` and `colspan`, where a GitHub table could only leave the covered cells empty. The first row is its `th` cells, links are anchors, and the text is escaped for HTML. A table with no spanning cell is still a GitHub table.
+- A table with a cell that spans rows or columns is written as an HTML table with `rowspan` and `colspan`, where a GitHub table could only leave the covered cells empty. The first row is its `th` cells, links are anchors, the text is escaped for HTML, and a footnote cited only there is an anchored paragraph that Markdown cannot drop. A table with no spanning cell is still a GitHub table.
 
 ### Fixed
 

@@ -103,7 +103,8 @@ fn address_of(resolver: &dyn Resolve, annotation: &Dictionary) -> Option<Arc<str
     has_allowed_scheme(address).then(|| Arc::from(address))
 }
 
-fn has_allowed_scheme(address: &str) -> bool {
+/// Whether the address starts with a scheme a link may lead through, followed by something.
+pub(crate) fn has_allowed_scheme(address: &str) -> bool {
     let Some((scheme, rest)) = address.split_once(':') else {
         return false;
     };

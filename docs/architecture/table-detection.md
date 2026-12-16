@@ -36,6 +36,10 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A table with a cell that spans rows or columns renders as an HTML table, with `rowspan` and `colspan` on each spanning cell and no element for the grid cells it covers.
 - The first row of an HTML table is its header, as `th` cells in a plain `tr`, and every other cell is a `td`.
 - A grid cell that no cell holds in an HTML table is an empty cell.
+- A cell span that runs past the grid stops at the grid's edge, and a cell that starts outside the grid is left out.
+- A cell that meets a grid slot another cell holds adds its lines to that cell.
+- A footnote mark in an HTML table cell is `<sup><a href="#note-n">n</a></sup>`.
+- A link in an HTML table cell is an anchor only when its address has a scheme a link may lead through, and is plain text otherwise.
 - Each cell of an HTML table keeps its links as anchors and its raised and lowered text as `sup` and `sub`, with its text escaped for HTML and no blank line anywhere in the table.
 - The form of a table is chosen for each table as it is written.
 

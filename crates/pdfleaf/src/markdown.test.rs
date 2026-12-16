@@ -8,7 +8,7 @@ use crate::layout::uniform_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
-const BODY: &str =
+pub(super) const BODY: &str =
     "Plain running text that is long enough to be the body of the page and not a title.";
 
 const COLUMN_EDGE: f64 = 400.0;
@@ -1204,7 +1204,7 @@ fn a_list_item_keeps_its_inline_styles_when_nested() {
     );
 }
 
-fn scripted(parts: &[(&str, Script)]) -> Line {
+pub(super) fn scripted(parts: &[(&str, Script)]) -> Line {
     let mut inline = Inline::default();
     for (text, script) in parts {
         inline.push(

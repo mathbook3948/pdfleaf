@@ -4,10 +4,12 @@ use super::Rendered;
 use super::Slot;
 use super::settled;
 use crate::layout::Inline;
+use crate::layout::Line;
 use crate::layout::Run;
 use crate::layout::Script;
 use crate::layout::Table;
 use crate::layout::join_inline;
+use crate::text::links::has_allowed_scheme;
 use crate::work;
 
 /// A table with spanning cells, each cell once with the grid slot it starts at and the rows and
@@ -36,22 +38,44 @@ enum Slotted {
 }
 
 impl Spanned {
+    /// The table as a grid every cell lies inside and no two cells share a slot. A span reaching
+    /// past the grid stops at its edge, a cell that starts outside the grid is left out, and a
+    /// cell that meets a slot another cell holds adds its lines to that cell.
     pub(super) fn of(table: &Table) -> Spanned {
-        Spanned {
-            rows: table.rows,
-            cols: table.cols,
-            cells: table
-                .cells
-                .iter()
-                .map(|cell| Placed {
+        let (rows, cols) = (table.rows, table.cols);
+        let mut owners: Vec<Option<usize>> = vec![None; rows * cols];
+        let mut cells: Vec<Placed> = Vec::new();
+        let mut lines: Vec<Vec<&Line>> = Vec::new();
+        for cell in table
+            .cells
+            .iter()
+            .filter(|cell| cell.row < rows && cell.col < cols)
+        {
+            let row_span = cell.row_span.clamp(1, rows - cell.row);
+            let col_span = cell.col_span.clamp(1, cols - cell.col);
+            let held = (cell.row..cell.row + row_span)
+                .flat_map(|row| owners[row * cols + cell.col..][..col_span].iter())
+                .find_map(|owner| *owner);
+            let index = held.unwrap_or(cells.len());
+            if held.is_none() {
+                for row in cell.row..cell.row + row_span {
+                    owners[row * cols + cell.col..][..col_span].fill(Some(index));
+                }
+                cells.push(Placed {
                     row: cell.row,
                     col: cell.col,
-                    row_span: cell.row_span,
-                    col_span: cell.col_span,
-                    text: join_inline(&cell.lines),
-                })
-                .collect(),
+                    row_span,
+                    col_span,
+                    text: Inline::default(),
+                });
+                lines.push(Vec::new());
+            }
+            lines[index].extend(&cell.lines);
         }
+        for (placed, lines) in cells.iter_mut().zip(lines) {
+            placed.text = join_inline(lines);
+        }
+        Spanned { rows, cols, cells }
     }
 
     pub(super) fn render(&self) -> Rendered {
@@ -65,7 +89,7 @@ impl Spanned {
         }
         let mut out = Rendered::default();
         out.push_str("<table>");
-        for (row, slots) in grid.chunks(self.cols).enumerate() {
+        for (row, slots) in grid.chunks(self.cols.max(1)).enumerate() {
             let tag = if row == 0 { "th" } else { "td" };
             out.push_str("\n<tr>");
             for slot in slots {
@@ -126,6 +150,12 @@ fn anchor(out: &mut Rendered, text: &str, group: &[Run], url: &Arc<str>) {
     let (Some(first), Some(last)) = (group.first(), group.last()) else {
         return;
     };
+    if !has_allowed_scheme(url) {
+        for run in group {
+            piece(out, &text[run.range.clone()], run);
+        }
+        return;
+    }
     let whole = &text[first.range.start..last.range.end];
     let core = whole.trim();
     if core.is_empty() {
@@ -165,7 +195,13 @@ fn piece(out: &mut Rendered, text: &str, run: &Run) {
     escape_into(out, &text[..lead]);
     out.push_str(&format!("<{tag}>"));
     match style.script {
-        Script::Note(label) => out.slot(Slot::Note(label)),
+        Script::Note(label) => {
+            out.push_str("<a href=\"#note-");
+            out.slot(Slot::Cited(label));
+            out.push_str("\">");
+            out.slot(Slot::Cited(label));
+            out.push_str("</a>");
+        }
         _ => escape_into(out, core),
     }
     out.push_str(&format!("</{tag}>"));
