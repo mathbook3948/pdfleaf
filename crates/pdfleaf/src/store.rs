@@ -90,6 +90,7 @@ struct ObjectStream {
 #[derive(Debug, Default)]
 struct Objects {
     held: HashMap<u32, Arc<Object>>,
+    failed: HashMap<u32, Error>,
     raw: usize,
 }
 
@@ -98,13 +99,25 @@ impl Objects {
         self.held.get(&number).cloned()
     }
 
-    fn insert(&mut self, number: u32, object: Arc<Object>) {
-        let raw = raw_size(&object);
-        if self.raw + raw > MAX_CACHED_RAW {
+    fn failure(&self, number: u32) -> Option<Error> {
+        self.failed.get(&number).cloned()
+    }
+
+    fn insert_failure(&mut self, number: u32, error: Error) {
+        self.failed.insert(number, error);
+    }
+
+    fn make_room(&mut self, size: usize) {
+        if self.raw + size > MAX_CACHED_RAW {
             self.held
                 .retain(|_, held| !matches!(**held, Object::Stream(_)));
             self.raw = 0;
         }
+    }
+
+    fn insert(&mut self, number: u32, object: Arc<Object>) {
+        let raw = raw_size(&object);
+        self.make_room(raw);
         if let Some(old) = self.held.insert(number, object) {
             self.raw = self.raw.saturating_sub(raw_size(&old));
         }
@@ -126,23 +139,34 @@ fn raw_size(object: &Object) -> usize {
 
 #[derive(Debug, Default)]
 struct Containers {
-    held: HashMap<u32, Arc<ObjectStream>>,
+    held: HashMap<(u32, usize), Arc<ObjectStream>>,
+    failed: HashMap<(u32, usize), Error>,
     bytes: usize,
 }
 
 impl Containers {
-    fn get(&self, number: u32) -> Option<Arc<ObjectStream>> {
-        self.held.get(&number).cloned()
+    fn get(&self, at: (u32, usize)) -> Option<Result<Arc<ObjectStream>>> {
+        if let Some(error) = self.failed.get(&at) {
+            return Some(Err(error.clone()));
+        }
+        self.held.get(&at).cloned().map(Ok)
     }
 
-    fn insert(&mut self, number: u32, container: Arc<ObjectStream>) {
+    fn insert(&mut self, at: (u32, usize), container: Result<Arc<ObjectStream>>) {
+        let container = match container {
+            Ok(container) => container,
+            Err(error) => {
+                self.failed.insert(at, error);
+                return;
+            }
+        };
         let bytes = container.data.len();
         if self.bytes + bytes > MAX_CACHED_CONTAINERS {
             self.held.clear();
             self.bytes = 0;
         }
         self.bytes += bytes;
-        self.held.insert(number, container);
+        self.held.insert(at, container);
     }
 }
 
@@ -330,28 +354,33 @@ impl Store {
     }
 
     fn peek_one(&self, reference: ObjRef) -> Result<Arc<Object>> {
-        let cached = self
-            .cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(reference.number);
+        let number = reference.number;
+        let cached = {
+            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+            match cache.failure(number) {
+                Some(error) => return Err(error),
+                None => cache.get(number),
+            }
+        };
         match cached {
             Some(object) => Ok(object),
-            None => self.load(reference.number).map(Arc::new),
+            None => self.load_remembering(number).map(Arc::new),
         }
     }
 
     fn object_unweighed(&self, reference: ObjRef) -> Result<Arc<Object>> {
         let number = reference.number;
-        let cached = self
-            .cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(number);
+        let cached = {
+            let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+            match cache.failure(number) {
+                Some(error) => return Err(error),
+                None => cache.get(number),
+            }
+        };
         if let Some(object) = cached {
             return Ok(object);
         }
-        let object = Arc::new(self.load(number)?);
+        let object = Arc::new(self.load_remembering(number)?);
         self.cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -389,6 +418,17 @@ impl Store {
             })
             .take(limit)
             .collect()
+    }
+
+    fn load_remembering(&self, number: u32) -> Result<Object> {
+        let loaded = self.load(number);
+        if let Err(error) = &loaded {
+            self.cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert_failure(number, error.clone());
+        }
+        loaded
     }
 
     fn load(&self, number: u32) -> Result<Object> {
@@ -457,17 +497,27 @@ impl Store {
     }
 
     fn object_stream(&self, xref: &Xref, number: u32) -> Result<Arc<ObjectStream>> {
+        let Some(Entry::InFile { offset, .. }) = xref.entry(number) else {
+            return Err(Error::damaged("object stream is not a plain object"));
+        };
+        let at = (number, offset);
         let cached = self
             .streams
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(number);
+            .get(at);
         if let Some(found) = cached {
-            return Ok(found);
+            return found;
         }
-        let Some(Entry::InFile { offset, .. }) = xref.entry(number) else {
-            return Err(Error::damaged("object stream is not a plain object"));
-        };
+        let opened = self.open_object_stream(number, offset).map(Arc::new);
+        self.streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(at, opened.clone());
+        opened
+    }
+
+    fn open_object_stream(&self, number: u32, offset: usize) -> Result<ObjectStream> {
         let Object::Stream(stream) = self.parse_at(number, offset)? else {
             return Err(Error::damaged("object stream is not a stream"));
         };
@@ -475,12 +525,7 @@ impl Store {
         let first = integer_entry(&stream.dict, "First")?;
         let data = filter::decode(&stream.raw, &stream.dict, MAX_DECODED_STREAM)?;
         let offsets = object_stream_offsets(&data, count, first)?;
-        let container = Arc::new(ObjectStream { data, offsets });
-        self.streams
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(number, container.clone());
-        Ok(container)
+        Ok(ObjectStream { data, offsets })
     }
 
     fn resolve_each(&self, value: &Object) -> Result<Object> {

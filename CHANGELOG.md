@@ -4,13 +4,20 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- The optional `ocr` feature reads image objects that a scanner or converter stacked as strips of one page as one image, as it does for inline strips, so a line of text that falls across two strips is read whole. Strips of different filters join, and the read is kept for the document under the ordered list of its image objects. JPEG 2000 images are still read alone.
+
 ### Changed
 
-- The optional `ocr` feature requires ocrleaf 0.1.2 and hands 1-bit images to it as packed bits, where it expanded each row to 8-bit gray, which held 8 times the row bytes. The text read is the same.
+- The optional `ocr` feature requires ocrleaf 0.1.2 and hands 1-bit images to it as packed bits, where it expanded each row to 8-bit gray, which saves copying and lets ocrleaf skip its own binarization at 200 to 300 dpi. The text read is the same.
 
 ### Fixed
 
+- An object that fails to load, such as an image whose dictionary holds an unterminated string, is parsed once for the whole document, where every page that used it parsed it again, so 200 pages that share one such object no longer cost 200 parses. An object stream that fails to open after it is decoded is decoded once for the whole document, where every member it holds decoded it again.
+
 - Text shown at a negative horizontal scale, such as `-100 Tz`, which mirrors the glyphs and runs them leftward, reads as text, where it came out one letter per paragraph. It is read like text under a mirrored text matrix.
+
 - Mirrored text, set under a mirrored text matrix or a negative `Tz`, with several lines reads its lines top to bottom, where they came out in reverse order, merged into one paragraph.
 - Mirrored text that shares columns or rows with plain text reads in its place in the page cut, where it came after all the plain text.
 

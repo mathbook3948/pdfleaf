@@ -1,4 +1,4 @@
-//! Joins inline images that a scanner wrote as bands of one page into one image.
+//! Joins images, inline or objects, that a scanner wrote as bands of one page into one image.
 //!
 //! Strips join when they share their width, color space, bits per component, and x axis, have
 //! the same row pitch, and touch along the y axis. The distance that still counts as touching,
@@ -7,11 +7,13 @@
 use crate::scan::raster::Header;
 use crate::scan::raster::MAX_PIXELS;
 use crate::scan::raster::MAX_SIDE;
+use crate::syntax::object::ObjRef;
 use crate::syntax::object::Stream;
 use crate::work;
 
-/// One inline image with its header and the matrix that places it.
+/// One image with its header and the matrix that places it, and its object number when it has one.
 pub(crate) struct Strip {
+    pub(crate) key: Option<ObjRef>,
     pub(crate) stream: Stream,
     pub(crate) header: Header,
     pub(crate) ctm: [f64; 6],
@@ -65,6 +67,11 @@ impl Joined {
             height: strip.header.height,
             parts: vec![strip],
         }
+    }
+
+    /// The object numbers of the parts, top row first, when every part has one.
+    pub(crate) fn keys(&self) -> Option<Vec<ObjRef>> {
+        self.parts.iter().map(|part| part.key).collect()
     }
 
     fn takes(&self, strip: &Strip) -> Option<bool> {

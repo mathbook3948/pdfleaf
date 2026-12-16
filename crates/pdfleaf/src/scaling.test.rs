@@ -808,3 +808,41 @@ fn outline_items_make_headings_of_the_blocks_they_point_at() {
     let text = document.markdown(..).unwrap();
     assert!(text.contains("# Heading 7\n"), "{text}");
 }
+
+const BROKEN_BYTES: usize = 1 << 16;
+
+fn pages_sharing_a_broken_object(pages: usize) -> Vec<u8> {
+    let image = 3 + 2 * pages;
+    let kids: String = (0..pages)
+        .map(|at| format!("{} 0 R ", 3 + 2 * at))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>").into_bytes(),
+    ];
+    for at in 0..pages {
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents {} 0 R /Resources << /XObject << /Im0 {image} 0 R >> >> >>",
+                4 + 2 * at
+            )
+            .into_bytes(),
+        );
+        objects.push(hostile::stream_object("", "q 300 0 0 300 0 0 cm /Im0 Do Q"));
+    }
+    let mut broken = b"<< /Type /XObject /Subtype /Image /Width 1000 /Height 1000 /Bad (".to_vec();
+    broken.resize(broken.len() + BROKEN_BYTES, b'a');
+    objects.push(broken);
+    hostile::assemble(&objects)
+}
+
+#[test]
+fn pages_that_share_an_object_that_fails_to_load_parse_it_once() {
+    let small = work_to_read(pages_sharing_a_broken_object(8));
+    let large = work_to_read(pages_sharing_a_broken_object(32));
+    assert!(
+        large <= ALLOWED_GROWTH * small + SLACK,
+        "{small} then {large}"
+    );
+    assert!(large - small < BROKEN_BYTES as u64, "{small} then {large}");
+}
