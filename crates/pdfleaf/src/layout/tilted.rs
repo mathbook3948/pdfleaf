@@ -45,15 +45,16 @@ fn grain(tilt: Tilt) -> i64 {
 /// Puts the glyph in the frame where its direction reads left to right.
 pub(crate) fn upright(char: &mut TextChar) {
     let direction = char.direction;
-    (char.origin_x, char.origin_y) = direction.upright(char.origin_x, char.origin_y);
+    let flip = |(x, y): (f64, f64)| if char.mirrored { (x, -y) } else { (x, y) };
+    (char.origin_x, char.origin_y) = flip(direction.upright(char.origin_x, char.origin_y));
     if let (Direction::Tilted(_), Some([left, low, right, high])) = (direction, char.cell) {
         char.x0 = char.origin_x + left;
         char.y0 = char.origin_y + low;
         char.x1 = char.origin_x + right;
         char.y1 = char.origin_y + high;
     } else {
-        (char.x0, char.y0) = direction.upright(char.x0, char.y0);
-        (char.x1, char.y1) = direction.upright(char.x1, char.y1);
+        (char.x0, char.y0) = flip(direction.upright(char.x0, char.y0));
+        (char.x1, char.y1) = flip(direction.upright(char.x1, char.y1));
     }
     if char.x1 < char.x0 {
         std::mem::swap(&mut char.x0, &mut char.x1);

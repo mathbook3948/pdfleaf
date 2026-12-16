@@ -57,6 +57,7 @@ fn block(lines: Vec<Line>) -> Block {
         rect,
         tilted: false,
         direction: crate::text::Direction::Rightward,
+        mirrored: false,
         figure: false,
         vertical: false,
         entry: None,

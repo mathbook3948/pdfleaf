@@ -35,6 +35,7 @@ pub(crate) struct TextBlock {
     pub(crate) rect: Rect,
     pub(crate) tilted: bool,
     pub(crate) direction: Direction,
+    pub(crate) mirrored: bool,
     pub(crate) figure: bool,
     pub(crate) code: bool,
     pub(crate) vertical: bool,
@@ -151,15 +152,16 @@ impl TextBlock {
         self.direction.is_turned() && !self.vertical
     }
 
-    /// The box the block takes on the page. A block of a quarter-turned group is laid out in the
-    /// frame where it reads left to right, so its box is turned back onto the page.
+    /// The box the block takes on the page. A block of a quarter-turned or mirrored group is laid
+    /// out in the frame where it reads left to right, so its box is turned back onto the page.
     pub(crate) fn page_rect(&self) -> Rect {
-        if !self.direction.is_turned() {
+        if !self.direction.is_turned() && !self.mirrored {
             return self.rect;
         }
         let Rect { x0, y0, x1, y1 } = self.rect;
-        let (ax, ay) = self.direction.onto_page(x0, y0);
-        let (bx, by) = self.direction.onto_page(x1, y1);
+        let flip = |y: f64| if self.mirrored { -y } else { y };
+        let (ax, ay) = self.direction.onto_page(x0, flip(y0));
+        let (bx, by) = self.direction.onto_page(x1, flip(y1));
         Rect {
             x0: ax.min(bx),
             y0: ay.min(by),
@@ -193,6 +195,7 @@ impl TextBlock {
             lines: vec![line],
             tilted: false,
             direction: Direction::Rightward,
+            mirrored: false,
             figure: false,
             code: false,
             vertical: false,

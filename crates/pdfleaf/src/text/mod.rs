@@ -228,6 +228,9 @@ pub(crate) struct TextChar {
     pub(crate) size: f64,
     pub(crate) direction: Direction,
     pub(crate) vertical: bool,
+    /// Whether the matrix that placed the glyph is mirrored, which reads the run right to left
+    /// with the glyph still upright.
+    pub(crate) mirrored: bool,
     pub(crate) font: Arc<FontStyle>,
     pub(crate) link: Option<Arc<str>>,
     pub(crate) run: usize,

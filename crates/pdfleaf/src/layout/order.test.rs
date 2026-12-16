@@ -34,6 +34,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
         rect,
         tilted: false,
         direction: crate::text::Direction::Rightward,
+        mirrored: false,
         figure: false,
         vertical: false,
     })
@@ -44,7 +45,7 @@ fn ordered(blocks: Vec<Block>) -> Vec<Block> {
         .into_iter()
         .filter_map(|item| match item {
             Item::Block(block) => Some(block),
-            Item::Panels { .. } => None,
+            Item::Placed(_) | Item::Panels { .. } => None,
         })
         .collect()
 }
@@ -195,6 +196,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
         rect,
         tilted: false,
         direction: crate::text::Direction::Rightward,
+        mirrored: false,
         figure: false,
         vertical: false,
         entry: None,

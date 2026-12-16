@@ -228,6 +228,7 @@ pub(crate) fn detach_edge_lines(blocks: &mut Vec<Block>, displayed: Rect) -> Vec
                 lines: vec![line],
                 tilted: false,
                 direction: listing.direction,
+                mirrored: listing.mirrored,
                 figure: false,
                 code: false,
                 vertical: listing.vertical,

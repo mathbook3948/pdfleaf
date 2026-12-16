@@ -2474,3 +2474,22 @@ fn the_inline_images_kept_for_reading_are_capped() {
     let scans = inline_scans(&image.repeat(MAX_SCANS + 20), &[]);
     assert_eq!(scans.len(), MAX_SCANS);
 }
+
+#[test]
+fn a_glyph_placed_by_a_mirrored_matrix_is_marked_mirrored() {
+    let flags =
+        |content: &str| -> Vec<bool> { run(content).iter().map(|char| char.mirrored).collect() };
+    assert_eq!(
+        flags("BT /F1 10 Tf -1 0 0 1 100 50 Tm (AB) Tj ET"),
+        [true, true]
+    );
+    assert_eq!(flags("BT /F1 10 Tf -100 Tz 100 50 Td (A) Tj ET"), [true]);
+    assert_eq!(flags("BT /F1 10 Tf 1 0 0 -1 100 50 Tm (A) Tj ET"), [true]);
+    assert_eq!(flags("BT /F1 10 Tf 100 50 Td (A) Tj ET"), [false]);
+    assert_eq!(flags("BT /F1 -10 Tf 100 50 Td (A) Tj ET"), [false]);
+    assert_eq!(flags("BT /F1 10 Tf -1 0 0 -1 100 50 Tm (A) Tj ET"), [false]);
+    assert_eq!(
+        flags("BT /F1 10 Tf -100 Tz -1 0 0 1 100 50 Tm (A) Tj ET"),
+        [false]
+    );
+}

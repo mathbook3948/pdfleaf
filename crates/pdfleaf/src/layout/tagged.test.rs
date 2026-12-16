@@ -267,6 +267,7 @@ fn block_at(cell: TableCell, x0: f64, baseline: f64) -> TextBlock {
         rect,
         tilted: false,
         direction: crate::text::Direction::Rightward,
+        mirrored: false,
         figure: false,
         code: false,
         vertical: false,

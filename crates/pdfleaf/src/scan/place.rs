@@ -226,6 +226,7 @@ impl Placer<'_> {
                 size,
                 direction,
                 vertical: false,
+                mirrored: false,
                 font: Arc::clone(&self.font),
                 link: None,
                 run,

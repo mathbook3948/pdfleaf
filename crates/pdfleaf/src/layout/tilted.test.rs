@@ -20,6 +20,7 @@ fn tilted_glyph(text: &str, degrees: f64, along: f64, across: f64) -> TextChar {
         size: 10.0,
         direction: Direction::Tilted(tilt),
         vertical: false,
+        mirrored: false,
         font: Arc::new(crate::text::FontStyle::default()),
         link: None,
         run: 0,
@@ -176,4 +177,17 @@ fn tilted_blocks_are_marked_and_upright_ones_are_not() {
             .filter_map(Block::as_text)
             .all(|block| !block.tilted)
     );
+}
+
+#[test]
+fn a_mirrored_tilted_glyph_keeps_its_cell_above_its_origin() {
+    let mut char = TextChar {
+        mirrored: true,
+        ..tilted_glyph("a", 30.0, 0.0, 0.0)
+    };
+    upright(&mut char);
+    assert!((char.y1 - char.origin_y - 8.0).abs() < 1e-9);
+    assert!((char.origin_y - char.y0 - 2.0).abs() < 1e-9);
+    assert!((char.x0 - char.origin_x).abs() < 1e-9);
+    assert!((char.x1 - char.origin_x - 6.0).abs() < 1e-9);
 }

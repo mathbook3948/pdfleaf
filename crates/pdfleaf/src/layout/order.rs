@@ -20,10 +20,13 @@ const MIN_UNEVEN_ROWS: usize = 2;
 const SHARED_ROWS_SHARE: (usize, usize) = (3, 4);
 
 /// One unit to put in reading order: a block of text or a table, or the panels of a grid, which
-/// stand for the box of the grid at index `at` of the panel groups of the page.
+/// stand for the box of the grid at index `at` of the panel groups of the page. A `Placed` block
+/// is text of a mirrored group, laid out in a frame of its own, that takes its place by its box
+/// on the page and shows no line to the ordering.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Item {
     Block(Block),
+    Placed(TextBlock),
     Panels { at: usize, rect: Rect },
 }
 
@@ -31,6 +34,7 @@ impl Item {
     pub(crate) fn rect(&self) -> Rect {
         match self {
             Item::Block(block) => block.rect(),
+            Item::Placed(block) => block.page_rect(),
             Item::Panels { rect, .. } => *rect,
         }
     }
@@ -38,7 +42,7 @@ impl Item {
     pub(crate) fn as_text(&self) -> Option<&TextBlock> {
         match self {
             Item::Block(block) => block.as_text(),
-            Item::Panels { .. } => None,
+            Item::Placed(_) | Item::Panels { .. } => None,
         }
     }
 }

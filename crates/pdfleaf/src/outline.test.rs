@@ -291,6 +291,7 @@ fn block(text: &str, baseline: f64) -> Block {
         rect,
         tilted: false,
         direction: Direction::Rightward,
+        mirrored: false,
         figure: false,
         vertical: false,
         entry: None,
