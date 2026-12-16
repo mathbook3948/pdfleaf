@@ -7,7 +7,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - The wrapped tail of a caption, such as the `2020)` that ends a line of a chart caption, stays with the line it continues, where it was taken as a label of the chart and read apart from its line.
-- Two columns read column by column when the right column holds an indented quotation or a chart, where the lines of such a block, set in as a whole, counted against the column and the page read band by band.
+- Two columns read column by column when the right column holds an indented quotation or a chart, where the lines of such a block, none of which starts at the column's edge, counted against the column and the page read band by band.
 
 ## 0.1.12
 

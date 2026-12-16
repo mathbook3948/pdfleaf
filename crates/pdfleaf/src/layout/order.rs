@@ -53,9 +53,9 @@ impl Item {
 /// bottom. Consecutive bands that share a column gap with prose wrapping at it are cut into
 /// columns together, so two columns above or below a full-width figure read column by column.
 /// The lines that start at the right edge of a gap count only against the blocks that could
-/// have started there: a block whose lines all start past the edge but inside the extent of the
-/// column that is flush at it, as an indented quotation or the labels of a chart are, is set in
-/// as a whole and counts for nothing.
+/// have started there: a block none of whose lines starts at the edge, and which starts inside
+/// the extent of the column that is flush at it, as an indented quotation often does, is set in
+/// and counts for nothing.
 /// A gap is a column gap when it is wider than four fifths of the font size, or when it is
 /// narrower and lines of prose wrap at its left edge and start at its right edge. When `rows`
 /// is set, a region whose blocks on the two sides of a gap start on shared baselines, as the
