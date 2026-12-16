@@ -22,12 +22,14 @@ const SHARED_ROWS_SHARE: (usize, usize) = (3, 4);
 /// One unit to put in reading order: a block of text or a table, or the panels of a grid, which
 /// stand for the box of the grid at index `at` of the panel groups of the page. A `Placed` block
 /// is text of a mirrored group, laid out in a frame of its own, that takes its place by its box
-/// on the page and shows no line to the ordering.
+/// on the page and shows no line to the ordering. An `Obstacle` is the box of a free picture,
+/// which takes up room in the cut and is dropped from the order.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Item {
     Block(Block),
     Placed(TextBlock),
     Panels { at: usize, rect: Rect },
+    Obstacle(Rect),
 }
 
 impl Item {
@@ -35,14 +37,14 @@ impl Item {
         match self {
             Item::Block(block) => block.rect(),
             Item::Placed(block) => block.page_rect(),
-            Item::Panels { rect, .. } => *rect,
+            Item::Panels { rect, .. } | Item::Obstacle(rect) => *rect,
         }
     }
 
     pub(crate) fn as_text(&self) -> Option<&TextBlock> {
         match self {
             Item::Block(block) => block.as_text(),
-            Item::Placed(_) | Item::Panels { .. } => None,
+            Item::Placed(_) | Item::Panels { .. } | Item::Obstacle(_) => None,
         }
     }
 }
@@ -69,6 +71,7 @@ impl Item {
 pub(crate) fn reading_order(blocks: Vec<Item>, rows: bool) -> Vec<Item> {
     let mut ordered = Vec::with_capacity(blocks.len());
     cut(blocks, rows, false, 0, &mut ordered);
+    ordered.retain(|item| !is_obstacle(item));
     ordered
 }
 
@@ -84,7 +87,21 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
         return;
     }
     let size = typical_size(&blocks);
+    let blocks = without_slivers(blocks, size);
     let columns = gutter(&blocks, size);
+    let blocks = match columns {
+        None => match around_obstacle(blocks, size) {
+            Around::Parts(parts) => {
+                for part in parts {
+                    cut(part, rows, false, depth + 1, ordered);
+                }
+                return;
+            }
+            Around::Open(text) => return cut(text, rows, grid, depth + 1, ordered),
+            Around::Same(blocks) => blocks,
+        },
+        Some(_) => blocks,
+    };
     let bands = first_gap(
         blocks
             .iter()
@@ -123,6 +140,13 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
                 }
                 return;
             }
+            Err(blocks) if blocks.iter().any(is_obstacle) => {
+                let blocks = blocks
+                    .into_iter()
+                    .filter(|block| !is_obstacle(block))
+                    .collect();
+                return cut(blocks, rows, grid, depth + 1, ordered);
+            }
             Err(blocks) => blocks,
         }
     };
@@ -130,6 +154,95 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
     let grid = by_rows && led;
     cut(above, rows, grid, depth + 1, ordered);
     cut(below, rows, grid, depth + 1, ordered);
+}
+
+enum Around {
+    Parts([Vec<Item>; 3]),
+    Open(Vec<Item>),
+    Same(Vec<Item>),
+}
+
+fn around_obstacle(blocks: Vec<Item>, size: f64) -> Around {
+    if !blocks.iter().any(is_obstacle) {
+        return Around::Same(blocks);
+    }
+    work::add(blocks.len());
+    let (obstacles, text): (Vec<Item>, Vec<Item>) = blocks.into_iter().partition(is_obstacle);
+    let Some(x) = gutter(&text, size) else {
+        return Around::Same(obstacles.into_iter().chain(text).collect());
+    };
+    let runs = flows(&text, x, size);
+    work::add_product(obstacles.len(), runs.len());
+    let mut crossing = obstacles
+        .iter()
+        .map(Item::rect)
+        .filter(|rect| rect.x0 < x && rect.x1 > x)
+        .peekable();
+    if crossing.peek().is_none() {
+        return Around::Same(obstacles.into_iter().chain(text).collect());
+    }
+    let breaking = crossing
+        .filter(|rect| !runs.iter().any(|&run| spans_level(run, rect)))
+        .max_by(|a, b| a.y1.total_cmp(&b.y1));
+    let Some(obstacle) = breaking else {
+        return Around::Open(text);
+    };
+    let total = obstacles.len() + text.len();
+    let mut parts: [Vec<Item>; 3] = Default::default();
+    for item in obstacles.into_iter().chain(text) {
+        let rect = item.rect();
+        let part = match (rect.y0 >= obstacle.y1, rect.y1 <= obstacle.y0) {
+            (true, _) => 0,
+            (_, true) => 2,
+            _ => 1,
+        };
+        parts[part].push(item);
+    }
+    match parts[1].len() == total {
+        true => Around::Same(parts.into_iter().flatten().collect()),
+        false => Around::Parts(parts),
+    }
+}
+
+fn flows(text: &[Item], x: f64, size: f64) -> Vec<(f64, f64)> {
+    let mut runs = Vec::new();
+    for right in [false, true] {
+        let mut spans: Vec<(f64, f64)> = text
+            .iter()
+            .map(Item::rect)
+            .filter(|rect| (rect.x0 >= x) == right)
+            .map(|rect| (rect.y1, rect.y0))
+            .collect();
+        spans.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut run: Option<(f64, f64)> = None;
+        for (top, bottom) in spans {
+            run = match run {
+                Some((first, last)) if last - top < size => Some((first, last.min(bottom))),
+                other => {
+                    runs.extend(other);
+                    Some((top, bottom))
+                }
+            };
+        }
+        runs.extend(run);
+    }
+    runs
+}
+
+fn spans_level((top, bottom): (f64, f64), level: &Rect) -> bool {
+    top > level.y1 && bottom < level.y0
+}
+
+fn without_slivers(mut blocks: Vec<Item>, size: f64) -> Vec<Item> {
+    blocks.retain(|item| {
+        let rect = item.rect();
+        !is_obstacle(item) || rect.y1 - rect.y0 >= size
+    });
+    blocks
+}
+
+fn is_obstacle(item: &Item) -> bool {
+    matches!(item, Item::Obstacle(_))
 }
 
 fn cut_at(blocks: Vec<Item>, x: f64, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
@@ -414,7 +527,7 @@ fn facing(blocks: &[Item], x: f64) -> Vec<bool> {
     let mut spans: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
     for block in blocks {
         let rect = block.rect();
-        if rect.x0 < x && rect.x1 > x {
+        if (rect.x0 < x && rect.x1 > x) || is_obstacle(block) {
             continue;
         }
         spans[usize::from(rect.x1 > x)].push((rect.y0, rect.y1));
@@ -434,6 +547,9 @@ fn facing(blocks: &[Item], x: f64) -> Vec<bool> {
         .iter()
         .map(|block| {
             let rect = block.rect();
+            if is_obstacle(block) {
+                return false;
+            }
             let across = &spans[usize::from(rect.x1 <= x)];
             let at = across.partition_point(|span| span.1 <= rect.y0);
             across.get(at).is_some_and(|span| span.0 < rect.y1)
