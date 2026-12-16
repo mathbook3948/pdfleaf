@@ -1,6 +1,6 @@
 """Writes the one-page scans scanned-g4.pdf, scanned-gray.pdf, scanned-jpeg.pdf, scanned-jpx.pdf,
 scanned-jbig2.pdf, scanned-jbig2-generic.pdf, scanned-inline.pdf, scanned-strips.pdf, scanned-gray-flipped.pdf,
-scanned-gray-mirrored.pdf, and scanned-strips-flipped.pdf, each a few lines of English text.
+scanned-gray-mirrored.pdf, scanned-strips-flipped.pdf, and scanned-g4-turned.pdf, each a few lines of English text.
 
 scanned-g4.pdf holds a 1-bit CCITT Group 4 image and scanned-gray.pdf the same page as 8-bit gray
 under Flate. scanned-jpeg.pdf holds it as an 8-bit gray JPEG of quality 75 that a Flate filter
@@ -11,7 +11,8 @@ image as an inline image, and scanned-strips.pdf draws the gray page as inline F
 uneven height that cut through the lines of text. scanned-gray-flipped.pdf stores the gray rows
 bottom-up and draws them with a negative d, scanned-gray-mirrored.pdf stores every row reversed and
 draws it with a negative a, and scanned-strips-flipped.pdf stores each strip bottom-up and draws
-it with a negative d, so all three look like the pages they copy. No page draws any text. Run
+it with a negative d, so all three look like the pages they copy. scanned-g4-turned.pdf holds the
+Group 4 page unchanged and draws it with a half turn, so its text reads upside down. No page draws any text. Run
 `python3 scanned-g4.py` in this folder with Pillow, the jbig2 encoder of the jbig2enc package on
 the path, and DejaVu Sans at the path below.
 """
@@ -257,6 +258,15 @@ def main():
                 gray,
                 zlib.compress(backwards.tobytes(), 9),
                 matrix=f"{-PAGE_WIDTH_PT} 0 0 {PAGE_HEIGHT_PT} {PAGE_WIDTH_PT} 0",
+            )
+        )
+    with open("scanned-g4-turned.pdf", "wb") as out:
+        out.write(
+            pdf(
+                f"{common} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
+                f"/DecodeParms << /K -1 /Columns {WIDTH} /Rows {HEIGHT} /BlackIs1 false >>",
+                fax,
+                matrix=f"{-PAGE_WIDTH_PT} 0 0 {-PAGE_HEIGHT_PT} {PAGE_WIDTH_PT} {PAGE_HEIGHT_PT}",
             )
         )
     with open("scanned-strips-flipped.pdf", "wb") as out:
