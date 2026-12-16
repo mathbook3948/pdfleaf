@@ -141,6 +141,20 @@ impl Scans {
         memory.budget - memory.pixels_left
     }
 
+    /// Leaves the document no pixels to read.
+    #[cfg(test)]
+    pub(crate) fn spend_all(&self) {
+        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        memory.pixels_left = 0;
+    }
+
+    /// How many image objects, or runs of them, have a remembered read.
+    #[cfg(test)]
+    pub(crate) fn remembered(&self) -> usize {
+        let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        memory.read.len()
+    }
+
     fn lookup(&self, key: &[(ObjRef, bool)]) -> Option<Option<Arc<Recognized>>> {
         let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         memory.read.get(key).cloned()
@@ -295,20 +309,20 @@ fn read_jpx(
     header: &raster::Header,
     ctm: &[f64; 6],
     page_left: &mut u64,
-) -> Result<Option<Recognized>> {
+) -> Result<std::result::Result<Recognized, Refusal>> {
     let (data, tail) = reader.decode_image(stream, header.decode_limit())?;
     if tail != Tail::Jpx {
         return Err(Error::unsupported("an image does not end in JPXDecode"));
     }
     let plan = jpx::plan(header, &data, dpi(header.width, ctm))?;
-    if scans.spend(plan.samples(), page_left).is_err() {
-        return Ok(None);
+    if let Err(refusal) = scans.spend(plan.samples(), page_left) {
+        return Ok(Err(refusal));
     }
     let size = (plan.width, plan.height);
     read_with(size, dpi(plan.width, ctm), mirrors(ctm), |sink| {
         jpx::feed(&plan, sink)
     })
-    .map(Some)
+    .map(Ok)
 }
 
 fn read_jpx_object(
@@ -325,9 +339,9 @@ fn read_jpx_object(
     let read = match prepare(reader, scan) {
         Ok((stream, header)) => {
             match read_jpx(reader, scans, &stream, &header, &scan.ctm, page_left) {
-                Ok(None) => return None,
-                Ok(Some(found)) => Some(Arc::new(found)),
-                Err(_) => None,
+                Ok(Err(Refusal::Page)) => return None,
+                Ok(Err(Refusal::Document)) | Err(_) => None,
+                Ok(Ok(found)) => Some(Arc::new(found)),
             }
         }
         Err(_) => None,

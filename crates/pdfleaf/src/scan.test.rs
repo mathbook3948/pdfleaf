@@ -680,6 +680,15 @@ fn a_jpeg_2000_image_with_no_color_space_or_depth_is_read_and_spends_its_samples
 }
 
 #[test]
+fn a_jpeg_2000_image_the_document_can_no_longer_afford_is_remembered_as_unread() {
+    let file = jpx_pdf("/Width 64 /Height 32", JPX_GRAY, "400 0 0 200 50 50");
+    let document = Document::from_bytes(file).unwrap();
+    document.scans().spend_all();
+    document.markdown(..).unwrap();
+    assert_eq!(document.scans().remembered(), 1);
+}
+
+#[test]
 fn a_dense_jpeg_2000_image_spends_only_the_pixels_of_the_level_it_decodes() {
     let dictionary = "/Width 256 /Height 128 /ColorSpace /DeviceGray /BitsPerComponent 8";
     let drawn = |width: f64| format!("{width} 0 0 {} 50 50", width / 2.0);
