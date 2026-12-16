@@ -16,8 +16,6 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - An object that fails to load, such as an image whose dictionary holds an unterminated string, is parsed once for the whole document, where every page that used it parsed it again, so 200 pages that share one such object no longer cost 200 parses. An object stream that fails to open after it is decoded is decoded once for the whole document, where every member it holds decoded it again.
 
-### Fixed
-
 - Text shown at a negative horizontal scale, such as `-100 Tz`, which mirrors the glyphs and runs them leftward, reads as text, where it came out one letter per paragraph. It is read like text under a mirrored text matrix.
 
 ## 0.1.11
