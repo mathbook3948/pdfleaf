@@ -26,6 +26,7 @@ mod lines;
 mod listing;
 mod margin;
 mod order;
+pub(crate) mod overlap;
 mod overprint;
 mod panels;
 mod pictures;
@@ -214,7 +215,7 @@ fn unseated(pictures: Option<Vec<Block>>) -> Vec<Block> {
         .filter_map(|item| match item {
             Item::Block(block) => Some(block),
             Item::Placed(block) => Some(Block::Text(block)),
-            Item::Panels { .. } => None,
+            Item::Panels { .. } | Item::Obstacle(_) => None,
         })
         .collect()
 }
@@ -308,6 +309,7 @@ fn read_group(
         true => figures::detect(drawn, lines),
         false => (Vec::new(), lines),
     };
+    let figure_boxes: Vec<Rect> = figures.iter().map(|figure| figure.rect).collect();
     let leading = blocks::Leading::of_page(&lines);
     let (aligned, indexes, lines) = match horizontal {
         true => plain::detect(lines, &leading),
@@ -360,7 +362,12 @@ fn read_group(
             other => Item::Block(other),
         }))
         .chain(marks);
-    let ordered = order::reading_order(items.collect(), horizontal);
+    let mut items: Vec<Item> = items.collect();
+    if horizontal {
+        let obstacles = obstacles(drawn, &items, &figure_boxes);
+        items.extend(obstacles);
+    }
+    let ordered = order::reading_order(items, horizontal);
     let ordered = pictures::insert(ordered, pictures.to_vec());
     let mut held: Vec<Option<tables::Panels>> = panels.into_iter().map(Some).collect();
     let mut spread = Vec::with_capacity(ordered.len());
@@ -368,6 +375,7 @@ fn read_group(
         match item {
             Item::Block(block) => spread.push(block),
             Item::Placed(block) => spread.push(Block::Text(block)),
+            Item::Obstacle(_) => {}
             Item::Panels { at, .. } => {
                 if let Some(panels) = held[at].take() {
                     let tilted = direction.is_tilted();
@@ -397,6 +405,25 @@ fn read_group(
         }
     }
     spread
+}
+
+fn obstacles(drawn: &Drawn, items: &[Item], figures: &[Rect]) -> Vec<Item> {
+    let mut held = Vec::new();
+    let mut sizes = Vec::new();
+    for item in items {
+        match item.as_text() {
+            Some(text) => {
+                held.extend(text.lines.iter().map(|line| line.rect));
+                sizes.extend(text.lines.iter().map(|line| line.size));
+            }
+            None => held.push(item.rect()),
+        }
+    }
+    work::add(held.len());
+    figures::free_images(drawn, &held, figures, sizes)
+        .into_iter()
+        .map(Item::Obstacle)
+        .collect()
 }
 
 fn held<'a>(tables: impl IntoIterator<Item = &'a Table>) -> Vec<Rect> {

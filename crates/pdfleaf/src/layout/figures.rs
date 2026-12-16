@@ -6,6 +6,7 @@ use crate::layout::aligned::MAX_LINE_PITCH;
 use crate::layout::blocks;
 use crate::layout::legends;
 use crate::layout::legends::Legend;
+use crate::layout::overlap;
 use crate::list::Marker;
 use crate::text::Direction;
 use crate::text::Drawing;
@@ -33,6 +34,7 @@ const EDGE_EPSILON: f64 = 0.01;
 const SEAM: f64 = 1.0;
 const CJK_CHARS_PER_WORD: usize = 2;
 const FILL_SHARE: (usize, usize) = (1, 2);
+const MAX_OBSTACLES: usize = 64;
 
 #[derive(Clone, Copy, Debug)]
 struct Cluster {
@@ -441,6 +443,42 @@ fn tile_images(images: &[Rect]) -> Vec<Rect> {
         merged[root] = Some(merged[root].map_or(*rect, |held| held.union(*rect)));
     }
     merged.into_iter().flatten().collect()
+}
+
+/// The boxes of the images a page places that stand free: not a backdrop, not inside one of the
+/// `figures`, and clear of every box in `held`, the lines of text and the boxes of the tables of
+/// the page. At most a fixed number are kept, the largest first, among those that pass.
+pub(crate) fn free_images(
+    drawn: &Drawn,
+    held: &[Rect],
+    figures: &[Rect],
+    mut sizes: Vec<f64>,
+) -> Vec<Rect> {
+    let page = &drawn.page;
+    sizes.sort_by(f64::total_cmp);
+    let unit = sizes.get(sizes.len() / 2).copied().unwrap_or(0.0);
+    work::add(drawn.drawings.len());
+    let mut found: Vec<Rect> = drawn
+        .drawings
+        .iter()
+        .filter(|drawing| drawing.kind == DrawingKind::Image)
+        .filter(|drawing| !is_backdrop(&Cluster::of(drawing, &[]), page, unit))
+        .map(box_of)
+        .filter(|rect| !figures.iter().any(|figure| contains(figure, center(rect))))
+        .collect();
+    work::add_product(drawn.drawings.len(), figures.len());
+    found.sort_by(|a, b| (b.width() * b.height()).total_cmp(&(a.width() * a.height())));
+    let blocked = overlap::blocked(held, &found);
+    let mut free = Vec::new();
+    for (rect, blocked) in found.into_iter().zip(blocked) {
+        if !blocked {
+            free.push(rect);
+            if free.len() == MAX_OBSTACLES {
+                break;
+            }
+        }
+    }
+    free
 }
 
 fn figural_boxes(cluster: &Cluster, drawings: &[Drawing], page: &Rect, unit: f64) -> Vec<Rect> {
