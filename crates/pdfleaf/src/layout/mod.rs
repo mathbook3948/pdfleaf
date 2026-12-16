@@ -308,8 +308,9 @@ fn read_group(
         true => figures::detect(drawn, lines),
         false => (Vec::new(), lines),
     };
+    let leading = blocks::Leading::of_page(&lines);
     let (aligned, indexes, lines) = match horizontal {
-        true => plain::detect(lines),
+        true => plain::detect(lines, &leading),
         false => (Vec::new(), Vec::new(), lines),
     };
     let mut panels = found.panels;
@@ -333,7 +334,7 @@ fn read_group(
         true => code::detect(lines),
         false => (Vec::new(), lines),
     };
-    let (text, read) = tagged::detect(blocks::build(lines), &held_cells, cells);
+    let (text, read) = tagged::detect(blocks::build_with(lines, &leading), &held_cells, cells);
     let tables = tables.chain(read);
     let text = text.into_iter().chain(listings);
     let marks = panels.iter().enumerate().map(|(at, panels)| Item::Panels {

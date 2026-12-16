@@ -216,11 +216,13 @@ impl TextBlock {
             && (pitch <= limit * size || self.hangs_under_marker(last, line, leading, limit))
             && (pitch <= MAX_LINE_PITCH * size
                 || self.hangs_under_marker(last, line, leading, limit)
-                || (!last.ends_in_set_apart_cell()
+                || (!self.is_set_in_under(line, size)
                     && !starts_item(line)
-                    && leading
-                        .margin(last)
-                        .is_some_and(|margin| wraps_onto(last, line, margin))))
+                    && (leading.is_regular(last)
+                        || (!last.ends_in_set_apart_cell()
+                            && leading
+                                .margin(last)
+                                .is_some_and(|margin| wraps_onto(last, line, margin))))))
             && !last.ends_in_page_number()
             && ratio <= MAX_SIZE_RATIO
             && last.rect.horizontal_overlap(&line.rect) > 0.0
@@ -256,13 +258,24 @@ impl TextBlock {
             .is_some_and(|margin| wraps_onto(last, line, margin))
     }
 
+    fn is_indented(&self, line: &Line, size: f64) -> bool {
+        line.rect.x0 - self.rect.x0 > INDENT * size
+    }
+
+    fn is_set_in_under(&self, line: &Line, size: f64) -> bool {
+        self.is_indented(line, size)
+            && !self.lines.first().is_some_and(|first| {
+                first.bullet > 0 || starts_item(first) || opens_with_mark(first)
+            })
+    }
+
     fn starts_paragraph(&self, last: &Line, line: &Line, size: f64) -> bool {
         let flush = (line.rect.x0 - self.rect.x0).abs() <= SAME_EDGE * size;
         if !flush && Self::is_centered_with(last, line, size) {
             return false;
         }
         let ends_short = last.rect.x1 < self.rect.x1 - SHORT_LINE * self.rect.width();
-        let indented = line.rect.x0 - self.rect.x0 > INDENT * size;
+        let indented = self.is_indented(line, size);
         if self.lines.len() > 1 && ends_short && indented {
             return true;
         }
@@ -315,12 +328,24 @@ struct Margin {
     spaced: bool,
 }
 
+fn has_letters(line: &Line) -> bool {
+    line.text.chars().any(char::is_alphabetic)
+}
+
+fn opens_with_mark(line: &Line) -> bool {
+    line.text
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| !word.chars().any(char::is_alphanumeric))
+}
+
 fn starts_item(line: &Line) -> bool {
     crate::list::Marker::parse(&line.text).is_some()
 }
 
+/// The leading of each kind of line on a page, learned from how its lines wrap.
 #[derive(Debug, Default)]
-struct Leading {
+pub(crate) struct Leading {
     kinds: Vec<Type>,
 }
 
@@ -331,6 +356,7 @@ struct Type {
     steps: Vec<(i64, u32)>,
     loose: Vec<(i64, u32)>,
     limit: f64,
+    regular: bool,
     spans: Vec<(f64, f64)>,
     fulls: Vec<(f64, f64)>,
     columns: Vec<Column>,
@@ -352,6 +378,7 @@ impl Type {
             steps: Vec::new(),
             loose: Vec::new(),
             limit: MAX_LINE_PITCH,
+            regular: false,
             spans: Vec::new(),
             fulls: Vec::new(),
             columns: Vec::new(),
@@ -537,9 +564,20 @@ fn same_size(a: f64, b: f64) -> bool {
 }
 
 impl Leading {
-    fn of(lines: &[Line]) -> Leading {
+    /// Learns the leading of the page whose `lines` are given in any order.
+    pub(crate) fn of_page(lines: &[Line]) -> Leading {
+        let mut sorted: Vec<&Line> = lines.iter().collect();
+        sorted.sort_by(|a, b| {
+            b.baseline
+                .total_cmp(&a.baseline)
+                .then(a.rect.x0.total_cmp(&b.rect.x0))
+        });
+        Leading::of(&sorted)
+    }
+
+    fn of(lines: &[&Line]) -> Leading {
         let mut leading = Leading::default();
-        for line in lines {
+        for line in lines.iter().copied() {
             let kind = match leading.kinds.iter().position(|kind| kind.is(line)) {
                 Some(kind) => kind,
                 None if leading.kinds.len() >= MAX_TYPES => continue,
@@ -558,7 +596,7 @@ impl Leading {
             work::add(at - from + 1);
             let size = line.size.max(1.0);
             let window = &lines[from..at];
-            let above = window.iter().rev().find(|above| {
+            let above = window.iter().rev().copied().find(|above| {
                 let pitch = above.baseline - line.baseline;
                 pitch > 0.0
                     && style_of(above) == style_of(line)
@@ -577,13 +615,16 @@ impl Leading {
                 continue;
             }
             let center = (above.rect.x0 + above.rect.x1) / 2.0;
-            let adjacent = window.iter().rev().find(|over| {
+            let adjacent = window.iter().rev().copied().find(|over| {
                 over.baseline > line.baseline && over.rect.horizontal_overlap(&line.rect) > 0.0
             });
             if adjacent.is_some_and(|over| std::ptr::eq(over, above))
                 && let Some(kind) = leading.kinds.iter().position(|kind| kind.is(above))
             {
                 leading.kinds[kind].fulls.push((center, above.rect.x1));
+            }
+            if !(has_letters(above) && has_letters(line)) {
+                continue;
             }
             let loose = above.baseline - line.baseline > MAX_LOOSE_PITCH * size;
             if loose
@@ -613,6 +654,7 @@ impl Leading {
             if let Some(step) = Type::agreed_step(&kind.steps) {
                 let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
                 kind.limit = pitch.clamp(MAX_LINE_PITCH, MAX_LOOSE_PITCH);
+                kind.regular = true;
             } else if let Some(step) = Type::agreed_step(&kind.loose) {
                 let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
                 kind.limit = pitch.min(MAX_SPACED_PITCH);
@@ -643,7 +685,16 @@ impl Leading {
             })
     }
 
-    fn limit(&self, line: &Line) -> f64 {
+    fn is_regular(&self, line: &Line) -> bool {
+        self.kinds
+            .iter()
+            .find(|kind| kind.is(line))
+            .is_some_and(|kind| kind.regular && kind.spaced)
+    }
+
+    /// The most that the baselines of two lines of the kind of `line` stand apart, in sizes, for
+    /// one to run on from the other.
+    pub(crate) fn limit(&self, line: &Line) -> f64 {
         self.kinds
             .iter()
             .find(|kind| kind.is(line))
@@ -664,14 +715,19 @@ pub(crate) fn entry(lines: Vec<Line>, depth: usize) -> Option<TextBlock> {
 }
 
 /// Stacks lines into blocks, each line joining the nearest block it continues directly below.
-pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
+pub(crate) fn build(lines: Vec<Line>) -> Vec<TextBlock> {
+    let leading = Leading::of_page(&lines);
+    build_with(lines, &leading)
+}
+
+/// Stacks lines into blocks as `build` does, by the `leading` learned for the page.
+pub(crate) fn build_with(mut lines: Vec<Line>, leading: &Leading) -> Vec<TextBlock> {
     work::add(lines.len());
     lines.sort_by(|a, b| {
         b.baseline
             .total_cmp(&a.baseline)
             .then(a.rect.x0.total_cmp(&b.rect.x0))
     });
-    let leading = Leading::of(&lines);
     let mut blocks: Vec<TextBlock> = Vec::new();
     for line in lines {
         work::add(blocks.len().min(OPEN_BLOCKS_SCANNED) + 1);
@@ -679,7 +735,7 @@ pub(crate) fn build(mut lines: Vec<Line>) -> Vec<TextBlock> {
             .iter_mut()
             .rev()
             .take(OPEN_BLOCKS_SCANNED)
-            .filter(|block| block.continues_with(&line, &leading))
+            .filter(|block| block.continues_with(&line, leading))
             .min_by(|a, b| distance(a, &line).total_cmp(&distance(b, &line)));
         match target {
             Some(block) => block.push(line),

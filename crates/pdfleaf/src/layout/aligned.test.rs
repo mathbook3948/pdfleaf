@@ -5,6 +5,14 @@ use std::sync::Arc;
 
 const SIZE: f64 = 10.0;
 
+fn unlearned() -> &'static Leading {
+    Box::leak(Box::default())
+}
+
+fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
+    super::detect(lines, &Leading::default())
+}
+
 fn words_of(text: &str, x: f64) -> Vec<(f64, f64)> {
     let mut at = x;
     text.split(' ')
@@ -271,7 +279,7 @@ fn two_lines_of_flowing_text_are_too_little_to_call_a_column_prose() {
     assert_eq!(tables.len(), 1);
 }
 
-fn description_grid() -> (Vec<Line>, Grid) {
+fn description_grid() -> (Vec<Line>, Grid<'static>) {
     let mut lines = Vec::new();
     let mut cells = Vec::new();
     for (step, text) in WRAPPED.iter().enumerate() {
@@ -288,6 +296,7 @@ fn description_grid() -> (Vec<Line>, Grid) {
         cells.push(row);
     }
     let grid = Grid {
+        leading: unlearned(),
         rows: 6,
         aligned: 6,
         cols: 3,
@@ -2038,12 +2047,15 @@ fn a_header_row_that_sits_flush_with_the_entries_below_it_still_makes_a_table() 
     assert!(panels.is_empty());
 }
 
-fn run_of(lines: &[Line], held: usize) -> Run {
-    let mut run = Run::default();
+fn run_of(lines: &[Line], held: usize) -> Run<'static> {
+    let mut run = Run::new(unlearned());
     for index in 0..held {
         let members = [&lines[index]];
         let bands = widen(&run.bands, &members).unwrap();
-        run.push(entry_of(index, vec![index], lines, false), bands);
+        run.push(
+            entry_of(index, vec![index], lines, unlearned(), false),
+            bands,
+        );
     }
     run
 }
@@ -2255,4 +2267,212 @@ fn the_work_on_tables_with_centered_headers_grows_in_step_with_their_number() {
     assert_eq!(grown.0.len(), 2_000);
     assert!(grown.0.iter().all(|table| table.rows == 6));
     assert!(large <= 4 * small + 1_000, "{small} then {large}");
+}
+
+const BODY: [&str; 10] = [
+    "Check your emotions. If a claim",
+    "causes strong emotion, anger or",
+    "pride, you must fact-check this",
+    "claim. Remember that we more",
+    "readily accept information that",
+    "confirms our beliefs and we tend",
+    "to think less critically about",
+    "that kind of information than",
+    "challenges our beliefs, which we",
+    "must weigh with care.",
+];
+
+const SIDEBAR: [&str; 10] = [
+    "In these",
+    "chapters we're",
+    "focusing on",
+    "researching a",
+    "wicked problem,",
+    "but the SIFT",
+    "method is a",
+    "great thing to",
+    "use before you",
+    "share it widely.",
+];
+
+fn beside_a_sidebar(pitch: f64) -> Vec<Line> {
+    let mut lines = Vec::new();
+    for step in 0..BODY.len() {
+        let baseline = 700.0 - pitch * step as f64;
+        lines.push(line(BODY[step], 72.0, baseline));
+        lines.push(line(SIDEBAR[step], 330.0, baseline));
+    }
+    lines
+}
+
+fn read(lines: Vec<Line>) -> (usize, Vec<String>) {
+    let leading = Leading::of_page(&lines);
+    let (tables, _, rest) = super::detect(lines, &leading);
+    let blocks = crate::layout::blocks::build_with(rest, &leading);
+    let texts = blocks
+        .iter()
+        .map(|block| {
+            let lines: Vec<&str> = block.lines.iter().map(|line| line.text.as_str()).collect();
+            lines.join(" ")
+        })
+        .collect();
+    (tables.len(), texts)
+}
+
+#[test]
+fn a_column_of_prose_beside_a_narrow_column_of_prose_at_the_leading_of_the_page_stays_text() {
+    let (tables, texts) = read(beside_a_sidebar(1.556 * SIZE));
+    assert_eq!(tables, 0);
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert_eq!(texts[0], BODY.join(" "));
+    assert_eq!(texts[1], SIDEBAR.join(" "));
+}
+
+#[test]
+fn a_narrow_column_of_wrapped_lines_is_judged_by_its_own_measure() {
+    let lines: Vec<Line> = SIDEBAR
+        .iter()
+        .enumerate()
+        .map(|(step, text)| line(text, 330.0, 700.0 - 15.56 * step as f64))
+        .collect();
+    let leading = Leading::of_page(&lines);
+    let column: Vec<&Line> = lines.iter().collect();
+    assert!(is_prose_column(&column, &leading));
+}
+
+#[test]
+fn a_table_of_short_text_cells_at_the_same_leading_stays_a_table() {
+    let rows = [
+        ["Ada Lovelace", "Lead engineer", "London"],
+        ["Alan Turing", "Cryptanalyst", "Wilmslow"],
+        ["Grace Hopper", "Rear admiral", "New York"],
+        ["Edsger Dijkstra", "Professor", "Nuenen"],
+        ["Barbara Liskov", "Institute professor", "Boston"],
+        ["Donald Knuth", "Emeritus professor", "Stanford"],
+    ];
+    let mut lines = Vec::new();
+    for (step, cells) in rows.iter().enumerate() {
+        lines.extend(row(cells, &XS, 700.0 - 15.56 * step as f64));
+    }
+    let (tables, texts) = read(lines);
+    assert_eq!(tables, 1);
+    assert!(texts.is_empty(), "{texts:?}");
+}
+
+fn schedules() -> Vec<Line> {
+    let amounts = [
+        ["$0", "$7,825", "10%", "$0"],
+        ["7,825", "31,850", "$782.50 + 15%", "7,825"],
+        ["31,850", "64,250", "4,386.25 + 25%", "31,850"],
+        ["64,250", "97,925", "12,486.25 + 28%", "64,250"],
+        ["97,925", "174,850", "21,915.25 + 33%", "97,925"],
+        ["174,850", "...............", "47,300.50 + 35%", "174,850"],
+    ];
+    let rights = [110.0, 170.0, 250.0, 330.0];
+    let mut lines = Vec::new();
+    for shift in [0.0, 300.0] {
+        lines.push(line(
+            "Schedule Y Married Filing Separate",
+            72.0 + shift,
+            760.0,
+        ));
+        lines.push(line(
+            "Returns If you checked Box 3, 4, or 5",
+            72.0 + shift,
+            748.0,
+        ));
+        lines.push(line("If taxable", 72.0 + shift, 720.0));
+        lines.push(line("The tax is:", 180.0 + shift, 720.0));
+        lines.push(line("income is:", 72.0 + shift, 708.0));
+        for (step, cells) in amounts.iter().enumerate() {
+            let baseline = 660.0 - 17.0 * step as f64;
+            for (cell, right) in cells.iter().zip(rights) {
+                let width = 5.0 * cell.chars().count() as f64;
+                lines.push(line(cell, right + shift - width, baseline));
+            }
+        }
+    }
+    lines
+}
+
+#[test]
+fn rate_schedules_side_by_side_stay_tables_beside_headers_set_at_the_body_pitch() {
+    let (tables, texts) = read(schedules());
+    assert!(tables > 0, "{texts:?}");
+    assert!(
+        texts.iter().all(|text| !text.contains("$7,825 31,850")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn the_rows_of_a_table_of_figures_do_not_teach_the_leading_of_the_page() {
+    let lines = schedules();
+    let leading = Leading::of_page(&lines);
+    assert!(leading.limit(&lines[0]) <= MAX_LINE_PITCH);
+}
+
+fn prose_at(top: f64, pitch: f64) -> Vec<Line> {
+    BODY.iter()
+        .take(4)
+        .enumerate()
+        .map(|(step, text)| line(text, 72.0, top - pitch * step as f64))
+        .collect()
+}
+
+#[test]
+fn a_paragraph_a_few_lines_below_a_table_at_the_leading_of_the_page_stays_out_of_it() {
+    let pitch = 1.556 * SIZE;
+    let glossary = [
+        ["Bow", "The front of a boat"],
+        ["Stern", "The back end of it"],
+        ["Port", "The left side facing forward"],
+        ["Starboard", "The right side facing forward"],
+        ["Keel", "The spine along the bottom"],
+        ["Hull", "The watertight body"],
+    ];
+    for gap in [2.0, 3.0, 3.3, 4.0, 6.0] {
+        let mut lines = prose_at(720.0, pitch);
+        for (step, cells) in glossary.iter().enumerate() {
+            lines.extend(row(cells, &XS, 640.0 - pitch * step as f64));
+        }
+        let last = 640.0 - pitch * (glossary.len() - 1) as f64;
+        lines.extend(prose_at(last - gap * 10.0, pitch));
+        let leading = Leading::of_page(&lines);
+        let (tables, _, rest) = super::detect(lines, &leading);
+        let texts: Vec<String> = crate::layout::blocks::build_with(rest, &leading)
+            .iter()
+            .map(|block| {
+                let lines: Vec<&str> = block.lines.iter().map(|line| line.text.as_str()).collect();
+                lines.join(" ")
+            })
+            .collect();
+        assert_eq!(tables.len(), 1, "gap {gap}: {texts:?}");
+        assert_eq!(tables[0].rows, glossary.len(), "gap {gap}");
+        assert_eq!(texts.len(), 2, "gap {gap}: {texts:?}");
+    }
+}
+
+#[test]
+fn a_question_above_indented_options_keeps_its_own_line() {
+    let pitch = 1.556 * SIZE;
+    let mut lines = prose_at(720.0, pitch);
+    lines.push(line("How often do you read the news?", 72.0, 650.0));
+    let options = [
+        "( ) Yes, every day",
+        "( ) Most days",
+        "( ) Some days",
+        "( ) Rarely or never",
+    ];
+    for (step, text) in options.iter().enumerate() {
+        lines.push(line(text, 90.0, 650.0 - pitch * (step + 1) as f64));
+    }
+    lines.extend(prose_at(560.0, pitch));
+    let (_, texts) = read(lines);
+    assert!(
+        texts
+            .iter()
+            .any(|text| text == "How often do you read the news?"),
+        "{texts:?}"
+    );
 }
