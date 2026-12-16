@@ -1,6 +1,7 @@
 use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::aligned::MAX_LINE_PITCH;
 use crate::layout::join_inline;
 use crate::layout::lines;
 use crate::layout::lines::LineCount;
@@ -282,6 +283,21 @@ struct Grid {
     regions: Vec<Region>,
     owner: Vec<usize>,
     reach: Reach,
+    seams: Seams,
+    banded: bool,
+}
+
+#[derive(Default)]
+struct Strip {
+    cuts: Vec<bool>,
+    hinges: Vec<bool>,
+}
+
+#[derive(Default)]
+struct Seams {
+    left: Strip,
+    right: Strip,
+    top: Strip,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -388,17 +404,55 @@ fn grid_of(horizontals: &[Segment], verticals: &[Segment]) -> Option<Grid> {
             .reduce(f64::min)
             .filter(|from| *from < ys[rows] - TOLERANCE),
     };
+    let drawn = |covered: f64, length: f64| covered >= PRESENT_SHARE * length;
+    let along_columns = |strip: Option<f64>, from: f64, to: f64, hinge: usize| {
+        let (low, high) = (from.min(to), from.max(to));
+        strip.map_or_else(Strip::default, |_| Strip {
+            cuts: coverage(verticals, &xs, &[low, high])
+                .iter()
+                .map(|covered| drawn(*covered, high - low))
+                .collect(),
+            hinges: (0..cols)
+                .map(|col| drawn(across_rows[hinge * cols + col], xs[col + 1] - xs[col]))
+                .collect(),
+        })
+    };
+    let along_rows = |strip: Option<f64>, from: f64, to: f64, hinge: usize| {
+        let (low, high) = (from.min(to), from.max(to));
+        strip.map_or_else(Strip::default, |_| Strip {
+            cuts: coverage(horizontals, &ys, &[low, high])
+                .iter()
+                .map(|covered| drawn(*covered, high - low))
+                .collect(),
+            hinges: (0..rows)
+                .map(|row| {
+                    let from_bottom = rows - 1 - row;
+                    drawn(
+                        across_columns[hinge * rows + from_bottom],
+                        ys[row] - ys[row + 1],
+                    )
+                })
+                .collect(),
+        })
+    };
+    let seams = Seams {
+        top: along_columns(reach.top, ys[0], reach.top.unwrap_or(ys[0]), 0),
+        left: along_rows(reach.left, xs[0], reach.left.unwrap_or(xs[0]), 0),
+        right: along_rows(reach.right, xs[cols], reach.right.unwrap_or(xs[cols]), cols),
+    };
     Some(Grid {
         xs,
         ys,
         regions: regions.0,
         owner: regions.1,
         reach,
+        seams,
+        banded: false,
     })
 }
 
 impl Grid {
-    fn extended(&self, index: &GlyphIndex, tests: &mut usize) -> Option<Grid> {
+    fn extended(&self, index: &GlyphIndex, tests: &mut usize, merge: bool) -> Option<Grid> {
         let (left, right) = (self.xs[0], self.xs[self.cols()]);
         let (bottom, top) = (self.ys[self.rows()], self.ys[0]);
         let holds = |window: Window, tests: &mut usize| index.count_text(&window, tests) > 0;
@@ -466,41 +520,49 @@ impl Grid {
             usize::from(reach.left.is_some()),
         );
         let (rows, cols) = (ys.len() - 1, xs.len() - 1);
-        let mut regions: Vec<Region> = self
-            .regions
-            .iter()
-            .map(|region| Region {
-                row: region.row + shift_row,
-                col: region.col + shift_col,
-                ..*region
-            })
-            .collect();
-        let mut owner = vec![usize::MAX; rows * cols];
+        let mut sets = Sets::new(rows * cols);
         for row in 0..self.rows() {
             for col in 0..self.cols() {
-                owner[(row + shift_row) * cols + col + shift_col] =
-                    self.owner[row * self.cols() + col];
+                let region = &self.regions[self.owner[row * self.cols() + col]];
+                sets.union(
+                    (region.row + shift_row) * cols + region.col + shift_col,
+                    (row + shift_row) * cols + col + shift_col,
+                );
             }
         }
-        for row in 0..rows {
+        let banded = merge && reach.top.is_some();
+        if banded {
+            let top = &self.seams.top;
             for col in 0..cols {
-                if owner[row * cols + col] == usize::MAX {
-                    owner[row * cols + col] = regions.len();
-                    regions.push(Region {
-                        row,
-                        col,
-                        row_span: 1,
-                        col_span: 1,
-                    });
+                if col + 1 < cols && !top.cuts[col + 1 - shift_col] {
+                    sets.union(col, col + 1);
+                }
+                if col >= shift_col
+                    && col - shift_col < top.hinges.len()
+                    && !top.hinges[col - shift_col]
+                {
+                    sets.union(col, cols + col);
+                }
+            }
+            let sides = [
+                (reach.left.is_some(), &self.seams.left, 0),
+                (reach.right.is_some(), &self.seams.right, cols - 1),
+            ];
+            for (present, side, at) in sides {
+                if present && !side.cuts[0] {
+                    sets.union(at, cols + at);
                 }
             }
         }
+        let (regions, owner) = rectangular_regions(&mut sets, rows, cols)?;
         Some(Grid {
             xs,
             ys,
             regions,
             owner,
             reach: Reach::default(),
+            seams: Seams::default(),
+            banded,
         })
     }
 }
@@ -575,12 +637,28 @@ pub(crate) fn detect(
         if tests >= MAX_CLAIM_TESTS {
             break;
         }
-        let wider = grid.extended(&index, &mut tests);
-        let grid = wider.as_ref().unwrap_or(grid);
-        match claim(grid, (siblings, cells), &mut index, &mut slots, &mut tests) {
-            Some(Claimed::Table(table)) => found.tables.push(table),
-            Some(Claimed::Panels(panels)) => found.panels.push(panels),
-            None => {}
+        let wider = grid.extended(&index, &mut tests, true);
+        let mut claimed = claim(
+            wider.as_ref().unwrap_or(grid),
+            (siblings, cells),
+            &mut index,
+            &mut slots,
+            &mut tests,
+        );
+        if claimed.is_err() {
+            let plain = grid.extended(&index, &mut tests, false);
+            claimed = claim(
+                plain.as_ref().unwrap_or(grid),
+                (siblings, cells),
+                &mut index,
+                &mut slots,
+                &mut tests,
+            );
+        }
+        match claimed {
+            Ok(Some(Claimed::Table(table))) => found.tables.push(table),
+            Ok(Some(Claimed::Panels(panels))) => found.panels.push(panels),
+            _ => {}
         }
     }
     chars.extend(slots.into_iter().flatten());
@@ -848,7 +926,7 @@ fn claim(
     index: &mut GlyphIndex,
     slots: &mut [Option<TextChar>],
     tests: &mut usize,
-) -> Option<Claimed> {
+) -> Result<Option<Claimed>, Unblocked> {
     let (left, right) = (grid.xs[0], grid.xs[grid.cols()]);
     let whole = Window {
         left,
@@ -858,17 +936,22 @@ fn claim(
     };
     let total = index.count_text(&whole, tests);
     if total == 0 {
-        return None;
+        return Ok(None);
     }
     let mut first = None;
     index.walk(&whole, Wanted::Text, tests, &mut |glyph| {
         first = Some(glyph);
         false
     });
-    let (x, y) = index.center_of(first?);
-    let region = grid.region_at(x, y)?;
+    let Some(first) = first else {
+        return Ok(None);
+    };
+    let (x, y) = index.center_of(first);
+    let Some(region) = grid.region_at(x, y) else {
+        return Ok(None);
+    };
     if index.count_text(&grid.regions[region].window(grid), tests) == total {
-        return None;
+        return Ok(None);
     }
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); grid.regions.len()];
     let mut counts: Vec<LineCount> = grid
@@ -888,7 +971,7 @@ fn claim(
         !tall
     });
     if tall || !plausible_cells(grid, &members, &counts) || overflows(grid, &members, slots) {
-        return None;
+        return Ok(None);
     }
     let built: Vec<Vec<Line>> = members
         .iter()
@@ -901,6 +984,9 @@ fn claim(
             lines::build_with(&chars, siblings, cells)
         })
         .collect();
+    if grid.splits_blocks(&built) {
+        return Err(Unblocked);
+    }
     for member in members.iter().flatten() {
         slots[*member] = None;
         index.remove(*member);
@@ -920,7 +1006,7 @@ fn claim(
             .filter_map(|at| built[at].take())
             .filter(|lines| !lines.is_empty())
             .collect();
-        return Some(Claimed::Panels(Panels {
+        return Ok(Some(Claimed::Panels(Panels {
             rect: Rect {
                 x0: left,
                 y0: grid.ys[grid.rows()],
@@ -929,7 +1015,7 @@ fn claim(
             },
             lines,
             depths: None,
-        }));
+        })));
     }
     let mut cells: Vec<Cell> = grid
         .regions
@@ -947,7 +1033,7 @@ fn claim(
     let (rows, cells) = unstack(grid.rows(), cells, &grid.xs);
     let (rows, cells) = merge_empty_rows(rows, cells);
     let (cols, cells) = drop_empty_columns(grid.cols(), cells);
-    Some(Claimed::Table(Table {
+    Ok(Some(Claimed::Table(Table {
         rect: Rect {
             x0: left,
             y0: grid.ys[grid.rows()],
@@ -957,7 +1043,28 @@ fn claim(
         rows,
         cols,
         cells,
-    }))
+    })))
+}
+
+struct Unblocked;
+
+impl Grid {
+    fn splits_blocks(&self, built: &[Vec<Line>]) -> bool {
+        work::add(built.len());
+        self.regions.iter().zip(built).any(|(region, lines)| {
+            let reached = self.banded && region.row == 0;
+            let mut baselines: Vec<(f64, f64)> = lines
+                .iter()
+                .map(|line| (line.baseline, line.size))
+                .collect();
+            baselines.sort_by(|a, b| b.0.total_cmp(&a.0));
+            reached
+                && (region.row_span > 1 || region.col_span > 1)
+                && baselines
+                    .windows(2)
+                    .any(|pair| pair[0].0 - pair[1].0 > MAX_LINE_PITCH * pair[0].1.max(pair[1].1))
+        })
+    }
 }
 
 fn merge_empty_rows(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {

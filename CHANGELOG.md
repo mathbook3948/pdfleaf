@@ -8,6 +8,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - A table with a cell that spans rows or columns is written as an HTML table with `rowspan` and `colspan`, where a GitHub table could only leave the covered cells empty. The first row is its `th` cells, links are anchors, the text is escaped for HTML, and a footnote cited only there is an anchored paragraph that Markdown cannot drop. A table with no spanning cell is still a GitHub table.
 
+### Fixed
+
+- A table whose header puts a group over several columns, with other header cells spanning both header rows, keeps its group header whole and its spans, where the group's wrapped words were split across columns or left above the table as text. A ruled table reads the strip its verticals reach above the grid by the rulings that cross it, and an unruled table reads the header lines that stack inside one cell as that cell.
+
 ## 0.1.13
 
 ### Fixed

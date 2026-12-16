@@ -20,6 +20,8 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A grid becomes a table only when at least two of its rows are split into two or more cells, so a frame that puts one band over columns, as a slide does, stays text.
 - A word belongs to the cell that holds the center of its box, and the glyphs the page sets one after another with less than a word gap between them are one word, so a ruling or an edge that passes between them never cuts it, and words outside every cell stay in the page's text.
 - A grid reaches past its outer rulings where the horizontal rulings run beyond the outer verticals, or the verticals beyond the last horizontal, and only over a strip that holds text, so a ruling that overshoots a table over empty space adds nothing.
+- The strip a grid reaches over above its top row is cut into cells where a vertical ruling crosses it, and cells it leaves joined across a missing vertical, or down into the first row of the grid where the horizontal ruling is missing, are one spanning cell, as the corner cells beside it are.
+- A strip whose joined cell would hold lines further apart than the lines of one wrapped paragraph is read with one cell for each ruling.
 - A grid is not a table when most of its cells that hold text hold glyphs taller than the cell, since staff lines and gauges are not cells.
 - A band of a grid whose lines share baselines in every column, in at least three rows with no line of wrapped prose in it, or in two rows when every row has a line that ends in dot leaders, is read as one row for each baseline.
 - The first lines of a band are one row while each sits closer to the line above it than the median pitch of the band's lines and than every pitch below it, even when every column holds one, and the first line that does not ends the row.
@@ -106,6 +108,11 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Lines above the first row of an unruled table that fit its columns join it as header rows, judged by the columns the rows below establish and not by the line builder's gaps.
 - A header line is cut where two words are set apart by more than a half of its size, or by more than a third where they lie in different columns, which is wider than any ordinary space, and cells that fall in one column join again.
 - A header cell wider than one column is kept whole in the first column it covers and leaves the others empty.
+- A header cell spans the columns whose centers it covers when its neighbors on the right in its row are empty and the row below holds cells in at least two of those columns, and a header with no such cell takes no spans.
+- A header cell spans the header rows below it whose slots under it are empty.
+- A header cell and the one under it in the same column are one cell when each holds the center of the other and the second sits at the pitch of a wrapped line, unless every cell of the row would join the row above.
+- The header rows that take spans are the leading rows of the grown header that leave a column empty, and the row after them.
+- Lines that stack within the extent of one line above them in a header are one cell with it, and a column edge never cuts them.
 - A header row needs words in at least two columns and half of all columns, or in all columns when only two have words and neither spans columns, unless a header row already sits below it.
 - The leading rows of an unruled table that hold no number are one row when each of them after the first holds cells only in columns the row above it holds, in fewer of them, each sitting under the cell above it, in a column whose cells below the header rows all hold a number, so a line of text under a heading in a column of figures is the heading's continuation and one in a column of words is a row.
 - Header lines that overlap in height, as centered cells do, make one row, and a lone line above a row at a wider pitch than a wrapped line is a row of its own.
