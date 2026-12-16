@@ -883,6 +883,18 @@ fn labels_on_one_baseline_in_an_open_strip_stay_one_cell_for_each_column() {
 }
 
 #[test]
+fn labels_whose_baselines_rise_left_to_right_in_an_open_strip_stay_one_cell_each() {
+    let mut chars = open_labels_body();
+    chars.extend(word("Name", 10.0, 160.0));
+    chars.extend(word("Left", 110.0, 160.3));
+    chars.extend(word("Right", 210.0, 160.6));
+    let (tables, rest) = detect(&open_labels_rulings(), chars);
+    assert!(rest.is_empty());
+    assert!(!tables[0].has_spans());
+    assert_eq!(texts(&tables[0])[0], vec!["Name", "Left", "Right"]);
+}
+
+#[test]
 fn two_line_labels_in_an_open_strip_stay_one_cell_for_each_column() {
     let mut chars = open_labels_body();
     for (at, (above, below)) in [("Full", "name"), ("Left", "side"), ("Right", "side")]

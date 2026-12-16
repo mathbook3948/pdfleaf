@@ -1085,12 +1085,26 @@ fn sets_columns_apart(lines: &[Line]) -> bool {
         }
     }
     work::add(words.len());
-    words.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.total_cmp(&b.2)));
-    words.windows(2).any(|pair| {
-        let size = pair[0].1.max(pair[1].1);
-        (pair[0].0 - pair[1].0).abs() <= SAME_LINE * size
-            && pair[1].2 - pair[0].3 >= HEADER_GAP * size
-    })
+    words.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut start = 0;
+    while start < words.len() {
+        let (first, first_size) = (words[start].0, words[start].1);
+        let end = start
+            + words[start..]
+                .iter()
+                .take_while(|word| first - word.0 <= SAME_LINE * first_size.max(word.1))
+                .count();
+        let group = &mut words[start..end];
+        group.sort_by(|a, b| a.2.total_cmp(&b.2));
+        if group
+            .windows(2)
+            .any(|pair| pair[1].2 - pair[0].3 >= HEADER_GAP * pair[0].1.max(pair[1].1))
+        {
+            return true;
+        }
+        start = end;
+    }
+    false
 }
 
 fn merge_empty_rows(rows: usize, cells: Vec<Cell>) -> (usize, Vec<Cell>) {
