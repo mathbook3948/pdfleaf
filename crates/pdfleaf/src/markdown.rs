@@ -25,6 +25,10 @@ use crate::text::Direction;
 use crate::text::FontStyle;
 use crate::work;
 
+mod spanned;
+
+use spanned::Spanned;
+
 const MAX_BLANK_LINES: usize = 3;
 const MAX_INDENT: usize = 200;
 const MAX_LEADING: f64 = 1.4;
@@ -38,6 +42,7 @@ enum Markup {
     Item(Item),
     Entry(usize, Inline),
     Table(Vec<Vec<Inline>>),
+    Spanned(Spanned),
     Code(String),
     Image(String),
 }
@@ -64,6 +69,7 @@ pub(crate) enum Level {
 pub(crate) enum Slot {
     Level(Shape),
     Note(usize),
+    Cited(usize),
     Link(Arc<str>),
     Head(Arc<Continuation>),
 }
@@ -396,7 +402,9 @@ impl Rendered {
             Piece::Slot(Slot::Level(_)) => {
                 out.push_str(&"#".repeat(levels.next().copied().unwrap_or(1)));
             }
-            Piece::Slot(Slot::Note(label)) => out.push_str(&(first_note + label).to_string()),
+            Piece::Slot(Slot::Note(label) | Slot::Cited(label)) => {
+                out.push_str(&(first_note + label).to_string());
+            }
             Piece::Slot(Slot::Link(url)) => out.push_str(&links.label(url).to_string()),
         });
         links.write_definitions(out);
@@ -412,8 +420,9 @@ enum Piece<'a> {
 /// heading at the level `levels` gives the block of its place.
 ///
 /// The footnote bodies of the page are already out of `blocks`, and come back as `[^n]: text`
-/// definitions after the content, where the references that cite them read `[^n]`. Links render
-/// in reference style, and their definitions come after the footnotes.
+/// definitions after the content, where the references that cite them read `[^n]`. A note cited
+/// only inside HTML tables is an anchored paragraph instead, since Markdown sees no reference
+/// there. Links render in reference style, and their definitions come after the footnotes.
 pub(crate) fn render_marked(
     blocks: &[Block],
     levels: &[Option<Level>],
@@ -491,6 +500,7 @@ pub(crate) fn render_marked(
                 out.append(escape_line_start(render_inline(text, true), 2));
             }
             Markup::Table(rows) => out.append(render_table(rows)),
+            Markup::Spanned(table) => out.append(table.render()),
             Markup::Code(text) => out.push_str(text),
             Markup::Image(alt) => out.push_str(&image_markup(alt)),
         }
@@ -514,11 +524,31 @@ pub(crate) fn render_marked(
     }
     if !out.text.is_empty() {
         out.push('\n');
-        for (label, text) in definitions {
+        let cites: Vec<(bool, bool)> = definitions
+            .iter()
+            .map(|(label, _)| {
+                let by = |slot: Slot| out.slots.iter().any(|(_, held)| *held == slot);
+                (by(Slot::Note(*label)), by(Slot::Cited(*label)))
+            })
+            .collect();
+        for ((label, text), (referenced, anchored)) in definitions.iter().zip(cites) {
             let text = without_uniform_emphasis(text);
-            out.push_str("\n[^");
-            out.slot(Slot::Note(*label));
-            out.push_str("]: ");
+            out.push('\n');
+            if referenced || !anchored {
+                out.push_str("[^");
+                out.slot(Slot::Note(*label));
+                out.push_str("]: ");
+            }
+            if anchored {
+                out.push_str("<a id=\"note-");
+                out.slot(Slot::Cited(*label));
+                out.push_str("\"></a>");
+            }
+            if anchored && !referenced {
+                out.push_str("<sup>");
+                out.slot(Slot::Cited(*label));
+                out.push_str("</sup> ");
+            }
             out.append(render_inline(&text, true));
             out.push('\n');
         }
@@ -672,6 +702,9 @@ fn image_markup(alt: &str) -> String {
 }
 
 fn table_markup(table: &Table) -> Vec<Markup> {
+    if table.has_spans() {
+        return vec![Markup::Spanned(Spanned::of(table))];
+    }
     vec![Markup::Table(table.rows())]
 }
 
@@ -1534,3 +1567,7 @@ mod literal;
 #[cfg(test)]
 #[path = "markdown.code.test.rs"]
 mod inline_code;
+
+#[cfg(test)]
+#[path = "markdown.spanned.test.rs"]
+mod spanned_tables;

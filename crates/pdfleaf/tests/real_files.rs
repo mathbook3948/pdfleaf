@@ -168,7 +168,7 @@ fn a_bordered_table_with_a_spanning_header_keeps_the_text_around_it() {
     let markdown = page_markdown(&document, 0);
     assert_eq!(
         markdown,
-        "Before the table.\n\n| Fruit prices | | Unit |\n| --- | --- | --- |\n| Apple | 1.20 | kg |\n| Pear | 2.50 | kg |\n\nAfter the table.\n"
+        "Before the table.\n\n<table>\n<tr><th colspan=\"2\">Fruit prices</th><th>Unit</th></tr>\n<tr><td>Apple</td><td>1.20</td><td>kg</td></tr>\n<tr><td>Pear</td><td>2.50</td><td>kg</td></tr>\n</table>\n\nAfter the table.\n"
     );
 }
 

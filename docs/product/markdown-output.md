@@ -143,6 +143,8 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A line inside a body block that starts with another matched mark begins another footnote, and a small block that sits right below a body and starts with no mark continues it.
 - A footnote reference renders as `[^n]` and its body as `[^n]: text` with its lines joined as a paragraph, and the body leaves the normal flow.
 - Footnote definitions go at the end of their page's section, one per paragraph, before the link definitions.
+- A footnote cited only inside an HTML table is written as the paragraph `<a id="note-n"></a><sup>n</sup> text` in the place of its definition.
+- A footnote cited inside an HTML table and in text keeps its `[^n]: text` definition, which starts with `<a id="note-n"></a>`.
 - Footnote names are renumbered in order of appearance, whatever mark the page printed.
 - Footnote labels count from 1 in the order the references read and keep counting across the pages of one `Document::markdown` call, so each label is unique in the output whatever mark the page printed.
 - A footnote body is never page furniture, so a note repeated on every page stays on each of them.

@@ -120,10 +120,11 @@ The output is one string, with each page after a `<!-- page N -->` marker counte
 
 Before the table.
 
-| Fruit prices | | Unit |
-| --- | --- | --- |
-| Apple | 1.20 | kg |
-| Pear | 2.50 | kg |
+<table>
+<tr><th colspan="2">Fruit prices</th><th>Unit</th></tr>
+<tr><td>Apple</td><td>1.20</td><td>kg</td></tr>
+<tr><td>Pear</td><td>2.50</td><td>kg</td></tr>
+</table>
 
 After the table.
 ```
@@ -134,7 +135,7 @@ The whole public API is `Document` with `open`, `from_bytes`, `page_count`, and 
 
 - Text in simple, Type 3, and composite fonts. A font with no Unicode map falls back to its embedded font file, and non-embedded CJK fonts use the Chinese, Japanese, and Korean character collections and legacy CMaps.
 - Reading order across columns, sidebars, and captions. Vertical writing reads as one line per column, from the right.
-- Tables, as GitHub tables: ruled ones with spanning cells, and unruled ones found from text aligned in columns.
+- Tables, as GitHub tables: ruled ones and unruled ones found from text aligned in columns. A table with a cell that spans rows or columns is an HTML table instead, since a GitHub table cannot span.
 - Headings ranked across the document, nested bullet and numbered lists (Latin, fullwidth, circled, and CJK numerals), bold and italic, web, mail, and FTP links, and footnotes as `[^n]` with definitions.
 - Raised and lowered text as `<sup>` and `<sub>`.
 - Page numbers and running headers and footers, which are dropped when several pages are read together (one page alone cannot show what repeats).

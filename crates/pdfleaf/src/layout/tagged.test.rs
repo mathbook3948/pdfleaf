@@ -95,7 +95,7 @@ fn a_table_head_is_the_header_row() {
 }
 
 #[test]
-fn a_cell_that_spans_columns_leaves_the_slots_it_covers_empty() {
+fn a_cell_that_spans_columns_covers_the_slots_beside_it() {
     let mut rows = grid(&WORDS, &["TH", "TD"]);
     rows[0] = vec![
         spot("TH", "Region", at(0, 0)),
@@ -103,7 +103,10 @@ fn a_cell_that_spans_columns_leaves_the_slots_it_covers_empty() {
     ];
     let text = markdown(tagged_tables(&[(rows, 0)]));
     assert!(
-        text.contains("| Region | Totals | |\n| --- | --- | --- |\n| North | 120 | 40 |"),
+        text.contains(
+            "<tr><th>Region</th><th colspan=\"2\">Totals</th></tr>\n\
+             <tr><td>North</td><td>120</td><td>40</td></tr>"
+        ),
         "{text}"
     );
 }
@@ -120,7 +123,10 @@ fn a_cell_that_spans_rows_pushes_the_cells_below_it_across() {
     ];
     let text = markdown(tagged_tables(&[(rows, 0)]));
     assert!(
-        text.contains("| Team | Alpha | 1 |\n| --- | --- | --- |\n| | Beta | 2 |"),
+        text.contains(
+            "<tr><th rowspan=\"2\">Team</th><th>Alpha</th><th>1</th></tr>\n\
+             <tr><td>Beta</td><td>2</td></tr>"
+        ),
         "{text}"
     );
 }

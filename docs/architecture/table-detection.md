@@ -32,7 +32,16 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - Only text that reads left to right on the displayed page is put in tables.
 - A table takes part in reading order as one unit with the box of its grid.
 - A cell's lines join with a space, a word hyphenated across them joined without the hyphen.
-- A table renders as a GitHub table whose first row is the header, with each spanning cell's text in its top left grid cell and the cells it covers left empty.
+- A table with no spanning cell renders as a GitHub table whose first row is the header.
+- A table with a cell that spans rows or columns renders as an HTML table, with `rowspan` and `colspan` on each spanning cell and no element for the grid cells it covers.
+- The first row of an HTML table is its header, as `th` cells in a plain `tr`, and every other cell is a `td`.
+- A grid cell that no cell holds in an HTML table is an empty cell.
+- A cell span that runs past the grid stops at the grid's edge, and a cell that starts outside the grid is left out.
+- A cell that meets a grid slot another cell holds adds its lines to that cell.
+- A footnote mark in an HTML table cell is `<sup><a href="#note-n">n</a></sup>`.
+- A link in an HTML table cell is an anchor only when its address has a scheme a link may lead through, and is plain text otherwise.
+- Each cell of an HTML table keeps its links as anchors and its raised and lowered text as `sup` and `sub`, with its text escaped for HTML and no blank line anywhere in the table.
+- The form of a table is chosen for each table as it is written.
 
 - A ruled or shaded grid whose cells are panels is not a table: each panel is read as its own text, row by row and left to right, and takes part in reading order as one unit with the box of its grid, so the heading of a panel stays a heading.
 - A grid whose every cell in the top row, or in the first column, is one short line is a table, for a header names its columns or rows from outside the cells, however much prose the other cells hold.

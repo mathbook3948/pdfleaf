@@ -8,7 +8,7 @@ use crate::layout::uniform_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
-const BODY: &str =
+pub(super) const BODY: &str =
     "Plain running text that is long enough to be the body of the page and not a title.";
 
 const COLUMN_EDGE: f64 = 400.0;
@@ -38,9 +38,9 @@ pub(super) fn styled(text: &str, size: f64, bold: bool) -> Line {
     }
 }
 
-type Part = (&'static str, bool, bool, Option<&'static str>);
+pub(super) type Part = (&'static str, bool, bool, Option<&'static str>);
 
-fn plain(text: &'static str) -> Part {
+pub(super) fn plain(text: &'static str) -> Part {
     (text, false, false, None)
 }
 
@@ -52,11 +52,11 @@ fn italic(text: &'static str) -> Part {
     (text, false, true, None)
 }
 
-fn linked(text: &'static str, url: &'static str) -> Part {
+pub(super) fn linked(text: &'static str, url: &'static str) -> Part {
     (text, false, false, Some(url))
 }
 
-fn rich(parts: &[Part]) -> Line {
+pub(super) fn rich(parts: &[Part]) -> Line {
     let mut inline = Inline::default();
     for (text, bold, italic, link) in parts {
         inline.push(
@@ -1204,7 +1204,7 @@ fn a_list_item_keeps_its_inline_styles_when_nested() {
     );
 }
 
-fn scripted(parts: &[(&str, Script)]) -> Line {
+pub(super) fn scripted(parts: &[(&str, Script)]) -> Line {
     let mut inline = Inline::default();
     for (text, script) in parts {
         inline.push(
