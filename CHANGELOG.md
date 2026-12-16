@@ -8,6 +8,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - The optional `ocr` feature requires ocrleaf 0.1.2 and hands 1-bit images to it as packed bits, where it expanded each row to 8-bit gray, which held 8 times the row bytes. The text read is the same.
 
+### Fixed
+
+- Text shown at a negative horizontal scale, such as `-100 Tz`, which mirrors the glyphs and runs them leftward, reads as text, where it came out one letter per paragraph. It is read like text under a mirrored text matrix.
+
 ## 0.1.11
 
 ### Changed
