@@ -452,3 +452,78 @@ fn an_object_that_fails_to_load_fails_the_same_way_without_a_second_parse() {
     assert!(chaining < parsed);
     assert!(store.object(reference(3)).is_err());
 }
+
+const BROKEN_DECODED: usize = 1 << 20;
+
+fn members_of_a_broken_container(members: u32) -> Vec<u8> {
+    let mut builder = Builder::new();
+    builder.object(1, CATALOG);
+    builder.object(2, PAGES);
+    let data = flate(&vec![b'0'; BROKEN_DECODED]);
+    builder.stream(
+        3,
+        "/Type /ObjStm /N 100000000 /First 10 /Filter /FlateDecode",
+        &data.len().to_string(),
+        &data,
+    );
+    let own = builder.buf.len();
+    let size = 5 + members;
+    let mut rows = row(0, 0, 65535);
+    for (_, offset) in builder.offsets.clone() {
+        rows.extend(row(1, offset as u32, 0));
+    }
+    rows.extend(row(1, own as u32, 0));
+    for index in 0..members {
+        rows.extend(row(2, 3, index as u16));
+    }
+    builder.stream(
+        4,
+        &format!("/Type /XRef /Size {size} /W [1 4 2] /Root 1 0 R"),
+        &rows.len().to_string(),
+        &rows,
+    );
+    builder.finish(own)
+}
+
+fn work_to_fail_each_member(members: u32) -> u64 {
+    let store = open(members_of_a_broken_container(members)).unwrap();
+    work::measure(|| {
+        for member in 0..members {
+            let _ = store.object(reference(5 + member));
+        }
+    })
+    .1
+}
+
+#[test]
+fn members_of_a_container_that_fails_to_open_decode_it_once() {
+    let small = work_to_fail_each_member(8);
+    let large = work_to_fail_each_member(32);
+    assert!(small >= BROKEN_DECODED as u64, "{small}");
+    assert!(
+        large - small < BROKEN_DECODED as u64,
+        "{small} then {large}"
+    );
+}
+
+#[test]
+fn remembered_failures_count_against_the_held_bytes() {
+    let mut objects = Objects::default();
+    let fits = MAX_CACHED_RAW / FAILURE_SIZE;
+    for number in 0..=fits as u32 {
+        objects.insert_failure(number, Error::damaged("failed"));
+        assert!(objects.failed.len() <= fits);
+    }
+    assert!(objects.failed.len() < fits);
+}
+
+#[test]
+fn containers_that_fail_to_open_count_against_the_held_bytes() {
+    let mut containers = Containers::default();
+    let fits = MAX_CACHED_CONTAINERS / FAILURE_SIZE;
+    for number in 0..=fits as u32 {
+        containers.insert((number, 0), Err(Error::damaged("failed")));
+        assert!(containers.held.len() <= fits);
+    }
+    assert!(containers.held.len() < fits);
+}

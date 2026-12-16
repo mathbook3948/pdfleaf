@@ -36,6 +36,8 @@ const MAX_CACHED_RAW: usize = 8 << 20;
 
 const MAX_CACHED_CONTAINERS: usize = 8 << 20;
 
+const FAILURE_SIZE: usize = std::mem::size_of::<(u32, Error)>();
+
 const MAX_REFERENCE_CHAIN: usize = 32;
 const HEADER_WINDOW: usize = 1024;
 
@@ -104,16 +106,24 @@ impl Objects {
     }
 
     fn insert_failure(&mut self, number: u32, error: Error) {
-        self.failed.insert(number, error);
+        self.make_room(FAILURE_SIZE);
+        if self.failed.insert(number, error).is_none() {
+            self.raw += FAILURE_SIZE;
+        }
+    }
+
+    fn make_room(&mut self, size: usize) {
+        if self.raw + size > MAX_CACHED_RAW {
+            self.held
+                .retain(|_, held| !matches!(**held, Object::Stream(_)));
+            self.failed.clear();
+            self.raw = 0;
+        }
     }
 
     fn insert(&mut self, number: u32, object: Arc<Object>) {
         let raw = raw_size(&object);
-        if self.raw + raw > MAX_CACHED_RAW {
-            self.held
-                .retain(|_, held| !matches!(**held, Object::Stream(_)));
-            self.raw = 0;
-        }
+        self.make_room(raw);
         if let Some(old) = self.held.insert(number, object) {
             self.raw = self.raw.saturating_sub(raw_size(&old));
         }
@@ -135,23 +145,25 @@ fn raw_size(object: &Object) -> usize {
 
 #[derive(Debug, Default)]
 struct Containers {
-    held: HashMap<u32, Arc<ObjectStream>>,
+    held: HashMap<(u32, usize), Result<Arc<ObjectStream>>>,
     bytes: usize,
 }
 
 impl Containers {
-    fn get(&self, number: u32) -> Option<Arc<ObjectStream>> {
-        self.held.get(&number).cloned()
+    fn get(&self, at: (u32, usize)) -> Option<Result<Arc<ObjectStream>>> {
+        self.held.get(&at).cloned()
     }
 
-    fn insert(&mut self, number: u32, container: Arc<ObjectStream>) {
-        let bytes = container.data.len();
+    fn insert(&mut self, at: (u32, usize), container: Result<Arc<ObjectStream>>) {
+        let bytes = container
+            .as_ref()
+            .map_or(FAILURE_SIZE, |container| container.data.len());
         if self.bytes + bytes > MAX_CACHED_CONTAINERS {
             self.held.clear();
             self.bytes = 0;
         }
         self.bytes += bytes;
-        self.held.insert(number, container);
+        self.held.insert(at, container);
     }
 }
 
@@ -482,17 +494,27 @@ impl Store {
     }
 
     fn object_stream(&self, xref: &Xref, number: u32) -> Result<Arc<ObjectStream>> {
+        let Some(Entry::InFile { offset, .. }) = xref.entry(number) else {
+            return Err(Error::damaged("object stream is not a plain object"));
+        };
+        let at = (number, offset);
         let cached = self
             .streams
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(number);
+            .get(at);
         if let Some(found) = cached {
-            return Ok(found);
+            return found;
         }
-        let Some(Entry::InFile { offset, .. }) = xref.entry(number) else {
-            return Err(Error::damaged("object stream is not a plain object"));
-        };
+        let opened = self.open_object_stream(number, offset).map(Arc::new);
+        self.streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(at, opened.clone());
+        opened
+    }
+
+    fn open_object_stream(&self, number: u32, offset: usize) -> Result<ObjectStream> {
         let Object::Stream(stream) = self.parse_at(number, offset)? else {
             return Err(Error::damaged("object stream is not a stream"));
         };
@@ -500,12 +522,7 @@ impl Store {
         let first = integer_entry(&stream.dict, "First")?;
         let data = filter::decode(&stream.raw, &stream.dict, MAX_DECODED_STREAM)?;
         let offsets = object_stream_offsets(&data, count, first)?;
-        let container = Arc::new(ObjectStream { data, offsets });
-        self.streams
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(number, container.clone());
-        Ok(container)
+        Ok(ObjectStream { data, offsets })
     }
 
     fn resolve_each(&self, value: &Object) -> Result<Object> {
