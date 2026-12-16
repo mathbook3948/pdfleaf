@@ -6,6 +6,8 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- The wrapped tail of a caption, such as the `2020)` that ends a line of a chart caption, stays with the line it continues, where it was taken as a label of the chart and read apart from its line.
+- Two columns read column by column when the right column holds an indented quotation or a chart, where the lines of such a block, none of which starts at the column's edge, counted against the column and the page read band by band.
 - A column of wrapped prose beside a narrow column of wrapped prose, such as a boxed sidebar set in the same size and leading as the body, stays two paragraphs, where it came out as a table of the two columns. Lines stand a line apart at the leading that the page's own wrapped lines show, where a fixed limit cut it short, and the lines of a narrow column run on by the width of the column itself. Only lines with letters teach that leading, so the rows of a rate schedule, set farther apart than the body, no longer widen the limit and fold a schedule into prose.
 
 ## 0.1.12
@@ -20,7 +22,6 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- The wrapped tail of a caption, such as the `2020)` that ends a line of a chart caption, stays with the line it continues, where it was taken as a label of the chart and read apart from its line.
 - An object that fails to load, such as an image whose dictionary holds an unterminated string, is parsed once for the whole document, where every page that used it parsed it again, so 200 pages that share one such object no longer cost 200 parses. An object stream that fails to open after it is decoded is decoded once for the whole document, where every member it holds decoded it again.
 - Text shown at a negative horizontal scale, such as `-100 Tz`, which mirrors the glyphs and runs them leftward, reads as text, where it came out one letter per paragraph. It is read like text under a mirrored text matrix.
 - Mirrored text, set under a mirrored text matrix or a negative `Tz`, with several lines reads its lines top to bottom, where they came out in reverse order, merged into one paragraph.
