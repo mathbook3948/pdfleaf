@@ -1839,3 +1839,30 @@ fn a_key_of_filled_dots_with_a_black_edge_painted_before_is_one_legend() {
         "{figure:?}"
     );
 }
+
+#[test]
+fn free_images_are_picked_among_those_that_clear_the_text_before_the_cap() {
+    let mut images: Vec<Drawing> = (0..super::MAX_OBSTACLES + 5)
+        .map(|at| shape(DrawingKind::Image, (0.0, 0.0, 200.0 + at as f64, 200.0)))
+        .collect();
+    images.push(shape(DrawingKind::Image, (400.0, 400.0, 420.0, 420.0)));
+    let page = Rect {
+        x0: 0.0,
+        y0: 0.0,
+        x1: 1_000.0,
+        y1: 1_000.0,
+    };
+    let drawn = Drawn {
+        drawings: &images,
+        page,
+    };
+    let held = [Rect {
+        x0: 50.0,
+        y0: 50.0,
+        x1: 100.0,
+        y1: 60.0,
+    }];
+    let found = super::free_images(&drawn, &held, &[], vec![10.0]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].x0, 400.0);
+}

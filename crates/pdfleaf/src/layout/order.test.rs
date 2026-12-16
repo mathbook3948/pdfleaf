@@ -828,3 +828,98 @@ fn a_table_across_two_columns_keeps_the_bands_around_it_apart() {
         ]
     );
 }
+
+fn order_around(blocks: Vec<Block>, pictures: &[Rect]) -> Vec<String> {
+    let items = blocks
+        .into_iter()
+        .map(Item::Block)
+        .chain(pictures.iter().copied().map(Item::Obstacle))
+        .collect();
+    reading_order(items, true)
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Block(block) => Some(block.lines()[0].text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn photo(y0: f64, y1: f64) -> Rect {
+    Rect {
+        x0: 0.0,
+        y0,
+        x1: 280.0,
+        y1,
+    }
+}
+
+fn run_of_blocks(label: &str, from: f64, to: f64) -> Vec<Block> {
+    let mut top = from;
+    let mut blocks = Vec::new();
+    while top >= to {
+        let x0 = if top - 10.0 < 160.0 && top > 100.0 {
+            300.0
+        } else {
+            260.0
+        };
+        blocks.push(block(&format!("{label}{top}"), x0, x0 + 40.0, top));
+        top -= 12.0;
+    }
+    blocks
+}
+
+#[test]
+fn a_column_that_breaks_at_a_picture_across_the_gutter_is_read_around_it() {
+    let mut blocks = vec![
+        block("La", 0.0, 100.0, 200.0),
+        block("Lb", 0.0, 100.0, 90.0),
+    ];
+    blocks.extend(run_of_blocks("R", 200.0, 176.0));
+    blocks.extend(run_of_blocks("S", 80.0, 56.0));
+    let read = order_around(blocks, &[photo(100.0, 160.0)]);
+    assert_eq!(
+        read,
+        ["La", "R200", "R188", "R176", "Lb", "S80", "S68", "S56"]
+    );
+}
+
+#[test]
+fn a_column_that_runs_on_beside_a_picture_across_the_gutter_keeps_the_gap() {
+    let mut blocks = vec![
+        block("La", 0.0, 100.0, 200.0),
+        block("Lb", 0.0, 100.0, 90.0),
+    ];
+    blocks.extend(run_of_blocks("R", 200.0, 56.0));
+    let read = order_around(blocks, &[photo(100.0, 160.0)]);
+    assert_eq!(read[..2], ["La", "Lb"]);
+    assert_eq!(read.len(), 15);
+}
+
+#[test]
+fn a_caption_beside_a_picture_across_the_gutter_does_not_run_through_its_level() {
+    let blocks = vec![
+        block("La", 0.0, 100.0, 90.0),
+        block("Caption", 300.0, 340.0, 150.0),
+        block("Ra", 260.0, 300.0, 90.0),
+        block("Rb", 260.0, 300.0, 78.0),
+    ];
+    let read = order_around(blocks, &[photo(100.0, 160.0)]);
+    assert_eq!(read, ["Caption", "La", "Ra", "Rb"]);
+}
+
+#[test]
+fn a_picture_shorter_than_a_line_cannot_split_a_column() {
+    let blocks = vec![
+        block("La", 0.0, 100.0, 200.0),
+        block("Lb", 0.0, 100.0, 100.0),
+        block("Ra", 260.0, 300.0, 200.0),
+        block("Rb", 260.0, 300.0, 100.0),
+    ];
+    let strip = Rect {
+        x0: 0.0,
+        y0: 140.0,
+        x1: 280.0,
+        y1: 142.0,
+    };
+    assert_eq!(order_around(blocks, &[strip]), ["La", "Lb", "Ra", "Rb"]);
+}

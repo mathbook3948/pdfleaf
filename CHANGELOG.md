@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A caption beside a photo that spans the gap between two columns reads before both columns, where the gap ran through the photo and the page was cut into columns first.
+- A caption beside a photo that spans the gap between two columns reads before both columns, where the gap ran through the photo and the page was cut into columns first. A column that runs on beside such a photo stays one column, and a picture shorter than a line leaves the order alone.
 - The wrapped tail of a caption, such as the `2020)` that ends a line of a chart caption, stays with the line it continues, where it was taken as a label of the chart and read apart from its line.
 - Two columns read column by column when the right column holds an indented quotation or a chart, where the lines of such a block, none of which starts at the column's edge, counted against the column and the page read band by band.
 

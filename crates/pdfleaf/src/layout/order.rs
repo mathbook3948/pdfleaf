@@ -87,16 +87,18 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
         return;
     }
     let size = typical_size(&blocks);
+    let blocks = without_slivers(blocks, size);
     let columns = gutter(&blocks, size);
     let blocks = match columns {
         None => match around_obstacle(blocks, size) {
-            Ok(parts) => {
+            Around::Parts(parts) => {
                 for part in parts {
                     cut(part, rows, false, depth + 1, ordered);
                 }
                 return;
             }
-            Err(blocks) => blocks,
+            Around::Open(text) => return cut(text, rows, grid, depth + 1, ordered),
+            Around::Same(blocks) => blocks,
         },
         Some(_) => blocks,
     };
@@ -154,26 +156,40 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
     cut(below, rows, grid, depth + 1, ordered);
 }
 
-fn around_obstacle(blocks: Vec<Item>, size: f64) -> Result<[Vec<Item>; 3], Vec<Item>> {
+enum Around {
+    Parts([Vec<Item>; 3]),
+    Open(Vec<Item>),
+    Same(Vec<Item>),
+}
+
+fn around_obstacle(blocks: Vec<Item>, size: f64) -> Around {
     if !blocks.iter().any(is_obstacle) {
-        return Err(blocks);
+        return Around::Same(blocks);
     }
     work::add(blocks.len());
     let (obstacles, text): (Vec<Item>, Vec<Item>) = blocks.into_iter().partition(is_obstacle);
-    let across = gutter(&text, size).and_then(|x| {
-        obstacles
-            .iter()
-            .map(Item::rect)
-            .filter(|rect| rect.x0 < x && rect.x1 > x)
-            .max_by(|a, b| a.y1.total_cmp(&b.y1))
-    });
-    let total = obstacles.len() + text.len();
-    let all = obstacles.into_iter().chain(text);
-    let Some(obstacle) = across else {
-        return Err(all.collect());
+    let Some(x) = gutter(&text, size) else {
+        return Around::Same(obstacles.into_iter().chain(text).collect());
     };
+    let runs = flows(&text, x, size);
+    work::add_product(obstacles.len(), runs.len());
+    let mut crossing = obstacles
+        .iter()
+        .map(Item::rect)
+        .filter(|rect| rect.x0 < x && rect.x1 > x)
+        .peekable();
+    if crossing.peek().is_none() {
+        return Around::Same(obstacles.into_iter().chain(text).collect());
+    }
+    let breaking = crossing
+        .filter(|rect| !runs.iter().any(|&run| spans_level(run, rect)))
+        .max_by(|a, b| a.y1.total_cmp(&b.y1));
+    let Some(obstacle) = breaking else {
+        return Around::Open(text);
+    };
+    let total = obstacles.len() + text.len();
     let mut parts: [Vec<Item>; 3] = Default::default();
-    for item in all {
+    for item in obstacles.into_iter().chain(text) {
         let rect = item.rect();
         let part = match (rect.y0 >= obstacle.y1, rect.y1 <= obstacle.y0) {
             (true, _) => 0,
@@ -183,9 +199,46 @@ fn around_obstacle(blocks: Vec<Item>, size: f64) -> Result<[Vec<Item>; 3], Vec<I
         parts[part].push(item);
     }
     match parts[1].len() == total {
-        true => Err(parts.into_iter().flatten().collect()),
-        false => Ok(parts),
+        true => Around::Same(parts.into_iter().flatten().collect()),
+        false => Around::Parts(parts),
     }
+}
+
+fn flows(text: &[Item], x: f64, size: f64) -> Vec<(f64, f64)> {
+    let mut runs = Vec::new();
+    for right in [false, true] {
+        let mut spans: Vec<(f64, f64)> = text
+            .iter()
+            .map(Item::rect)
+            .filter(|rect| (rect.x0 >= x) == right)
+            .map(|rect| (rect.y1, rect.y0))
+            .collect();
+        spans.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut run: Option<(f64, f64)> = None;
+        for (top, bottom) in spans {
+            run = match run {
+                Some((first, last)) if last - top < size => Some((first, last.min(bottom))),
+                other => {
+                    runs.extend(other);
+                    Some((top, bottom))
+                }
+            };
+        }
+        runs.extend(run);
+    }
+    runs
+}
+
+fn spans_level((top, bottom): (f64, f64), level: &Rect) -> bool {
+    top > level.y1 && bottom < level.y0
+}
+
+fn without_slivers(mut blocks: Vec<Item>, size: f64) -> Vec<Item> {
+    blocks.retain(|item| {
+        let rect = item.rect();
+        !is_obstacle(item) || rect.y1 - rect.y0 >= size
+    });
+    blocks
 }
 
 fn is_obstacle(item: &Item) -> bool {

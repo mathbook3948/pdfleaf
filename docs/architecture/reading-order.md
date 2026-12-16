@@ -85,8 +85,12 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - The narrow gutter floor is wider than a word space, so the gap between two words of a line is never taken for a gutter.
 - Bands that make no such slice are cut from the top as before, so the text below a spanning block still splits into columns when it has a gap of its own.
 - A placed image that is no backdrop, lies in no figure, and overlaps no line of text or table is an obstacle of the cut, which takes up room in the gaps and bands and is never put in the order.
-- A page keeps at most a fixed number of such obstacles, the largest first.
-- Where a region has no column gap with its obstacles but has one without them, and an obstacle lies across that gap, the region is cut into the items wholly above the topmost such obstacle, the items level with it, and the items wholly below it, read in that order.
+- A page keeps at most a fixed number of such obstacles, the largest first among those that overlap no line or table.
+- An obstacle shorter than the typical line size of its region is left out of the cut.
+- An obstacle across a column gap closes the gap only where no side runs on through the level of the obstacle.
+- A side runs on through the level of an obstacle when its blocks, joined where the hole between two is shorter than the typical line size, make one run that starts above the obstacle and ends below it.
+- Where a region has no column gap with its obstacles but has one without them, and an obstacle that closes the gap lies across it, the region is cut into the items wholly above the topmost such obstacle, the items level with it, and the items wholly below it, read in that order.
+- Where every obstacle across such a gap has a side that runs on through its level, the region is cut at the gap as if it had no obstacle.
 - Obstacles take no part in the size, the numbering, the baselines, or the facing blocks of a region.
 - A table is one unit of the cut, with the box of its grid, so the text around it is cut as it would be around any other block.
 - Blocks that share baselines across most of a horizontal group read row by row, so the entries of a list set in columns keep the pairs they sit in.

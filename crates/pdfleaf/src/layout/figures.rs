@@ -446,7 +446,7 @@ fn tile_images(images: &[Rect]) -> Vec<Rect> {
 
 /// The boxes of the images a page places that stand free: not a backdrop, not inside one of the
 /// `figures`, and clear of every box in `held`, the lines of text and the boxes of the tables of
-/// the page. At most a fixed number are kept, the largest first, each tested against `held`.
+/// the page. At most a fixed number are kept, the largest first, among those that pass.
 pub(crate) fn free_images(
     drawn: &Drawn,
     held: &[Rect],
@@ -467,10 +467,65 @@ pub(crate) fn free_images(
         .collect();
     work::add_product(drawn.drawings.len(), figures.len());
     found.sort_by(|a, b| (b.width() * b.height()).total_cmp(&(a.width() * a.height())));
-    found.truncate(MAX_OBSTACLES);
-    work::add_product(found.len(), held.len());
-    found.retain(|rect| !held.iter().any(|other| overlaps(rect, other)));
-    found
+    let held = Overlaps::of(held);
+    let mut free = Vec::new();
+    for rect in found {
+        work::add(held.rects.len().max(1).ilog2() as usize + 1);
+        if !held.any(&rect) {
+            free.push(rect);
+            if free.len() == MAX_OBSTACLES {
+                break;
+            }
+        }
+    }
+    free
+}
+
+struct Overlaps {
+    rects: Vec<Rect>,
+    reach: Vec<f64>,
+}
+
+impl Overlaps {
+    fn of(held: &[Rect]) -> Overlaps {
+        work::add(held.len());
+        let mut rects = held.to_vec();
+        rects.sort_by(|a, b| a.y0.total_cmp(&b.y0));
+        let mut reach = vec![f64::NEG_INFINITY; rects.len()];
+        Self::fill(&rects, &mut reach, 0, rects.len());
+        Overlaps { rects, reach }
+    }
+
+    fn fill(rects: &[Rect], reach: &mut [f64], lo: usize, hi: usize) -> f64 {
+        if lo >= hi {
+            return f64::NEG_INFINITY;
+        }
+        let mid = lo + (hi - lo) / 2;
+        let above = Self::fill(rects, reach, lo, mid);
+        let below = Self::fill(rects, reach, mid + 1, hi);
+        reach[mid] = rects[mid].y1.max(above).max(below);
+        reach[mid]
+    }
+
+    fn any(&self, rect: &Rect) -> bool {
+        self.search(rect, 0, self.rects.len())
+    }
+
+    fn search(&self, rect: &Rect, lo: usize, hi: usize) -> bool {
+        if lo >= hi {
+            return false;
+        }
+        let mid = lo + (hi - lo) / 2;
+        if self.reach[mid] <= rect.y0 {
+            return false;
+        }
+        if self.rects[mid].y0 >= rect.y1 {
+            return self.search(rect, lo, mid);
+        }
+        overlaps(rect, &self.rects[mid])
+            || self.search(rect, lo, mid)
+            || self.search(rect, mid + 1, hi)
+    }
 }
 
 fn overlaps(a: &Rect, b: &Rect) -> bool {
