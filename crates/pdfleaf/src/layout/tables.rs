@@ -55,11 +55,11 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    /// Whether a cell covers more than one row or column.
+    /// Whether a cell covers more than one row or column once placed on the grid.
     pub(crate) fn has_spans(&self) -> bool {
-        self.cells
+        self.placements()
             .iter()
-            .any(|cell| cell.row_span > 1 || cell.col_span > 1)
+            .any(|placed| placed.row_span > 1 || placed.col_span > 1)
     }
 
     /// The text and styles of each grid cell, row by row, with the cells a spanning cell covers empty.
@@ -76,6 +76,7 @@ impl Table {
     /// cell that meets a slot another cell holds adds its lines to that cell.
     pub(crate) fn placements(&self) -> Vec<Placement<'_>> {
         let (rows, cols) = (self.rows, self.cols);
+        work::add(rows.saturating_mul(cols).saturating_add(self.cells.len()));
         let mut owners: Vec<Option<usize>> = vec![None; rows * cols];
         let mut placements: Vec<Placement<'_>> = Vec::new();
         for cell in self

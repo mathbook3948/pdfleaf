@@ -275,7 +275,7 @@ fn a_cell_whose_span_runs_into_another_cell_joins_it() {
     ];
     assert_eq!(
         page(vec![grid(2, 2, cells)]),
-        "<table>\n<tr><th></th><th>b a</th></tr>\n<tr><td>c</td><td>d</td></tr>\n</table>\n"
+        "| | b a |\n| --- | --- |\n| c | d |\n"
     );
 }
 
@@ -326,4 +326,10 @@ fn two_cells_on_one_slot_of_a_table_without_spans_share_it() {
         page(vec![grid(1, 2, cells)]),
         "| a more | b |\n| --- | --- |\n"
     );
+}
+
+#[test]
+fn a_span_that_only_runs_past_the_grid_keeps_a_github_table() {
+    let cells = vec![cell(0, 0, (1, 1), text("a")), cell(0, 1, (3, 4), text("b"))];
+    assert_eq!(page(vec![grid(1, 2, cells)]), "| a | b |\n| --- | --- |\n");
 }
