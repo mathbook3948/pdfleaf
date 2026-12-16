@@ -103,11 +103,11 @@ fn the_resolution_is_the_pixels_over_the_inches_of_the_x_axis() {
 
 #[test]
 fn the_largest_shown_image_is_read_first() {
-    let small = Shown::Object(ScanImage {
+    let small = Shown::Jpx(ScanImage {
         entry: Object::Null,
         ctm: [10.0, 0.0, 0.0, 10.0, 0.0, 0.0],
     });
-    let large = Shown::Object(ScanImage {
+    let large = Shown::Jpx(ScanImage {
         entry: Object::Null,
         ctm: [0.0, 50.0, -40.0, 0.0, 0.0, 0.0],
     });
@@ -681,6 +681,15 @@ fn a_jpeg_2000_image_with_no_color_space_or_depth_is_read_and_spends_its_samples
 }
 
 #[test]
+fn a_jpeg_2000_image_the_document_can_no_longer_afford_is_remembered_as_unread() {
+    let file = jpx_pdf("/Width 64 /Height 32", JPX_GRAY, "400 0 0 200 50 50");
+    let document = Document::from_bytes(file).unwrap();
+    document.scans().spend_all();
+    document.markdown(..).unwrap();
+    assert_eq!(document.scans().remembered(), 1);
+}
+
+#[test]
 fn a_dense_jpeg_2000_image_spends_only_the_pixels_of_the_level_it_decodes() {
     let dictionary = "/Width 256 /Height 128 /ColorSpace /DeviceGray /BitsPerComponent 8";
     let drawn = |width: f64| format!("{width} 0 0 {} 50 50", width / 2.0);
@@ -759,4 +768,222 @@ fn the_work_to_read_a_jpeg_2000_page_grows_in_step_with_its_pixels() {
     let one = work_of("/Width 64 /Height 32", JPX_GRAY);
     let many = work_of("/Width 256 /Height 128", JPX_LARGE);
     assert!(many <= 20 * one + 4_096, "{one} then {many}");
+}
+
+fn xstrip_pdf(pages: &[Vec<u8>], strips: &[Vec<u8>]) -> Vec<u8> {
+    let kids: String = (0..pages.len())
+        .map(|at| format!("{} 0 R ", 3 + 2 * at))
+        .collect();
+    let names: String = (0..strips.len())
+        .map(|at| format!("/S{at} {} 0 R ", 3 + 2 * pages.len() + at))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len()).into_bytes(),
+    ];
+    for (at, content) in pages.iter().enumerate() {
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 396 216] /Contents {} 0 R /Resources << /XObject << {names}>> >> >>",
+                4 + 2 * at
+            )
+            .into_bytes(),
+        );
+        let mut object = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+        object.extend_from_slice(content);
+        object.extend_from_slice(b"\nendstream");
+        objects.push(object);
+    }
+    objects.extend(strips.iter().cloned());
+    hostile::assemble(&objects)
+}
+
+fn gray_strip(rows: usize) -> Vec<u8> {
+    image_object(&gray(80, rows), &vec![255; 80 * rows])
+}
+
+fn draw(at: usize, count: usize, number: usize) -> String {
+    let height = 216.0 / count as f64;
+    let below = height * (count - 1 - at) as f64;
+    format!("q 396 0 0 {height} 0 {below} cm /S{number} Do Q\n")
+}
+
+fn stack(numbers: &[usize]) -> Vec<u8> {
+    numbers
+        .iter()
+        .enumerate()
+        .flat_map(|(at, number)| draw(at, numbers.len(), *number).into_bytes())
+        .collect()
+}
+
+#[test]
+fn image_objects_stacked_as_strips_are_read_as_one_image_and_charged_once() {
+    let strips = vec![gray_strip(8); 40];
+    let numbers: Vec<usize> = (0..40).collect();
+    let document = Document::from_bytes(xstrip_pdf(&[stack(&numbers)], &strips)).unwrap();
+    document.markdown(..).unwrap();
+    assert_eq!(spent(&document), 40 * 80 * 8);
+}
+
+#[test]
+fn a_joined_read_is_kept_under_its_ordered_objects() {
+    let strips = vec![gray_strip(8); 3];
+    let page = |numbers: &[usize]| stack(numbers);
+    let file = xstrip_pdf(
+        &[
+            page(&[0, 1, 2]),
+            page(&[0, 1, 2]),
+            page(&[2, 1, 0]),
+            page(&[1]),
+        ],
+        &strips,
+    );
+    let document = Document::from_bytes(file).unwrap();
+    let area = 3 * 80 * 8;
+    for (pages, total) in [
+        (0..1, area),
+        (1..2, area),
+        (2..3, 2 * area),
+        (3..4, 2 * area + 80 * 8),
+    ] {
+        document.markdown(pages).unwrap();
+        assert_eq!(spent(&document), total);
+    }
+}
+
+#[test]
+fn a_single_image_object_keeps_its_own_key_whatever_strips_it_joins() {
+    let strips = vec![gray_strip(8); 2];
+    let file = xstrip_pdf(&[stack(&[0]), stack(&[0]), stack(&[0, 1])], &strips);
+    let document = Document::from_bytes(file).unwrap();
+    document.markdown(0..2).unwrap();
+    assert_eq!(spent(&document), 80 * 8);
+    document.markdown(2..3).unwrap();
+    assert_eq!(spent(&document), 80 * 8 + 2 * 80 * 8);
+}
+
+#[test]
+fn an_inline_strip_joins_an_image_object_and_the_read_is_kept_nowhere() {
+    let inline = inline_gray("396 0 0 108 0 108", 80, 8, &[255; 80 * 8]);
+    let mut page = inline;
+    page.extend(draw(1, 2, 0).into_bytes());
+    let file = xstrip_pdf(&[page.clone(), page], &[gray_strip(8)]);
+    let document = Document::from_bytes(file).unwrap();
+    document.markdown(0..1).unwrap();
+    assert_eq!(spent(&document), 2 * 80 * 8);
+    document.markdown(1..2).unwrap();
+    assert_eq!(spent(&document), 4 * 80 * 8);
+}
+
+#[test]
+fn image_objects_of_different_depths_are_read_apart() {
+    let one_bit = image_object(
+        "/Width 80 /Height 8 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+        &[0xFF; 10 * 8],
+    );
+    let file = xstrip_pdf(&[stack(&[0, 1])], &[gray_strip(8), one_bit]);
+    let document = Document::from_bytes(file).unwrap();
+    document.markdown(..).unwrap();
+    assert_eq!(spent(&document), 2 * 80 * 8);
+}
+
+fn many_xstrips(count: usize) -> Vec<u8> {
+    let strips = vec![gray_strip(2); count];
+    let numbers: Vec<usize> = (0..count).collect();
+    xstrip_pdf(&[stack(&numbers)], &strips)
+}
+
+#[test]
+fn a_page_of_many_image_object_strips_costs_in_step_with_their_number() {
+    let small = work_to_read(many_xstrips(16));
+    let large = work_to_read(many_xstrips(64));
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
+}
+
+#[test]
+fn more_image_object_strips_than_a_page_records_are_bounded() {
+    let small = work_to_read(many_xstrips(64));
+    let large = work_to_read(many_xstrips(400));
+    assert!(large <= 5 * small + 20_000, "{small} then {large}");
+    let document = Document::from_bytes(many_xstrips(400)).unwrap();
+    document.markdown(..).unwrap();
+    let most = crate::text::interpreter::MAX_SCANS as u64;
+    assert!(spent(&document) <= most * 80 * 2, "{}", spent(&document));
+}
+
+#[test]
+fn a_joined_image_with_a_strip_that_cannot_be_decoded_is_skipped_and_kept_unreadable() {
+    let broken = image_object(
+        &format!("{} /Filter /FlateDecode", gray(80, 8)),
+        &[1, 2, 3, 4],
+    );
+    let file = xstrip_pdf(&[stack(&[0, 1]), stack(&[0, 1])], &[gray_strip(8), broken]);
+    let document = Document::from_bytes(file).unwrap();
+    document.markdown(0..1).unwrap();
+    let first = spent(&document);
+    document.markdown(1..2).unwrap();
+    assert_eq!(spent(&document), first);
+}
+
+fn white_g4(width: usize, height: usize) -> Vec<u8> {
+    image_object(
+        &format!(
+            "/Width {width} /Height {height} /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns {width} /Rows {height} >>"
+        ),
+        &vec![0xFF; width.div_ceil(8)],
+    )
+}
+
+#[test]
+fn an_image_refused_on_a_page_with_no_budget_left_is_read_on_a_later_page() {
+    let progressive = include_bytes!("../tests/fixtures/jpeg-gray-progressive.jpg");
+    let jpeg_pixels = 16 * 8;
+    let cost = jpeg::scan_count(progressive) as u64 * jpeg_pixels;
+    let (wide, high) = (8_000, 5_000);
+    let filler_width = 400;
+    let rest = MAX_PAGE_PIXELS - (wide * high) as u64 - 2 * jpeg_pixels;
+    let filler_height = rest as usize / filler_width;
+    let left = MAX_PAGE_PIXELS - (wide * high + filler_width * filler_height) as u64;
+    assert!((jpeg_pixels..cost).contains(&left), "{left} {cost}");
+    let images = [
+        white_g4(wide, high),
+        white_g4(filler_width, filler_height),
+        image_object(&format!("{} /Filter /DCTDecode", gray(16, 8)), progressive),
+    ];
+    let first = "q 396 0 0 216 0 0 cm /S0 Do Q q 300 0 0 100 0 0 cm /S1 Do Q \
+        q 40 0 0 20 0 0 cm /S2 Do Q\n";
+    let second = "q 40 0 0 20 0 0 cm /S2 Do Q\n";
+    let file = xstrip_pdf(
+        &[first.as_bytes().to_vec(), second.as_bytes().to_vec()],
+        &images,
+    );
+    let document = Document::from_bytes(file).unwrap();
+    document.markdown(0..1).unwrap();
+    let before = spent(&document);
+    document.markdown(1..2).unwrap();
+    assert_eq!(spent(&document) - before, cost);
+}
+
+#[test]
+fn an_image_no_fresh_page_can_afford_spends_its_area_once_however_many_pages_draw_it() {
+    let progressive = include_bytes!("../tests/fixtures/jpeg-gray-progressive.jpg");
+    let jpeg_pixels = 16 * 8;
+    let extra = MAX_PAGE_PIXELS as usize / jpeg_pixels;
+    let hostile = jpeg::tests::empty_scans(progressive, extra);
+    let asked = (jpeg::scan_count(&hostile) as u64 - 1) * jpeg_pixels as u64;
+    assert!(jpeg_pixels as u64 + asked > MAX_PAGE_PIXELS);
+    let images = [
+        image_object(&format!("{} /Filter /DCTDecode", gray(16, 8)), &hostile),
+        fixture_image(),
+    ];
+    let jpeg_page = "q 40 0 0 20 0 0 cm /S0 Do Q\n";
+    let text_page = "q 396 0 0 216 0 0 cm /S1 Do Q\n";
+    let mut pages = vec![jpeg_page.as_bytes().to_vec(); 4];
+    pages.push(text_page.as_bytes().to_vec());
+    let document = Document::from_bytes(xstrip_pdf(&pages, &images)).unwrap();
+    document.markdown(0..4).unwrap();
+    assert_eq!(spent(&document), jpeg_pixels as u64);
+    let text = document.markdown(4..5).unwrap();
+    assert!(text.contains(FIRST), "{text}");
+    assert_eq!(spent(&document), jpeg_pixels as u64 + FIXTURE_PIXELS);
 }

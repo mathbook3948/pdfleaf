@@ -16,6 +16,7 @@ fn header(width: usize, height: usize) -> Header {
 
 fn strip_of(header: Header, ctm: [f64; 6]) -> Strip {
     Strip {
+        key: None,
         stream: Stream {
             dict: Dictionary::new(),
             raw: Arc::from(&[][..]),
@@ -129,4 +130,41 @@ fn the_work_to_join_grows_in_step_with_the_strips() {
     let small = page(16);
     let large = page(64);
     assert!(large <= 5 * small + 64, "{small} then {large}");
+}
+
+fn numbered(mut strip: Strip, number: u32) -> Strip {
+    strip.key = Some(ObjRef {
+        number,
+        generation: 0,
+    });
+    strip
+}
+
+#[test]
+fn a_joined_image_is_keyed_by_its_objects_from_the_top_row() {
+    let down = join(vec![
+        numbered(strip(20, 90.0), 7),
+        numbered(strip(20, 80.0), 3),
+    ]);
+    let up = join(vec![
+        numbered(strip(20, 80.0), 3),
+        numbered(strip(20, 90.0), 7),
+    ]);
+    let numbers = |images: &[Joined]| -> Vec<u32> {
+        images[0]
+            .keys()
+            .unwrap()
+            .iter()
+            .map(|key| key.number)
+            .collect()
+    };
+    assert_eq!(numbers(&down), [7, 3]);
+    assert_eq!(numbers(&up), [7, 3]);
+}
+
+#[test]
+fn an_image_with_an_inline_strip_has_no_key() {
+    let images = join(vec![numbered(strip(20, 90.0), 7), strip(20, 80.0)]);
+    assert_eq!(images.len(), 1);
+    assert!(images[0].keys().is_none());
 }

@@ -29,7 +29,7 @@ fn stands_alone(marker: u8) -> bool {
     marker == 0x01 || (0xD0..=0xD8).contains(&marker)
 }
 
-fn scan_count(data: &[u8]) -> usize {
+pub(super) fn scan_count(data: &[u8]) -> usize {
     let mut scans = 0;
     let mut at = 0;
     while let Some(offset) = data
@@ -245,4 +245,4 @@ pub(crate) fn feed(
 
 #[cfg(test)]
 #[path = "jpeg.test.rs"]
-mod tests;
+pub(super) mod tests;
