@@ -316,6 +316,10 @@ struct Margin {
     spaced: bool,
 }
 
+fn has_letters(line: &Line) -> bool {
+    line.text.chars().any(char::is_alphabetic)
+}
+
 fn starts_item(line: &Line) -> bool {
     crate::list::Marker::parse(&line.text).is_some()
 }
@@ -599,6 +603,9 @@ impl Leading {
                 && let Some(kind) = leading.kinds.iter().position(|kind| kind.is(above))
             {
                 leading.kinds[kind].fulls.push((center, above.rect.x1));
+            }
+            if !(has_letters(above) && has_letters(line)) {
+                continue;
             }
             let loose = above.baseline - line.baseline > MAX_LOOSE_PITCH * size;
             if loose

@@ -2358,3 +2358,56 @@ fn a_table_of_short_text_cells_at_the_same_leading_stays_a_table() {
     assert_eq!(tables, 1);
     assert!(texts.is_empty(), "{texts:?}");
 }
+
+fn schedules() -> Vec<Line> {
+    let amounts = [
+        ["$0", "$7,825", "10%", "$0"],
+        ["7,825", "31,850", "$782.50 + 15%", "7,825"],
+        ["31,850", "64,250", "4,386.25 + 25%", "31,850"],
+        ["64,250", "97,925", "12,486.25 + 28%", "64,250"],
+        ["97,925", "174,850", "21,915.25 + 33%", "97,925"],
+        ["174,850", "...............", "47,300.50 + 35%", "174,850"],
+    ];
+    let rights = [110.0, 170.0, 250.0, 330.0];
+    let mut lines = Vec::new();
+    for shift in [0.0, 300.0] {
+        lines.push(line(
+            "Schedule Y Married Filing Separate",
+            72.0 + shift,
+            760.0,
+        ));
+        lines.push(line(
+            "Returns If you checked Box 3, 4, or 5",
+            72.0 + shift,
+            748.0,
+        ));
+        lines.push(line("If taxable", 72.0 + shift, 720.0));
+        lines.push(line("The tax is:", 180.0 + shift, 720.0));
+        lines.push(line("income is:", 72.0 + shift, 708.0));
+        for (step, cells) in amounts.iter().enumerate() {
+            let baseline = 660.0 - 17.0 * step as f64;
+            for (cell, right) in cells.iter().zip(rights) {
+                let width = 5.0 * cell.chars().count() as f64;
+                lines.push(line(cell, right + shift - width, baseline));
+            }
+        }
+    }
+    lines
+}
+
+#[test]
+fn rate_schedules_side_by_side_stay_tables_beside_headers_set_at_the_body_pitch() {
+    let (tables, texts) = read(schedules());
+    assert!(tables > 0, "{texts:?}");
+    assert!(
+        texts.iter().all(|text| !text.contains("$7,825 31,850")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn the_rows_of_a_table_of_figures_do_not_teach_the_leading_of_the_page() {
+    let lines = schedules();
+    let leading = Leading::of_page(&lines);
+    assert!(leading.limit(&lines[0]) <= MAX_LINE_PITCH);
+}
