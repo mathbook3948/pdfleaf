@@ -225,6 +225,11 @@ impl Document {
         self.scans.spent()
     }
 
+    #[cfg(all(test, feature = "ocr"))]
+    pub(crate) fn scans(&self) -> &crate::scan::Scans {
+        &self.scans
+    }
+
     fn page_reading(&self, index: usize, scanned: bool) -> Result<Page> {
         if index >= self.pages.len() {
             return Err(Error::new(

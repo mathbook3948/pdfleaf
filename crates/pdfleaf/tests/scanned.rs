@@ -98,6 +98,25 @@ fn a_scan_cut_into_inline_strips_reads_as_its_text_whole() {
 
 #[cfg(feature = "ocr")]
 #[test]
+fn a_scan_cut_into_image_objects_reads_as_its_text_whole() {
+    let text = markdown("scanned-xstrips.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+    assert_eq!(text, markdown("scanned-gray.pdf"));
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn image_objects_of_flate_and_jpeg_strips_read_as_one_page() {
+    let text = markdown("scanned-xstrips-mixed.pdf");
+    for sentence in SENTENCES {
+        assert!(text.contains(sentence), "{sentence} not in\n{text}");
+    }
+}
+
+#[cfg(feature = "ocr")]
+#[test]
 fn a_scan_drawn_with_a_negative_d_reads_as_the_page_it_shows() {
     let text = markdown("scanned-gray-flipped.pdf");
     for sentence in SENTENCES {
@@ -148,6 +167,8 @@ fn without_the_ocr_feature_a_scan_has_no_text() {
         "scanned-jbig2-generic.pdf",
         "scanned-inline.pdf",
         "scanned-strips.pdf",
+        "scanned-xstrips.pdf",
+        "scanned-xstrips-mixed.pdf",
     ] {
         assert_eq!(markdown(name).trim(), "<!-- page 1 -->", "{name}");
     }
