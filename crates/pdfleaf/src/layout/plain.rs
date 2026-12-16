@@ -3,6 +3,7 @@ use crate::layout::Mono;
 use crate::layout::Rect;
 use crate::layout::Run;
 use crate::layout::aligned;
+use crate::layout::blocks::Leading;
 use crate::layout::code::CODE_ONLY;
 use crate::layout::code::ON_GRID;
 use crate::layout::code::SAME_PITCH;
@@ -369,7 +370,7 @@ fn tabled(
     })
 }
 
-fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
+fn plan_of(block: &[Row], lines: &[Line], leading: &Leading) -> Option<Planned> {
     let pitch = pitch_of(&lines[block[0].lines[0]]);
     let origin = block
         .iter()
@@ -436,7 +437,7 @@ fn plan_of(block: &[Row], lines: &[Line]) -> Option<Planned> {
         }
         column.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
         let column: Vec<&Line> = column.iter().collect();
-        !column.is_empty() && matches!(reads_as(&column), Reading::Flows)
+        !column.is_empty() && matches!(reads_as(&column, leading), Reading::Flows)
     };
     let kept = match tabled(&words, owned, &channels, flows)? {
         Verdict::Table(kept) => kept,
@@ -594,9 +595,9 @@ enum Reading {
     Short,
 }
 
-fn reads_as(column: &[&Line]) -> Reading {
+fn reads_as(column: &[&Line], leading: &Leading) -> Reading {
     if column.len() > MIN_ROWS {
-        return match aligned::is_prose_column(column) {
+        return match aligned::is_prose_column(column, leading) {
             true => Reading::Flows,
             false => Reading::Fails,
         };
@@ -622,6 +623,7 @@ fn in_prose(
     originals: &[Original],
     held: &[(usize, Line)],
     blocks: &[Edges],
+    leading: &Leading,
 ) -> Vec<bool> {
     let mut columns: Vec<Vec<Vec<&Line>>> = blocks
         .iter()
@@ -654,7 +656,7 @@ fn in_prose(
                 work::add(column.len());
                 column.sort_by(|a, b| b.baseline.total_cmp(&a.baseline));
                 columns += 1;
-                match reads_as(&column) {
+                match reads_as(&column, leading) {
                     Reading::Flows => flowing += 1,
                     Reading::Fails => failing += 1,
                     Reading::Short => {}
@@ -670,6 +672,7 @@ fn restore(
     originals: Vec<Original>,
     held: &[(usize, Line)],
     blocks: &[Edges],
+    leading: &Leading,
 ) -> Vec<Line> {
     work::add(left.len() + originals.len());
     let mut order: Vec<usize> = (0..originals.len()).collect();
@@ -692,7 +695,7 @@ fn restore(
             None => places.push(Ok(line)),
         }
     }
-    let prose = in_prose(&pieces, &originals, held, blocks);
+    let prose = in_prose(&pieces, &originals, held, blocks, leading);
     let mut wholes: Vec<Option<Original>> = originals.into_iter().map(Some).collect();
     places
         .into_iter()
@@ -719,7 +722,7 @@ fn restore(
         .collect()
 }
 
-fn plan_for(lines: &[Line]) -> Plan {
+fn plan_for(lines: &[Line], leading: &Leading) -> Plan {
     let rows = rows_of(lines);
     let mut plan = Plan {
         cuts: Vec::new(),
@@ -729,7 +732,7 @@ fn plan_for(lines: &[Line]) -> Plan {
     };
     for block in blocks_of(&rows, lines) {
         work::add(block.len());
-        let found = match plan_of(block, lines) {
+        let found = match plan_of(block, lines, leading) {
             Some(Planned::Table(found)) => found,
             Some(Planned::Code(listed)) => {
                 plan.listed = true;
@@ -944,18 +947,18 @@ fn loose_rules(rules: Vec<(Line, (f64, f64))>, tables: &[Table]) -> Vec<Line> {
 /// channels and read as the lines of any page whose words stand apart, and a line of such a
 /// block that no table takes in is whole again. A page with prose in another font is left to
 /// the gaps between its words.
-pub(crate) fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
+pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
     if !lines.iter().any(Line::typed) || has_prose(&lines) {
-        return aligned::detect(lines);
+        return aligned::detect(lines, leading);
     }
-    let plan = plan_for(&lines);
+    let plan = plan_for(&lines, leading);
     if plan.cuts.is_empty() && !plan.listed {
-        return aligned::detect(lines);
+        return aligned::detect(lines, leading);
     }
     let done = cut_by(lines, &plan);
-    let (mut tables, panels, left) = aligned::detect(done.cut);
+    let (mut tables, panels, left) = aligned::detect(done.cut, leading);
     drop_rules(&mut tables);
-    let left = restore(left, done.originals, &done.held, &plan.blocks)
+    let left = restore(left, done.originals, &done.held, &plan.blocks, leading)
         .into_iter()
         .chain(done.held.into_iter().map(|(_, line)| line))
         .chain(loose_rules(done.rules, &tables))
