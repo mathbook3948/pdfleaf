@@ -36,8 +36,6 @@ const MAX_CACHED_RAW: usize = 8 << 20;
 
 const MAX_CACHED_CONTAINERS: usize = 8 << 20;
 
-const FAILURE_SIZE: usize = std::mem::size_of::<(u32, Error)>();
-
 const MAX_REFERENCE_CHAIN: usize = 32;
 const HEADER_WINDOW: usize = 1024;
 
@@ -106,17 +104,13 @@ impl Objects {
     }
 
     fn insert_failure(&mut self, number: u32, error: Error) {
-        self.make_room(FAILURE_SIZE);
-        if self.failed.insert(number, error).is_none() {
-            self.raw += FAILURE_SIZE;
-        }
+        self.failed.insert(number, error);
     }
 
     fn make_room(&mut self, size: usize) {
         if self.raw + size > MAX_CACHED_RAW {
             self.held
                 .retain(|_, held| !matches!(**held, Object::Stream(_)));
-            self.failed.clear();
             self.raw = 0;
         }
     }
@@ -145,19 +139,28 @@ fn raw_size(object: &Object) -> usize {
 
 #[derive(Debug, Default)]
 struct Containers {
-    held: HashMap<(u32, usize), Result<Arc<ObjectStream>>>,
+    held: HashMap<(u32, usize), Arc<ObjectStream>>,
+    failed: HashMap<(u32, usize), Error>,
     bytes: usize,
 }
 
 impl Containers {
     fn get(&self, at: (u32, usize)) -> Option<Result<Arc<ObjectStream>>> {
-        self.held.get(&at).cloned()
+        if let Some(error) = self.failed.get(&at) {
+            return Some(Err(error.clone()));
+        }
+        self.held.get(&at).cloned().map(Ok)
     }
 
     fn insert(&mut self, at: (u32, usize), container: Result<Arc<ObjectStream>>) {
-        let bytes = container
-            .as_ref()
-            .map_or(FAILURE_SIZE, |container| container.data.len());
+        let container = match container {
+            Ok(container) => container,
+            Err(error) => {
+                self.failed.insert(at, error);
+                return;
+            }
+        };
+        let bytes = container.data.len();
         if self.bytes + bytes > MAX_CACHED_CONTAINERS {
             self.held.clear();
             self.bytes = 0;

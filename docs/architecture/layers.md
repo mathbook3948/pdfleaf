@@ -48,7 +48,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - Every layer tolerates damage: it returns what it could read, or an error, and never panics.
 - A limit guards every allocation that a file's own numbers decide.
 - `store` keeps the decoded data of a stream under its object number while it is worth keeping, so a form drawn many times on one page decodes once.
-- `store` remembers an object that fails to load and an object stream that fails to open, so each is parsed or decoded once per document, and counts each remembered failure as the size of its entry against the same byte limit as the cached raw streams or the cached object streams, dropping the failures with them when it is spent.
+- `store` keeps each object that fails to load and each object stream that fails to open as a failure for the whole document, at most one per index entry, apart from the byte limits of the cached raw streams and object streams.
 - Each read of a page gets its own budget of decoded stream bytes, held by the reader for that page and shared with no other read, so pages read at once on different threads cannot spend or refill each other's budget.
 - `font` keeps the glyphs of its composite fonts in memos that draw on a small share of the document's font memory set apart for them, admits a glyph only on its second use, and gives a font's memo back when the font drops.
 - A page also has caps on the content bytes it runs, the glyphs it shows, and the forms it draws.

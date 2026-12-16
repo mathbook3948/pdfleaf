@@ -507,23 +507,29 @@ fn members_of_a_container_that_fails_to_open_decode_it_once() {
 }
 
 #[test]
-fn remembered_failures_count_against_the_held_bytes() {
+fn a_remembered_failure_outlasts_the_raw_streams_dropped_for_room() {
     let mut objects = Objects::default();
-    let fits = MAX_CACHED_RAW / FAILURE_SIZE;
-    for number in 0..=fits as u32 {
-        objects.insert_failure(number, Error::damaged("failed"));
-        assert!(objects.failed.len() <= fits);
+    objects.insert_failure(1, Error::damaged("failed"));
+    for number in 2..5 {
+        let stream = Stream {
+            dict: Dictionary::default(),
+            raw: vec![0; MAX_CACHED_RAW / 2].into(),
+        };
+        objects.insert(number, Arc::new(Object::Stream(stream)));
     }
-    assert!(objects.failed.len() < fits);
+    assert_eq!(objects.failure(1), Some(Error::damaged("failed")));
 }
 
 #[test]
-fn containers_that_fail_to_open_count_against_the_held_bytes() {
+fn a_container_that_failed_to_open_outlasts_the_containers_dropped_for_room() {
     let mut containers = Containers::default();
-    let fits = MAX_CACHED_CONTAINERS / FAILURE_SIZE;
-    for number in 0..=fits as u32 {
-        containers.insert((number, 0), Err(Error::damaged("failed")));
-        assert!(containers.held.len() <= fits);
+    containers.insert((1, 0), Err(Error::damaged("failed")));
+    for number in 2..5 {
+        let container = ObjectStream {
+            data: vec![0; MAX_CACHED_CONTAINERS / 2],
+            offsets: Vec::new(),
+        };
+        containers.insert((number, 0), Ok(Arc::new(container)));
     }
-    assert!(containers.held.len() < fits);
+    assert!(containers.get((1, 0)).is_some_and(|found| found.is_err()));
 }
