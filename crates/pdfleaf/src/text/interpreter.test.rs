@@ -284,6 +284,25 @@ fn a_negative_font_size_turns_the_glyphs_upside_down_and_runs_them_leftward() {
 }
 
 #[test]
+fn a_negative_horizontal_scale_mirrors_the_glyphs_and_runs_them_leftward() {
+    let chars = run("BT /F1 10 Tf -100 Tz 100 50 Td (AB) Tj ET");
+    let mirrored = run("BT /F1 10 Tf -1 0 0 1 100 50 Tm (AB) Tj ET");
+    assert_eq!(text_of(&chars), "AB");
+    assert!(
+        chars
+            .iter()
+            .all(|char| char.direction == Direction::Leftward)
+    );
+    for (char, same) in chars.iter().zip(&mirrored) {
+        assert_eq!(char.direction, same.direction);
+        assert!(close(char.x0, same.x0) && close(char.x1, same.x1));
+        assert!(close(char.y0, same.y0) && close(char.y1, same.y1));
+        assert!(close(char.origin_x, same.origin_x) && close(char.size, same.size));
+    }
+    assert!(close(chars[0].x0, 95.0) && close(chars[1].x1, 95.0));
+}
+
+#[test]
 fn form_xobject_applies_matrix_and_own_resources() {
     let matrix = Object::Array(vec![
         Object::Integer(2),

@@ -20,6 +20,7 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 - `font` turns a font dictionary into the text and the width of each character code.
 - `text` runs a page's content streams and places each glyph and each horizontal or vertical ruling on the page as it is displayed, with the direction a glyph's baseline runs, which is a quarter turn or a tilt of its own, and for a glyph of a vertical font the direction its column runs and a flag that it is vertical, with the advance down the column and the position vector applied, leaving out what the document's default configuration hides as optional content, and gives each glyph the address of the link annotation whose box holds the glyph's center.
 - `text` places a glyph shown at a negative font size as the same glyph at the positive size turned a half turn about its origin, with the advance still running along the signed size and the text rise unturned.
+- `text` places a horizontal glyph shown at a negative horizontal scale `Tz` as the same glyph at the positive scale mirrored across its origin's vertical, like a mirrored text matrix, with the advance still running along the signed scale.
 - `text` also draws the appearances of widget, free text, and stamp annotations as forms and places the value of a field that has no appearance, as `form-fields.md` decides, and `document` reads the AcroForm defaults once, when it opens a file.
 - `layout` drops the glyphs that redraw an earlier one, marks the upright glyphs that stack down a column as vertical, leaves out the tilted glyphs whose angle no other glyph shares, groups glyphs into lines, lines into blocks, finds the tables the rulings draw and the tables that aligned text implies, and puts blocks and tables in reading order, in the frame where their direction reads left to right.
 - `text` drops the glyphs, rulings, and shapes that lie wholly outside the displayed crop box, which is the crop box intersected with the media box, measured after the page rotation and from the box's own corner, in one pass over what it found.
@@ -63,4 +64,3 @@ Reading one page of a PDF means walking from bytes to objects to a page's conten
 
 - The outlines of glyphs in text rendering modes 4 to 7 are not used, so their clip is only the bounding box of the glyph boxes.
 - Images are not read, so none is clipped.
-- A negative horizontal scale `Tz`, which mirrors glyphs along the baseline without turning them, is not read as a mirror.

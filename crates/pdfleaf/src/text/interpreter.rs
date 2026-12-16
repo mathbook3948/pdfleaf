@@ -135,6 +135,15 @@ impl Matrix {
         f: 0.0,
     };
 
+    const MIRROR: Matrix = Matrix {
+        a: -1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        e: 0.0,
+        f: 0.0,
+    };
+
     fn translation(x: f64, y: f64) -> Matrix {
         Matrix {
             e: x,
@@ -997,6 +1006,12 @@ impl<'a> Interpreter<'a> {
             } else {
                 matrix
             };
+            let mirrored = scale < 0.0 && glyph.vertical.is_none();
+            let matrix = if mirrored {
+                Matrix::MIRROR.then(matrix)
+            } else {
+                matrix
+            };
             let placed = match glyph.vertical {
                 Some(vertical) => {
                     let cell = [
@@ -1006,7 +1021,7 @@ impl<'a> Interpreter<'a> {
                     Placed::new(&matrix, cell, (0.0, rise), (0.0, -1.0), true)
                 }
                 None => {
-                    let advance = glyph.width * size * scale;
+                    let advance = glyph.width * size * scale.abs();
                     let extent = font.extent(self.resolver, glyph.code);
                     let low = extent.descent * size + rise;
                     let high = extent.ascent * size + rise;
