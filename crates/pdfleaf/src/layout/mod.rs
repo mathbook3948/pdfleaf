@@ -102,9 +102,9 @@ pub(crate) fn lay_out(
 /// right are put in tables.
 ///
 /// The described `pictures` take their place in the reading order of the largest group of upright
-/// glyphs that read left to right, or come after every block when the page has none. So do the
-/// blocks of a mirrored group of horizontal glyphs, by their box on the page, when the page has
-/// such a largest group.
+/// glyphs that read left to right, or come after every block when the page has none. The blocks of
+/// a mirrored group of horizontal glyphs join the blocks of that group in its cut, by their box on
+/// the page, when the page has it.
 pub(crate) fn lay_out_with(
     chars: &mut Vec<TextChar>,
     rulings: &[Ruling],
@@ -157,7 +157,8 @@ pub(crate) fn lay_out_with(
             true => (pictures, Vec::new()),
             false => (Vec::new(), pictures),
         };
-        let mut blocks = lay_out_group(key, chars, (rulings, shading, drawn, cells), &seated);
+        let mut blocks =
+            lay_out_group(key, chars, (rulings, shading, drawn, cells), (&seated, &[]));
         blocks.extend(unseated(Some(left)));
         return blocks;
     }
@@ -176,31 +177,31 @@ pub(crate) fn lay_out_with(
         .into_iter()
         .zip(groups)
         .partition(|&(slot, _)| has_flow && reads_in_flow(keys[slot].0));
-    let mut seated = pictures;
+    let mut placed = Vec::new();
     for (slot, mut group) in flowing {
-        seated.extend(lay_out_group(
+        placed.extend(lay_out_group(
             keys[slot].0,
             &mut group,
             (rulings, shading, drawn, cells),
-            &[],
+            (&[], &[]),
         ));
     }
-    let mut seated = Some(seated);
+    let mut seated = Some((pictures, placed));
     let mut blocks = Vec::new();
     for (slot, mut group) in rest {
         let key = keys[slot].0;
-        let held = match in_flow(key) {
+        let (held, mine) = match in_flow(key) {
             true => seated.take().unwrap_or_default(),
-            false => Vec::new(),
+            false => Default::default(),
         };
         blocks.extend(lay_out_group(
             key,
             &mut group,
             (rulings, shading, drawn, cells),
-            &held,
+            (&held, &mine),
         ));
     }
-    blocks.extend(unseated(seated));
+    blocks.extend(unseated(seated.map(|(pictures, _)| pictures)));
     blocks
 }
 
@@ -212,6 +213,7 @@ fn unseated(pictures: Option<Vec<Block>>) -> Vec<Block> {
         .into_iter()
         .filter_map(|item| match item {
             Item::Block(block) => Some(block),
+            Item::Placed(block) => Some(Block::Text(block)),
             Item::Panels { .. } => None,
         })
         .collect()
@@ -221,7 +223,7 @@ fn lay_out_group(
     (direction, vertical, mirrored): (Direction, bool, bool),
     group: &mut Vec<TextChar>,
     (rulings, shading, drawn, cells): (&[Ruling], &Shading, &Drawn, &[TableCell]),
-    pictures: &[Block],
+    (pictures, placed): (&[Block], &[Block]),
 ) -> Vec<Block> {
     let horizontal = direction == Direction::Rightward && !vertical && !mirrored;
     if vertical {
@@ -240,7 +242,7 @@ fn lay_out_group(
             rulings,
             &shading.bands,
             drawn,
-            (pictures, cells),
+            (pictures, placed, cells),
         );
     }
     let mut shaded = group.clone();
@@ -251,7 +253,7 @@ fn lay_out_group(
         rulings,
         &shading.bands,
         drawn,
-        (pictures, cells),
+        (pictures, placed, cells),
     );
     let with_grids: Vec<Ruling> = rulings.iter().chain(&shading.grids).copied().collect();
     let richer = read_group(
@@ -261,7 +263,7 @@ fn lay_out_group(
         &with_grids,
         &shading.bands,
         drawn,
-        (pictures, cells),
+        (pictures, placed, cells),
     );
     match adds_only_tables(&plain, &richer) {
         true => richer,
@@ -284,7 +286,7 @@ fn read_group(
     rulings: &[Ruling],
     bands: &[Ruling],
     drawn: &Drawn,
-    (pictures, cells): (&[Block], &[TableCell]),
+    (pictures, placed, cells): (&[Block], &[Block], &[TableCell]),
 ) -> Vec<Block> {
     let siblings = lines::Siblings::of(group);
     let found = match horizontal {
@@ -352,6 +354,10 @@ fn read_group(
         .chain(figures.into_iter().map(figures::Figure::into_block))
         .chain(tables.map(Block::Table))
         .map(Item::Block)
+        .chain(placed.iter().cloned().map(|block| match block {
+            Block::Text(text) => Item::Placed(text),
+            other => Item::Block(other),
+        }))
         .chain(marks);
     let ordered = order::reading_order(items.collect(), horizontal);
     let ordered = pictures::insert(ordered, pictures.to_vec());
@@ -360,6 +366,7 @@ fn read_group(
     for item in ordered {
         match item {
             Item::Block(block) => spread.push(block),
+            Item::Placed(block) => spread.push(Block::Text(block)),
             Item::Panels { at, .. } => {
                 if let Some(panels) = held[at].take() {
                     let tilted = direction.is_tilted();

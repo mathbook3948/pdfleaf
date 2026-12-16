@@ -81,24 +81,62 @@ fn a_flipped_text_matrix_over_a_type3_font_keeps_the_order_of_the_page() {
 #[test]
 fn mirrored_text_above_plain_text_reads_first() {
     let text = read(
-        "BT /F1 12 Tf -1 0 0 1 250 700 Tm (Mirrored on top) Tj ET \
+        "BT /F1 12 Tf -1 0 0 1 540 700 Tm (Mirrored on top of the plain line, right anchored) \
+         Tj ET \
+         BT /F1 12 Tf 1 0 0 1 100 600 Tm (Normal text below the mirrored line, running wide) Tj ET",
+    );
+    assert_eq!(
+        text,
+        "Mirrored on top of the plain line, right anchored\n\n\
+         Normal text below the mirrored line, running wide"
+    );
+}
+
+#[test]
+fn mirrored_text_clear_of_the_plain_text_in_x_reads_as_a_column_of_its_own() {
+    let text = read(
+        "BT /F1 12 Tf -1 0 0 1 400 700 Tm (Mirrored on top) Tj ET \
          BT /F1 12 Tf 1 0 0 1 100 600 Tm (Normal text below) Tj ET",
     );
-    assert_eq!(text, "Mirrored on top\n\nNormal text below");
+    assert_eq!(text, "Normal text below\n\nMirrored on top");
 }
 
 #[test]
 fn a_mirrored_paragraph_reads_between_the_plain_text_around_it() {
     let text = read(
-        "BT /F1 12 Tf 100 700 Td (Normal before) Tj ET \
-         BT /F1 12 Tf 14 TL -100 Tz 250 500 Td (First mirrored line) Tj T* \
-         (Second mirrored line) Tj ET \
-         BT /F1 12 Tf 100 300 Td (Normal after) Tj ET",
+        "BT /F1 12 Tf 100 700 Td (Normal before the mirrored paragraph, running wide) Tj ET \
+         BT /F1 12 Tf 14 TL -100 Tz 540 500 Td \
+         (First mirrored line of a right anchored text) Tj T* \
+         (Second mirrored line of a right anchored text) Tj ET \
+         BT /F1 12 Tf 100 Tz 100 300 Td (Normal after the mirrored paragraph, running wide) Tj ET",
     );
     assert_eq!(
         text,
-        "Normal before\n\nFirst mirrored line Second mirrored line\n\nNormal after"
+        "Normal before the mirrored paragraph, running wide\n\n\
+         First mirrored line of a right anchored text Second mirrored line of a right anchored \
+         text\n\nNormal after the mirrored paragraph, running wide"
     );
+}
+
+#[test]
+fn a_mirrored_line_in_the_second_column_stays_in_that_column() {
+    let mut content = String::new();
+    for (at, word) in ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"]
+        .iter()
+        .enumerate()
+    {
+        let y = 740 - 20 * at;
+        content += &format!(
+            "BT /F1 12 Tf 72 {y} Td (Column A {word} line of running prose text) Tj ET \
+             BT /F1 12 Tf 320 {y} Td (Column B {word} line of running prose text) Tj ET "
+        );
+    }
+    content += "BT /F1 12 Tf -1 0 0 1 540 680 Tm (Flipped inside B) Tj ET";
+    let text = read(&content);
+    let flipped = text.find("Flipped inside B").unwrap();
+    let last_a = text.find("Column A foxtrot").unwrap();
+    let first_b = text.find("Column B alpha").unwrap();
+    assert!(last_a < first_b && first_b < flipped, "{text}");
 }
 
 #[test]
@@ -117,4 +155,26 @@ fn a_quarter_turned_stamp_keeps_its_place_after_the_body() {
          BT /F1 12 Tf 0 1 -1 0 30 300 Tm (Stamp) Tj ET",
     );
     assert_eq!(text, "Body text above\n\nStamp");
+}
+
+#[test]
+fn a_mirrored_line_keeps_its_baseline_with_plain_text_beside_it() {
+    let text = read(
+        "BT /F1 12 Tf 72 700 Td (Left side) Tj ET \
+         BT /F1 12 Tf -1 0 0 1 540 700 Tm (Right side) Tj ET",
+    );
+    assert_eq!(text, "Left side\n\nRight side");
+}
+
+#[test]
+fn a_centered_mirrored_line_reads_between_two_full_width_lines() {
+    let text = read(
+        "BT /F1 12 Tf 72 700 Td (A full width line of plain text that spans the whole page here) \
+         Tj ET \
+         BT /F1 12 Tf -1 0 0 1 330 650 Tm (Centered flip) Tj ET \
+         BT /F1 12 Tf 72 600 Td (Another full width line of plain text that spans the page) Tj ET",
+    );
+    let flipped = text.find("Centered flip").unwrap();
+    assert!(text.find("A full").unwrap() < flipped, "{text}");
+    assert!(flipped < text.find("Another full").unwrap(), "{text}");
 }

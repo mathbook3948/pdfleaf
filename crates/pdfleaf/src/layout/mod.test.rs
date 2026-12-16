@@ -344,7 +344,7 @@ fn a_mirrored_group_is_apart_from_the_plain_one() {
 }
 
 #[test]
-fn a_mirrored_horizontal_group_is_seated_in_the_plain_flow_by_its_page_box() {
+fn a_mirrored_horizontal_group_is_cut_with_the_plain_blocks_by_its_page_box() {
     let line = |text: &str, y: f64, mirrored: bool| -> Vec<TextChar> {
         text.chars()
             .enumerate()

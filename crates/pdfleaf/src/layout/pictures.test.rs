@@ -25,6 +25,7 @@ fn named(items: &[Item]) -> Vec<String> {
         .map(|item| match item {
             Item::Block(Block::Image(picture)) => format!("[{}]", picture.alt),
             Item::Block(block) => block.lines()[0].text.clone(),
+            Item::Placed(block) => block.lines[0].text.clone(),
             Item::Panels { .. } => "panels".into(),
         })
         .collect()
