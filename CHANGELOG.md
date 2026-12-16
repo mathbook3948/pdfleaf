@@ -8,6 +8,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - A table with a cell that spans rows or columns is written as an HTML table with `rowspan` and `colspan`, where a GitHub table could only leave the covered cells empty. The first row is its `th` cells, links are anchors, the text is escaped for HTML, and a footnote cited only there is an anchored paragraph that Markdown cannot drop. A table with no spanning cell is still a GitHub table.
 
+### Fixed
+
+- With the `ocr` feature, pdfleaf requires ocrleaf 0.1.3, which no longer panics on a page with very short lines and reads far less noise from photographs.
+
 ## 0.1.13
 
 ### Fixed
