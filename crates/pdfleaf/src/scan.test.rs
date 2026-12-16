@@ -953,3 +953,27 @@ fn an_image_refused_on_a_page_with_no_budget_left_is_read_on_a_later_page() {
     document.markdown(1..2).unwrap();
     assert_eq!(spent(&document) - before, cost);
 }
+
+#[test]
+fn an_image_no_fresh_page_can_afford_spends_its_area_once_however_many_pages_draw_it() {
+    let progressive = include_bytes!("../tests/fixtures/jpeg-gray-progressive.jpg");
+    let jpeg_pixels = 16 * 8;
+    let extra = MAX_PAGE_PIXELS as usize / jpeg_pixels;
+    let hostile = jpeg::tests::empty_scans(progressive, extra);
+    let asked = (jpeg::scan_count(&hostile) as u64 - 1) * jpeg_pixels as u64;
+    assert!(jpeg_pixels as u64 + asked > MAX_PAGE_PIXELS);
+    let images = [
+        image_object(&format!("{} /Filter /DCTDecode", gray(16, 8)), &hostile),
+        fixture_image(),
+    ];
+    let jpeg_page = "q 40 0 0 20 0 0 cm /S0 Do Q\n";
+    let text_page = "q 396 0 0 216 0 0 cm /S1 Do Q\n";
+    let mut pages = vec![jpeg_page.as_bytes().to_vec(); 4];
+    pages.push(text_page.as_bytes().to_vec());
+    let document = Document::from_bytes(xstrip_pdf(&pages, &images)).unwrap();
+    document.markdown(0..4).unwrap();
+    assert_eq!(spent(&document), jpeg_pixels as u64);
+    let text = document.markdown(4..5).unwrap();
+    assert!(text.contains(FIRST), "{text}");
+    assert_eq!(spent(&document), jpeg_pixels as u64 + FIXTURE_PIXELS);
+}

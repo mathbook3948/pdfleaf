@@ -245,4 +245,4 @@ pub(crate) fn feed(
 
 #[cfg(test)]
 #[path = "jpeg.test.rs"]
-mod tests;
+pub(super) mod tests;

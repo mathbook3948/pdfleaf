@@ -156,18 +156,18 @@ impl Scans {
         Arc::clone(memory.globals.entry(key).or_default())
     }
 
-    fn spend_document(&self, pixels: u64) -> bool {
+    fn spend_document(&self, pixels: u64) -> std::result::Result<(), Refusal> {
         let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         match memory.pixels_left.checked_sub(pixels) {
             Some(document) => {
                 memory.pixels_left = document;
-                true
+                Ok(())
             }
-            None => false,
+            None => Err(Refusal::Document),
         }
     }
 
-    fn spend(&self, pixels: u64, page_left: &mut u64) -> bool {
+    fn spend(&self, pixels: u64, page_left: &mut u64) -> std::result::Result<(), Refusal> {
         let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
         match (
             page_left.checked_sub(pixels),
@@ -176,11 +176,18 @@ impl Scans {
             (Some(page), Some(document)) => {
                 *page_left = page;
                 memory.pixels_left = document;
-                true
+                Ok(())
             }
-            _ => false,
+            (_, None) => Err(Refusal::Document),
+            (None, Some(_)) => Err(Refusal::Page),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    Page,
+    Document,
 }
 
 /// The pixels a page and its document may still read, which a decoder spends for every pass it
@@ -188,7 +195,7 @@ impl Scans {
 pub(crate) struct Allowance<'a> {
     scans: &'a Scans,
     page_left: &'a mut u64,
-    refused: Cell<bool>,
+    refused: Cell<Option<(Refusal, u64)>>,
 }
 
 impl<'a> Allowance<'a> {
@@ -197,31 +204,27 @@ impl<'a> Allowance<'a> {
         Allowance {
             scans,
             page_left,
-            refused: Cell::new(false),
+            refused: Cell::new(None),
         }
     }
 
     /// Spends `pixels` from the page and the document, or spends nothing and refuses.
     pub(crate) fn pixels(&mut self, pixels: u64) -> Result<()> {
-        if self.scans.spend(pixels, self.page_left) {
-            Ok(())
-        } else {
-            self.refused.set(true);
-            Err(Error::limit("an image needs more pixels than are left"))
-        }
+        self.scans.spend(pixels, self.page_left).map_err(|refusal| {
+            self.refused.set(Some((refusal, pixels)));
+            Error::limit("an image needs more pixels than are left")
+        })
     }
 
     /// Spends `pixels` from the document alone, or spends nothing and refuses.
     pub(crate) fn document_pixels(&self, pixels: u64) -> Result<()> {
-        if self.scans.spend_document(pixels) {
-            Ok(())
-        } else {
-            self.refused.set(true);
-            Err(Error::limit("a document needs more pixels than are left"))
-        }
+        self.scans.spend_document(pixels).map_err(|refusal| {
+            self.refused.set(Some((refusal, pixels)));
+            Error::limit("a document needs more pixels than are left")
+        })
     }
 
-    fn refused(&self) -> bool {
+    fn refused(&self) -> Option<(Refusal, u64)> {
         self.refused.get()
     }
 
@@ -298,7 +301,7 @@ fn read_jpx(
         return Err(Error::unsupported("an image does not end in JPXDecode"));
     }
     let plan = jpx::plan(header, &data, dpi(header.width, ctm))?;
-    if !scans.spend(plan.samples(), page_left) {
+    if scans.spend(plan.samples(), page_left).is_err() {
         return Ok(None);
     }
     let size = (plan.width, plan.height);
@@ -351,7 +354,10 @@ fn read_strips(
         return known;
     }
     let pixels = (joined.width * joined.height) as u64;
-    if !scans.spend(pixels, page_left) {
+    if let Err(refusal) = scans.spend(pixels, page_left) {
+        if refusal == Refusal::Document {
+            scans.remember(key?, None);
+        }
         return None;
     }
     let dpi = dpi(joined.width, &joined.ctm);
@@ -363,7 +369,10 @@ fn read_strips(
         .collect();
     let size = (joined.width, joined.height);
     let read = recognize(reader, &parts, size, dpi, mirrored, &mut allowance);
-    if read.is_err() && allowance.refused() {
+    let page_could_pay = |(refusal, asked): (Refusal, u64)| {
+        refusal == Refusal::Page && pixels.saturating_add(asked) <= MAX_PAGE_PIXELS
+    };
+    if read.is_err() && allowance.refused().is_some_and(page_could_pay) {
         return None;
     }
     let read = read.ok().map(Arc::new);
