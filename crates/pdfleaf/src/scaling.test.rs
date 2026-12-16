@@ -846,3 +846,37 @@ fn pages_that_share_an_object_that_fails_to_load_parse_it_once() {
     );
     assert!(large - small < BROKEN_BYTES as u64, "{small} then {large}");
 }
+
+#[test]
+fn images_in_the_slits_between_held_boxes_cost_in_step_with_their_number() {
+    let work_for = |count: usize| {
+        let (held, images) = slit_boxes(count);
+        let (blocked, counted) = work::measure(|| crate::layout::overlap::blocked(&held, &images));
+        assert!(blocked.iter().all(|&hit| !hit));
+        counted
+    };
+    let (small, large) = (work_for(2_000), work_for(2_000 * GROWTH));
+    assert!(
+        large <= ALLOWED_GROWTH * small + SLACK,
+        "slits: {small} at 2000, then {large} at {}",
+        2_000 * GROWTH
+    );
+}
+
+fn slit_boxes(count: usize) -> (Vec<crate::layout::Rect>, Vec<crate::layout::Rect>) {
+    let at = |index: usize, from: f64, to: f64| crate::layout::Rect {
+        x0: index as f64 + from,
+        y0: 0.0,
+        x1: index as f64 + to,
+        y1: 1_000.0,
+    };
+    let held = (0..count).map(|index| at(index, 0.0, 0.5)).collect();
+    let images = (0..count)
+        .map(|index| crate::layout::Rect {
+            y0: 100.0,
+            y1: 200.0,
+            ..at(index, 0.6, 0.8)
+        })
+        .collect();
+    (held, images)
+}

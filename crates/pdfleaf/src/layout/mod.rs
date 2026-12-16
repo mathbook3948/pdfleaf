@@ -26,6 +26,7 @@ mod lines;
 mod listing;
 mod margin;
 mod order;
+pub(crate) mod overlap;
 mod overprint;
 mod panels;
 mod pictures;

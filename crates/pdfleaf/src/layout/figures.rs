@@ -6,6 +6,7 @@ use crate::layout::aligned::MAX_LINE_PITCH;
 use crate::layout::blocks;
 use crate::layout::legends;
 use crate::layout::legends::Legend;
+use crate::layout::overlap;
 use crate::list::Marker;
 use crate::text::Direction;
 use crate::text::Drawing;
@@ -467,11 +468,10 @@ pub(crate) fn free_images(
         .collect();
     work::add_product(drawn.drawings.len(), figures.len());
     found.sort_by(|a, b| (b.width() * b.height()).total_cmp(&(a.width() * a.height())));
-    let held = Overlaps::of(held);
+    let blocked = overlap::blocked(held, &found);
     let mut free = Vec::new();
-    for rect in found {
-        work::add(held.rects.len().max(1).ilog2() as usize + 1);
-        if !held.any(&rect) {
+    for (rect, blocked) in found.into_iter().zip(blocked) {
+        if !blocked {
             free.push(rect);
             if free.len() == MAX_OBSTACLES {
                 break;
@@ -479,57 +479,6 @@ pub(crate) fn free_images(
         }
     }
     free
-}
-
-struct Overlaps {
-    rects: Vec<Rect>,
-    reach: Vec<f64>,
-}
-
-impl Overlaps {
-    fn of(held: &[Rect]) -> Overlaps {
-        work::add(held.len());
-        let mut rects = held.to_vec();
-        rects.sort_by(|a, b| a.y0.total_cmp(&b.y0));
-        let mut reach = vec![f64::NEG_INFINITY; rects.len()];
-        Self::fill(&rects, &mut reach, 0, rects.len());
-        Overlaps { rects, reach }
-    }
-
-    fn fill(rects: &[Rect], reach: &mut [f64], lo: usize, hi: usize) -> f64 {
-        if lo >= hi {
-            return f64::NEG_INFINITY;
-        }
-        let mid = lo + (hi - lo) / 2;
-        let above = Self::fill(rects, reach, lo, mid);
-        let below = Self::fill(rects, reach, mid + 1, hi);
-        reach[mid] = rects[mid].y1.max(above).max(below);
-        reach[mid]
-    }
-
-    fn any(&self, rect: &Rect) -> bool {
-        self.search(rect, 0, self.rects.len())
-    }
-
-    fn search(&self, rect: &Rect, lo: usize, hi: usize) -> bool {
-        if lo >= hi {
-            return false;
-        }
-        let mid = lo + (hi - lo) / 2;
-        if self.reach[mid] <= rect.y0 {
-            return false;
-        }
-        if self.rects[mid].y0 >= rect.y1 {
-            return self.search(rect, lo, mid);
-        }
-        overlaps(rect, &self.rects[mid])
-            || self.search(rect, lo, mid)
-            || self.search(rect, mid + 1, hi)
-    }
-}
-
-fn overlaps(a: &Rect, b: &Rect) -> bool {
-    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 }
 
 fn figural_boxes(cluster: &Cluster, drawings: &[Drawing], page: &Rect, unit: f64) -> Vec<Rect> {
