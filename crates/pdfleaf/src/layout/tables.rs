@@ -65,11 +65,56 @@ impl Table {
     /// The text and styles of each grid cell, row by row, with the cells a spanning cell covers empty.
     pub(crate) fn rows(&self) -> Vec<Vec<Inline>> {
         let mut grid = vec![vec![Inline::default(); self.cols]; self.rows];
-        for cell in &self.cells {
-            grid[cell.row][cell.col] = join_inline(&cell.lines);
+        for placement in self.placements() {
+            grid[placement.row][placement.col] = join_inline(placement.lines);
         }
         grid
     }
+
+    /// The cells as a grid every cell lies inside and no two cells share a slot. A span reaching
+    /// past the grid stops at its edge, a cell that starts outside the grid is left out, and a
+    /// cell that meets a slot another cell holds adds its lines to that cell.
+    pub(crate) fn placements(&self) -> Vec<Placement<'_>> {
+        let (rows, cols) = (self.rows, self.cols);
+        let mut owners: Vec<Option<usize>> = vec![None; rows * cols];
+        let mut placements: Vec<Placement<'_>> = Vec::new();
+        for cell in self
+            .cells
+            .iter()
+            .filter(|cell| cell.row < rows && cell.col < cols)
+        {
+            let row_span = cell.row_span.clamp(1, rows - cell.row);
+            let col_span = cell.col_span.clamp(1, cols - cell.col);
+            let held = (cell.row..cell.row + row_span)
+                .flat_map(|row| owners[row * cols + cell.col..][..col_span].iter())
+                .find_map(|owner| *owner);
+            let index = held.unwrap_or(placements.len());
+            if held.is_none() {
+                for row in cell.row..cell.row + row_span {
+                    owners[row * cols + cell.col..][..col_span].fill(Some(index));
+                }
+                placements.push(Placement {
+                    row: cell.row,
+                    col: cell.col,
+                    row_span,
+                    col_span,
+                    lines: Vec::new(),
+                });
+            }
+            placements[index].lines.extend(&cell.lines);
+        }
+        placements
+    }
+}
+
+/// A cell placed on a table's grid, with the lines of every cell that landed on it.
+#[derive(Debug)]
+pub(crate) struct Placement<'a> {
+    pub(crate) row: usize,
+    pub(crate) col: usize,
+    pub(crate) row_span: usize,
+    pub(crate) col_span: usize,
+    pub(crate) lines: Vec<&'a Line>,
 }
 
 #[derive(Clone, Copy, Debug)]

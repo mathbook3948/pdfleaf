@@ -4,7 +4,6 @@ use super::Rendered;
 use super::Slot;
 use super::settled;
 use crate::layout::Inline;
-use crate::layout::Line;
 use crate::layout::Run;
 use crate::layout::Script;
 use crate::layout::Table;
@@ -38,44 +37,25 @@ enum Slotted {
 }
 
 impl Spanned {
-    /// The table as a grid every cell lies inside and no two cells share a slot. A span reaching
-    /// past the grid stops at its edge, a cell that starts outside the grid is left out, and a
-    /// cell that meets a slot another cell holds adds its lines to that cell.
+    /// The table as a grid every cell lies inside and no two cells share a slot, by the rules
+    /// of [`Table::placements`].
     pub(super) fn of(table: &Table) -> Spanned {
-        let (rows, cols) = (table.rows, table.cols);
-        let mut owners: Vec<Option<usize>> = vec![None; rows * cols];
-        let mut cells: Vec<Placed> = Vec::new();
-        let mut lines: Vec<Vec<&Line>> = Vec::new();
-        for cell in table
-            .cells
-            .iter()
-            .filter(|cell| cell.row < rows && cell.col < cols)
-        {
-            let row_span = cell.row_span.clamp(1, rows - cell.row);
-            let col_span = cell.col_span.clamp(1, cols - cell.col);
-            let held = (cell.row..cell.row + row_span)
-                .flat_map(|row| owners[row * cols + cell.col..][..col_span].iter())
-                .find_map(|owner| *owner);
-            let index = held.unwrap_or(cells.len());
-            if held.is_none() {
-                for row in cell.row..cell.row + row_span {
-                    owners[row * cols + cell.col..][..col_span].fill(Some(index));
-                }
-                cells.push(Placed {
-                    row: cell.row,
-                    col: cell.col,
-                    row_span,
-                    col_span,
-                    text: Inline::default(),
-                });
-                lines.push(Vec::new());
-            }
-            lines[index].extend(&cell.lines);
+        let cells = table
+            .placements()
+            .into_iter()
+            .map(|placement| Placed {
+                row: placement.row,
+                col: placement.col,
+                row_span: placement.row_span,
+                col_span: placement.col_span,
+                text: join_inline(placement.lines),
+            })
+            .collect();
+        Spanned {
+            rows: table.rows,
+            cols: table.cols,
+            cells,
         }
-        for (placed, lines) in cells.iter_mut().zip(lines) {
-            placed.text = join_inline(lines);
-        }
-        Spanned { rows, cols, cells }
     }
 
     pub(super) fn render(&self) -> Rendered {

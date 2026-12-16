@@ -297,3 +297,33 @@ fn a_link_to_an_unlisted_scheme_in_a_table_with_spans_is_plain_text() {
          <tr><td>x</td><td>y</td></tr>\n</table>\n"
     );
 }
+
+#[test]
+fn a_cell_outside_the_grid_is_left_out_of_a_table_without_spans() {
+    let cells = vec![
+        cell(0, 0, (1, 1), text("a")),
+        cell(0, 1, (1, 1), text("b")),
+        cell(0, 5, (1, 1), text("away")),
+        cell(7, 0, (1, 1), text("below")),
+    ];
+    assert_eq!(page(vec![grid(1, 2, cells)]), "| a | b |\n| --- | --- |\n");
+}
+
+#[test]
+fn a_table_without_columns_renders_without_panicking() {
+    let cells = vec![cell(0, 0, (1, 1), text("a"))];
+    page(vec![grid(1, 0, cells)]);
+}
+
+#[test]
+fn two_cells_on_one_slot_of_a_table_without_spans_share_it() {
+    let cells = vec![
+        cell(0, 0, (1, 1), text("a")),
+        cell(0, 0, (1, 1), text("more")),
+        cell(0, 1, (1, 1), text("b")),
+    ];
+    assert_eq!(
+        page(vec![grid(1, 2, cells)]),
+        "| a more | b |\n| --- | --- |\n"
+    );
+}
