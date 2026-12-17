@@ -110,6 +110,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A header line is cut where two words are set apart by more than a half of its size, or by more than a third where they lie in different columns, which is wider than any ordinary space, and cells that fall in one column join again.
 - A header cell wider than one column is kept whole in the first column it covers and leaves the others empty.
 - A header cell spans the columns whose centers it covers when its neighbors on the right in its row are empty and the row below holds cells in at least two of those columns, and a header with no such cell takes no spans.
+- A header cell that covers one column spans the widest run of two or more adjacent columns, with no other cell above it in its row, whose cells below it are all filled and whose center lies within a tenth of the cell's size of its own.
 - A header cell spans the header rows below it whose slots under it are empty.
 - A header cell and the one under it in the same column are one cell when each holds the center of the other and the second sits at the pitch of a wrapped line, unless every cell of the row would join the row above.
 - The header rows that take spans are the leading rows of the grown header that leave a column empty, and the row after them.
