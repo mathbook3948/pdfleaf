@@ -8,6 +8,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - A paragraph right after a table whose first line happens to have words starting at the table's column edges stays a paragraph, where that line was cut into a last table row and the paragraph lost it. A line is cut into a row only when the pieces that land in a column of figures fit it, as a number or a single word.
 - A code listing set with space after each line, as a word processor sets one paragraph per line, reads one line to a step with its real blank lines kept, where every line was followed by a blank line and a blank line split the listing into two blocks.
+- A reference list numbered `[1]`, `[2]` with a hanging indent reads as a list that keeps each number, where it read as a two-column table, or as paragraphs with two entries run together, and an entry whose tab set its text a little further off lost its number to a line of its own.
 
 ## 0.1.15
 

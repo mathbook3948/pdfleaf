@@ -46,6 +46,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.
 - A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
 - A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
+- A number in square brackets, as `[12]` opens an entry of a reference list, marks a bullet item that keeps the number in its text, so a reference list reads as a list and never as a table with a column of numbers.
 - A numbered item whose marker is written in digits renders as `N.` and counts within its list level, starting at the first item's own number.
 - An item whose marker is a letter, a roman numeral, a CJK numeral, or a circled number renders as a `-` item that keeps its marker in its text, such as `- (c) Audio`.
 - A list that follows a list of another shape, such as a bullet list and then a lettered list, or an `a.` list and then an `i.` list, writes its items with `*` where the one before wrote `-`, so the two stay separate lists in Markdown, as ordered lists alternate `.` and `)`.
@@ -72,7 +73,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - An image is a bullet only when the same image, an image object by its number or an inline image by a hash of its dictionary and data, is placed at the same size, equal up to float rounding, in its column on the page, so images that only look alike are no bullets, and a lone icon before a heading or a line is no bullet.
 - An image is no bullet when a vertical ruling lies between it and the text, so an icon in the cell of a table stays in its cell, and a stencil mask is a bullet only when it is painted in the color of the glyph it leads.
 - Image pixels are never read, and a page records only a limited number of images of no more than 40 points, a bound on what is stored and not on what is a bullet, so bullets beyond that limit are not recognized.
-- A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page.
+- A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page, standing alone too or opening its line with its text a word space after it, and holding a mark that is neither a letter nor a digit, so a tab that sets one marker just past the line gap still joins it.
 - A list item that sits higher on the page than the item before it by more than half its font size starts a new column, and it returns to the first level.
 - An item whose marker sits right of the item before it on the same baseline, within half its font size, is that item's sibling and shares its level, so a row of choices such as `1. k  2. 2k  3. 3k` is one flat list and not a staircase.
 - A sibling's marker position joins the marker positions of its level, so a later item at any of them is a sibling too, as in a second column that starts beside the last item of the first.
