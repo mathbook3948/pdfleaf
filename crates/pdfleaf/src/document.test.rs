@@ -1855,3 +1855,14 @@ fn running_furniture_does_not_keep_a_paragraph_from_going_on() {
         )
     );
 }
+
+#[test]
+fn short_lines_at_the_top_of_the_next_page_do_not_go_on_with_a_paragraph() {
+    let short = ["Prepared by".to_string(), "Kim Minsu".to_string()];
+    let second = page_of(&short, None) + &next_paragraph();
+    let document = carried(&[page_of(&rows_from(0..5), None), second]);
+    let markdown = document.markdown(..).unwrap();
+    let (before, after) = markdown.split_once("<!-- page 2 -->").unwrap();
+    assert!(!before.contains("Prepared by"), "{markdown}");
+    assert!(after.contains("Prepared by"), "{markdown}");
+}

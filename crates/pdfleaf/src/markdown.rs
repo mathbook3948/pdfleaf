@@ -33,6 +33,7 @@ pub(crate) use seams::Open;
 pub(crate) use seams::Seams;
 use seams::breaks_column;
 use seams::closes_page;
+use seams::column_margin;
 use seams::continues;
 use seams::is_prose;
 use seams::left_of;
@@ -465,7 +466,15 @@ pub(crate) fn render_marked(
     .zip(spans.last().map(|span| span.end));
     let lead =
         (opens_with_paragraph && quotes.first() == Some(&false) && closes_page(blocks, 0, true))
-            .then(|| blocks.first()?.as_text()?.lead())
+            .then(|| {
+                Some(
+                    blocks
+                        .first()?
+                        .as_text()?
+                        .lead()?
+                        .within(column_margin(blocks, 0)),
+                )
+            })
             .flatten()
             .zip(spans.first().map(|span| span.end));
     (out, spans, Edges { foot, lead })

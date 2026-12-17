@@ -257,6 +257,18 @@ pub(super) fn closes_page(blocks: &[Block], at: usize, opening: bool) -> bool {
     })
 }
 
+/// The right margin of the column of the block at `at`: the farthest right edge that a block
+/// beside or under it, in that column, wraps against, when one does.
+pub(super) fn column_margin(blocks: &[Block], at: usize) -> Option<f64> {
+    work::add(blocks.len());
+    let column = blocks[at].rect();
+    blocks
+        .iter()
+        .filter(|block| block.rect().horizontal_overlap(&column) > 0.0)
+        .filter_map(|block| block.as_text()?.wrap_edge())
+        .max_by(f64::total_cmp)
+}
+
 pub(super) fn breaks_column(blocks: &[Block], from: usize, to: usize) -> bool {
     work::add(blocks.len());
     let (foot, head) = (blocks[from].rect(), blocks[to].rect());

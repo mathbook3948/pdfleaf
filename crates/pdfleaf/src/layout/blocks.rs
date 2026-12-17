@@ -273,7 +273,7 @@ impl TextBlock {
         };
         next.lines[0].rect.y1 > last.rect.y0
             && next.rect.x0 >= edge
-            && goes_on(&Face::of(last), edge, &lead)
+            && goes_on(&Face::of(last), edge, edge - self.rect.x0, &lead)
     }
 
     /// The foot of this block.
@@ -281,12 +281,13 @@ impl TextBlock {
         self.foot_line().map(|(last, edge)| Foot {
             face: Face::of(last),
             edge,
+            measure: edge - self.rect.x0,
             code: last.runs.last().is_some_and(|run| run.style.code),
             tail: Tip::end_of(&last.text),
         })
     }
 
-    /// The lead of this block.
+    /// The lead of this block, measured against the right edge it wraps against itself.
     pub(crate) fn lead(&self) -> Option<Lead> {
         let [first, second, ..] = self.lines.as_slice() else {
             return None;
@@ -294,9 +295,15 @@ impl TextBlock {
         Some(Lead {
             first: Face::of(first),
             second: Face::of(second),
-            edge: self.rect.x1,
+            left: self.rect.x0,
+            margin: self.wrap_edge(),
             head: Tip::start_of(&first.text),
         })
+    }
+
+    /// The right edge this block wraps against at least twice, when it does.
+    pub(crate) fn wrap_edge(&self) -> Option<f64> {
+        self.foot_line().map(|(_, edge)| edge)
     }
 
     fn foot_line(&self) -> Option<(&Line, f64)> {
@@ -438,23 +445,34 @@ impl Tip {
     }
 }
 
-/// The last line of a paragraph and the right edge its block wraps against, which only a block
-/// that wraps against it at least twice has.
+/// The last line of a paragraph, the right edge its block wraps against, which only a block
+/// that wraps against it at least twice has, and the measure from its left edge to that one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Foot {
     face: Face,
     edge: f64,
+    measure: f64,
     code: bool,
     tail: Tip,
 }
 
-/// The first two lines of a paragraph and the right edge their block wraps against.
+/// The first two lines of a paragraph, the left edge of their block, and the right margin of
+/// its column where a block there wraps against one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Lead {
     first: Face,
     second: Face,
-    edge: f64,
+    left: f64,
+    margin: Option<f64>,
     head: Tip,
+}
+
+impl Lead {
+    /// The lead with the right margin `margin` of its column, which blocks there wrap against,
+    /// in place of its own.
+    pub(crate) fn within(self, margin: Option<f64>) -> Lead {
+        Lead { margin, ..self }
+    }
 }
 
 impl Foot {
@@ -462,7 +480,7 @@ impl Foot {
     /// `lead` goes on from it: in the same style and size, from a line that starts in the middle
     /// of a sentence and is full too, and not indented past the line under it.
     pub(crate) fn goes_into(&self, lead: &Lead) -> bool {
-        goes_on(&self.face, self.edge, lead)
+        goes_on(&self.face, self.edge, self.measure, lead)
     }
 
     /// How the text of the lead joins the text of the paragraph.
@@ -471,7 +489,7 @@ impl Foot {
     }
 }
 
-fn goes_on(last: &Face, edge: f64, lead: &Lead) -> bool {
+fn goes_on(last: &Face, edge: f64, measure: f64, lead: &Lead) -> bool {
     let (first, second) = (&lead.first, &lead.second);
     let size = first.size.max(second.size).max(1.0);
     last.style == first.style
@@ -479,7 +497,7 @@ fn goes_on(last: &Face, edge: f64, lead: &Lead) -> bool {
         && first.x0 <= second.x0 + SAME_EDGE * size
         && last.runs_on(first, edge)
         && !last.ends_sentence
-        && first.runs_on(second, lead.edge)
+        && first.runs_on(second, lead.margin.unwrap_or(lead.left + measure))
         && last.rightward
         && first.rightward
 }

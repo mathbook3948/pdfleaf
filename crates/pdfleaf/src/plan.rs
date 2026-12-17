@@ -61,6 +61,13 @@ struct Carry {
     held: String,
 }
 
+fn close_carry(out: &mut String, held: &str, marker: &str, rest: &str) {
+    out.push_str(held);
+    out.push('\n');
+    out.push_str(marker);
+    push_rest(out, rest);
+}
+
 fn push_rest(out: &mut String, rest: &str) {
     let rest = rest.trim_start_matches('\n');
     if !rest.is_empty() {
@@ -683,21 +690,13 @@ impl<'m> Plan<'m> {
                             carry = Some(onto);
                         }
                         (Some(foot), Some(end)) => {
-                            out.push_str(&onto.held);
-                            out.push('\n');
-                            out.push_str(&marker);
-                            push_rest(out, &text[range.end..end]);
+                            close_carry(out, &onto.held, &marker, &text[range.end..end]);
                             carry = Some(Carry {
                                 foot: *foot,
                                 held: text[end..].to_string(),
                             });
                         }
-                        _ => {
-                            out.push_str(&onto.held);
-                            out.push('\n');
-                            out.push_str(&marker);
-                            push_rest(out, after);
-                        }
+                        _ => close_carry(out, &onto.held, &marker, after),
                     }
                 }
                 (onto, _) => {
