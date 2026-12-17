@@ -30,7 +30,7 @@ const MAX_HEADER_WRAPS: usize = 3;
 const MIN_GROW_ROWS: usize = 2;
 const MAX_GROWN_ROWS: usize = 16;
 const MAX_CLUSTER_GROUPS: usize = 6;
-const HEADER_GAP: f64 = 0.6;
+pub(super) const HEADER_GAP: f64 = 0.6;
 const BAND_GAP: f64 = 0.4;
 const HEADER_COVER: (usize, usize) = (1, 2);
 const MAX_HEADER_NUMBERS: usize = 2;
@@ -185,6 +185,8 @@ struct Grid<'a> {
     aligned: usize,
     cols: usize,
     set_apart: bool,
+    header: usize,
+    bands: Vec<Band>,
     cells: Vec<Vec<Vec<usize>>>,
 }
 
@@ -383,7 +385,11 @@ impl<'a> Run<'a> {
         let mut inside: Vec<f64> = Vec::new();
         let mut row_pitch: Option<f64> = None;
         let mut aligned = 0;
+        let mut header = None;
         for (at, entry) in self.entries.iter().enumerate() {
+            if at == self.header {
+                header = Some(cells.len());
+            }
             let above = at.checked_sub(1).map(|above| &self.entries[above]);
             let pitch = above.map_or(f64::INFINITY, |above| above.baseline - entry.baseline);
             if entry.is_row {
@@ -419,10 +425,12 @@ impl<'a> Run<'a> {
                 }
                 continue;
             }
-            let [index] = entry.members.as_slice() else {
-                break;
-            };
-            let Some(col) = self.col_of(*index, lines) else {
+            let Some(members) = entry
+                .members
+                .iter()
+                .map(|index| self.col_of(*index, lines).map(|col| (*index, col)))
+                .collect::<Option<Vec<_>>>()
+            else {
                 break;
             };
             let inner = at < self.last_row;
@@ -431,23 +439,33 @@ impl<'a> Run<'a> {
                 pitch < typical - TIGHT_PITCH * entry.size
             };
             let loose = at < self.header && pitch > entry.limit * entry.size;
-            let wraps = cells.last().is_some_and(|cell| match inner {
-                true => !loose && edges.wraps_inside(col, &cell[col], &lines[*index], lines),
-                false => wraps_after(finished[col], &cell[col], &lines[*index], lines, tight),
-            });
+            let wraps = !members.is_empty()
+                && cells.last().is_some_and(|cell| {
+                    members.iter().all(|(index, col)| match inner {
+                        true => {
+                            !loose && edges.wraps_inside(*col, &cell[*col], &lines[*index], lines)
+                        }
+                        false => {
+                            wraps_after(finished[*col], &cell[*col], &lines[*index], lines, tight)
+                        }
+                    })
+                });
             if let (true, Some(cell)) = (wraps, cells.last_mut()) {
                 inside.push(pitch);
-                cell[col].push(*index);
-            } else if inner {
+                for (index, col) in &members {
+                    cell[*col].push(*index);
+                }
+            } else if let (true, [(index, col)]) = (inner, members.as_slice()) {
                 fold(&mut finished, &cells, &mut folded, lines);
                 let mut sparse = vec![Vec::new(); cols];
-                sparse[col].push(*index);
+                sparse[*col].push(*index);
                 cells.push(sparse);
             } else {
                 break;
             }
         }
-        join_header_wraps(&mut cells, lines, cols);
+        let mut header = header.unwrap_or(cells.len());
+        join_header_wraps(&mut cells, lines, cols, &mut header);
         let size = self.entries.first().map_or(1.0, |entry| entry.size);
         let set_apart = !inside.is_empty()
             && !direct.is_empty()
@@ -458,6 +476,8 @@ impl<'a> Run<'a> {
             aligned,
             cols,
             set_apart,
+            header,
+            bands: self.settled.clone(),
             cells,
         }
     }
@@ -555,10 +575,16 @@ fn single_token<'a>(cell: &[usize], lines: &'a [Line]) -> Option<&'a str> {
     words.next().filter(|_| words.next().is_none())
 }
 
-fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usize) {
+fn join_header_wraps(
+    cells: &mut Vec<Vec<Vec<usize>>>,
+    lines: &[Line],
+    cols: usize,
+    header: &mut usize,
+) {
     let text_rows = cells
         .iter()
-        .take_while(|row| is_text_row(row, lines))
+        .enumerate()
+        .take_while(|(at, row)| *at < *header || is_text_row(row, lines))
         .count();
     if text_rows < 2 || text_rows == cells.len() {
         return;
@@ -571,6 +597,7 @@ fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usi
         .iter()
         .map(|row| shapes.contains(&filled_shape(row)))
         .collect();
+    let before = *header;
     let mut joined: Vec<Vec<Vec<usize>>> = Vec::with_capacity(cells.len());
     let mut previous: Option<Vec<Vec<usize>>> = None;
     for (at, row) in cells.drain(..).enumerate() {
@@ -583,6 +610,9 @@ fn join_header_wraps(cells: &mut Vec<Vec<Vec<usize>>>, lines: &[Line], cols: usi
             Some(top) if wraps => {
                 for (cell, more) in top.iter_mut().zip(&row) {
                     cell.extend(more);
+                }
+                if at < before {
+                    *header -= 1;
                 }
             }
             _ => joined.push(row.clone()),
@@ -1147,10 +1177,119 @@ fn continues(run: &Run, entry: &Entry, lines: &[Line]) -> Option<Vec<Band>> {
     above.then_some(bands)
 }
 
+type Members = Vec<Vec<Vec<usize>>>;
+type Spans = HashMap<(usize, usize), (usize, usize)>;
+
+fn extent_of(cell: &[usize], lines: &[Option<Line>]) -> Option<(f64, f64)> {
+    cell.iter()
+        .filter_map(|index| lines[*index].as_ref())
+        .map(|line| (line.rect.x0, line.rect.x1))
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+}
+
+fn continues_above(upper: &[usize], lower: &[usize], lines: &[Option<Line>]) -> bool {
+    let (Some(top), Some(first)) = (
+        upper.last().and_then(|index| lines[*index].as_ref()),
+        lower.first().and_then(|index| lines[*index].as_ref()),
+    ) else {
+        return false;
+    };
+    let (Some(above), Some(below)) = (extent_of(upper, lines), extent_of(lower, lines)) else {
+        return false;
+    };
+    let pitch = top.baseline - first.baseline;
+    let centered = |inner: (f64, f64), outer: (f64, f64)| {
+        let center = (inner.0 + inner.1) / 2.0;
+        outer.0 <= center && center <= outer.1
+    };
+    centered(above, below)
+        && centered(below, above)
+        && pitch > 0.0
+        && pitch <= MAX_LINE_PITCH * top.size.max(first.size)
+}
+
+fn header_rows(grid: &Grid) -> usize {
+    let sparse = grid
+        .cells
+        .iter()
+        .take(grid.header)
+        .take_while(|row| row.iter().any(Vec::is_empty))
+        .count();
+    match sparse {
+        0 => 0,
+        sparse => (sparse + 1).min(grid.header),
+    }
+}
+
+fn header_spans(grid: &Grid, lines: &[Option<Line>]) -> (Members, Spans) {
+    let header = header_rows(grid);
+    work::add(header * grid.cols);
+    let mut members = grid.cells.clone();
+    let mut spans = HashMap::new();
+    let reach = |members: &Members, row: usize, col: usize| {
+        let (x0, x1) = extent_of(&members[row][col], lines)?;
+        let reach = hits(&grid.bands, x0, x1).end.saturating_sub(col).max(1);
+        work::add(reach);
+        let free = members[row][col + 1..]
+            .iter()
+            .take(reach - 1)
+            .take_while(|cell| cell.is_empty())
+            .count();
+        Some(1 + free)
+    };
+    let groups = (0..header.saturating_sub(1)).any(|row| {
+        (0..grid.cols).any(|col| {
+            reach(&members, row, col).is_some_and(|span| {
+                span > 1
+                    && members[row + 1][col..col + span]
+                        .iter()
+                        .filter(|cell| !cell.is_empty())
+                        .count()
+                        >= MIN_COLUMNS
+            })
+        })
+    });
+    if !groups {
+        return (members, spans);
+    }
+    for row in 1..header {
+        let continuing: Vec<usize> = (0..grid.cols)
+            .filter(|col| continues_above(&members[row - 1][*col], &members[row][*col], lines))
+            .collect();
+        let held = members[row].iter().filter(|cell| !cell.is_empty()).count();
+        if continuing.len() == held {
+            continue;
+        }
+        for col in continuing {
+            let moved = std::mem::take(&mut members[row][col]);
+            members[row - 1][col].extend(moved);
+        }
+    }
+    for row in 0..header {
+        for col in 0..grid.cols {
+            let Some(col_span) = reach(&members, row, col) else {
+                continue;
+            };
+            let row_span = 1 + members[row + 1..header]
+                .iter()
+                .take_while(|below| {
+                    work::add(col_span);
+                    below[col..col + col_span].iter().all(Vec::is_empty)
+                })
+                .count();
+            if col_span > 1 || row_span > 1 {
+                spans.insert((row, col), (row_span, col_span));
+            }
+        }
+    }
+    (members, spans)
+}
+
 fn build_table(grid: &Grid, lines: &mut [Option<Line>]) -> Table {
+    let (members, spans) = header_spans(grid, lines);
     let mut cells = Vec::new();
     let mut rect: Option<Rect> = None;
-    for (row, columns) in grid.cells.iter().enumerate() {
+    for (row, columns) in members.iter().enumerate() {
         for (col, members) in columns.iter().enumerate() {
             let taken: Vec<Line> = members
                 .iter()
@@ -1164,11 +1303,12 @@ fn build_table(grid: &Grid, lines: &mut [Option<Line>]) -> Table {
             for line in &taken {
                 rect = Some(rect.map_or(line.rect, |rect| rect.union(line.rect)));
             }
+            let (row_span, col_span) = spans.get(&(row, col)).copied().unwrap_or((1, 1));
             cells.push(Cell {
                 row,
                 col,
-                row_span: 1,
-                col_span: 1,
+                row_span,
+                col_span,
                 lines: taken,
             });
         }
@@ -2004,6 +2144,44 @@ fn completes(rows: &[Above], above: &Above, bands: usize) -> bool {
     !rows.is_empty() && covered.iter().all(|col| *col)
 }
 
+fn stacked_under(wrap: &Piece, above: &Piece, bands: &[Band]) -> Option<Piece> {
+    work::add(wrap.lines.len() * above.lines.len());
+    let within: Option<Vec<usize>> = wrap
+        .lines
+        .iter()
+        .map(|line| {
+            above
+                .lines
+                .iter()
+                .position(|over| over.rect.x0 <= line.rect.x0 && line.rect.x1 <= over.rect.x1)
+        })
+        .collect();
+    let Some(within) = within else {
+        let root = wrap.cols[0];
+        let one_band = hits(bands, wrap.lines[0].rect.x0, wrap.lines[0].rect.x1).len() == 1;
+        let rooted =
+            wrap.cols.iter().all(|col| *col == root) && one_band && above.cols.contains(&root);
+        return rooted.then(|| Piece {
+            lines: wrap.lines.clone(),
+            cols: wrap.cols.clone(),
+        });
+    };
+    let mut lines: Vec<Line> = Vec::with_capacity(wrap.lines.len());
+    let mut cols: Vec<usize> = Vec::with_capacity(wrap.lines.len());
+    let mut last: Option<usize> = None;
+    for (line, at) in wrap.lines.iter().zip(within) {
+        match lines.last_mut() {
+            Some(piece) if last == Some(at) => *piece = piece.joined_with(line),
+            _ => {
+                lines.push(line.clone());
+                cols.push(above.cols[at]);
+            }
+        }
+        last = Some(at);
+    }
+    Some(Piece { lines, cols })
+}
+
 fn grow_upward(
     page: &mut Page,
     run: &mut Run,
@@ -2072,21 +2250,16 @@ fn grow_upward(
             }
             continue;
         }
-        let rooted = pending.iter().all(|wrap| {
-            let wrap_col = wrap.piece.cols[0];
-            wrap.piece.cols.iter().all(|col| *col == wrap_col)
-                && hits(
-                    &run.settled,
-                    wrap.piece.lines[0].rect.x0,
-                    wrap.piece.lines[0].rect.x1,
-                )
-                .len()
-                    == 1
-                && above.piece.cols.contains(&wrap_col)
-        });
-        if !rooted || !wraps_in_style(&pending, &above) {
+        let stacked: Option<Vec<Piece>> = pending
+            .iter()
+            .map(|wrap| stacked_under(&wrap.piece, &above.piece, &run.settled))
+            .collect();
+        let Some(stacked) = stacked.filter(|_| wraps_in_style(&pending, &above)) else {
             pending.clear();
             break;
+        };
+        for (wrap, piece) in pending.iter_mut().zip(stacked) {
+            wrap.piece = piece;
         }
         let mut stack = vec![above];
         stack.extend(pending.drain(..).rev());

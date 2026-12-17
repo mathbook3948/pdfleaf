@@ -795,3 +795,118 @@ fn three_tight_lines_over_loose_ones_in_a_band_are_not_a_header() {
     assert_eq!(tables[0].rows, 7);
     assert_eq!(texts(&tables[0])[1], vec!["r1x0", "r1x1", "r1x2"]);
 }
+
+fn header_strip_rulings() -> Vec<Ruling> {
+    vec![
+        hline(200.0, 100.0, 300.0),
+        hline(150.0, 0.0, 300.0),
+        hline(100.0, 0.0, 300.0),
+        hline(50.0, 0.0, 300.0),
+        vline(0.0, 50.0, 250.0),
+        vline(100.0, 50.0, 250.0),
+        vline(200.0, 50.0, 200.0),
+        vline(300.0, 50.0, 250.0),
+    ]
+}
+
+fn header_strip_chars() -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    chars.extend(word("Name", 10.0, 210.0));
+    chars.extend(word("Group", 150.0, 220.0));
+    chars.extend(word("Left", 110.0, 160.0));
+    chars.extend(word("Right", 210.0, 160.0));
+    chars.extend(word("Ann", 10.0, 110.0));
+    chars.extend(word("1", 110.0, 110.0));
+    chars.extend(word("2", 210.0, 110.0));
+    chars.extend(word("Bob", 10.0, 60.0));
+    chars.extend(word("3", 110.0, 60.0));
+    chars.extend(word("4", 210.0, 60.0));
+    chars
+}
+
+#[test]
+fn a_strip_the_verticals_reach_into_is_cut_only_where_a_vertical_crosses_it() {
+    let (tables, rest) = detect(&header_strip_rulings(), header_strip_chars());
+    assert!(rest.is_empty());
+    let spanning: Vec<(usize, usize, usize, usize)> = tables[0]
+        .placements()
+        .iter()
+        .filter(|placed| placed.row_span > 1 || placed.col_span > 1)
+        .map(|placed| (placed.row, placed.col, placed.row_span, placed.col_span))
+        .collect();
+    assert_eq!(spanning, vec![(0, 0, 2, 1), (0, 1, 1, 2)]);
+    assert_eq!(texts(&tables[0])[0][1], "Group");
+}
+
+#[test]
+fn a_strip_the_verticals_reach_into_keeps_every_cell_when_all_of_them_cross_it() {
+    let mut rulings = header_strip_rulings();
+    rulings[6] = vline(200.0, 50.0, 250.0);
+    rulings[0] = hline(200.0, 0.0, 300.0);
+    let (tables, _) = detect(&rulings, header_strip_chars());
+    assert!(!tables[0].has_spans());
+}
+
+fn open_labels_rulings() -> Vec<Ruling> {
+    vec![
+        hline(150.0, 0.0, 300.0),
+        hline(100.0, 0.0, 300.0),
+        hline(50.0, 0.0, 300.0),
+        vline(0.0, 50.0, 200.0),
+        vline(100.0, 50.0, 150.0),
+        vline(200.0, 50.0, 150.0),
+        vline(300.0, 50.0, 200.0),
+    ]
+}
+
+fn open_labels_body() -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    chars.extend(word("Ann", 10.0, 110.0));
+    chars.extend(word("1", 110.0, 110.0));
+    chars.extend(word("2", 210.0, 110.0));
+    chars.extend(word("Bob", 10.0, 60.0));
+    chars.extend(word("3", 110.0, 60.0));
+    chars.extend(word("4", 210.0, 60.0));
+    chars
+}
+
+#[test]
+fn labels_on_one_baseline_in_an_open_strip_stay_one_cell_for_each_column() {
+    let mut chars = open_labels_body();
+    chars.extend(word("Name", 10.0, 160.0));
+    chars.extend(word("Left", 110.0, 160.0));
+    chars.extend(word("Right", 210.0, 160.0));
+    let (tables, rest) = detect(&open_labels_rulings(), chars);
+    assert!(rest.is_empty());
+    assert!(!tables[0].has_spans());
+    assert_eq!(texts(&tables[0])[0], vec!["Name", "Left", "Right"]);
+}
+
+#[test]
+fn labels_whose_baselines_rise_left_to_right_in_an_open_strip_stay_one_cell_each() {
+    let mut chars = open_labels_body();
+    chars.extend(word("Name", 10.0, 160.0));
+    chars.extend(word("Left", 110.0, 160.3));
+    chars.extend(word("Right", 210.0, 160.6));
+    let (tables, rest) = detect(&open_labels_rulings(), chars);
+    assert!(rest.is_empty());
+    assert!(!tables[0].has_spans());
+    assert_eq!(texts(&tables[0])[0], vec!["Name", "Left", "Right"]);
+}
+
+#[test]
+fn two_line_labels_in_an_open_strip_stay_one_cell_for_each_column() {
+    let mut chars = open_labels_body();
+    for (at, (above, below)) in [("Full", "name"), ("Left", "side"), ("Right", "side")]
+        .into_iter()
+        .enumerate()
+    {
+        let x = 10.0 + 100.0 * at as f64;
+        chars.extend(word(above, x, 175.0));
+        chars.extend(word(below, x, 160.0));
+    }
+    let (tables, rest) = detect(&open_labels_rulings(), chars);
+    assert!(rest.is_empty());
+    assert!(!tables[0].has_spans());
+    assert_eq!(texts(&tables[0])[0][0], "Full name");
+}
