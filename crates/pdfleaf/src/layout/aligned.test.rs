@@ -301,6 +301,8 @@ fn description_grid() -> (Vec<Line>, Grid<'static>) {
         aligned: 6,
         cols: 3,
         set_apart: false,
+        header: 0,
+        bands: Vec::new(),
         cells,
     };
     (lines, grid)
@@ -2475,4 +2477,150 @@ fn a_question_above_indented_options_keeps_its_own_line() {
             .any(|text| text == "How often do you read the news?"),
         "{texts:?}"
     );
+}
+
+fn spread(text: &str, x0: f64, x1: f64, baseline: f64) -> Line {
+    let letters: usize = text.split(' ').map(|word| word.chars().count()).sum();
+    let space = 2.5;
+    let scale = (x1 - x0 - space * (text.split(' ').count() - 1) as f64) / letters as f64;
+    let mut at = x0;
+    let spans: Vec<(f64, f64)> = text
+        .split(' ')
+        .map(|word| {
+            let span = (at, at + scale * word.chars().count() as f64);
+            at = span.1 + space;
+            span
+        })
+        .collect();
+    let mut made = with_words(line(text, x0, baseline), &spans, x1);
+    made.size = 9.0;
+    made
+}
+
+fn grouped_header(top: f64) -> Vec<Line> {
+    let mut lines = vec![
+        spread("No.", 62.0, 76.0, top),
+        spread("Political party", 88.0, 141.0, top),
+        spread("Provisional registration", 257.0, 348.0, top),
+        spread("result on 7 March", 267.0, 337.0, top - 10.8),
+        spread("Official registration result on", 370.0, 481.0, top),
+        spread("29 April", 410.0, 440.0, top - 10.8),
+        spread("Difference in", 493.0, 543.0, top),
+        spread("the number", 495.0, 540.0, top - 10.8),
+        spread("of candidates", 491.0, 544.0, top - 21.6),
+    ];
+    for (x0, x1, text) in [
+        (250.0, 292.0, "Number of"),
+        (311.0, 354.0, "Number of"),
+        (373.0, 415.0, "Number of"),
+        (435.0, 477.0, "Number of"),
+    ] {
+        lines.push(spread(text, x0, x1, top - 26.4));
+    }
+    for (x0, x1, text) in [
+        (250.0, 292.0, "commune/"),
+        (311.0, 355.0, "candidates"),
+        (373.0, 415.0, "commune/"),
+        (434.0, 478.0, "candidates"),
+    ] {
+        lines.push(spread(text, x0, x1, top - 37.2));
+    }
+    lines.push(spread("sangkat", 256.0, 287.0, top - 48.0));
+    lines.push(spread("sangkat", 379.0, 410.0, top - 48.0));
+    for (step, cells) in [
+        [
+            "1",
+            "Cambodian Party",
+            "1,652",
+            "28,008",
+            "1,652",
+            "28,008",
+            "0",
+        ],
+        [
+            "2",
+            "Candlelight Party",
+            "1,649",
+            "23,679",
+            "1,623",
+            "23,939",
+            "+260",
+        ],
+        [
+            "3",
+            "Funcinpec Party",
+            "715",
+            "9,407",
+            "680",
+            "9,952",
+            "+545",
+        ],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let baseline = top - 63.6 - 15.5 * step as f64;
+        for (x0, x1, text) in [66.0, 88.0, 260.0, 319.0, 383.0, 442.0, 515.0]
+            .iter()
+            .zip(cells)
+            .map(|(x0, text)| (*x0, *x0 + 5.0 * text.chars().count() as f64, *text))
+        {
+            lines.push(spread(text, x0, x1, baseline));
+        }
+    }
+    lines
+}
+
+fn spans_of(table: &Table) -> Vec<(usize, usize, usize, usize)> {
+    table
+        .placements()
+        .iter()
+        .filter(|placed| placed.row_span > 1 || placed.col_span > 1)
+        .map(|placed| (placed.row, placed.col, placed.row_span, placed.col_span))
+        .collect()
+}
+
+#[test]
+fn a_group_header_over_two_columns_is_one_cell_that_spans_them() {
+    let (tables, _, rest) = detect(grouped_header(720.0));
+    assert!(
+        rest.is_empty(),
+        "{:?}",
+        rest.iter().map(|line| &line.text).collect::<Vec<_>>()
+    );
+    assert_eq!(tables.len(), 1);
+    assert_eq!((tables[0].rows, tables[0].cols), (5, 7));
+    assert_eq!(
+        spans_of(&tables[0]),
+        vec![
+            (0, 0, 2, 1),
+            (0, 1, 2, 1),
+            (0, 2, 1, 2),
+            (0, 4, 1, 2),
+            (0, 6, 2, 1)
+        ]
+    );
+    assert_eq!(
+        tables[0].rows()[0][2],
+        "Provisional registration result on 7 March"
+    );
+    assert_eq!(
+        tables[0].rows()[0][6],
+        "Difference in the number of candidates"
+    );
+}
+
+#[test]
+fn a_single_row_header_over_plain_columns_has_no_spans() {
+    let (tables, _, _) = detect(sales());
+    assert!(!tables[0].has_spans());
+}
+
+#[test]
+fn a_wide_body_cell_that_crosses_a_gutter_is_not_a_span() {
+    let mut lines = sales();
+    lines.extend(row(&["Total across all regions"], &[72.0], 620.0));
+    lines.extend(row(&["Spare", "West", "7"], &XS, 600.0));
+    let (tables, _, _) = detect(lines);
+    assert!(tables.iter().all(|table| !table.has_spans()));
 }

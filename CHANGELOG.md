@@ -10,6 +10,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A table whose header puts a group over several columns, with other header cells spanning both header rows, keeps its group header whole and its spans, where the group's wrapped words were split across columns or left above the table as text. A ruled table reads the strip its verticals reach above the grid by the rulings that cross it, and an unruled table reads the header lines that stack inside one cell as that cell.
 - With the `ocr` feature, pdfleaf requires ocrleaf 0.1.3, which no longer panics on a page with very short lines and reads far less noise from photographs.
 
 ## 0.1.13
