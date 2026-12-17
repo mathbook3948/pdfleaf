@@ -1895,6 +1895,21 @@ fn a_code_block_keeps_a_gap_of_a_line_pitch_as_a_blank_line() {
 }
 
 #[test]
+fn a_code_block_set_with_paragraph_spacing_takes_its_own_step_for_one_line() {
+    let block = code_block(
+        &[
+            ("a();", 50.0, 100.0),
+            ("b();", 50.0, 76.0),
+            ("c();", 50.0, 52.0),
+            ("d();", 50.0, 4.0),
+        ],
+        10.0,
+    );
+
+    assert_eq!(page(vec![block]), "```\na();\nb();\nc();\n\nd();\n```\n");
+}
+
+#[test]
 fn a_code_block_is_not_escaped() {
     let block = code_block(&[("# not *a* _head_ [x](y) 1. <b>", 50.0, 100.0)], 10.0);
 
