@@ -37,7 +37,8 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 /// are at depth 0, and no heading, page furniture, or footnote either. The `right_margin` is where
 /// the text of the column of the last line wraps, when the page showed one. A block with
 /// `captions` set reads as the caption of a picture: the nearest block above or below it, with
-/// no block between, and no farther from the picture than from the text beyond it.
+/// no block between, and no farther from the picture than from the text beyond it, give or take
+/// the slack of its lines.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,

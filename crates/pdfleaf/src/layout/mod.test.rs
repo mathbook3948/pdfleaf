@@ -676,3 +676,74 @@ fn a_set_in_quote_after_body_below_a_picture_is_not_flagged_and_stays_a_quote() 
     );
     assert!(markdown.contains("> a quotation set in"));
 }
+
+fn tall_lines(texts: &[&str], x: f64, top: f64, pitch: f64, height: f64) -> Vec<TextChar> {
+    texts
+        .iter()
+        .enumerate()
+        .flat_map(|(at, text)| {
+            let bottom = 800.0 - top - pitch * at as f64 - height;
+            let mut chars = words(text, x, bottom);
+            chars.iter_mut().for_each(|char| char.y1 = bottom + height);
+            chars
+        })
+        .collect()
+}
+
+#[test]
+fn a_caption_whose_two_gaps_differ_by_less_than_its_line_slack_is_flagged() {
+    let image = picture(
+        crate::text::DrawingKind::Image,
+        (100.0, 558.0, 500.0, 700.0),
+    );
+    let mut chars = tall_lines(
+        &[
+            "a caption set in from both sides",
+            "of the page and wrapped on its",
+            "own measure with a third line",
+            "that ends here.",
+        ],
+        146.8,
+        252.3,
+        14.5,
+        14.3,
+    );
+    chars.extend(tall_lines(
+        &[
+            "the body text runs the full width of the page and wraps on",
+            "to a second line of body text that stops",
+            "short of the edge.",
+        ],
+        90.1,
+        320.3,
+        14.5,
+        14.3,
+    ));
+    let (flags, markdown) = {
+        let flags = caption_flags(chars.clone(), &[image]);
+        let mut chars = chars;
+        let drawn = Drawn {
+            drawings: &[image],
+            page: Rect {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 600.0,
+                y1: 800.0,
+            },
+        };
+        let blocks = super::lay_out(
+            &mut chars,
+            &[],
+            &Default::default(),
+            &drawn,
+            &[],
+            &mut Default::default(),
+        );
+        (flags, crate::markdown::render(&blocks))
+    };
+    assert_eq!(
+        flags[0],
+        ("a caption set in from both sides".to_string(), true)
+    );
+    assert!(!markdown.contains("> "));
+}
