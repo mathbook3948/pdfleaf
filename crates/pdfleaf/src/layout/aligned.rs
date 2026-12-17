@@ -2706,6 +2706,25 @@ impl Page {
     }
 }
 
+fn opens_paragraph(run: &Run, entry: &Entry, next: Option<&Vec<usize>>, lines: &[Line]) -> bool {
+    let ([only], Some([below]), Some(last)) = (
+        entry.members.as_slice(),
+        next.map(Vec::as_slice),
+        run.entries.last(),
+    ) else {
+        return false;
+    };
+    let (line, below) = (&lines[*only], &lines[*below]);
+    let above = last.baseline - line.baseline;
+    let under = line.baseline - below.baseline;
+    let mut pieces = Vec::new();
+    split_across(below, &run.bands, &mut pieces);
+    under + TIGHT_PITCH * line.size < above
+        && hits(&run.bands, below.rect.x0, below.rect.x1).len() >= MIN_COLUMNS
+        && pieces.len() == 1
+        && runs_on(line, below, line.rect.x1.max(below.rect.x1))
+}
+
 fn mend(page: &mut Page, run: &Run, entry: &Entry) -> Option<(Entry, Vec<Band>)> {
     let fixed = repaired(run, entry, &page.lines)?;
     let start = page.lines.len();
@@ -2870,6 +2889,7 @@ pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Pa
             continue;
         }
         if bands.is_none()
+            && !opens_paragraph(&run, &entry, groups.get(ordinal + 1), &page.lines)
             && let Some((fixed, fixed_bands)) = mend(&mut page, &run, &entry)
         {
             entry = fixed;

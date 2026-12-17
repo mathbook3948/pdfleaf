@@ -2825,3 +2825,25 @@ fn a_centred_line_that_wraps_under_another_reaches_only_its_own_column() {
     let reach = run_reach(&group_row(), &six_bands(), &leaf_row(), &[&top]);
     assert_eq!(reach, vec![1, 1, 3]);
 }
+
+#[test]
+fn a_paragraph_after_a_table_with_words_at_its_column_edges_is_not_a_row() {
+    let mut lines = sales();
+    let a = "a".repeat(25);
+    let b = "b".repeat(25);
+    let first = format!("{a} {b} cccccccccc dddddddd");
+    let second = format!("{} eeee ffff", "g".repeat(50));
+    lines.push(line(&first, 72.0, 620.0));
+    lines.push(line(&second, 72.0, 606.0));
+    let (tables, _, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert!(
+        tables[0]
+            .rows()
+            .iter()
+            .all(|row| !row[0].text.starts_with("aaa")),
+        "{:?}",
+        tables[0].rows()
+    );
+    assert!(rest.iter().any(|line| line.text == first));
+}
