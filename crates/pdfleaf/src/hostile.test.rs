@@ -2086,6 +2086,23 @@ pub fn carried_pages(pages: usize) -> Vec<u8> {
     paged(&contents)
 }
 
+pub fn carried_items(pages: usize) -> Vec<u8> {
+    let contents: Vec<String> = (0..pages)
+        .map(|page| {
+            let rows: Vec<String> = (0..12).map(|row| full_row(page * 12 + row)).collect();
+            match page {
+                0 => format!(
+                    "BT /F1 12 Tf 72 700 Td (1.) Tj 18 0 Td ({}) Tj ET\n{}",
+                    rows[0],
+                    rows_at(90, 686, &rows[1..], None)
+                ),
+                _ => rows_at(90, 700, &rows, None),
+            }
+        })
+        .collect();
+    paged(&contents)
+}
+
 pub fn ruled_rows(x: u32, top: u32, widths: &[u32], rows: &[Vec<String>]) -> String {
     let mut content = String::new();
     for (at, row) in rows.iter().enumerate() {

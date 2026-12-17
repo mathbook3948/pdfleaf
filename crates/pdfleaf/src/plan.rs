@@ -89,7 +89,7 @@ fn close_carry(out: &mut String, held: &str, marker: &str, rest: &str) {
 
 fn push_lead(out: &mut String, foot: &Trail, lead: &Onset, text: &str) {
     match (foot, lead) {
-        (Trail::Paragraph(foot), Onset::Paragraph(lead)) => {
+        (Trail::Paragraph(foot) | Trail::Item(foot, _), Onset::Paragraph(lead)) => {
             match foot.joint(lead) {
                 Joint::Hyphen if out.ends_with('-') => {
                     out.pop();

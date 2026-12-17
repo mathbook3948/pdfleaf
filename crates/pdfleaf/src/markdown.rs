@@ -64,6 +64,7 @@ struct Item {
     x: f64,
     y: f64,
     size: f64,
+    start: Option<f64>,
     text: Inline,
 }
 
@@ -295,6 +296,7 @@ pub(crate) fn render_marked(
     let mut head_items = 0;
     let mut carrier: Option<(usize, &TextBlock)> = None;
     let mut opens_with_paragraph = false;
+    let mut ends_with_item = None;
     for (at, (block, level)) in blocks.iter().zip(levels).enumerate() {
         let text = block.as_text().filter(|text| level.is_none() && !text.code);
         let prose = text.filter(|text| is_prose(text));
@@ -321,6 +323,15 @@ pub(crate) fn render_marked(
         carrier = prose
             .filter(|_| matches!(markup.last(), Some(Markup::Paragraph(_))))
             .map(|prose| (at, prose));
+        if at + 1 == blocks.len() {
+            ends_with_item = prose
+                .zip(markup.last())
+                .and_then(|(prose, markup)| match markup {
+                    Markup::Item(item) => item.start.zip(prose.foot()),
+                    _ => None,
+                })
+                .map(|(start, foot)| Trail::Item(foot, start));
+        }
         if at == 0 {
             opens_with_paragraph =
                 prose.is_some() && matches!(markup.first(), Some(Markup::Paragraph(_)));
@@ -472,7 +483,7 @@ pub(crate) fn render_marked(
     {
         table.spine().map(Trail::Table)
     } else {
-        None
+        ends_with_item
     }
     .filter(|_| quotes.last() == Some(&false) && closes_page(blocks, last, false))
     .zip(spans.last().map(|span| span.end));
@@ -826,6 +837,7 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker
             x: first.rect.x0,
             y: first.baseline,
             size: first.size,
+            start: first.item_text_start(),
             text: without_uniform_emphasis(&text.slice_from(marker.dropped()).without_blank()),
         })),
         None => items.push(Markup::Paragraph(text.without_blank())),

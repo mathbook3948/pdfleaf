@@ -1151,6 +1151,28 @@ fn a_last_line_that_ends_a_sentence_is_not_gone_on_from() {
 }
 
 #[test]
+fn a_lead_at_the_text_of_an_item_goes_on_from_the_item_even_when_it_is_short() {
+    let foot = foot_of("seven eight nine");
+    assert!(foot.goes_on_item(30.0, &lead_of("and ten", 30.0, 10.0)));
+    assert!(foot.goes_on_item(30.0, &lead_of("and ten", 30.5, 10.0)));
+    assert!(!foot.goes_into(&lead_of("and ten", 30.0, 10.0)));
+}
+
+#[test]
+fn a_lead_flush_with_the_marker_of_an_item_is_not_its_continuation() {
+    let foot = foot_of("seven eight nine");
+    assert!(!foot.goes_on_item(30.0, &lead_of("and ten eleven", 0.0, 10.0)));
+    assert!(!foot.goes_on_item(30.0, &lead_of("and ten eleven", 45.0, 10.0)));
+}
+
+#[test]
+fn an_item_that_ends_a_sentence_is_not_gone_on_from() {
+    let lead = lead_of("and ten eleven", 30.0, 10.0);
+    assert!(!foot_of("seven eight nine.").goes_on_item(30.0, &lead));
+    assert!(!foot_of("seven eight nine;").goes_on_item(30.0, &lead));
+}
+
+#[test]
 fn a_lead_of_another_size_or_style_is_not_a_continuation() {
     let foot = foot_of("seven eight nine");
     assert!(!foot.goes_into(&lead_of("and ten eleven", 0.0, 14.0)));

@@ -484,17 +484,35 @@ impl Foot {
         goes_on(&self.face, self.edge, self.measure, lead)
     }
 
+    /// Whether the list item this is the foot of, whose text starts at the x `start`, goes on in
+    /// the paragraph of `lead`: in the same style and size, from a line that starts in the middle
+    /// of a sentence at the left edge of the text of the item, as far as a line of the item
+    /// itself may stray from it. The lead may be all of the item, so its first line need not be
+    /// full.
+    pub(crate) fn goes_on_item(&self, start: f64, lead: &Lead) -> bool {
+        let (last, first) = (&self.face, &lead.first);
+        let size = last.size.max(first.size).max(1.0);
+        last.style == first.style
+            && same_size(last.size, first.size)
+            && (first.x0 - start).abs() <= SAME_EDGE * size
+            && last.runs_on(first, self.edge)
+            && !last.ends_sentence
+            && last.rightward
+            && first.rightward
+    }
+
     /// How the text of the lead joins the text of the paragraph.
     pub(crate) fn joint(&self, lead: &Lead) -> Joint {
         joint_of(self.tail.as_str(), lead.head.as_str(), self.code)
     }
 }
 
-/// What the last item of a page shows of itself to the page after: the foot of a paragraph, or
-/// the spine of a pipe table.
+/// What the last item of a page shows of itself to the page after: the foot of a paragraph, the
+/// foot of a list item with the x where its text starts, or the spine of a pipe table.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Trail {
     Paragraph(Foot),
+    Item(Foot, f64),
     Table(Spine),
 }
 
@@ -508,10 +526,12 @@ pub(crate) enum Onset {
 
 impl Trail {
     /// Whether the item of `onset` goes on from this one: a paragraph from a paragraph as
-    /// `Foot::goes_into` says, and a table from a table as `Spine::continues` says.
+    /// `Foot::goes_into` says, a list item from a paragraph as `Foot::goes_on_item` says, and a
+    /// table from a table as `Spine::continues` says.
     pub(crate) fn goes_into(&self, onset: &Onset) -> bool {
         match (self, onset) {
             (Trail::Paragraph(foot), Onset::Paragraph(lead)) => foot.goes_into(lead),
+            (Trail::Item(foot, start), Onset::Paragraph(lead)) => foot.goes_on_item(*start, lead),
             (Trail::Table(spine), Onset::Table(next)) => spine.continues(next),
             _ => false,
         }
@@ -541,9 +561,10 @@ impl Trail {
     }
 
     /// This trail for an item that went on from the item of `earlier`: a table keeps the first row
-    /// of the table it goes on from.
+    /// of the table it goes on from, and the tail of a list item keeps where its text starts.
     pub(crate) fn after(self, earlier: &Trail) -> Trail {
         match (self, earlier) {
+            (Trail::Paragraph(foot), Trail::Item(_, start)) => Trail::Item(foot, *start),
             (Trail::Table(spine), Trail::Table(first)) => Trail::Table(spine.headed_by(first)),
             (trail, _) => trail,
         }
