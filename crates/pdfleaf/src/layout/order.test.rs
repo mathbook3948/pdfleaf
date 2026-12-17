@@ -17,6 +17,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
         code: false,
         entry: None,
         right_margin: None,
+        captions: false,
         lines: vec![Line {
             mono: None,
             annotation: false,
@@ -201,6 +202,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
         vertical: false,
         entry: None,
         right_margin: None,
+        captions: false,
     })
 }
 

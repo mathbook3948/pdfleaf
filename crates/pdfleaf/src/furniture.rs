@@ -236,6 +236,7 @@ pub(crate) fn detach_edge_lines(blocks: &mut Vec<Block>, displayed: Rect) -> Vec
                 vertical: listing.vertical,
                 entry: None,
                 right_margin: None,
+                captions: false,
             })
         };
         let head = head.map(alone);

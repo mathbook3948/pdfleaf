@@ -115,6 +115,7 @@ impl Figure {
             code: false,
             entry: None,
             right_margin: None,
+            captions: false,
             vertical: false,
         })
     }

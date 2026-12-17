@@ -35,7 +35,10 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 /// vertical writing mode, its glyphs upright in columns that advance down the page. A block with
 /// an `entry` is one entry of a back-of-book index, at that depth under the main entries, which
 /// are at depth 0, and no heading, page furniture, or footnote either. The `right_margin` is where
-/// the text of the column of the last line wraps, when the page showed one.
+/// the text of the column of the last line wraps, when the page showed one. A block with
+/// `captions` set reads as the caption of a picture: the nearest block above or below it, with
+/// no block between, and no farther from the picture than from the text beyond it, give or take
+/// the slack of its lines.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
@@ -48,6 +51,7 @@ pub(crate) struct TextBlock {
     pub(crate) vertical: bool,
     pub(crate) entry: Option<usize>,
     pub(crate) right_margin: Option<RightMargin>,
+    pub(crate) captions: bool,
 }
 
 /// Where the text of a column wraps: the `edge` its lines are judged full against, and the
@@ -208,6 +212,7 @@ impl TextBlock {
             vertical: false,
             entry: None,
             right_margin: None,
+            captions: false,
         }
     }
 

@@ -279,6 +279,7 @@ fn block_at(cell: TableCell, x0: f64, baseline: f64) -> TextBlock {
         vertical: false,
         entry: None,
         right_margin: None,
+        captions: false,
     }
 }
 

@@ -50,6 +50,7 @@ fn block_at(text: &str, y0: f64, y1: f64) -> Block {
         vertical: false,
         entry: None,
         right_margin: None,
+        captions: false,
     })
 }
 

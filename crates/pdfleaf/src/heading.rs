@@ -781,6 +781,7 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
         vertical: number.vertical,
         entry: None,
         right_margin: title.right_margin,
+        captions: false,
     })
 }
 

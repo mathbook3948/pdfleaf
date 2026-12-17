@@ -491,3 +491,259 @@ fn a_backdrop_picture_leaves_the_order() {
     let read = read_with_pictures(two_columns_and_a_caption(), &[image]);
     assert_eq!(read, ["Left", "Under", "Caption", "Right", "Bottom"]);
 }
+
+fn caption_flags(chars: Vec<TextChar>, pictures: &[Drawing]) -> Vec<(String, bool)> {
+    let mut chars = chars;
+    let drawn = Drawn {
+        drawings: pictures,
+        page: Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 600.0,
+            y1: 800.0,
+        },
+    };
+    let blocks = super::lay_out(
+        &mut chars,
+        &[],
+        &Default::default(),
+        &drawn,
+        &[],
+        &mut Default::default(),
+    );
+    blocks
+        .iter()
+        .filter_map(Block::as_text)
+        .map(|block| (block.lines[0].text.clone(), block.captions))
+        .collect()
+}
+
+#[test]
+fn a_block_touching_a_picture_from_below_is_a_caption() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 330.0, 700.0));
+    let flags = caption_flags(row("Caption", 100.0, 485.0), &[image]);
+    assert_eq!(flags, [("Caption".to_string(), true)]);
+}
+
+#[test]
+fn a_block_touching_a_picture_from_above_is_a_caption() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 330.0, 700.0));
+    let flags = caption_flags(row("Caption", 100.0, 710.0), &[image]);
+    assert_eq!(flags, [("Caption".to_string(), true)]);
+}
+
+#[test]
+fn a_line_between_the_picture_and_a_block_leaves_the_block_plain() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 330.0, 700.0));
+    let mut chars = row("Caption", 100.0, 485.0);
+    chars.extend(row("Below", 100.0, 455.0));
+    let flags = caption_flags(chars, &[image]);
+    assert_eq!(
+        flags,
+        [("Caption".to_string(), true), ("Below".to_string(), false)]
+    );
+}
+
+#[test]
+fn a_block_beside_a_picture_or_nearer_to_the_text_beyond_is_plain() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 330.0, 700.0));
+    let mut chars = row("Aside", 400.0, 485.0);
+    chars.extend(row("Far", 100.0, 300.0));
+    chars.extend(row("Next", 100.0, 270.0));
+    let flags = caption_flags(chars, &[image]);
+    assert_eq!(
+        flags,
+        [
+            ("Far".to_string(), false),
+            ("Next".to_string(), false),
+            ("Aside".to_string(), false)
+        ]
+    );
+}
+
+#[test]
+fn a_block_alone_below_a_picture_is_a_caption_at_any_distance() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 330.0, 700.0));
+    let flags = caption_flags(row("Far", 100.0, 300.0), &[image]);
+    assert_eq!(flags, [("Far".to_string(), true)]);
+}
+
+#[test]
+fn a_block_with_another_block_between_it_and_the_picture_is_plain() {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 330.0, 700.0));
+    let mut chars = row("Body", 100.0, 470.0);
+    chars.extend(row("Quote", 100.0, 440.0));
+    let flags = caption_flags(chars, &[image]);
+    assert_eq!(
+        flags,
+        [("Body".to_string(), true), ("Quote".to_string(), false)]
+    );
+}
+
+fn words(text: &str, x: f64, y: f64) -> Vec<TextChar> {
+    text.chars()
+        .enumerate()
+        .map(|(at, char)| {
+            glyph(
+                &char.to_string(),
+                x + 10.0 * at as f64,
+                y,
+                Direction::Rightward,
+            )
+        })
+        .collect()
+}
+
+fn body_lines(top: f64) -> Vec<TextChar> {
+    let mut chars = words("the body text runs the full width of the page", 50.0, top);
+    chars.extend(words(
+        "and wraps on to a second line of body text a",
+        50.0,
+        top - 12.0,
+    ));
+    chars.extend(words("that stops short.", 50.0, top - 24.0));
+    chars
+}
+
+fn set_in_lines(top: f64) -> Vec<TextChar> {
+    let mut chars = words("a quotation set in from both sides", 100.0, top);
+    chars.extend(words(
+        "of the page and wrapped on its own",
+        100.0,
+        top - 12.0,
+    ));
+    chars.extend(words("measure ends here.", 100.0, top - 24.0));
+    chars
+}
+
+fn picture_page(chars: Vec<TextChar>) -> (Vec<(String, bool)>, String) {
+    let image = picture(crate::text::DrawingKind::Image, (50.0, 500.0, 330.0, 700.0));
+    let flags = caption_flags(chars.clone(), &[image]);
+    let mut chars = chars;
+    let drawn = Drawn {
+        drawings: &[image],
+        page: Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 600.0,
+            y1: 800.0,
+        },
+    };
+    let blocks = super::lay_out(
+        &mut chars,
+        &[],
+        &Default::default(),
+        &drawn,
+        &[],
+        &mut Default::default(),
+    );
+    (flags, crate::markdown::render(&blocks))
+}
+
+#[test]
+fn a_set_in_caption_right_under_a_picture_is_flagged_and_not_a_quote() {
+    let mut chars = set_in_lines(475.0);
+    chars.extend(body_lines(400.0));
+    let (flags, markdown) = picture_page(chars);
+    assert_eq!(
+        flags[0],
+        ("a quotation set in from both sides".to_string(), true)
+    );
+    assert!(!markdown.contains("> "));
+}
+
+#[test]
+fn a_set_in_quote_far_below_a_picture_is_not_flagged_and_stays_a_quote() {
+    let mut chars = set_in_lines(300.0);
+    chars.extend(body_lines(230.0));
+    let (flags, markdown) = picture_page(chars);
+    assert_eq!(
+        flags[0],
+        ("a quotation set in from both sides".to_string(), false)
+    );
+    assert!(markdown.contains("> a quotation set in"));
+}
+
+#[test]
+fn a_set_in_quote_after_body_below_a_picture_is_not_flagged_and_stays_a_quote() {
+    let mut chars = body_lines(475.0);
+    chars.extend(set_in_lines(400.0));
+    chars.extend(body_lines(325.0));
+    let (flags, markdown) = picture_page(chars);
+    assert_eq!(
+        flags[1],
+        ("a quotation set in from both sides".to_string(), false)
+    );
+    assert!(markdown.contains("> a quotation set in"));
+}
+
+fn tall_lines(texts: &[&str], x: f64, top: f64, pitch: f64, height: f64) -> Vec<TextChar> {
+    texts
+        .iter()
+        .enumerate()
+        .flat_map(|(at, text)| {
+            let bottom = 800.0 - top - pitch * at as f64 - height;
+            let mut chars = words(text, x, bottom);
+            chars.iter_mut().for_each(|char| char.y1 = bottom + height);
+            chars
+        })
+        .collect()
+}
+
+#[test]
+fn a_caption_whose_two_gaps_differ_by_less_than_its_line_slack_is_flagged() {
+    let image = picture(
+        crate::text::DrawingKind::Image,
+        (100.0, 558.0, 500.0, 700.0),
+    );
+    let mut chars = tall_lines(
+        &[
+            "a caption set in from both sides",
+            "of the page and wrapped on its",
+            "own measure with a third line",
+            "that ends here.",
+        ],
+        146.8,
+        252.3,
+        14.5,
+        14.3,
+    );
+    chars.extend(tall_lines(
+        &[
+            "the body text runs the full width of the page and wraps on",
+            "to a second line of body text that stops",
+            "short of the edge.",
+        ],
+        90.1,
+        320.3,
+        14.5,
+        14.3,
+    ));
+    let (flags, markdown) = {
+        let flags = caption_flags(chars.clone(), &[image]);
+        let mut chars = chars;
+        let drawn = Drawn {
+            drawings: &[image],
+            page: Rect {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 600.0,
+                y1: 800.0,
+            },
+        };
+        let blocks = super::lay_out(
+            &mut chars,
+            &[],
+            &Default::default(),
+            &drawn,
+            &[],
+            &mut Default::default(),
+        );
+        (flags, crate::markdown::render(&blocks))
+    };
+    assert_eq!(
+        flags[0],
+        ("a caption set in from both sides".to_string(), true)
+    );
+    assert!(!markdown.contains("> "));
+}
