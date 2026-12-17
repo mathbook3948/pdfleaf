@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Text in a Symbol or OpenSymbol font that Word or LibreOffice maps into the private use area reads as the symbol it shows, such as a bullet in a table cell or a plus or equals sign, where it read as a private use character or was lost.
 - A paragraph right after a table whose first line happens to have words starting at the table's column edges stays a paragraph, where that line was cut into a last table row and the paragraph lost it. A line is cut into a row only when the pieces that land in a column of figures fit it, as a number or a single word.
 
 ## 0.1.15

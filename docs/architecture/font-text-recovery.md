@@ -16,6 +16,7 @@ procedure that pads its head with kilobytes of white space loses its box.
 ## Decisions
 
 - A simple font takes its text from `/ToUnicode`, then from the glyph name its encoding gives, then from the embedded font file, then from Latin-1 for symbolic TrueType fonts.
+- A font whose name holds `Symbol`, as Symbol and OpenSymbol do, reads text it maps to U+F020 to U+F0FF, where Word and LibreOffice put its codes, as the character the Symbol encoding gives that code, so a bullet reads as U+2022 and a math sign as its own sign.
 - A composite font takes its text from `/ToUnicode`, then from a Unicode-coded predefined CMap, then from the CID to Unicode table of its Adobe character collection, then from the embedded font file.
 - The font file is read for text through a `Program`, which hides whether the file is TrueType, OpenType, bare CFF, or Type 1.
 - A character identifier reaches a glyph through `/CIDToGIDMap` when it is a stream, and as the glyph id itself otherwise.
