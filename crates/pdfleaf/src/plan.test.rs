@@ -97,6 +97,7 @@ fn text(word: &str) -> crate::layout::TextBlock {
         code: false,
         entry: None,
         right_margin: None,
+        captions: false,
         lines: vec![crate::layout::Line {
             mono: None,
             annotation: false,

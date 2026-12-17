@@ -54,6 +54,7 @@ fn block_of(lines: Vec<Line>) -> Block {
         vertical: false,
         entry: None,
         right_margin: None,
+        captions: false,
     })
 }
 
@@ -601,6 +602,7 @@ fn a_larger_block_of_annotation_text_is_never_a_heading() {
         figure: false,
         entry: None,
         right_margin: None,
+        captions: false,
         vertical: false,
     });
     assert_eq!(

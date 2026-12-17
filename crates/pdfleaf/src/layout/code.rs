@@ -389,6 +389,7 @@ fn block_of(group: Group, lines: &mut [Option<Line>]) -> TextBlock {
         code: true,
         entry: None,
         right_margin: None,
+        captions: false,
         vertical: false,
     }
 }

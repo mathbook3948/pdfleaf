@@ -6,7 +6,7 @@ use crate::work;
 
 const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
 const MAX_DEPTH: usize = 8;
-const INDENT_STEP: f64 = 0.5;
+pub(crate) const INDENT_STEP: f64 = 0.5;
 const MAX_POSITIONS: usize = 16;
 const MAX_ROMAN: u32 = 39;
 const MAX_BRIDGE_BLOCKS: usize = 6;
@@ -576,13 +576,17 @@ pub(crate) fn confirmed(candidates: &[(usize, Marker)], spots: &[Spot]) -> Vec<b
     keep
 }
 
-/// Whether `line` carries on the line above, because that line was full, so that the first word of `line` would not have fit after it within `edge`. A
-/// line that starts left of the one above by a wrap's margin, or that follows a marker with
-/// nothing after it, starts something new.
+/// Whether `line` carries on the line above, because that line was full, so that the first word
+/// of `line` would not have fit after it within `edge`. A line that follows a marker with nothing
+/// after it starts something new.
+pub(crate) fn fills(above: &Line, line: &Line, edge: f64) -> bool {
+    above.is_full_before(line, edge) && !is_bare_marker(above.text.trim())
+}
+
+/// Whether `line` carries on the line above as `fills` says, and does not start left of it by a
+/// wrap's margin, which starts something new.
 pub(crate) fn runs_on(above: &Line, line: &Line, edge: f64) -> bool {
-    above.is_full_before(line, edge)
-        && line.rect.x0 >= above.rect.x0 - INDENT_STEP * line.size
-        && !is_bare_marker(above.text.trim())
+    fills(above, line, edge) && line.rect.x0 >= above.rect.x0 - INDENT_STEP * line.size
 }
 
 /// Whether the numbered marker `next`, at `next_x`, is the sibling of the numbered marker `open`

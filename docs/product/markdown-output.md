@@ -50,6 +50,9 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A numbered item whose marker is written in digits renders as `N.` and counts within its list level, starting at the first item's own number.
 - An item whose marker is a letter, a roman numeral, a CJK numeral, or a circled number renders as a `-` item that keeps its marker in its text, such as `- (c) Audio`.
 - A list that follows a list of another shape, such as a bullet list and then a lettered list, or an `a.` list and then an `i.` list, writes its items with `*` where the one before wrote `-`, so the two stay separate lists in Markdown, as ordered lists alternate `.` and `)`.
+- A flush-left paragraph of three lines or more set in equally on both sides is a `>` block quote.
+- A ragged-right quote is found, since its right measure is judged as a range.
+- The nearest block against a picture, nearer to it than to the text beyond, is never a quote.
 - A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
 - A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
 - A circled number, a CJK numeral, and a bare fullwidth letter or digit is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, however large its number.
@@ -199,6 +202,10 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 
 ## Open
 
+- A quote is not found when its neighbours merged with it into one block.
+- A real quote right under a picture with nothing between reads as its caption and is not a quote.
+- A quote is not found when its neighbours merged into one block of several paragraphs.
+- A quote over a page break is judged per page, so a part of two lines or fewer stays a paragraph.
 - A heading that differs from body text only by capitals or by the space around it is not found.
 - A list of letters or roman numerals whose items are each one full line without closing punctuation reads as one paragraph, because a sibling letter cannot be told from the initials of two names.
 - Whether to mark a heading that a tagged PDF names as one.

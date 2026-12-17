@@ -296,6 +296,7 @@ fn block(text: &str, baseline: f64) -> Block {
         vertical: false,
         entry: None,
         right_margin: None,
+        captions: false,
     })
 }
 

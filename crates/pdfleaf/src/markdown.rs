@@ -22,6 +22,7 @@ use crate::list::Kind;
 use crate::list::Marker;
 use crate::list::Nesting;
 use crate::punctuation::is_punctuation;
+use crate::quote;
 use crate::text::Direction;
 use crate::text::FontStyle;
 use crate::work;
@@ -453,7 +454,7 @@ pub(crate) fn render_marked(
     definitions: &[(usize, Inline)],
 ) -> (Rendered, Vec<Range<usize>>) {
     let mut markers = list_markers(blocks, levels).into_iter();
-    let mut items = Vec::new();
+    let mut parts = Vec::with_capacity(blocks.len());
     let mut chains = Vec::new();
     let mut chain = 0;
     let mut above: Option<&TextBlock> = None;
@@ -476,7 +477,7 @@ pub(crate) fn render_marked(
         let mut markup = block_markup(block, *level, &markers.next().unwrap_or_default());
         if carried
             && let Some(Markup::Paragraph(next)) = markup.first_mut()
-            && let Some(Markup::Paragraph(mut joined)) = items.pop()
+            && let Some(Markup::Paragraph(mut joined)) = parts.last_mut().and_then(Vec::pop)
         {
             chains.pop();
             join_onto(&mut joined, &next.text, &next.runs);
@@ -489,8 +490,25 @@ pub(crate) fn render_marked(
             head_items = markup.len();
         }
         chains.resize(chains.len() + markup.len(), chain);
-        items.extend(markup);
+        parts.push(markup);
     }
+    let no_level: Vec<bool> = levels.iter().map(Option::is_none).collect();
+    let plain: Vec<bool> = parts
+        .iter()
+        .map(|markup| {
+            markup
+                .iter()
+                .all(|item| matches!(item, Markup::Paragraph(_)))
+        })
+        .collect();
+    let mut quotes = Vec::with_capacity(chains.len());
+    for (quoted, markup) in quote::quoted(blocks, &no_level, &plain)
+        .into_iter()
+        .zip(&parts)
+    {
+        quotes.resize(quotes.len() + markup.len(), quoted);
+    }
+    let items: Vec<Markup> = parts.into_iter().flatten().collect();
     let items = settle_emphasis(items, &chains);
     let mut out = Rendered::default();
     let mut spans = Vec::with_capacity(items.len());
@@ -511,8 +529,13 @@ pub(crate) fn render_marked(
         let tight = placed.as_ref().is_some_and(|placed| placed.tight)
             || level.is_some() && entry.is_some();
         entry = level;
+        let quote = quotes[index];
         if index > 0 {
-            out.push_str(if tight { "\n" } else { "\n\n" });
+            out.push_str(match (tight, quote && quotes[index - 1]) {
+                (_, true) => "\n>\n",
+                (true, _) => "\n",
+                _ => "\n\n",
+            });
         }
         let start = out.text.len();
         match item {
@@ -525,6 +548,9 @@ pub(crate) fn render_marked(
                 out.append(escape_closing_hashes(render_inline(text, false)));
             }
             Markup::Paragraph(text) => {
+                if quote {
+                    out.push_str("> ");
+                }
                 out.append(escape_line_start(render_inline(text, true), 3));
             }
             Markup::Item(item) => {
@@ -1614,3 +1640,7 @@ mod inline_code;
 #[cfg(test)]
 #[path = "markdown.spanned.test.rs"]
 mod spanned_tables;
+
+#[cfg(test)]
+#[path = "markdown.quote.test.rs"]
+mod block_quotes;
