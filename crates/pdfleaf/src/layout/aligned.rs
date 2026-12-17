@@ -82,6 +82,7 @@ struct Run<'a> {
     bands: Vec<Band>,
     settled: Vec<Band>,
     spans: HashMap<usize, usize>,
+    groups: HashMap<usize, Range<usize>>,
     header: usize,
     rows: usize,
     last_row: usize,
@@ -187,6 +188,7 @@ struct Grid<'a> {
     set_apart: bool,
     header: usize,
     bands: Vec<Band>,
+    groups: HashMap<usize, Range<usize>>,
     cells: Vec<Vec<Vec<usize>>>,
 }
 
@@ -209,6 +211,7 @@ impl<'a> Run<'a> {
             bands: Vec::new(),
             settled: Vec::new(),
             spans: HashMap::new(),
+            groups: HashMap::new(),
             header: 0,
             rows: 0,
             last_row: 0,
@@ -478,6 +481,7 @@ impl<'a> Run<'a> {
             set_apart,
             header,
             bands: self.settled.clone(),
+            groups: self.groups.clone(),
             cells,
         }
     }
@@ -1244,10 +1248,23 @@ fn centred_run(
         .take_while(|at| free(*at))
         .last()
         .unwrap_or(col);
-    work::add(hi - lo + 1);
+    centred_over((x0 + x1) / 2.0, size, col, lo..hi + 1, |at| {
+        extent_of(&below[at], lines)
+    })
+}
+
+fn centred_over(
+    centre: f64,
+    size: f64,
+    col: usize,
+    free: Range<usize>,
+    extent: impl Fn(usize) -> Option<(f64, f64)>,
+) -> Option<Range<usize>> {
+    let (lo, hi) = (free.start, free.end.checked_sub(1)?);
+    work::add(free.len());
     let mut best: Option<Range<usize>> = None;
     for start in lo..=col {
-        for end in (col + 1..=hi).rev() {
+        for end in (col.max(start + 1)..=hi).rev() {
             if best
                 .as_ref()
                 .is_some_and(|best| best.len() >= end + 1 - start)
@@ -1255,17 +1272,17 @@ fn centred_run(
                 break;
             }
             work::add(end + 1 - start);
-            let Some(left) = extent_of(&below[start], lines) else {
+            let Some(left) = extent(start) else {
                 break;
             };
-            let Some(right) = extent_of(&below[end], lines) else {
+            let Some(right) = extent(end) else {
                 continue;
             };
-            if below[start..=end].iter().any(Vec::is_empty) {
+            if (start..=end).any(|at| extent(at).is_none()) {
                 continue;
             }
             let middle = (left.0 + right.1) / 2.0;
-            if (middle - (x0 + x1) / 2.0).abs() <= SAME_EDGE * size {
+            if (middle - centre).abs() <= SAME_EDGE * size {
                 best = Some(start..end + 1);
             }
         }
@@ -1287,7 +1304,10 @@ fn header_spans(grid: &Grid, lines: &[Option<Line>]) -> (Members, Spans) {
             if hits(&grid.bands, x0, x1).len() > 1 {
                 continue;
             }
-            if let Some(run) = centred_run(&members, row, col, lines) {
+            let carried = members[row][col]
+                .iter()
+                .find_map(|index| grid.groups.get(index).cloned());
+            if let Some(run) = carried.or_else(|| centred_run(&members, row, col, lines)) {
                 let moved = std::mem::take(&mut members[row][col]);
                 members[row][run.start] = moved;
                 runs.insert((row, run.start), run.len());
@@ -1833,6 +1853,7 @@ impl<'a> Run<'a> {
     fn below(&self, lead: usize, lines: &[Line]) -> Option<Run<'a>> {
         let mut body = Run::new(self.leading);
         body.spans.clone_from(&self.spans);
+        body.groups.clone_from(&self.groups);
         for entry in &self.entries[lead..] {
             let members: Vec<&Line> = entry.members.iter().map(|index| &lines[*index]).collect();
             let bands = widen(&body.bands, &members)?;
@@ -1985,7 +2006,17 @@ fn pieces_in_bands(
     Some(pieces)
 }
 
-fn settle_strays(members: &mut [(Line, Option<usize>)]) -> Option<Vec<(Line, usize)>> {
+fn in_gutter(bands: &[Band], line: &Line) -> Option<usize> {
+    let right = bands.partition_point(|band| band.x1 < line.rect.x0);
+    let left = right.checked_sub(1)?;
+    let next = bands.get(right).filter(|band| line.rect.x1 < band.x0)?;
+    match next.x0 - line.rect.x1 < line.rect.x0 - bands[left].x1 {
+        true => Some(right),
+        false => Some(left),
+    }
+}
+
+fn settle_strays(members: &[(Line, Option<usize>)], bands: &[Band]) -> Option<Vec<(Line, usize)>> {
     let mut settled: Vec<(Line, usize)> = Vec::with_capacity(members.len());
     for at in 0..members.len() {
         let col = match members[at].1 {
@@ -2001,11 +2032,28 @@ fn settle_strays(members: &mut [(Line, Option<usize>)]) -> Option<Vec<(Line, usi
                             (line.rect.x0 - stray.rect.x1).max(stray.rect.x0 - line.rect.x1);
                         (apart, col)
                     })
-                    .min_by(|a, b| a.0.total_cmp(&b.0))?;
-                if near.0 > stray.size {
-                    return None;
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .filter(|near| near.0 <= stray.size);
+                match near {
+                    Some(near) => near.1,
+                    None => {
+                        work::add(members.len());
+                        let col = in_gutter(bands, stray)?;
+                        let beside = members.iter().enumerate().any(|(other, (line, _))| {
+                            other != at
+                                && (line.baseline - stray.baseline).abs()
+                                    <= SAME_BASELINE * stray.size
+                                && match members[other].1 {
+                                    Some(taken) => taken == col,
+                                    None => in_gutter(bands, line) == Some(col),
+                                }
+                        });
+                        if beside {
+                            return None;
+                        }
+                        col
+                    }
                 }
-                near.1
             }
         };
         settled.push((members[at].0.clone(), col));
@@ -2056,6 +2104,7 @@ struct Above {
     baseline: f64,
     size: f64,
     row: bool,
+    runs: Vec<Range<usize>>,
 }
 
 fn above_cluster(
@@ -2107,7 +2156,7 @@ fn above_cluster(
     if top == from {
         return None;
     }
-    let mut members = settle_strays(&mut members)?;
+    let mut members = settle_strays(&members, &run.settled)?;
     members.sort_by(|a, b| a.1.cmp(&b.1).then(b.0.baseline.total_cmp(&a.0.baseline)));
     for (line, col) in members {
         lines.push(line);
@@ -2120,6 +2169,7 @@ fn above_cluster(
         baseline,
         size,
         row: false,
+        runs: Vec::new(),
     })
 }
 
@@ -2253,6 +2303,39 @@ fn stacked_under(wrap: &Piece, above: &Piece, bands: &[Band]) -> Option<Piece> {
     Some(Piece { lines, cols })
 }
 
+fn group_runs(piece: &Piece, below: &[Below], cols: usize) -> Option<Vec<Range<usize>>> {
+    work::add(piece.lines.len() + below.len() + cols);
+    let mut extents: Vec<Option<(f64, f64)>> = vec![None; cols];
+    for cell in below {
+        let (x0, x1) = (cell.line.rect.x0, cell.line.rect.x1);
+        let extent = extents[cell.col].get_or_insert((x0, x1));
+        *extent = (extent.0.min(x0), extent.1.max(x1));
+    }
+    if piece.lines.len() < MIN_COLUMNS || piece.cols.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return None;
+    }
+    piece
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            let col = piece.cols[at];
+            let lo = at.checked_sub(1).map_or(0, |left| piece.cols[left] + 1);
+            let hi = piece.cols.get(at + 1).copied().unwrap_or(cols);
+            let centre = (line.rect.x0 + line.rect.x1) / 2.0;
+            let over_one = extents
+                .iter()
+                .flatten()
+                .any(|extent| extent.0 <= centre && centre <= extent.1);
+            if over_one {
+                return None;
+            }
+            centred_over(centre, line.size, col, lo..hi, |at| extents[at])
+                .filter(|run| run.len() < cols)
+        })
+        .collect()
+}
+
 fn grow_upward(
     page: &mut Page,
     run: &mut Run,
@@ -2288,6 +2371,7 @@ fn grow_upward(
             .collect()
     });
     let mut seeded = false;
+    let mut grouping = false;
     while cursor > floor && accepted.len() < limit {
         let Some(above) = above_cluster(page, run, groups, cursor, floor, seed.as_ref()) else {
             break;
@@ -2305,6 +2389,19 @@ fn grow_upward(
         seeded |= seed.take().is_some();
         cursor = above.groups.start;
         below = (above.baseline, above.size);
+        let runs = match accepted.is_empty() && pending.is_empty() {
+            true => group_runs(&above.piece, &body_cells, run.settled.len()),
+            false => None,
+        };
+        if let Some(runs) = runs {
+            accepted.push(vec![Above {
+                row: true,
+                runs,
+                ..above
+            }]);
+            grouping = true;
+            continue;
+        }
         if !is_spread(&above.piece, &run.settled, !accepted.is_empty()) {
             if completes(&pending, &above, run.settled.len()) {
                 accepted.extend(
@@ -2364,6 +2461,9 @@ fn grow_upward(
             for (index, col) in made.members.iter().zip(above.piece.cols) {
                 run.spans.insert(*index, col);
             }
+            for (index, cover) in made.members.iter().zip(above.runs) {
+                run.groups.insert(*index, cover);
+            }
             entries.push(made);
         }
     }
@@ -2375,7 +2475,7 @@ fn grow_upward(
     let rows = entries.iter().filter(|entry| entry.is_row).count();
     run.rows += rows;
     run.last_row += entries.len();
-    run.header += entries.len();
+    run.header += entries.len() + usize::from(grouping);
     run.entries.splice(0..0, entries);
     true
 }

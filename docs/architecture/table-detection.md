@@ -112,6 +112,10 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A header cell spans the columns whose centers it covers when its neighbors on the right in its row are empty and the row below holds cells in at least two of those columns, and a header with no such cell takes no spans.
 - A header cell that covers one column spans the widest run of two or more adjacent columns, with no other cell above it in its row, whose cells below it are all filled and whose center lies within a tenth of the cell's size of its own.
 - A header cell spans the header rows below it whose slots under it are empty.
+- A header line that sits wholly in the gutter between two columns goes to the nearer of them, unless another line on its baseline goes there too.
+- A row above the header of two or more lines, each in a gutter and centered over its own run of two or more filled cells of the header row, short of all columns, is a row of group titles, and the header row under it joins the header.
+- A group title spans exactly the run it was taken in for.
+- A centered run may end at the column a header cell sits in as well as start there.
 - A header cell and the one under it in the same column are one cell when each holds the center of the other and the second sits at the pitch of a wrapped line, unless every cell of the row would join the row above.
 - The header rows that take spans are the leading rows of the grown header that leave a column empty, and the row after them.
 - Lines that stack within the extent of one line above them in a header are one cell with it, and a column edge never cuts them.
