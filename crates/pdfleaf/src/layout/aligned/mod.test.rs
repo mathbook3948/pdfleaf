@@ -1,4 +1,13 @@
+use super::classify::is_reference;
+use super::classify::page_number;
+use super::header::Below;
+use super::header::Piece;
+use super::header::is_spread;
+use super::header::reaches_across;
+use super::header::run_reach;
+use super::header::settle_strays;
 use super::*;
+use crate::layout::Rect;
 use crate::layout::plain_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
