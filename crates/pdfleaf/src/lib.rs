@@ -45,6 +45,7 @@ mod furniture;
 mod hash;
 mod heading;
 mod html;
+mod keep;
 mod layout;
 mod list;
 mod markdown;
@@ -52,6 +53,7 @@ mod outline;
 mod page;
 mod plan;
 mod punctuation;
+mod roman;
 #[cfg(feature = "ocr")]
 mod scan;
 mod sentence;

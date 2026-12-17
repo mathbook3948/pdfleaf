@@ -1,3 +1,4 @@
+use crate::keep::retain_kept;
 use crate::layout::aligned::MIN_FLOW_WIDTH;
 use crate::layout::fixed::evenly;
 use crate::layout::lines::glued;
@@ -324,8 +325,7 @@ pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>, rulings: &[Ruling]) {
         return;
     }
     let rules = horizontal(rulings);
-    let mut doomed = vec![false; chars.len()];
-    let mut dropped = false;
+    let mut keep = vec![true; chars.len()];
     let by_left = clusters(&lines, |run| run.x0);
     let by_right = clusters(&lines, |run| run.x1);
     for group in by_left.into_iter().chain(by_right) {
@@ -350,19 +350,12 @@ pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>, rulings: &[Ruling]) {
                 && !rules_between(&numbers[from..to], &rules, (left, right))
             {
                 for line in members {
-                    doomed[line.number.first..line.number.end].fill(true);
+                    keep[line.number.first..line.number.end].fill(false);
                 }
-                dropped = true;
             }
         }
     }
-    if dropped {
-        let mut at = 0;
-        chars.retain(|_| {
-            at += 1;
-            !doomed[at - 1]
-        });
-    }
+    retain_kept(chars, &keep);
 }
 
 #[cfg(test)]

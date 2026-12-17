@@ -4,6 +4,8 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
+use crate::syntax::resolve::dictionary_of;
+use crate::syntax::resolve::resolved;
 use crate::work;
 
 const MAX_DEPTH: usize = 16;
@@ -33,16 +35,6 @@ impl Default for OptionalContent {
             intents: vec![b"View".to_vec()],
         }
     }
-}
-
-fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
-    let value = resolver.resolve(object).unwrap_or(Object::Null);
-    work::add_with(|| value.weight());
-    value
-}
-
-fn dictionary_of(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<Dictionary> {
-    resolved(resolver, dict.get(key)?).as_dictionary().cloned()
 }
 
 fn references_of(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> HashSet<ObjRef> {

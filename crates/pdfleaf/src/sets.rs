@@ -27,3 +27,7 @@ impl Sets {
         self.parent[a.max(b)] = a.min(b);
     }
 }
+
+#[cfg(test)]
+#[path = "sets.test.rs"]
+mod tests;

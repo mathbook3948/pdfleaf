@@ -6,6 +6,7 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
+use crate::syntax::resolve::resolved;
 use crate::text::CellId;
 use crate::text::TableCell;
 use crate::text::Tag;
@@ -202,12 +203,6 @@ fn takes_slot(item: &Object) -> bool {
         Object::Dictionary(dict) => dict.get("S").is_some(),
         _ => false,
     }
-}
-
-fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
-    let value = resolver.resolve(object).unwrap_or(Object::Null);
-    work::add_with(|| value.weight());
-    value
 }
 
 fn looked_at<T>(resolver: &dyn Resolve, object: &Object, read: impl FnOnce(&Object) -> T) -> T {

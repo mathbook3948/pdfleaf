@@ -75,14 +75,10 @@ fn apply(
 ) -> Result<Vec<u8>> {
     let output = match filter {
         Filter::Flate => predictor::undo(flate::decode(input, limit)?, stage_parms)?,
-        Filter::Lzw => {
-            let early_change = match parm_integer(stage_parms, "EarlyChange", 1)? {
-                0 => false,
-                1 => true,
-                _ => return Err(Error::damaged("/EarlyChange must be 0 or 1")),
-            };
-            predictor::undo(lzw::decode(input, early_change, limit)?, stage_parms)?
-        }
+        Filter::Lzw => predictor::undo(
+            lzw::decode(input, early_change(stage_parms)?, limit)?,
+            stage_parms,
+        )?,
         Filter::AsciiHex => ascii_hex::decode(input, limit)?,
         Filter::Ascii85 => ascii85::decode(input, limit)?,
         Filter::RunLength => run_length::decode(input, limit)?,
@@ -90,6 +86,14 @@ fn apply(
     };
     work::add(output.len());
     Ok(output)
+}
+
+fn early_change(stage_parms: Option<&Dictionary>) -> Result<bool> {
+    match parm_integer(stage_parms, "EarlyChange", 1)? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(Error::damaged("/EarlyChange must be 0 or 1")),
+    }
 }
 
 fn finish(decoded: Option<Vec<u8>>, raw: &[u8], limit: usize) -> Result<Vec<u8>> {
@@ -189,12 +193,7 @@ fn prefix_through(raw: &[u8], dict: &Dictionary, bound: usize) -> Result<(Vec<u8
                 (predictor::undo(bytes, stage_parms)?, clipped)
             }
             Filter::Lzw => {
-                let early_change = match parm_integer(stage_parms, "EarlyChange", 1)? {
-                    0 => false,
-                    1 => true,
-                    _ => return Err(Error::damaged("/EarlyChange must be 0 or 1")),
-                };
-                let (bytes, clipped) = lzw::prefix(input, early_change, bound);
+                let (bytes, clipped) = lzw::prefix(input, early_change(stage_parms)?, bound);
                 (predictor::undo(bytes, stage_parms)?, clipped)
             }
             Filter::AsciiHex => ascii_hex::prefix(input, bound),

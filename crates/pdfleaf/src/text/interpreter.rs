@@ -6,6 +6,7 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::font::load::Font;
+use crate::keep::retain_kept;
 use crate::syntax::content::ContentParser;
 use crate::syntax::content::Operation;
 use crate::syntax::object::Dictionary;
@@ -13,6 +14,8 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
 use crate::syntax::resolve::Resolve;
+use crate::syntax::resolve::dictionary_of;
+use crate::syntax::resolve::resolved;
 use crate::text::Direction;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
@@ -426,16 +429,6 @@ struct Interpreter<'a> {
     stopped: Option<Error>,
     values: Vec<f64>,
     annotating: bool,
-}
-
-fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
-    let value = resolver.resolve(object).unwrap_or(Object::Null);
-    work::add_with(|| value.weight());
-    value
-}
-
-fn dictionary_of(resolver: &dyn Resolve, dict: &Dictionary, key: &str) -> Option<Dictionary> {
-    resolved(resolver, dict.get(key)?).as_dictionary().cloned()
 }
 
 fn is_painting(operator: &[u8]) -> bool {
@@ -1407,18 +1400,8 @@ fn clip_to_page(content: &mut PageContent, geometry: &PageGeometry) {
     if !keep.contains(&true) && !keep.is_empty() {
         return;
     }
-    if keep.contains(&false) {
-        let mut index = 0;
-        content.chars.retain(|_| {
-            index += 1;
-            keep[index - 1]
-        });
-        let mut index = 0;
-        content.inks.retain(|_| {
-            index += 1;
-            keep[index - 1]
-        });
-    }
+    retain_kept(&mut content.chars, &keep);
+    retain_kept(&mut content.inks, &keep);
     for rulings in [
         &mut content.rulings,
         &mut content.shading.grids,
