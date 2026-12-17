@@ -255,26 +255,82 @@ impl Columns {
     }
 }
 
-fn cuts_over(line: &Line, columns: &Columns) -> Vec<usize> {
-    let Some(spans) = line.word_spans() else {
-        return Vec::new();
-    };
-    work::add(spans.len() * (columns.pieces.len().max(1).ilog2() as usize + 1));
-    let at: Vec<usize> = spans
+struct Unit {
+    first: usize,
+    x0: f64,
+    x1: f64,
+}
+
+fn place(units: &[Unit], columns: &Columns) -> Option<Vec<usize>> {
+    let at: Vec<usize> = units
         .iter()
-        .map(|(_, x0, x1)| columns.nearest_to((*x0, *x1)))
+        .map(|unit| columns.nearest_to((unit.x0, unit.x1)))
         .collect();
     let mapped: Vec<usize> = at
         .iter()
         .copied()
         .filter(|column| *column != NO_COLUMN)
         .collect();
-    match mapped.windows(2).all(|pair| pair[0] < pair[1]) {
-        true => (1..at.len())
-            .filter(|word| at[*word] != NO_COLUMN || at[*word - 1] != NO_COLUMN)
-            .collect(),
-        false => Vec::new(),
+    mapped.windows(2).all(|pair| pair[0] < pair[1]).then(|| {
+        (1..at.len())
+            .filter(|unit| at[*unit] != NO_COLUMN || at[*unit - 1] != NO_COLUMN)
+            .map(|unit| units[unit].first)
+            .collect()
+    })
+}
+
+fn own_space(line: &Line, spans: &[(usize, f64, f64)]) -> f64 {
+    match line.font.monospace {
+        true => line
+            .text
+            .split_whitespace()
+            .zip(spans)
+            .max_by_key(|(text, _)| text.chars().count())
+            .map_or(0.0, |(text, (_, x0, x1))| {
+                (x1 - x0) / text.chars().count() as f64
+            }),
+        false => spans
+            .windows(2)
+            .map(|pair| pair[1].1 - pair[0].2)
+            .fold(f64::INFINITY, f64::min),
     }
+}
+
+fn phrases(line: &Line, spans: &[(usize, f64, f64)]) -> Vec<Unit> {
+    let joins = own_space(line, spans) + SAME_EDGE * line.size;
+    let mut units: Vec<Unit> = Vec::new();
+    for (word, (_, x0, x1)) in spans.iter().enumerate() {
+        match units.last_mut() {
+            Some(unit) if x0 - unit.x1 <= joins => unit.x1 = *x1,
+            _ => units.push(Unit {
+                first: word,
+                x0: *x0,
+                x1: *x1,
+            }),
+        }
+    }
+    units
+}
+
+fn cuts_over(line: &Line, columns: &Columns) -> Vec<usize> {
+    let Some(spans) = line.word_spans() else {
+        return Vec::new();
+    };
+    let cost = spans.len() * (columns.pieces.len().max(1).ilog2() as usize + 1);
+    work::add(cost);
+    let words: Vec<Unit> = spans
+        .iter()
+        .enumerate()
+        .map(|(first, (_, x0, x1))| Unit {
+            first,
+            x0: *x0,
+            x1: *x1,
+        })
+        .collect();
+    place(&words, columns).unwrap_or_else(|| {
+        work::add(cost);
+        place(&phrases(line, &spans), columns).unwrap_or_default()
+    })
 }
 
 fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
@@ -338,7 +394,19 @@ fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
 /// a row label, takes none. The words map one to one when each column gets at most one word and
 /// the words come in the order of the columns, so a header set at the left of a column of figures
 /// set at the right is cut at the same places, while one whose words crowd a column or run out of
-/// order stays whole. Cuts fall between two words only when one of them takes a column.
+/// order is tried again with its words grouped into phrases, each phrase taking the column as one
+/// word would, and stays whole when that fails too. Cuts fall between two words or phrases only
+/// when one of them takes a column.
+///
+/// The phrases of a line, such as the label `Total sales`, are cut at the gaps wider than the
+/// own word space of the line, give or take the tolerance that edges are held to. The own word
+/// space is measured from the line itself, since no constant holds across fonts. In a monospace
+/// font a gap is a whole number of advances and the plain space is one of them, so the advance
+/// of a glyph, taken from the longest word as the cells do, is the space. In a proportional font
+/// the narrowest gap on the line is the plain space, because no gap can be narrower than the
+/// space between two words, while a gap between columns is that and more. Phrases are only tried
+/// when the words alone do not map, since a header whose columns are all one gap apart has no
+/// narrowest gap that is a space.
 pub(super) fn split_columns<'a>(page: &mut Page, run: &Run<'a>) -> Option<Run<'a>> {
     let cuts = cuts_of(run, &page.lines);
     let mut changed = false;

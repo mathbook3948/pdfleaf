@@ -281,10 +281,20 @@ fn a_header_set_left_over_figures_set_right_is_cut_one_word_to_a_column() {
 
 #[test]
 fn a_header_whose_words_crowd_one_column_stays_whole() {
-    let lefts = [200.0, 212.0, 262.0];
+    let lefts = [200.0, 212.0, 224.0];
     let mut lines = sheet(&["Q1", "Q2", "Q3"], &FIGURES);
     lines[1] = fused(&["Q1", "Q2", "Q3"], &lefts, false, 700.0);
     let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
-    assert_eq!(tables[0].rows()[0], vec!["Region", "Q1 Q2 Q3"]);
+    assert_eq!(tables[0].rows()[0], vec!["Region", "Q1 Q2 Q3", "", ""]);
+}
+
+#[test]
+fn a_header_label_of_two_words_is_one_cell_over_its_column() {
+    let lefts = [190.0, 218.0, 235.0, 260.0];
+    let mut lines = sheet(&["Q1", "Q2", "Q3"], &FIGURES);
+    lines[1] = fused(&["First", "Q", "Q2", "Q3"], &lefts, false, 700.0);
+    let (tables, _, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[0], vec!["Region", "First Q", "Q2", "Q3"]);
 }

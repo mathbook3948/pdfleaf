@@ -838,23 +838,28 @@ pub fn fused_cells(count: usize) -> Vec<u8> {
     })
 }
 
-pub fn figure_sheet(rows: usize) -> Vec<u8> {
-    let top = 100 + 12 * rows;
+const SHEET_ROWS: usize = 9;
+const SHEET_PITCH: usize = 25;
+
+pub fn figure_sheet(columns: usize) -> Vec<u8> {
+    let top = 100 + 12 * SHEET_ROWS;
     let mut content = String::from("BT /F1 10 Tf\n");
-    for row in 0..rows {
+    for row in 0..SHEET_ROWS {
         let y = top - 12 * row;
-        let cells: [String; 3] = match row % 3 {
-            2 => ["alpha".into(), "beta".into(), "gamma".into()],
-            _ => [row.to_string(), "20".into(), "30".into()],
-        };
         content.push_str(&format!("1 0 0 1 20 {y} Tm (Row) Tj\n"));
-        for (cell, text) in cells.iter().enumerate() {
-            content.push_str(&format!("1 0 0 1 {} {y} Tm ({text}) Tj\n", 200 + 60 * cell));
+        for column in 0..columns {
+            let text = match row % 3 {
+                2 => "ab".to_string(),
+                _ => (100 + (row + column) % 800).to_string(),
+            };
+            let x = 60 + SHEET_PITCH * column;
+            content.push_str(&format!("1 0 0 1 {x} {y} Tm ({text}) Tj\n"));
         }
     }
     content.push_str("ET\n");
+    let width = 60 + SHEET_PITCH * columns + 40;
     with_objects(|objects| {
-        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 {}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", top + 40).into_bytes();
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", top + 40).into_bytes();
         objects[3] = stream_object("", &content);
         objects[4] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec();
     })
