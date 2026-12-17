@@ -2019,3 +2019,69 @@ pub fn catalog_dests_outline_pdf(count: usize) -> Vec<u8> {
 pub fn name_tree_outline_pdf(count: usize) -> Vec<u8> {
     crowded_outline(count, false, Dests::NameTree)
 }
+
+const ROW_WORDS: [&str; 7] = [
+    "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf",
+];
+
+pub fn full_row(step: usize) -> String {
+    (0..ROW_WORDS.len())
+        .map(|at| ROW_WORDS[(at + step) % ROW_WORDS.len()])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn rows_at(x: u32, top: u32, rows: &[String], noted: Option<usize>) -> String {
+    rows.iter()
+        .enumerate()
+        .map(|(at, row)| {
+            let y = top - 14 * at as u32;
+            match (noted == Some(at), row.split_once(' ')) {
+                (true, Some((word, rest))) => format!(
+                    "BT /F1 12 Tf {x} {y} Td ({word}) Tj /F1 7 Tf 4 Ts (1) Tj 0 Ts /F1 12 Tf ( {rest}) Tj ET\n"
+                ),
+                _ => format!("BT /F1 12 Tf {x} {y} Td ({row}) Tj ET\n"),
+            }
+        })
+        .collect()
+}
+
+pub fn paged(contents: &[String]) -> Vec<u8> {
+    let kids: String = (0..contents.len())
+        .map(|at| format!("{} 0 R ", 4 + 2 * at))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Pages /Kids [{kids}] /Count {} /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>",
+            contents.len()
+        )
+        .into_bytes(),
+        HELVETICA.as_bytes().to_vec(),
+    ];
+    for (at, content) in contents.iter().enumerate() {
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /Contents {} 0 R >>",
+                5 + 2 * at
+            )
+            .into_bytes(),
+        );
+        objects.push(stream_object("", content));
+    }
+    assemble(&objects)
+}
+
+pub fn carried_pages(pages: usize) -> Vec<u8> {
+    let contents: Vec<String> = (0..pages)
+        .map(|page| {
+            let rows: Vec<String> = (0..12).map(|row| full_row(page * 12 + row)).collect();
+            let mut content = rows_at(72, 700, &rows, Some(2));
+            content.push_str(&format!(
+                "BT /F1 8 Tf 72 50 Td (1 Note on page {page}.) Tj ET\n"
+            ));
+            content
+        })
+        .collect();
+    paged(&contents)
+}

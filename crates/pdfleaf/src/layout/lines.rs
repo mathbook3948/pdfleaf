@@ -217,7 +217,12 @@ impl Line {
 
     /// How far right this line would reach with a space and the first word of `next` set after it.
     pub(crate) fn reach_with_first_word_of(&self, next: &Line) -> f64 {
-        self.rect.x1 + SPACE * self.size + next.first_word
+        self.reach_past_space() + next.first_word
+    }
+
+    /// How far right this line would reach with a space set after it.
+    pub(crate) fn reach_past_space(&self) -> f64 {
+        self.rect.x1 + SPACE * self.size
     }
 
     /// The words of the line with the x range of each, when they are known for every word.
@@ -1071,24 +1076,47 @@ pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inli
 /// space, or straight on where a word was hyphenated across the break, a range was left open,
 /// or both sides are a script that sets no spaces.
 pub(crate) fn join_onto(joined: &mut Inline, text: &str, runs: &[Run]) {
-    let hyphenated = joined.text.ends_with('-')
-        && joined
-            .text
+    let code = joined.runs.last().is_some_and(|run| run.style.code);
+    match joint_of(&joined.text, text, code) {
+        Joint::Hyphen => {
+            joined.pop();
+        }
+        Joint::Space => joined.push_space(),
+        Joint::Tight => {}
+    }
+    joined.append(text, runs);
+}
+
+/// How the text of a line joins the text above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Joint {
+    /// The word was hyphenated across the break, and the hyphen goes.
+    Hyphen,
+    /// Straight on, as a range left open or two scripts that set no spaces are.
+    Tight,
+    /// After a space.
+    Space,
+}
+
+/// How `below` joins `above`, whose last run is code when `code` is set.
+pub(crate) fn joint_of(above: &str, below: &str, code: bool) -> Joint {
+    let hyphenated = above.ends_with('-')
+        && above
             .chars()
             .rev()
             .nth(1)
             .is_some_and(|char| char.is_alphabetic())
-        && text.chars().next().is_some_and(|char| char.is_lowercase())
-        && !joined.runs.last().is_some_and(|run| run.style.code);
-    let ranged = is_range_open(&joined.text, text);
-    let unspaced = joined.text.chars().next_back().is_some_and(is_unspaced)
-        && text.chars().next().is_some_and(is_unspaced);
+        && below.chars().next().is_some_and(|char| char.is_lowercase())
+        && !code;
+    let unspaced = above.chars().next_back().is_some_and(is_unspaced)
+        && below.chars().next().is_some_and(is_unspaced);
     if hyphenated {
-        joined.pop();
-    } else if !joined.text.is_empty() && !unspaced && !ranged {
-        joined.push_space();
+        Joint::Hyphen
+    } else if above.is_empty() || unspaced || is_range_open(above, below) {
+        Joint::Tight
+    } else {
+        Joint::Space
     }
-    joined.append(text, runs);
 }
 
 fn is_range_open(above: &str, below: &str) -> bool {

@@ -40,6 +40,8 @@ mod toggles;
 mod weave;
 
 pub(crate) use blocks::Block;
+pub(crate) use blocks::Foot;
+pub(crate) use blocks::Lead;
 pub(crate) use blocks::Picture;
 pub(crate) use blocks::TextBlock;
 pub(crate) use bullets::insert as insert_bullets;
@@ -53,11 +55,13 @@ pub(crate) use inline::Style;
 pub(crate) use inline::plain_runs;
 #[cfg(test)]
 pub(crate) use inline::uniform_runs;
+pub(crate) use lines::Joint;
 pub(crate) use lines::Line;
 pub(crate) use lines::LineTag;
 pub(crate) use lines::Mono;
 pub(crate) use lines::join_inline;
 pub(crate) use lines::join_onto;
+pub(crate) use lines::joint_of;
 #[cfg(test)]
 pub(crate) use tables::Cell;
 pub(crate) use tables::Table;

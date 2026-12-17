@@ -610,7 +610,12 @@ pub(crate) fn follows(open: &Marker, open_x: f64, next: &Marker, next_x: f64, si
 /// is not the start of an item. A line above that ends a sentence leaves `line` free to start
 /// one.
 pub(crate) fn continues_sentence(above: &Line, line: &Line, edge: f64) -> bool {
-    runs_on(above, line, edge) && !above.text.trim_end().ends_with(SENTENCE_ENDS)
+    runs_on(above, line, edge) && !ends_sentence(&above.text)
+}
+
+/// Whether `text` ends a sentence.
+pub(crate) fn ends_sentence(text: &str) -> bool {
+    text.trim_end().ends_with(SENTENCE_ENDS)
 }
 
 /// Whether a line that carries no marker belongs to the item that opens with the `first` line,

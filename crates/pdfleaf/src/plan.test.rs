@@ -34,7 +34,7 @@ fn variant_of(rendered: Rendered) -> Variant {
 fn cut_text(base: &[&str], kept: &[&str], tail: &str) -> Option<String> {
     let (whole, spans) = page_text(base, tail);
     let (other, other_spans) = page_text(kept, tail);
-    let cuts = cuts_to(&whole, &spans, &other, &other_spans)?;
+    let (cuts, _, _) = cuts_to(&whole, &spans, &other, &other_spans)?;
     Some(whole.cut(&cuts).text)
 }
 
@@ -137,4 +137,25 @@ fn a_digest_names_the_variant_for_the_blocks_dropped() {
     assert_eq!(digest.mask(&dropped(&[0, 1, 3])), Some(3));
     assert_eq!(digest.mask(&dropped(&[1])), None);
     assert_eq!(digest.mask(&dropped(&[0, 4])), None);
+}
+
+#[test]
+fn the_ends_of_the_first_and_last_item_of_a_variant_are_found_in_the_base() {
+    let (whole, spans) = page_text(&["head", "one", "two", "foot"], "\n");
+    let (other, other_spans) = page_text(&["one", "two"], "\n");
+    let (_, first, last) = cuts_to(&whole, &spans, &other, &other_spans).unwrap();
+    assert_eq!((first, last), (spans[1].end, spans[2].end));
+}
+
+#[test]
+fn the_paragraphs_that_join_across_pages_are_found_in_what_a_cut_text_writes() {
+    let (whole, spans) = page_text(&["head", "one", "two", "foot"], "\n");
+    let cuts = vec![0..spans[1].start, spans[2].end..spans[3].end];
+    let mut out = String::from("before ");
+    let ends = (Some(spans[1].end), Some(spans[2].end));
+    let joins = Joins { open: None, ends };
+    let marks = whole.write_after(&cuts, &mut out, 1, &mut Links::new(1), &[], joins);
+    assert_eq!(out, "before one\n\ntwo\n");
+    assert_eq!(marks.lead, Some(7..10));
+    assert_eq!(marks.trail, Some(15));
 }

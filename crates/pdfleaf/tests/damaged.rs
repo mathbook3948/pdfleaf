@@ -604,6 +604,11 @@ fn one_font_program_shared_by_many_pages_is_survived() {
 }
 
 #[test]
+fn a_paragraph_that_runs_through_many_pages_with_notes_is_survived() {
+    survives(hostile::carried_pages(300));
+}
+
+#[test]
 fn many_heading_candidates_are_survived() {
     survives(hostile::many_headings(20_000));
 }
