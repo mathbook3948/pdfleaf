@@ -7,6 +7,7 @@ use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::markdown;
+use crate::roman;
 use crate::text::Direction;
 use crate::text::interpreter::PageGeometry;
 
@@ -14,6 +15,7 @@ const EDGE_FRACTION: f64 = 0.1;
 const HEIGHT_TOLERANCE: f64 = 3.0;
 const MIN_PAGES: usize = 2;
 const MAX_DIGITS: usize = 5;
+const MAX_ROMAN: usize = 3999;
 const EDGES: usize = 3;
 const MIN_SEQUENCE: usize = 2;
 const MIN_LONG_SEQUENCE: usize = 3;
@@ -793,72 +795,16 @@ fn read_number(token: &str) -> Option<PageNumber> {
             style: NumberStyle::Arabic,
         });
     }
-    let value = roman_value(token)?;
+    let value = roman::value(token).filter(|&value| value <= MAX_ROMAN)?;
     let style = if token.chars().all(|char| char.is_ascii_uppercase()) {
         NumberStyle::UpperRoman
     } else {
         NumberStyle::LowerRoman
     };
     Some(PageNumber {
-        value: i64::from(value),
+        value: i64::try_from(value).ok()?,
         style,
     })
-}
-
-fn roman_value(token: &str) -> Option<u32> {
-    let upper = token.chars().all(|char| char.is_ascii_uppercase());
-    let lower = token.chars().all(|char| char.is_ascii_lowercase());
-    if token.is_empty() || !(upper || lower) {
-        return None;
-    }
-    let upper_token = token.to_ascii_uppercase();
-    let mut total = 0u32;
-    let mut previous = 0u32;
-    for char in upper_token.chars().rev() {
-        let value = match char {
-            'I' => 1,
-            'V' => 5,
-            'X' => 10,
-            'L' => 50,
-            'C' => 100,
-            'D' => 500,
-            'M' => 1000,
-            _ => return None,
-        };
-        if value < previous {
-            total = total.saturating_sub(value);
-        } else {
-            total += value;
-        }
-        previous = value;
-    }
-    (total > 0 && total < 4000 && to_roman(total) == upper_token).then_some(total)
-}
-
-fn to_roman(mut value: u32) -> String {
-    const NUMERALS: [(u32, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut out = String::new();
-    for (size, text) in NUMERALS {
-        while value >= size {
-            out.push_str(text);
-            value -= size;
-        }
-    }
-    out
 }
 
 #[cfg(test)]
