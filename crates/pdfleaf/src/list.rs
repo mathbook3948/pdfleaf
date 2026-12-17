@@ -16,6 +16,8 @@ const MAX_TIGHT_TOKEN_CHARS: usize = 6;
 const MAX_BARE_DIGITS: usize = 3;
 const OPENERS: [char; 2] = ['(', '\u{FF08}'];
 const PARENS: [char; 2] = [')', '\u{FF09}'];
+const SQUARE_OPENERS: [char; 2] = ['[', '\u{FF3B}'];
+const SQUARE_CLOSERS: [char; 2] = [']', '\u{FF3D}'];
 const DOTS: [char; 2] = ['.', '\u{FF0E}'];
 const COMMA: char = '\u{3001}';
 const SPACES: [char; 2] = [' ', '\u{3000}'];
@@ -35,6 +37,7 @@ enum Delimiter {
     Dot,
     Paren,
     Wrapped,
+    Squared,
     Comma,
     Circled,
     Bare,
@@ -76,8 +79,11 @@ impl Ordinal {
     }
 
     fn arabic(&self) -> Option<u32> {
-        self.number
-            .filter(|_| self.face != Face::Cjk && self.script != Script::Circled)
+        self.number.filter(|_| {
+            self.face != Face::Cjk
+                && self.script != Script::Circled
+                && self.delimiter != Delimiter::Squared
+        })
     }
 
     fn keys(&self) -> impl Iterator<Item = (Axis, u32)> + use<> {
@@ -149,8 +155,8 @@ pub(crate) enum Kind {
 
 impl Kind {
     /// Whether the item is an entry of a Markdown ordered list, which only a number written in
-    /// digits can be. An item marked by a letter, a roman numeral, a CJK numeral, or a circled
-    /// number is a bullet item that keeps its marker in its text, as Markdown has no list that
+    /// digits can be. An item marked by a letter, a roman numeral, a CJK numeral, a circled
+    /// number, or a number in square brackets is a bullet item that keeps its marker in its text, as Markdown has no list that
     /// would write that marker.
     pub(crate) fn is_numbered(self) -> bool {
         matches!(self, Kind::Ordered(ordinal) if ordinal.arabic().is_some())
@@ -376,6 +382,11 @@ fn ordinal(token: &str) -> Option<Ordinal> {
         .and_then(|rest| rest.strip_suffix(PARENS))
     {
         (inner, Delimiter::Wrapped)
+    } else if let Some(inner) = token
+        .strip_prefix(SQUARE_OPENERS)
+        .and_then(|rest| rest.strip_suffix(SQUARE_CLOSERS))
+    {
+        (inner, Delimiter::Squared)
     } else if let Some(inner) = token.strip_suffix(DOTS) {
         (inner, Delimiter::Dot)
     } else if let Some(inner) = token.strip_suffix(COMMA) {
@@ -412,6 +423,9 @@ fn ordinal(token: &str) -> Option<Ordinal> {
     {
         ordinal.number = inner.parse().ok();
         return Some(ordinal);
+    }
+    if delimiter == Delimiter::Squared {
+        return None;
     }
     if let Some(value) = cjk_value(&inner) {
         ordinal.number = Some(value);
