@@ -2081,3 +2081,70 @@ fn a_picture_never_takes_a_heading_level_or_a_list_marker() {
     let (out, _) = render_page(&page, &[None, None], &[], 1);
     assert_eq!(out, "![1. first]()\n\n![# title]()\n");
 }
+
+fn column_line(text: &str, x0: f64, x1: f64, baseline: f64) -> Line {
+    let mut line = styled(text, 10.0, false);
+    line.rect = Rect {
+        x0,
+        y0: baseline - 2.0,
+        x1,
+        y1: baseline + 8.0,
+    };
+    line.baseline = baseline;
+    line.first_word = 30.0;
+    line
+}
+
+fn column(texts: &[&str], x0: f64, top: f64, last_x1: f64) -> Block {
+    let count = texts.len();
+    let lines: Vec<Line> = texts
+        .iter()
+        .enumerate()
+        .map(|(at, text)| {
+            let x1 = if at + 1 == count { last_x1 } else { x0 + 200.0 };
+            column_line(text, x0, x1, top - 12.0 * at as f64)
+        })
+        .collect();
+    let Block::Text(mut block) = block_of(lines) else {
+        unreachable!()
+    };
+    block.rect.x1 = x0 + 200.0;
+    Block::Text(block)
+}
+
+fn two_columns(left_end: &str, right_start: &str) -> String {
+    let left = column(
+        &["one two three", "four five six", left_end],
+        50.0,
+        300.0,
+        250.0,
+    );
+    let right = column(
+        &[right_start, "ten eleven twelve", "thirteen."],
+        300.0,
+        300.0,
+        380.0,
+    );
+    render(&[left, right])
+}
+
+#[test]
+fn a_paragraph_that_runs_on_past_a_column_break_is_one_paragraph() {
+    assert_eq!(
+        two_columns("seven eight", "nine and ten"),
+        "one two three four five six seven eight nine and ten ten eleven twelve thirteen.\n"
+    );
+}
+
+#[test]
+fn a_column_that_ends_a_sentence_leaves_the_next_paragraph_apart() {
+    assert_eq!(
+        two_columns("seven eight.", "Nine and ten"),
+        "one two three four five six seven eight.\n\nNine and ten ten eleven twelve thirteen.\n"
+    );
+}
+
+#[test]
+fn a_word_hyphenated_across_a_column_break_is_joined() {
+    assert!(two_columns("seven ei-", "ght and ten").contains("seven eight and ten"));
+}

@@ -5,6 +5,12 @@ use crate::text::Direction;
 use crate::work;
 
 const MAX_LINE_PITCH: f64 = 1.55;
+const MIN_MARGIN_WRAPS: usize = 2;
+const RIGHT_TO_LEFT: [std::ops::RangeInclusive<char>; 3] = [
+    '\u{0590}'..='\u{08FF}',
+    '\u{FB1D}'..='\u{FDFF}',
+    '\u{FE70}'..='\u{FEFF}',
+];
 const MAX_LOOSE_PITCH: f64 = 1.8;
 const MAX_SPACED_PITCH: f64 = 3.6;
 const LEADING_STEP: f64 = 0.05;
@@ -249,6 +255,34 @@ impl TextBlock {
             && style_of(last) == style_of(first)
             && same_size(last.size, first.size)
             && last.rect.horizontal_overlap(&first.rect) > 0.0
+    }
+
+    /// Whether `next` carries on the last paragraph of this block past a column break: it starts
+    /// higher on the page and right of this block, at the size and style of the last line. This
+    /// block wraps from one line onto the next at least twice, so its right edge is a margin and
+    /// not the end of its widest line alone. Its last line was full against that edge and ended
+    /// no sentence, and the first line of `next` is full too, running on into the line under it.
+    /// Both lines read left to right, as the column order and the right edge assume.
+    pub(crate) fn carries_into(&self, next: &TextBlock) -> bool {
+        let ([_, .., last], [first, second, ..]) = (self.lines.as_slice(), next.lines.as_slice())
+        else {
+            return false;
+        };
+        let edge = self.rect.x1;
+        let wraps = self
+            .lines
+            .windows(2)
+            .filter(|pair| crate::list::runs_on(&pair[0], &pair[1], edge))
+            .count();
+        wraps >= MIN_MARGIN_WRAPS
+            && first.rect.y1 > last.rect.y0
+            && next.rect.x0 >= edge
+            && style_of(last) == style_of(first)
+            && same_size(last.size, first.size)
+            && crate::list::continues_sentence(last, first, edge)
+            && crate::list::runs_on(first, second, next.rect.x1)
+            && reads_rightward(&last.text)
+            && reads_rightward(&first.text)
     }
 
     fn hangs_under_marker(&self, last: &Line, line: &Line, leading: &Leading, limit: f64) -> bool {
@@ -542,6 +576,12 @@ impl Column {
         }
         self
     }
+}
+
+fn reads_rightward(text: &str) -> bool {
+    text.chars()
+        .find(|char| char.is_alphabetic())
+        .is_some_and(|char| !RIGHT_TO_LEFT.iter().any(|range| range.contains(&char)))
 }
 
 fn style_of(line: &Line) -> (bool, bool) {
