@@ -1,11 +1,12 @@
 use super::*;
+use crate::layout::Rect;
 use crate::layout::plain_runs;
 use crate::text::FontStyle;
 use std::sync::Arc;
 
 const SIZE: f64 = 10.0;
 
-fn unlearned() -> &'static Leading {
+pub(super) fn unlearned() -> &'static Leading {
     Box::leak(Box::default())
 }
 
@@ -24,7 +25,7 @@ fn words_of(text: &str, x: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn line(text: &str, x: f64, baseline: f64) -> Line {
+pub(super) fn line(text: &str, x: f64, baseline: f64) -> Line {
     let width = 5.0 * text.chars().count() as f64;
     Line {
         mono: None,
@@ -48,7 +49,7 @@ fn line(text: &str, x: f64, baseline: f64) -> Line {
     }
 }
 
-fn row(cells: &[&str], xs: &[f64], baseline: f64) -> Vec<Line> {
+pub(super) fn row(cells: &[&str], xs: &[f64], baseline: f64) -> Vec<Line> {
     cells
         .iter()
         .zip(xs)
@@ -161,7 +162,7 @@ fn a_source_line_below_the_table_stays_text() {
     assert_eq!(rest[0].text, "Source: OECD");
 }
 
-const WRAPPED: [&str; 6] = [
+pub(super) const WRAPPED: [&str; 6] = [
     "the quick brown fox",
     "jumps over the lazy",
     "far across the hill",
@@ -277,42 +278,6 @@ fn two_lines_of_flowing_text_are_too_little_to_call_a_column_prose() {
     lines.extend(row(&["india", "juliet", "kilo"], &xs, 664.0));
     let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
-}
-
-fn description_grid() -> (Vec<Line>, Grid<'static>) {
-    let mut lines = Vec::new();
-    let mut cells = Vec::new();
-    for (step, text) in WRAPPED.iter().enumerate() {
-        let baseline = 700.0 - 12.0 * step as f64;
-        let mut row = vec![Vec::new(); 3];
-        if step == 0 {
-            lines.push(line("Austria", 72.0, baseline));
-            row[0].push(lines.len() - 1);
-            lines.push(line("Yes", 150.0, baseline));
-            row[1].push(lines.len() - 1);
-        }
-        lines.push(line(text, 200.0, baseline));
-        row[2].push(lines.len() - 1);
-        cells.push(row);
-    }
-    let grid = Grid {
-        leading: unlearned(),
-        rows: 6,
-        aligned: 6,
-        cols: 3,
-        set_apart: false,
-        header: 0,
-        bands: Vec::new(),
-        groups: HashMap::new(),
-        cells,
-    };
-    (lines, grid)
-}
-
-#[test]
-fn a_description_wrapped_beside_one_row_of_labels_is_not_read_as_columns_of_prose() {
-    let (lines, grid) = description_grid();
-    assert!(grid.is_table(&lines));
 }
 
 fn countries(last: &str, next: &str, widest: &str) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
@@ -1303,16 +1268,6 @@ fn a_column_of_numbers_that_runs_back_is_a_table() {
     assert_eq!(tables.len(), 1);
 }
 
-#[test]
-fn page_numbers_are_short_arabic_or_roman_numbers() {
-    assert_eq!(page_number("12"), Some((false, 12)));
-    assert_eq!(page_number(" xiv "), Some((true, 14)));
-    assert_eq!(page_number("12345"), None);
-    assert_eq!(page_number("1,200"), None);
-    assert_eq!(page_number("n/a"), None);
-    assert_eq!(page_number(""), None);
-}
-
 fn grid_of(texts: &[&str], columns: usize, xs: &[f64]) -> Vec<Line> {
     texts
         .chunks(columns)
@@ -1958,16 +1913,6 @@ fn rows_of_an_author_and_a_year_in_every_column_stay_a_table() {
     ]));
     assert_eq!(tables.len(), 1);
     assert!(panels.is_empty());
-}
-
-#[test]
-fn a_page_number_takes_n_and_f_only_as_its_last_letters() {
-    for token in ["12", "12n", "12f", "12ff", "45-47,", "7\u{2013}9"] {
-        assert!(is_reference(token), "{token}");
-    }
-    for token in ["1n2f", "12nf", "n", "f12", "12fn", "ff"] {
-        assert!(!is_reference(token), "{token}");
-    }
 }
 
 #[test]
@@ -2741,30 +2686,6 @@ fn a_title_centred_over_one_column_is_not_a_group_title() {
 }
 
 #[test]
-fn two_labels_on_one_line_never_share_a_gutter_column() {
-    let bands = [
-        Band {
-            x0: 72.0,
-            x1: 102.0,
-        },
-        Band {
-            x0: 170.0,
-            x1: 190.0,
-        },
-    ];
-    let members = [
-        (line("Date", 72.0, 700.0), Some(0)),
-        (line("No", 110.0, 700.0), None),
-    ];
-    assert!(settle_strays(&members, &bands).is_none());
-    let lone = [(line("Men", 120.0, 700.0), None)];
-    assert_eq!(
-        settle_strays(&lone, &bands).map(|settled| settled[0].1),
-        Some(0)
-    );
-}
-
-#[test]
 fn a_lone_line_in_a_gutter_above_a_table_is_not_a_group_title() {
     let mut lines = vec![line("2", 237.5, 714.0)];
     lines.extend(two_groups().split_off(2));
@@ -2779,51 +2700,6 @@ fn a_group_title_over_the_label_column_spans_it_too() {
     let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(spans_of(&tables[0]), vec![(0, 0, 1, 2), (0, 3, 1, 2)]);
-}
-
-const SIX: [f64; 7] = [72.0, 150.0, 210.0, 270.0, 330.0, 390.0, 450.0];
-
-fn six_bands() -> Vec<Band> {
-    SIX.iter()
-        .map(|x| Band {
-            x0: *x,
-            x1: x + 20.0,
-        })
-        .collect()
-}
-
-fn leaf_row() -> Vec<Below> {
-    ["Alpa", "Orca", "Math", "Pair", "Feed", "Mixs"]
-        .iter()
-        .zip(&SIX[1..])
-        .enumerate()
-        .map(|(at, (text, x))| Below {
-            col: at + 1,
-            line: line(text, *x, 700.0),
-        })
-        .collect()
-}
-
-fn group_row() -> Piece {
-    Piece {
-        lines: row(&["Prop", "Inst", "Alig"], &[72.0, 210.0, 390.0], 714.0),
-        cols: vec![0, 2, 5],
-    }
-}
-
-#[test]
-fn a_group_title_centred_over_header_cells_reaches_all_of_them() {
-    let reach = run_reach(&group_row(), &six_bands(), &leaf_row(), &[]);
-    assert_eq!(reach, vec![1, 3, 3]);
-    assert!(reaches_across(&group_row(), &reach, 7, false));
-    assert!(!is_spread(&group_row(), &six_bands(), false));
-}
-
-#[test]
-fn a_centred_line_that_wraps_under_another_reaches_only_its_own_column() {
-    let top = line("Inst", 210.0, 725.0);
-    let reach = run_reach(&group_row(), &six_bands(), &leaf_row(), &[&top]);
-    assert_eq!(reach, vec![1, 1, 3]);
 }
 
 #[test]
