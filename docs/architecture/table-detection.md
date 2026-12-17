@@ -81,7 +81,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A line between rows that is not a wrapped part becomes a row of its own with one filled cell, and such a line after the last row stays text.
 - A justified line that a gap splits into fragments joins again when the entries around it cross that gap with one line of text.
 - A first row whose cells are fused into one line is split at the gaps the following rows show, and the same split mends a later row whose cells fuse.
-- A line under a table that sits nearer the line below it than the row above it, and runs on into that line, which crosses the columns with no word at their edges, opens a paragraph and is never mended into a row.
+- A line mended into a row by the words at the column edges is kept only when the pieces that land in a column of figures, one whose recent cells hold a number more often than not, include a number and hold nothing else but numbers or single words, so a paragraph line cut at those edges stays a paragraph and a real fused row such as `Shipping | 1 | included` stays a row.
 - A line is cut in one pass over its words and the columns it crosses, however many cells fused into it.
 - A run is read again with the lines cut at a gap that a later row shows between two cells in one column, when every line of the run across that gap has a word starting at the right edge of that gap, since a justified line has no such shared edge.
 - A cut or a join that no table keeps is undone, so text that is not a table reads as it was set.

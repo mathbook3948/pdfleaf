@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A paragraph right after a table whose first line happens to have words starting at the table's column edges stays a paragraph, where that line was cut into a last table row and the paragraph lost it.
+- A paragraph right after a table whose first line happens to have words starting at the table's column edges stays a paragraph, where that line was cut into a last table row and the paragraph lost it. A line is cut into a row only when the pieces that land in a column of figures fit it, as a number or a single word.
 
 ## 0.1.15
 

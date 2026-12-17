@@ -2706,30 +2706,49 @@ impl Page {
     }
 }
 
-fn opens_paragraph(run: &Run, entry: &Entry, next: Option<&Vec<usize>>, lines: &[Line]) -> bool {
-    let ([only], Some([below]), Some(last)) = (
-        entry.members.as_slice(),
-        next.map(Vec::as_slice),
-        run.entries.last(),
-    ) else {
-        return false;
-    };
-    let (line, below) = (&lines[*only], &lines[*below]);
-    let above = last.baseline - line.baseline;
-    let under = line.baseline - below.baseline;
-    let mut pieces = Vec::new();
-    split_across(below, &run.bands, &mut pieces);
-    under + TIGHT_PITCH * line.size < above
-        && hits(&run.bands, below.rect.x0, below.rect.x1).len() >= MIN_COLUMNS
-        && pieces.len() == 1
-        && runs_on(line, below, line.rect.x1.max(below.rect.x1))
+fn figure_bands(run: &Run, lines: &[Line]) -> Vec<bool> {
+    let mut counts = vec![(0usize, 0usize); run.bands.len()];
+    let recent = run.entries.iter().rev().take(BRIDGE_SCAN);
+    for index in recent.flat_map(|entry| &entry.members) {
+        work::add(1);
+        if let Some(band) = band_of(&run.bands, &lines[*index]) {
+            match number_count(&lines[*index].text) > 0 {
+                true => counts[band].0 += 1,
+                false => counts[band].1 += 1,
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(figures, others)| figures > others)
+        .collect()
+}
+
+fn fits_figures(run: &Run, trial: &Entry, lines: &[Line]) -> bool {
+    let figures = figure_bands(run, lines);
+    let mut landed = trial
+        .members
+        .iter()
+        .map(|index| &lines[*index])
+        .filter(|line| hits(&run.bands, line.rect.x0, line.rect.x1).any(|band| figures[band]))
+        .peekable();
+    if landed.peek().is_none() {
+        return true;
+    }
+    let (mut numbers, mut wordy) = (0usize, false);
+    for line in landed {
+        let figure = number_count(&line.text) > 0;
+        numbers += usize::from(figure);
+        wordy |= !figure && line.text.split_whitespace().nth(1).is_some();
+    }
+    numbers > 0 && !wordy
 }
 
 fn mend(page: &mut Page, run: &Run, entry: &Entry) -> Option<(Entry, Vec<Band>)> {
     let fixed = repaired(run, entry, &page.lines)?;
     let start = page.lines.len();
     let trial = page.put(entry, fixed);
-    match continues(run, &trial, &page.lines) {
+    match continues(run, &trial, &page.lines).filter(|_| fits_figures(run, &trial, &page.lines)) {
         Some(bands) => {
             page.replace(entry, trial.members.clone());
             Some((trial, bands))
@@ -2889,7 +2908,6 @@ pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Pa
             continue;
         }
         if bands.is_none()
-            && !opens_paragraph(&run, &entry, groups.get(ordinal + 1), &page.lines)
             && let Some((fixed, fixed_bands)) = mend(&mut page, &run, &entry)
         {
             entry = fixed;
