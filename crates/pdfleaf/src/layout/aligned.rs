@@ -2706,11 +2706,49 @@ impl Page {
     }
 }
 
+fn figure_bands(run: &Run, lines: &[Line]) -> Vec<bool> {
+    let mut counts = vec![(0usize, 0usize); run.bands.len()];
+    let recent = run.entries.iter().rev().take(BRIDGE_SCAN);
+    for index in recent.flat_map(|entry| &entry.members) {
+        work::add(1);
+        if let Some(band) = band_of(&run.bands, &lines[*index]) {
+            match number_count(&lines[*index].text) > 0 {
+                true => counts[band].0 += 1,
+                false => counts[band].1 += 1,
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(figures, others)| figures > others)
+        .collect()
+}
+
+fn fits_figures(run: &Run, trial: &Entry, lines: &[Line]) -> bool {
+    let figures = figure_bands(run, lines);
+    let mut landed = trial
+        .members
+        .iter()
+        .map(|index| &lines[*index])
+        .filter(|line| hits(&run.bands, line.rect.x0, line.rect.x1).any(|band| figures[band]))
+        .peekable();
+    if landed.peek().is_none() {
+        return true;
+    }
+    let (mut numbers, mut wordy) = (0usize, false);
+    for line in landed {
+        let figure = number_count(&line.text) > 0;
+        numbers += usize::from(figure);
+        wordy |= !figure && line.text.split_whitespace().nth(1).is_some();
+    }
+    numbers > 0 && !wordy
+}
+
 fn mend(page: &mut Page, run: &Run, entry: &Entry) -> Option<(Entry, Vec<Band>)> {
     let fixed = repaired(run, entry, &page.lines)?;
     let start = page.lines.len();
     let trial = page.put(entry, fixed);
-    match continues(run, &trial, &page.lines) {
+    match continues(run, &trial, &page.lines).filter(|_| fits_figures(run, &trial, &page.lines)) {
         Some(bands) => {
             page.replace(entry, trial.members.clone());
             Some((trial, bands))
