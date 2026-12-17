@@ -1254,6 +1254,7 @@ fn centred_run(
             {
                 break;
             }
+            work::add(end + 1 - start);
             let Some(left) = extent_of(&below[start], lines) else {
                 break;
             };
