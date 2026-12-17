@@ -148,3 +148,41 @@ fn a_block_set_in_more_on_the_right_than_its_fit_allows_stays_plain() {
     );
     assert!(!render(&[body(0.0), quote, body(100.0)]).contains("> "));
 }
+
+#[test]
+fn a_set_in_block_against_a_picture_stays_plain() {
+    let Block::Text(mut caption) = set_in(50.0, 450.0) else {
+        unreachable!()
+    };
+    caption.captions = true;
+    let blocks = [body(0.0), Block::Text(caption), body(100.0)];
+    assert!(!render(&blocks).contains("> "));
+}
+
+#[test]
+fn a_quote_with_an_indented_first_line_is_a_block_quote() {
+    let quote = block(
+        &[
+            ("A quotation set in", 175.0, 450.0),
+            ("from both sides", 140.0, 450.0),
+            ("ends.", 140.0, 180.0),
+        ],
+        50.0,
+    );
+    let blocks = [body(0.0), quote, body(100.0)];
+    assert!(render(&blocks).contains("> A quotation set in from both sides ends."));
+}
+
+#[test]
+fn a_second_line_that_starts_left_of_the_third_by_a_margin_stays_plain() {
+    let quote = block(
+        &[
+            ("A quotation set in", 140.0, 450.0),
+            ("from both sides", 140.0, 450.0),
+            ("ends.", 180.0, 220.0),
+        ],
+        50.0,
+    );
+    let blocks = [body(0.0), quote, body(100.0)];
+    assert!(!render(&blocks).contains("> "));
+}

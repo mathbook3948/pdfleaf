@@ -43,6 +43,7 @@ fn text(label: &str, x0: f64, x1: f64, top: f64) -> Item {
         code: false,
         entry: None,
         right_margin: None,
+        captions: false,
         lines: vec![Line {
             mono: None,
             annotation: false,

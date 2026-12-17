@@ -99,6 +99,7 @@ pub(super) fn block_of(lines: Vec<Line>) -> Block {
         vertical: false,
         entry: None,
         right_margin: None,
+        captions: false,
     })
 }
 

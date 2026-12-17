@@ -13,6 +13,7 @@ mod aligned;
 mod banded;
 mod blocks;
 mod bullets;
+mod captions;
 mod clipped;
 mod code;
 mod columns;
@@ -367,6 +368,7 @@ fn read_group(
     if horizontal {
         let obstacles = obstacles(drawn, &items, &figure_boxes);
         items.extend(obstacles);
+        captions::mark(&mut items);
     }
     let ordered = order::reading_order(items, horizontal);
     let ordered = pictures::insert(ordered, pictures.to_vec());

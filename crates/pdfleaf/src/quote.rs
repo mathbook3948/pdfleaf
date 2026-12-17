@@ -1,17 +1,29 @@
 use crate::layout::Block;
+use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::list::INDENT_STEP;
+use crate::list::fills;
 use crate::list::runs_on;
 use crate::text::Direction;
 
 const MIN_QUOTE_LINES: usize = 3;
 
+fn carries(lines: &[Line], at: usize, edge: f64) -> bool {
+    match at {
+        0 => fills(&lines[0], &lines[1], edge),
+        _ => runs_on(&lines[at], &lines[at + 1], edge),
+    }
+}
+
+fn wrapped(block: &TextBlock, edge: f64) -> impl Iterator<Item = &[Line]> {
+    (0..block.lines.len().saturating_sub(1))
+        .filter(move |&at| carries(&block.lines, at, edge))
+        .map(|at| &block.lines[at..at + 2])
+}
+
 fn measure(block: &TextBlock) -> (f64, f64) {
-    let high = block
-        .lines
-        .windows(2)
-        .filter(|pair| runs_on(&pair[0], &pair[1], block.rect.x1))
+    let high = wrapped(block, block.rect.x1)
         .map(|pair| pair[0].reach_with_first_word_of(&pair[1]))
         .fold(f64::INFINITY, f64::min);
     (block.rect.x1, high)
@@ -19,6 +31,9 @@ fn measure(block: &TextBlock) -> (f64, f64) {
 
 /// For each block, whether it is a block quote: a paragraph of running text set in from the body
 /// text on both sides, which lines that wrap by their own measure show.
+///
+/// A caption against a picture is never a quote. A first line set in further than the rest is the
+/// shape of a paragraph, so the left edge of a quote is the edge of its other lines.
 ///
 /// A block of fewer than `MIN_QUOTE_LINES` lines is never a quote, since its one wrapped line
 /// would be judged against a measure it sets itself.
@@ -62,15 +77,12 @@ fn is_prose(block: &TextBlock) -> bool {
         && !block.code
         && !block.vertical
         && !block.mirrored
+        && !block.captions
         && block.entry.is_none()
 }
 
 fn wraps(block: &TextBlock) -> bool {
-    block.lines.len() > 1
-        && block
-            .lines
-            .windows(2)
-            .all(|pair| runs_on(&pair[0], &pair[1], block.rect.x1))
+    block.lines.len() > 1 && wrapped(block, block.rect.x1).count() == block.lines.len() - 1
 }
 
 fn set_in_from(block: &TextBlock, neighbour: &TextBlock) -> bool {
@@ -84,9 +96,9 @@ fn set_in_from(block: &TextBlock, neighbour: &TextBlock) -> bool {
             .iter()
             .skip(1)
             .all(|line| indented(line.rect.x0, line.size))
-        && block.lines.windows(2).any(|pair| {
-            runs_on(&pair[0], &pair[1], block.rect.x1)
-                && !runs_on(&pair[0], &pair[1], neighbour.rect.x1)
+        && (0..block.lines.len() - 1).any(|at| {
+            carries(&block.lines, at, block.rect.x1)
+                && !carries(&block.lines, at, neighbour.rect.x1)
         })
         && block
             .lines

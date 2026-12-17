@@ -588,13 +588,17 @@ pub(crate) fn confirmed(candidates: &[(usize, Marker)], spots: &[Spot]) -> Vec<b
     keep
 }
 
-/// Whether `line` carries on the line above, because that line was full, so that the first word of `line` would not have fit after it within `edge`. A
-/// line that starts left of the one above by a wrap's margin, or that follows a marker with
-/// nothing after it, starts something new.
+/// Whether `line` carries on the line above, because that line was full, so that the first word
+/// of `line` would not have fit after it within `edge`. A line that follows a marker with nothing
+/// after it starts something new.
+pub(crate) fn fills(above: &Line, line: &Line, edge: f64) -> bool {
+    above.is_full_before(line, edge) && !is_bare_marker(above.text.trim())
+}
+
+/// Whether `line` carries on the line above as `fills` says, and does not start left of it by a
+/// wrap's margin, which starts something new.
 pub(crate) fn runs_on(above: &Line, line: &Line, edge: f64) -> bool {
-    above.is_full_before(line, edge)
-        && line.rect.x0 >= above.rect.x0 - INDENT_STEP * line.size
-        && !is_bare_marker(above.text.trim())
+    fills(above, line, edge) && line.rect.x0 >= above.rect.x0 - INDENT_STEP * line.size
 }
 
 /// Whether the numbered marker `next`, at `next_x`, is the sibling of the numbered marker `open`
