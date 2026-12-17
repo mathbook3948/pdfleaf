@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::Rendered;
 use super::Slot;
-use super::settled;
+use super::emphasis::settled;
 use crate::layout::Inline;
 use crate::layout::Run;
 use crate::layout::Script;

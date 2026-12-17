@@ -4,6 +4,7 @@ use super::tests::styled;
 use super::tests::table_of;
 use super::*;
 use crate::layout::Cell;
+use crate::layout::Script;
 use crate::layout::Style;
 
 type Piece = (&'static str, bool);
