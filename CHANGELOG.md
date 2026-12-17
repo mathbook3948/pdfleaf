@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Added
 
-- A paragraph of three lines or more set in from the body text equally on both sides, as a quotation environment sets one, is written as a `>` block quote, and quote paragraphs in a row stay one quote. A paragraph that only starts further right, as the continuation of a list item does, stays a paragraph.
+- A paragraph of three lines or more set in from the body text equally on both sides, as a quotation environment sets one, even when it is ragged on the right, is written as a `>` block quote, and quote paragraphs in a row stay one quote. A paragraph that only starts further right, as the continuation of a list item does, stays a paragraph.
 
 ### Fixed
 

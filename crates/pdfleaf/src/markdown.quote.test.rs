@@ -118,6 +118,33 @@ fn a_two_line_set_in_paragraph_stays_plain() {
 
 #[test]
 fn a_paragraph_set_in_more_on_one_side_stays_plain() {
-    let blocks = [body(0.0), set_in(50.0, 420.0), body(100.0)];
+    let blocks = [body(0.0), set_in(50.0, 400.0), body(100.0)];
     assert!(!render(&blocks).contains("> "));
+}
+
+#[test]
+fn a_ragged_quote_whose_longest_line_ends_a_word_short_of_the_measure_is_found() {
+    let quote = block(
+        &[
+            ("A quotation set in", 140.0, 435.0),
+            ("from both sides", 140.0, 430.0),
+            ("ends.", 140.0, 180.0),
+        ],
+        50.0,
+    );
+    let rendered = render(&[body(0.0), quote, body(100.0)]);
+    assert!(rendered.contains("> A quotation set in from both sides ends."));
+}
+
+#[test]
+fn a_block_set_in_more_on_the_right_than_its_fit_allows_stays_plain() {
+    let quote = block(
+        &[
+            ("A quotation set in", 140.0, 400.0),
+            ("from both sides", 140.0, 395.0),
+            ("ends.", 140.0, 180.0),
+        ],
+        50.0,
+    );
+    assert!(!render(&[body(0.0), quote, body(100.0)]).contains("> "));
 }

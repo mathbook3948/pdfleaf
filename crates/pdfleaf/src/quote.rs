@@ -5,13 +5,23 @@ use crate::list::INDENT_STEP;
 use crate::list::runs_on;
 use crate::text::Direction;
 
-const MIN_LINES: usize = 2;
+const MIN_QUOTE_LINES: usize = 3;
+
+fn measure(block: &TextBlock) -> (f64, f64) {
+    let high = block
+        .lines
+        .windows(2)
+        .filter(|pair| runs_on(&pair[0], &pair[1], block.rect.x1))
+        .map(|pair| pair[0].reach_with_first_word_of(&pair[1]))
+        .fold(f64::INFINITY, f64::min);
+    (block.rect.x1, high)
+}
 
 /// For each block, whether it is a block quote: a paragraph of running text set in from the body
 /// text on both sides, which lines that wrap by their own measure show.
 ///
-/// A block of at most two lines is never a quote, since its one wrapped line would be judged
-/// against a measure it sets itself.
+/// A block of fewer than `MIN_QUOTE_LINES` lines is never a quote, since its one wrapped line
+/// would be judged against a measure it sets itself.
 ///
 /// `plain` says which blocks have nothing but paragraphs to write. A block qualifies against
 /// the block right before or right after it that is running text too, when its lines start right
@@ -32,7 +42,7 @@ pub(crate) fn quoted(blocks: &[Block], no_level: &[bool], plain: &[bool]) -> Vec
     (0..blocks.len())
         .map(|at| {
             prose[at]
-                .filter(|block| block.lines.len() > MIN_LINES)
+                .filter(|block| block.lines.len() >= MIN_QUOTE_LINES)
                 .is_some_and(|block| {
                     let before = at.checked_sub(1).and_then(|before| prose[before]);
                     let after = prose.get(at + 1).copied().flatten();
@@ -83,8 +93,7 @@ fn set_in_from(block: &TextBlock, neighbour: &TextBlock) -> bool {
             .iter()
             .skip(1)
             .all(|line| line.rect.x0 - block.rect.x0 <= INDENT_STEP * line.size)
-        && ((block.rect.x0 - neighbour.rect.x0) - (neighbour.rect.x1 - block.rect.x1)).abs()
-            <= INDENT_STEP * first.size
+        && equally_set_in(block, neighbour, INDENT_STEP * first.size)
         && neighbour.rect.x0 < block.rect.x0
         && neighbour.rect.x1 > block.rect.x1
         && !overlaps_vertically(&neighbour.rect, &block.rect)
@@ -92,4 +101,11 @@ fn set_in_from(block: &TextBlock, neighbour: &TextBlock) -> bool {
 
 fn overlaps_vertically(a: &Rect, b: &Rect) -> bool {
     a.y0.min(a.y1) < b.y0.max(b.y1) && b.y0.min(b.y1) < a.y0.max(a.y1)
+}
+
+fn equally_set_in(block: &TextBlock, neighbour: &TextBlock, tolerance: f64) -> bool {
+    let left = block.rect.x0 - neighbour.rect.x0;
+    let (low, high) = measure(block);
+    let (neighbour_low, neighbour_high) = measure(neighbour);
+    (left - tolerance).max(neighbour_low - high) <= (left + tolerance).min(neighbour_high - low)
 }
