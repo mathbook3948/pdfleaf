@@ -489,6 +489,16 @@ fn markers_set_apart_from_their_text_cost_in_step_with_their_items() {
 }
 
 #[test]
+fn markers_far_from_their_text_cost_in_step_with_their_items() {
+    assert_scales("far markers", 500, hostile::far_marker_list);
+}
+
+#[test]
+fn far_markers_with_scattered_texts_cost_in_step_with_their_items() {
+    assert_scales("alike far markers", 500, hostile::alike_far_markers);
+}
+
+#[test]
 fn a_list_in_two_columns_costs_in_step_with_its_items() {
     assert_scales("two columns", 500, hostile::list_in_two_columns);
 }
@@ -640,6 +650,18 @@ fn the_control_file_is_read_with_its_text() {
 }
 
 #[test]
+fn markers_far_from_their_text_make_a_numbered_list() {
+    let markdown = Document::from_bytes(hostile::far_marker_list(3))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert!(
+        markdown.ends_with("1. item number 0\n2. item number 1\n3. item number 2\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
 fn the_list_files_are_read_as_lists() {
     for (file, breaks) in [
         (hostile::long_list(30), 0),
@@ -651,6 +673,7 @@ fn the_list_files_are_read_as_lists() {
         (hostile::image_bullet_list(30), 0),
         (hostile::inline_image_bullet_list(30), 0),
         (hostile::marker_set_apart_list(30), 0),
+        (hostile::far_marker_list(30), 0),
         (hostile::list_in_two_columns(30), 1),
     ] {
         let markdown = Document::from_bytes(file).unwrap().markdown(..).unwrap();

@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A numbered list whose markers sit in a column far from their text, such as `(1)` to `(4)` with the texts at the same x on the same baselines, reads as a numbered list, where the markers came out as one paragraph and the texts as another. A marker joins text farther than four ems away only when markers one above or one below it in its column have text starting in that same column, so accounting negatives such as `(785)` in table columns stay as they are.
+
 ## 0.1.16
 
 ### Added

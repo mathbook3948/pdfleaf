@@ -1059,6 +1059,33 @@ pub fn marker_set_apart_list(items: usize) -> Vec<u8> {
     page_of_content(&content, 12 * items + 60)
 }
 
+pub fn far_marker_list(items: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        content.push_str(&format!(
+            "1 0 0 1 60 {y} Tm ({}.) Tj 1 0 0 1 300 {y} Tm (item number {row}) Tj\n",
+            row % 900 + 1
+        ));
+    }
+    content.push_str("ET\n");
+    page_of_content(&content, 12 * items + 60)
+}
+
+pub fn alike_far_markers(items: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        let value = row % 2 + 1;
+        content.push_str(&format!(
+            "1 0 0 1 60 {y} Tm ({value}.) Tj 1 0 0 1 {} {y} Tm (item number {row}) Tj\n",
+            300 + row % 250 * 7
+        ));
+    }
+    content.push_str("ET\n");
+    page_of_content(&content, 12 * items + 60)
+}
+
 pub fn list_in_two_columns(items: usize) -> Vec<u8> {
     let rows = items / 2 + 1;
     let mut content = String::from("BT /F1 10 Tf\n");

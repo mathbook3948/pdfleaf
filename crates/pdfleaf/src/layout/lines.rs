@@ -11,6 +11,8 @@ use crate::layout::fixed::evenly;
 use crate::layout::kinsoku;
 use crate::layout::median;
 use crate::list::Kind;
+use crate::list::Lane;
+use crate::list::Marker;
 use crate::text::CellId;
 use crate::text::FontStyle;
 use crate::text::TableCell;
@@ -425,6 +427,12 @@ fn follows_marker(last: &TextChar, next: &TextChar) -> bool {
         && gap <= MARKER_GAP * size
 }
 
+fn is_far_text(last: &TextChar, next: &TextChar) -> bool {
+    let size = last.size.max(next.size).max(1.0);
+    (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size
+        && next.x0 - last.x1 > MARKER_GAP * size
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Sort {
     Bullet(char),
@@ -447,6 +455,7 @@ struct Head {
     text: String,
     glyphs: usize,
     x0: f64,
+    y: f64,
     size: f64,
 }
 
@@ -459,6 +468,7 @@ impl Head {
     fn push(&mut self, char: &TextChar) {
         if self.glyphs == 0 {
             self.x0 = char.x0;
+            self.y = char.origin_y;
             self.size = char.size;
         }
         self.x0 = self.x0.min(char.x0);
@@ -475,6 +485,22 @@ impl Head {
         sort_of(&self.text)
     }
 
+    fn counted(&self) -> Vec<(Lane, u32)> {
+        if self.glyphs > MAX_MARKER_CHARS || self.sort() != Some(Sort::Ordered) {
+            return Vec::new();
+        }
+        match Marker::parse(&format!("{} ", self.text.trim())) {
+            Some(marker) if !marker.is_bare() => marker.lanes().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn stands_alone(&self, before: Option<&TextChar>) -> bool {
+        before.is_none_or(|before| {
+            (before.origin_y - self.y).abs() > SAME_BASELINE * self.size.max(before.size).max(1.0)
+        })
+    }
+
     fn mark(&self, led: bool) -> Option<(Sort, f64, f64)> {
         let punctuated = self.text.chars().any(|char| !char.is_alphanumeric());
         self.sort()
@@ -484,13 +510,26 @@ impl Head {
 }
 
 /// The markers that stand alone on a line of a page, such as a bullet or `(2)`, or open one,
-/// with where each starts. A marker is joined to the text set after it, however far that text
-/// is, only when another marker of its kind starts in the same column, as the markers of a list
-/// do. That one may stand alone too, or open a line with its text a word space after it when it
-/// holds a mark that is not a letter or digit. A lone one is left as the line it is.
+/// with where each starts. A marker is joined to the text set after it up to four ems away. It
+/// is joined to text set farther off in one of two cases. Another marker of its kind may start
+/// in the same column, standing alone or opening a line with its text a word space after it when
+/// it holds a mark that is not a letter or digit. Or it may be a numbered marker alone on its
+/// baseline, such as `(2)`, whose column holds the marker for the number one above or one below
+/// it, that has text far from it too, starting in the column where the text of this one starts,
+/// so that markers and texts are two columns that count up row by row. A lone one is left as the
+/// line it is.
 #[derive(Debug, Default)]
 pub(crate) struct Siblings {
     marks: Vec<(Sort, f64, f64)>,
+    counted: Vec<Counted>,
+}
+
+#[derive(Debug)]
+struct Counted {
+    lane: Lane,
+    value: u32,
+    x0: f64,
+    text_x: f64,
 }
 
 impl Siblings {
@@ -499,15 +538,26 @@ impl Siblings {
     pub(crate) fn of(chars: &[TextChar]) -> Siblings {
         work::add(chars.len());
         let mut marks = Vec::new();
+        let mut counted = Vec::new();
         let mut head = Head::default();
         let mut led = false;
         let mut last: Option<&TextChar> = None;
+        let mut before: Option<&TextChar> = None;
         for char in chars {
             match last {
                 Some(last) if !continues(last, char) => {
                     marks.extend(head.mark(led));
+                    if !led && is_far_text(last, char) && head.stands_alone(before) {
+                        counted.extend(head.counted().into_iter().map(|(lane, value)| Counted {
+                            lane,
+                            value,
+                            x0: head.x0,
+                            text_x: char.x0,
+                        }));
+                    }
                     head.clear();
                     led = false;
+                    before = Some(last);
                 }
                 Some(last) if !glued(last, char) && head.glyphs > 0 => led = true,
                 _ => {}
@@ -519,7 +569,12 @@ impl Siblings {
         }
         marks.extend(head.mark(led));
         marks.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        Siblings { marks }
+        counted.sort_by(|a, b| {
+            (a.lane, a.value)
+                .cmp(&(b.lane, b.value))
+                .then(a.x0.total_cmp(&b.x0))
+        });
+        Siblings { marks, counted }
     }
 
     fn joins(&self, head: &Head) -> bool {
@@ -536,6 +591,31 @@ impl Siblings {
             .nth(1)
             .is_some()
     }
+
+    fn joins_far(&self, head: &Head, before: Option<&TextChar>, next: &TextChar) -> bool {
+        if self.counted.is_empty() || !head.stands_alone(before) {
+            return false;
+        }
+        let reach = COLUMN_TOLERANCE * head.size.max(1.0);
+        head.counted().into_iter().any(|(lane, value)| {
+            [value.checked_sub(1), value.checked_add(1)]
+                .into_iter()
+                .flatten()
+                .any(|near| {
+                    let start = self.counted.partition_point(|row| {
+                        (row.lane, row.value) < (lane, near)
+                            || ((row.lane, row.value) == (lane, near) && row.x0 < head.x0 - reach)
+                    });
+                    self.counted[start..]
+                        .iter()
+                        .take_while(|row| {
+                            (row.lane, row.value) == (lane, near) && row.x0 <= head.x0 + reach
+                        })
+                        .inspect(|_| work::add(1))
+                        .any(|row| (row.text_x - next.x0).abs() <= reach)
+                })
+        })
+    }
 }
 
 fn has_text(char: &TextChar) -> bool {
@@ -547,6 +627,7 @@ fn has_text(char: &TextChar) -> bool {
 pub(crate) struct LineCount<'a> {
     siblings: &'a Siblings,
     last: Option<&'a TextChar>,
+    before: Option<&'a TextChar>,
     finished: usize,
     has_text: bool,
     head: Head,
@@ -558,6 +639,7 @@ impl<'a> LineCount<'a> {
         LineCount {
             siblings,
             last: None,
+            before: None,
             finished: 0,
             has_text: false,
             head: Head::default(),
@@ -569,8 +651,11 @@ impl<'a> LineCount<'a> {
         let breaks = self.last.is_some_and(|last| {
             !continues(last, next)
                 && !(follows_marker(last, next) && self.siblings.joins(&self.head))
+                && !(is_far_text(last, next)
+                    && self.siblings.joins_far(&self.head, self.before, next))
         });
         if breaks {
+            self.before = self.last;
             self.finished += usize::from(self.has_text);
             self.has_text = false;
             self.head.clear();
@@ -843,7 +928,7 @@ pub(crate) fn build_with(
 ) -> Vec<Line> {
     work::add(chars.len());
     let mut lines = Vec::new();
-    let mut start = 0;
+    let mut start = 0usize;
     let mut head = Head::default();
     for at in 1..=chars.len() {
         if at < chars.len() {
@@ -851,7 +936,13 @@ pub(crate) fn build_with(
         }
         let breaks = at == chars.len()
             || (!continues(&chars[at - 1], &chars[at])
-                && !(follows_marker(&chars[at - 1], &chars[at]) && siblings.joins(&head)));
+                && !(follows_marker(&chars[at - 1], &chars[at]) && siblings.joins(&head))
+                && !(is_far_text(&chars[at - 1], &chars[at])
+                    && siblings.joins_far(
+                        &head,
+                        start.checked_sub(1).map(|at| &chars[at]),
+                        &chars[at],
+                    )));
         if breaks {
             lines.extend(
                 Builder {
