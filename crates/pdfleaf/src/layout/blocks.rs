@@ -517,13 +517,25 @@ impl Trail {
         }
     }
 
-    /// Whether this item ran out of room at the foot of its page and the item of `onset` starts
-    /// at the top of the next, in a document whose text goes from the foot `area.0` to the top
-    /// `area.1`, as `Spine::fills_page` says for tables. A paragraph shows it already by a full
-    /// last line.
-    pub(crate) fn fills(&self, onset: &Onset, area: (f64, f64)) -> bool {
+    /// Whether this item ran out of room at the foot of its page `earlier` and the item of
+    /// `onset` starts at the top of the next page `later`, in a document whose text leaves the
+    /// margins `margins` below and above it, as `Spine::fills_page` says for tables, which
+    /// also go on only between pages of one size. A paragraph shows it already by a full last
+    /// line.
+    pub(crate) fn fills(
+        &self,
+        onset: &Onset,
+        margins: (f64, f64),
+        earlier: Rect,
+        later: Rect,
+    ) -> bool {
         match (self, onset) {
-            (Trail::Table(spine), Onset::Table(next)) => spine.fills_page(next, area),
+            (Trail::Table(spine), Onset::Table(next)) => {
+                let step = spine.step();
+                (earlier.width() - later.width()).abs() <= step
+                    && (earlier.height() - later.height()).abs() <= step
+                    && spine.fills_page(next, (earlier.y0 + margins.0, later.y1 - margins.1))
+            }
             _ => true,
         }
     }

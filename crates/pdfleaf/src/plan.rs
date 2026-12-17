@@ -59,23 +59,24 @@ impl Variant {
 
 struct Carry {
     foot: Trail,
+    frame: Rect,
     held: String,
 }
 
-fn text_area(digests: &[Digest]) -> (f64, f64) {
+fn margins(digests: &[Digest]) -> (f64, f64) {
     digests
         .iter()
         .filter_map(|digest| {
             let pages = digest
                 .variants
                 .iter()
-                .filter_map(|variant| variant.seams.page());
-            pages.reduce(|(low, top), (other_low, other_top)| {
-                (low.max(other_low), top.min(other_top))
+                .filter_map(|variant| variant.seams.margins());
+            pages.reduce(|(foot, top), (other_foot, other_top)| {
+                (foot.max(other_foot), top.max(other_top))
             })
         })
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, top), page| {
-            (low.min(page.0), top.max(page.1))
+        .fold((f64::INFINITY, f64::INFINITY), |(foot, top), page| {
+            (foot.min(page.0), top.min(page.1))
         })
 }
 
@@ -249,7 +250,7 @@ fn read_variant(
                 text: Text::Whole(rendered),
                 seams: seams(&analysis.blocks, &levels)
                     .with_edges(edges)
-                    .over(&resolved.blocks),
+                    .over(&resolved.blocks, displayed),
             };
             return (variant, spans);
         }
@@ -271,7 +272,7 @@ fn read_variant(
             spans = found;
         }
         let variant = Variant {
-            seams: joints.over(&resolved.blocks),
+            seams: joints.over(&resolved.blocks, displayed),
             stats: Some(stats),
             body,
             notes,
@@ -652,7 +653,7 @@ impl<'m> Plan<'m> {
         let mut readable = 0;
         let mut open: Option<Open> = None;
         let mut carry: Option<Carry> = None;
-        let area = text_area(&self.digests[first..last]);
+        let margins = margins(&self.digests[first..last]);
         let mut text = String::new();
         for position in 0..self.order.len() {
             let (index, is_read) = self.order[position];
@@ -717,12 +718,13 @@ impl<'m> Plan<'m> {
                 .and_then(Seams::foot)
                 .filter(|_| marks.trail.is_some());
             let lead = seams.as_ref().and_then(Seams::lead).zip(marks.lead.clone());
+            let frame = seams.as_ref().map_or(Rect::default(), Seams::frame);
             let onto = carry.take();
             match (onto, lead) {
                 (Some(mut onto), Some((lead, range)))
                     if joined.is_none()
                         && onto.foot.goes_into(lead)
-                        && onto.foot.fills(lead, area) =>
+                        && onto.foot.fills(lead, margins, onto.frame, frame) =>
                 {
                     push_lead(out, &onto.foot, lead, &text[range.clone()]);
                     let after = &text[range.end..];
@@ -732,12 +734,14 @@ impl<'m> Plan<'m> {
                             onto.held.push_str(&marker);
                             push_rest(&mut onto.held, after);
                             onto.foot = foot.clone().after(&onto.foot);
+                            onto.frame = frame;
                             carry = Some(onto);
                         }
                         (Some(foot), Some(end)) => {
                             close_carry(out, &onto.held, &marker, &text[range.end..end]);
                             carry = Some(Carry {
                                 foot: foot.clone(),
+                                frame,
                                 held: text[end..].to_string(),
                             });
                         }
@@ -763,6 +767,7 @@ impl<'m> Plan<'m> {
                         if let (Some(foot), Some(end)) = (foot, marks.trail) {
                             carry = Some(Carry {
                                 foot: foot.clone(),
+                                frame,
                                 held: out.split_off(start + end),
                             });
                         }

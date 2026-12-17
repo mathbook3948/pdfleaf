@@ -7,6 +7,7 @@ use super::longest_run;
 use crate::layout::Block;
 use crate::layout::Line;
 use crate::layout::Onset;
+use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::layout::Trail;
 use crate::text::Direction;
@@ -107,6 +108,7 @@ pub(crate) struct Seams {
     tail: Option<Tail>,
     edges: Edges,
     page: Option<(f64, f64)>,
+    frame: Rect,
 }
 
 /// A listing that is open at the end of a page: the face of its last line, the left edge its
@@ -144,20 +146,31 @@ impl Seams {
         Seams { edges, ..self }
     }
 
-    /// These seams on a page whose text goes from the top of the highest of `blocks` down to the
-    /// foot of the lowest.
-    pub(crate) fn over(self, blocks: &[Block]) -> Seams {
+    /// These seams on the page `frame` holding `blocks`, with the margins its text leaves: from
+    /// the foot of the lowest block to the bottom edge, and from the top edge to the top of the
+    /// highest.
+    pub(crate) fn over(self, blocks: &[Block], frame: Rect) -> Seams {
         let page = blocks
             .iter()
             .map(Block::rect)
             .map(|rect| (rect.y0, rect.y1))
-            .reduce(|(low, top), (y0, y1)| (low.min(y0), top.max(y1)));
-        Seams { page, ..self }
+            .reduce(|(low, top), (y0, y1)| (low.min(y0), top.max(y1)))
+            .map(|(low, top)| (low - frame.y0, frame.y1 - top));
+        Seams {
+            page,
+            frame,
+            ..self
+        }
     }
 
-    /// How far down the text of the page goes, and where it starts.
-    pub(crate) fn page(&self) -> Option<(f64, f64)> {
+    /// The margins the text of the page leaves below and above it.
+    pub(crate) fn margins(&self) -> Option<(f64, f64)> {
         self.page
+    }
+
+    /// The page the seams are on.
+    pub(crate) fn frame(&self) -> Rect {
+        self.frame
     }
 
     /// The foot of the last item of the page.
@@ -242,6 +255,7 @@ pub(crate) fn seams(blocks: &[Block], levels: &[Option<Level>]) -> Seams {
         tail,
         edges: Edges::default(),
         page: None,
+        frame: Rect::default(),
     }
 }
 

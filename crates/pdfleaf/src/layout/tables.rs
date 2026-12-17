@@ -108,6 +108,11 @@ impl Spine {
         self.bottom - self.step < area.0 && next.top + next.step > area.1
     }
 
+    /// The smallest step from one row of the table to the next.
+    pub(crate) fn step(&self) -> f64 {
+        self.step
+    }
+
     /// This spine with the first row of `earlier`, the table it goes on from.
     pub(crate) fn headed_by(self, earlier: &Spine) -> Spine {
         Spine {
