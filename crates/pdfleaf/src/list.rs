@@ -33,7 +33,7 @@ const BULLETS: [char; 23] = [
     '\u{F06C}', '\u{F06E}', '\u{F071}', '\u{F0A8}', '\u{2013}', '-', '*',
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Delimiter {
     Dot,
     Paren,
@@ -51,7 +51,7 @@ enum Script {
     Circled,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Face {
     Lower,
     Upper,
@@ -117,7 +117,7 @@ struct Family {
     script: Script,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Axis {
     Number,
     Letter,
@@ -234,7 +234,7 @@ impl Marker {
 }
 
 /// A run of markers that count together: one wrapping, case, and kind of number or letter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Lane(((Delimiter, Face), Axis));
 
 impl Lane {

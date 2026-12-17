@@ -557,6 +557,113 @@ fn marker_rows(markers: [(&str, f64); 2], gap: f64) -> Vec<TextChar> {
     chars
 }
 
+fn far_rows(rows: &[(&str, f64)]) -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    for (row, (marker, text_x)) in rows.iter().enumerate() {
+        let baseline = 100.0 - 20.0 * row as f64;
+        let mark = glyph(marker, 10.0, baseline, 10.0);
+        let first = glyph("T", *text_x, baseline, 10.0);
+        let second = next_to(&first, "x", 0.0);
+        chars.extend([mark, first, second]);
+    }
+    chars
+}
+
+#[test]
+fn markers_that_count_up_join_their_far_text() {
+    let chars = far_rows(&[("(1)", 200.0), ("(2)", 200.0), ("(3)", 200.0)]);
+    assert_eq!(texts(&build(chars)), vec!["(1) Tx", "(2) Tx", "(3) Tx"]);
+    let chars = far_rows(&[("1.", 200.0), ("2.", 200.0)]);
+    assert_eq!(texts(&build(chars)), vec!["1. Tx", "2. Tx"]);
+}
+
+#[test]
+fn the_line_count_follows_far_markers_that_count_up() {
+    let chars = far_rows(&[("(1)", 200.0), ("(2)", 200.0), ("(3)", 200.0)]);
+    let siblings = Siblings::of(&chars);
+    let mut count = LineCount::new(&siblings);
+    for char in &chars {
+        count.push(char);
+    }
+    assert_eq!(count.lines(), 3);
+}
+
+#[test]
+fn repeated_far_markers_do_not_join_their_text() {
+    let chars = far_rows(&[("(785)", 200.0), ("(785)", 200.0)]);
+    assert_eq!(texts(&build(chars)), vec!["(785)", "Tx", "(785)", "Tx"]);
+}
+
+#[test]
+fn a_far_marker_with_no_consecutive_sibling_does_not_join_its_text() {
+    let chars = far_rows(&[("970.", 200.0), ("972.", 200.0)]);
+    assert_eq!(texts(&build(chars)), vec!["970.", "Tx", "972.", "Tx"]);
+}
+
+#[test]
+fn a_far_marker_after_text_on_its_baseline_does_not_join() {
+    let lead = glyph("A", 10.0, 100.0, 10.0);
+    let mark = glyph("2.", 100.0, 100.0, 10.0);
+    let text = glyph("T", 300.0, 100.0, 10.0);
+    let next = glyph("3.", 100.0, 80.0, 10.0);
+    let first = glyph("T", 300.0, 80.0, 10.0);
+    let second = next_to(&first, "x", 0.0);
+    let chars = vec![lead, mark, text, next, first, second];
+    assert_eq!(texts(&build(chars)), vec!["A", "2.", "T", "3.", "Tx"]);
+}
+
+#[test]
+fn far_markers_whose_texts_start_at_different_x_do_not_join() {
+    let chars = far_rows(&[("(1)", 200.0), ("(2)", 260.0)]);
+    assert_eq!(texts(&build(chars)), vec!["(1)", "Tx", "(2)", "Tx"]);
+}
+
+#[test]
+fn a_far_marker_whose_row_has_a_third_part_far_off_does_not_join() {
+    let mut chars = Vec::new();
+    for (row, marker) in ["1.", "2.", "3."].into_iter().enumerate() {
+        let baseline = 100.0 - 20.0 * row as f64;
+        let mark = glyph(marker, 10.0, baseline, 10.0);
+        let name = glyph("T", 200.0, baseline, 10.0);
+        let score = glyph("9", 350.0, baseline, 10.0);
+        chars.extend([mark, name, score]);
+    }
+    let lines = build(chars);
+    let texts = texts(&lines);
+    assert_eq!(texts.len(), 9, "{texts:?}");
+    assert_eq!(texts[0], "1.");
+}
+
+#[test]
+fn a_far_marker_whose_row_has_a_far_part_after_a_near_break_does_not_join() {
+    let mut chars = Vec::new();
+    for (row, marker) in ["1.", "2.", "3."].into_iter().enumerate() {
+        let baseline = 100.0 - 20.0 * row as f64;
+        let mark = glyph(marker, 10.0, baseline, 10.0);
+        let name = glyph("Alice", 200.0, baseline, 10.0);
+        let surname = glyph("Kim", 200.0 + name.x1 - name.x0 + 20.0, baseline, 10.0);
+        let score = glyph("91", 400.0, baseline, 10.0);
+        chars.extend([mark, name, surname, score]);
+    }
+    let lines = build(chars);
+    let texts = texts(&lines);
+    assert_eq!(texts.len(), 12, "{texts:?}");
+    assert_eq!(texts[0], "1.");
+}
+
+#[test]
+fn a_far_marker_joins_when_only_the_sibling_row_has_no_third_part() {
+    let mut chars = far_rows(&[("1.", 200.0), ("2.", 200.0)]);
+    let mark = glyph("3.", 10.0, 40.0, 10.0);
+    let name = glyph("T", 200.0, 40.0, 10.0);
+    let score = glyph("9", 350.0, 40.0, 10.0);
+    chars.extend([mark, name, score]);
+    let lines = build(chars);
+    let texts = texts(&lines);
+    assert_eq!(&texts[..2], ["1. Tx", "2. Tx"], "{texts:?}");
+    assert_eq!(&texts[2..], ["3.", "T", "9"], "{texts:?}");
+}
+
 #[test]
 fn a_bullet_alone_joins_text_set_apart_by_a_hanging_indent() {
     let chars = marker_rows([("\u{2022}", 10.0), ("\u{2022}", 10.0)], 25.0);
