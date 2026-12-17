@@ -262,9 +262,14 @@ struct Unit {
     x1: f64,
 }
 
-fn place(units: &[Unit], columns: &Columns) -> Option<Vec<usize>> {
+fn place(units: &[Unit], columns: &Columns, filled: bool) -> Option<Vec<usize>> {
     let (at, mapped) = mapped_over(units, columns);
-    mapped.windows(2).all(|pair| pair[0] < pair[1]).then(|| {
+    let increasing = mapped.windows(2).all(|pair| pair[0] < pair[1]);
+    let holeless = match (mapped.first(), mapped.last()) {
+        (Some(first), Some(last)) => last - first + 1 == mapped.len(),
+        _ => true,
+    };
+    (increasing && (holeless || !filled)).then(|| {
         (1..at.len())
             .filter(|unit| at[*unit] != NO_COLUMN || at[*unit - 1] != NO_COLUMN)
             .map(|unit| units[unit].first)
@@ -338,12 +343,12 @@ fn cuts_over(line: &Line, columns: &Columns) -> Vec<usize> {
             x1: *x1,
         })
         .collect();
-    place(&words, columns).unwrap_or_else(|| {
+    place(&words, columns, false).unwrap_or_else(|| {
         work::add(cost);
         let units = phrases(line, &spans);
-        match reaches_two(&units, &spans, columns) || has_hole(&units, columns) {
+        match reaches_two(&units, &spans, columns) {
             true => Vec::new(),
-            false => place(&units, columns).unwrap_or_default(),
+            false => place(&units, columns, true).unwrap_or_default(),
         }
     })
 }
@@ -358,14 +363,6 @@ fn reaches_two(units: &[Unit], spans: &[(usize, f64, f64)], columns: &Columns) -
             .next()
             .is_some_and(|first| reached.any(|column| column != first))
     })
-}
-
-fn has_hole(units: &[Unit], columns: &Columns) -> bool {
-    let (_, mapped) = mapped_over(units, columns);
-    match (mapped.first(), mapped.last()) {
-        (Some(first), Some(last)) => (first + 1..*last).any(|column| !mapped.contains(&column)),
-        _ => false,
-    }
 }
 
 fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
