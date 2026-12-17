@@ -1,5 +1,6 @@
 use crate::layout::lines::glued;
 use crate::layout::tilted;
+use crate::retain::retain_kept;
 use crate::text::TextChar;
 use crate::text::ink::Ink;
 use crate::work;
@@ -40,10 +41,8 @@ pub(crate) fn drop_hidden(chars: &mut Vec<TextChar>, inks: &mut Vec<Ink>) {
             start = at;
         }
     }
-    let mut flags = keep.iter().copied();
-    chars.retain(|_| flags.next().unwrap_or(true));
-    let mut flags = keep.iter().copied();
-    inks.retain(|_| flags.next().unwrap_or(true));
+    retain_kept(chars, &keep);
+    retain_kept(inks, &keep);
 }
 
 /// Pulls each glyph that a clip leaves less than half of onto the clip edge.

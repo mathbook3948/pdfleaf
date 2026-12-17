@@ -1,3 +1,4 @@
+use crate::sets::Sets;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::Shading;
@@ -28,31 +29,6 @@ pub(super) struct Shade {
 struct Cell {
     span: [(f64, f64); 2],
     edge: [(usize, usize); 2],
-}
-
-struct Sets {
-    parent: Vec<usize>,
-}
-
-impl Sets {
-    fn new(len: usize) -> Sets {
-        Sets {
-            parent: (0..len).collect(),
-        }
-    }
-
-    fn find(&mut self, mut item: usize) -> usize {
-        while self.parent[item] != item {
-            self.parent[item] = self.parent[self.parent[item]];
-            item = self.parent[item];
-        }
-        item
-    }
-
-    fn union(&mut self, a: usize, b: usize) {
-        let (a, b) = (self.find(a), self.find(b));
-        self.parent[a.max(b)] = a.min(b);
-    }
 }
 
 /// What the shaded rectangles of a page show of tables.

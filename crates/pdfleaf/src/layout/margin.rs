@@ -1,6 +1,7 @@
 use crate::layout::aligned::MIN_FLOW_WIDTH;
 use crate::layout::lines::continues;
 use crate::layout::median;
+use crate::retain::retain_kept;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TextChar;
@@ -273,8 +274,7 @@ pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>, rulings: &[Ruling]) {
     let Some(pitch) = line_pitch(&wide) else {
         return;
     };
-    let mut doomed = vec![false; chars.len()];
-    let mut dropped = false;
+    let mut keep = vec![true; chars.len()];
     for side in &mut sides {
         side.sort_by(|a, b| {
             b.baseline
@@ -288,19 +288,12 @@ pub(crate) fn drop_numbers(chars: &mut Vec<TextChar>, rulings: &[Ruling]) {
                 && !rules_between(members, &rules, (left, right))
             {
                 for run in members {
-                    doomed[run.first..run.end].fill(true);
+                    keep[run.first..run.end].fill(false);
                 }
-                dropped = true;
             }
         }
     }
-    if dropped {
-        let mut at = 0;
-        chars.retain(|_| {
-            at += 1;
-            !doomed[at - 1]
-        });
-    }
+    retain_kept(chars, &keep);
 }
 
 #[cfg(test)]

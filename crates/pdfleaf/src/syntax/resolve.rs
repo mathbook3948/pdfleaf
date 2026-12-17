@@ -2,8 +2,10 @@ use std::sync::Arc;
 
 use crate::error::Result;
 use crate::font::cache::FontCache;
+use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
 use crate::syntax::object::Stream;
+use crate::work;
 
 /// What the layers above the object store need from it.
 pub(crate) trait Resolve {
@@ -41,4 +43,21 @@ pub(crate) trait Resolve {
     fn font_cache(&self) -> Option<&FontCache> {
         None
     }
+}
+
+/// The object `object` names, or `Null` when it cannot be read, with the work of reading it
+/// counted.
+pub(crate) fn resolved(resolver: &dyn Resolve, object: &Object) -> Object {
+    let value = resolver.resolve(object).unwrap_or(Object::Null);
+    work::add_with(|| value.weight());
+    value
+}
+
+/// The dictionary under `key` in `dict`, through [`resolved`].
+pub(crate) fn dictionary_of(
+    resolver: &dyn Resolve,
+    dict: &Dictionary,
+    key: &str,
+) -> Option<Dictionary> {
+    resolved(resolver, dict.get(key)?).as_dictionary().cloned()
 }

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::layout::Line;
+use crate::roman;
 use crate::work;
 
 const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
@@ -447,22 +448,9 @@ fn ordinal(token: &str) -> Option<Ordinal> {
 
 /// The value of `text` as a roman numeral, in one case, up to the largest a list counts.
 pub(crate) fn roman_value(text: &str) -> Option<u32> {
-    let lower = text.to_ascii_lowercase();
-    let cased = text == lower || text == text.to_ascii_uppercase();
-    (cased && !text.is_empty())
-        .then(|| (1..=MAX_ROMAN).find(|value| roman_numeral(*value) == lower))
-        .flatten()
-}
-
-fn roman_numeral(mut value: u32) -> String {
-    let mut out = String::new();
-    for (size, numeral) in [(10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] {
-        while value >= size {
-            out.push_str(numeral);
-            value -= size;
-        }
-    }
-    out
+    roman::value(text)
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|&value| value <= MAX_ROMAN)
 }
 
 type Track = (((Delimiter, Face), Axis), usize);

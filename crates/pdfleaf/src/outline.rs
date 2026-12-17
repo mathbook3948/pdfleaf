@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use crate::document::MAX_TREE_DEPTH;
 use crate::layout::Block;
 use crate::layout::LineTag;
+use crate::roman;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
@@ -19,21 +20,6 @@ use crate::work;
 
 const MAX_NODES: usize = 1 << 21;
 const MAX_DEPTH: u8 = 6;
-const ROMAN: [(&str, usize); 13] = [
-    ("m", 1000),
-    ("cm", 900),
-    ("d", 500),
-    ("cd", 400),
-    ("c", 100),
-    ("xc", 90),
-    ("l", 50),
-    ("xl", 40),
-    ("x", 10),
-    ("ix", 9),
-    ("v", 5),
-    ("iv", 4),
-    ("i", 1),
-];
 
 /// The catalog entries an outline is read from, kept as the file wrote them.
 #[derive(Debug)]
@@ -282,29 +268,7 @@ fn flatten_names(resolver: &dyn Resolve, roots: &Roots) -> HashMap<Vec<u8>, Obje
 }
 
 fn is_label(word: &str) -> bool {
-    word.chars().any(char::is_numeric) || word.chars().count() == 1 || is_roman(word)
-}
-
-fn is_roman(word: &str) -> bool {
-    let mut value: usize = 0;
-    let mut rest = word;
-    for (letters, worth) in ROMAN {
-        while let Some(after) = rest.strip_prefix(letters) {
-            rest = after;
-            value += worth;
-        }
-    }
-    if word.is_empty() || !rest.is_empty() {
-        return false;
-    }
-    let mut written = String::with_capacity(word.len());
-    for (letters, worth) in ROMAN {
-        while value >= worth {
-            written.push_str(letters);
-            value -= worth;
-        }
-    }
-    written == word
+    word.chars().any(char::is_numeric) || word.chars().count() == 1 || roman::value(word).is_some()
 }
 
 /// The words of `text` in lower case, split at every character that is not alphanumeric, with
