@@ -17,6 +17,7 @@ use crate::layout::Script;
 use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::join_inline;
+use crate::layout::join_onto;
 use crate::list::Kind;
 use crate::list::Marker;
 use crate::list::Nesting;
@@ -248,6 +249,29 @@ fn continues(block: &Block, level: Option<Level>) -> Option<&TextBlock> {
     })
 }
 
+fn breaks_column(blocks: &[Block], from: usize, to: usize) -> bool {
+    work::add(blocks.len());
+    let (foot, head) = (blocks[from].rect(), blocks[to].rect());
+    blocks.iter().enumerate().all(|(at, block)| {
+        let rect = block.rect();
+        let under_foot = rect.y1 < foot.y0
+            && rect.horizontal_overlap(&foot) > 0.0
+            && rect.horizontal_overlap(&head) <= 0.0;
+        let over_head = rect.y0 > head.y1
+            && rect.horizontal_overlap(&head) > 0.0
+            && rect.horizontal_overlap(&foot) <= 0.0;
+        at == from || at == to || !(under_foot || over_head)
+    })
+}
+
+fn is_prose(block: &TextBlock) -> bool {
+    !block.figure
+        && !block.tilted
+        && !block.vertical
+        && block.entry.is_none()
+        && block.direction == Direction::Rightward
+}
+
 fn left_of(block: &TextBlock) -> f64 {
     block
         .lines
@@ -434,16 +458,33 @@ pub(crate) fn render_marked(
     let mut chain = 0;
     let mut above: Option<&TextBlock> = None;
     let mut head_items = 0;
+    let mut carrier: Option<(usize, &TextBlock)> = None;
     for (at, (block, level)) in blocks.iter().zip(levels).enumerate() {
         let text = block.as_text().filter(|text| level.is_none() && !text.code);
-        if !text
-            .zip(above)
-            .is_some_and(|(text, above)| text.stacks_under(above))
+        let prose = text.filter(|text| is_prose(text));
+        let carried = carrier.zip(prose).is_some_and(|((from, carrier), prose)| {
+            carrier.carries_into(prose) && breaks_column(blocks, from, at)
+        });
+        if !carried
+            && !text
+                .zip(above)
+                .is_some_and(|(text, above)| text.stacks_under(above))
         {
             chain += 1;
         }
         above = text;
-        let markup = block_markup(block, *level, &markers.next().unwrap_or_default());
+        let mut markup = block_markup(block, *level, &markers.next().unwrap_or_default());
+        if carried
+            && let Some(Markup::Paragraph(next)) = markup.first_mut()
+            && let Some(Markup::Paragraph(mut joined)) = items.pop()
+        {
+            chains.pop();
+            join_onto(&mut joined, &next.text, &next.runs);
+            *next = joined;
+        }
+        carrier = prose
+            .filter(|_| matches!(markup.last(), Some(Markup::Paragraph(_))))
+            .map(|prose| (at, prose));
         if at == 0 && continues(block, *level).is_some() {
             head_items = markup.len();
         }

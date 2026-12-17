@@ -876,30 +876,33 @@ pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inli
     let mut joined = Inline::default();
     for line in lines {
         work::add(line.runs.len() + 1);
-        let hyphenated = joined.text.ends_with('-')
-            && joined
-                .text
-                .chars()
-                .rev()
-                .nth(1)
-                .is_some_and(|char| char.is_alphabetic())
-            && line
-                .text
-                .chars()
-                .next()
-                .is_some_and(|char| char.is_lowercase())
-            && !joined.runs.last().is_some_and(|run| run.style.code);
-        let ranged = is_range_open(&joined.text, &line.text);
-        let unspaced = joined.text.chars().next_back().is_some_and(is_unspaced)
-            && line.text.chars().next().is_some_and(is_unspaced);
-        if hyphenated {
-            joined.pop();
-        } else if !joined.text.is_empty() && !unspaced && !ranged {
-            joined.push_space();
-        }
-        joined.append(&line.text, &line.runs);
+        join_onto(&mut joined, &line.text, &line.runs);
     }
     joined
+}
+
+/// Adds the text of the next line, in the styles `runs` give it, to the end of `joined`: after a
+/// space, or straight on where a word was hyphenated across the break, a range was left open,
+/// or both sides are a script that sets no spaces.
+pub(crate) fn join_onto(joined: &mut Inline, text: &str, runs: &[Run]) {
+    let hyphenated = joined.text.ends_with('-')
+        && joined
+            .text
+            .chars()
+            .rev()
+            .nth(1)
+            .is_some_and(|char| char.is_alphabetic())
+        && text.chars().next().is_some_and(|char| char.is_lowercase())
+        && !joined.runs.last().is_some_and(|run| run.style.code);
+    let ranged = is_range_open(&joined.text, text);
+    let unspaced = joined.text.chars().next_back().is_some_and(is_unspaced)
+        && text.chars().next().is_some_and(is_unspaced);
+    if hyphenated {
+        joined.pop();
+    } else if !joined.text.is_empty() && !unspaced && !ranged {
+        joined.push_space();
+    }
+    joined.append(text, runs);
 }
 
 fn is_range_open(above: &str, below: &str) -> bool {
