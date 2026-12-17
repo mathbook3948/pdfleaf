@@ -100,13 +100,12 @@ impl Spine {
         self.header == next.header
     }
 
-    /// Whether this table ran out of room at the foot of a page whose text starts at `top`, as
-    /// the table `next` shows from the top of a page whose text goes down to `low`: `next` starts
-    /// within a row of `top`, so the earlier page held text from the top of its text area, and
-    /// nothing on the next page reaches a row below the foot of this table, so no other row would
-    /// have fit under it.
-    pub(crate) fn fills_page(&self, top: f64, next: &Spine, low: f64) -> bool {
-        (next.top - top).abs() <= self.step.max(next.step) && low >= self.bottom - self.step
+    /// Whether this table ran out of room at the foot of its page and `next` starts at the top
+    /// of the next page, in a document whose text goes from the foot `area.0` to the top `area.1`
+    /// of any of its pages: no other row of this table would have fit above that foot, and no
+    /// row of `next` above that top.
+    pub(crate) fn fills_page(&self, next: &Spine, area: (f64, f64)) -> bool {
+        self.bottom - self.step < area.0 && next.top + next.step > area.1
     }
 
     /// This spine with the first row of `earlier`, the table it goes on from.

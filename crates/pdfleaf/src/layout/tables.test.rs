@@ -1005,17 +1005,19 @@ fn placed(top: f64, bottom: f64) -> Spine {
     }
 }
 
+const AREA: (f64, f64) = (72.0, 720.0);
+
 #[test]
-fn a_table_that_reached_the_foot_of_a_full_page_ran_out_of_room() {
-    assert!(placed(720.0, 72.0).fills_page(720.0, &placed(720.0, 300.0), 300.0));
+fn a_table_down_to_the_foot_of_the_text_area_goes_on_at_its_top() {
+    assert!(placed(400.0, 80.0).fills_page(&placed(715.0, 300.0), AREA));
 }
 
 #[test]
-fn a_table_on_a_page_whose_text_starts_lower_than_the_next_table_did_not_run_out_of_room() {
-    assert!(!placed(500.0, 72.0).fills_page(500.0, &placed(720.0, 300.0), 300.0));
+fn a_table_that_ends_a_row_above_the_foot_of_the_text_area_left_room() {
+    assert!(!placed(720.0, 100.0).fills_page(&placed(715.0, 300.0), AREA));
 }
 
 #[test]
-fn a_table_above_text_that_reaches_lower_on_the_next_page_left_room_for_another_row() {
-    assert!(!placed(720.0, 300.0).fills_page(720.0, &placed(720.0, 400.0), 72.0));
+fn a_table_that_starts_a_row_below_the_top_of_the_text_area_does_not_go_on_from_the_page_before() {
+    assert!(!placed(720.0, 80.0).fills_page(&placed(700.0, 300.0), AREA));
 }

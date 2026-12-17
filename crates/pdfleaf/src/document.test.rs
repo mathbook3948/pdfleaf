@@ -2029,10 +2029,11 @@ fn a_footnote_of_the_first_page_stays_before_the_marker_of_the_table_that_goes_o
 }
 
 #[test]
-fn a_table_lower_on_its_page_than_the_next_page_starts_does_not_go_on_there() {
+fn a_table_that_ends_above_the_foot_of_the_text_area_does_not_go_on_to_the_next_page() {
     let document = carried(&[
         table_page(400, &THREE, &with_header(stores(0..2))),
         table_page(740, &THREE, &with_header(stores(2..4))),
+        table_page(740, &THREE, &with_header(stores(4..34))),
     ]);
-    assert_eq!(separators(&document.markdown(..).unwrap()), 2);
+    assert_eq!(separators(&document.markdown(..).unwrap()), 3);
 }

@@ -59,8 +59,24 @@ impl Variant {
 
 struct Carry {
     foot: Trail,
-    top: f64,
     held: String,
+}
+
+fn text_area(digests: &[Digest]) -> (f64, f64) {
+    digests
+        .iter()
+        .filter_map(|digest| {
+            let pages = digest
+                .variants
+                .iter()
+                .filter_map(|variant| variant.seams.page());
+            pages.reduce(|(low, top), (other_low, other_top)| {
+                (low.max(other_low), top.min(other_top))
+            })
+        })
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, top), page| {
+            (low.min(page.0), top.max(page.1))
+        })
 }
 
 fn close_carry(out: &mut String, held: &str, marker: &str, rest: &str) {
@@ -84,7 +100,8 @@ fn push_lead(out: &mut String, foot: &Trail, lead: &Onset, text: &str) {
         }
         (Trail::Table(above), Onset::Table(next)) => {
             let mut lines = text.splitn(3, '\n');
-            let (first, _, rows) = (lines.next(), lines.next(), lines.next());
+            let (first, rule, rows) = (lines.next(), lines.next(), lines.next());
+            debug_assert!(rule.is_none_or(|rule| rule.starts_with("| ---")));
             if let Some(first) = first.filter(|_| !above.repeated_by(next)) {
                 out.push('\n');
                 out.push_str(first);
@@ -232,7 +249,7 @@ fn read_variant(
                 text: Text::Whole(rendered),
                 seams: seams(&analysis.blocks, &levels)
                     .with_edges(edges)
-                    .over(&analysis.blocks),
+                    .over(&resolved.blocks),
             };
             return (variant, spans);
         }
@@ -250,17 +267,15 @@ fn read_variant(
             let (rendered, found, edges) =
                 render_marked(&analysis.blocks, &levels, &resolved.definitions);
             shown = Text::Whole(rendered);
-            joints = seams(&analysis.blocks, &levels)
-                .with_edges(edges)
-                .over(&analysis.blocks);
+            joints = seams(&analysis.blocks, &levels).with_edges(edges);
             spans = found;
         }
         let variant = Variant {
+            seams: joints.over(&resolved.blocks),
             stats: Some(stats),
             body,
             notes,
             text: shown,
-            seams: joints,
         };
         (variant, spans)
     })
@@ -637,6 +652,7 @@ impl<'m> Plan<'m> {
         let mut readable = 0;
         let mut open: Option<Open> = None;
         let mut carry: Option<Carry> = None;
+        let area = text_area(&self.digests[first..last]);
         let mut text = String::new();
         for position in 0..self.order.len() {
             let (index, is_read) = self.order[position];
@@ -701,13 +717,12 @@ impl<'m> Plan<'m> {
                 .and_then(Seams::foot)
                 .filter(|_| marks.trail.is_some());
             let lead = seams.as_ref().and_then(Seams::lead).zip(marks.lead.clone());
-            let (low, top) = seams.as_ref().map_or((0.0, 0.0), Seams::page);
             let onto = carry.take();
             match (onto, lead) {
                 (Some(mut onto), Some((lead, range)))
                     if joined.is_none()
                         && onto.foot.goes_into(lead)
-                        && onto.foot.fills(onto.top, lead, low) =>
+                        && onto.foot.fills(lead, area) =>
                 {
                     push_lead(out, &onto.foot, lead, &text[range.clone()]);
                     let after = &text[range.end..];
@@ -717,14 +732,12 @@ impl<'m> Plan<'m> {
                             onto.held.push_str(&marker);
                             push_rest(&mut onto.held, after);
                             onto.foot = foot.clone().after(&onto.foot);
-                            onto.top = top;
                             carry = Some(onto);
                         }
                         (Some(foot), Some(end)) => {
                             close_carry(out, &onto.held, &marker, &text[range.end..end]);
                             carry = Some(Carry {
                                 foot: foot.clone(),
-                                top,
                                 held: text[end..].to_string(),
                             });
                         }
@@ -750,7 +763,6 @@ impl<'m> Plan<'m> {
                         if let (Some(foot), Some(end)) = (foot, marks.trail) {
                             carry = Some(Carry {
                                 foot: foot.clone(),
-                                top,
                                 held: out.split_off(start + end),
                             });
                         }

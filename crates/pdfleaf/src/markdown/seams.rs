@@ -106,7 +106,7 @@ pub(crate) struct Seams {
     head: Option<Head>,
     tail: Option<Tail>,
     edges: Edges,
-    page: (f64, f64),
+    page: Option<(f64, f64)>,
 }
 
 /// A listing that is open at the end of a page: the face of its last line, the left edge its
@@ -150,14 +150,13 @@ impl Seams {
         let page = blocks
             .iter()
             .map(Block::rect)
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, top), rect| {
-                (low.min(rect.y0), top.max(rect.y1))
-            });
+            .map(|rect| (rect.y0, rect.y1))
+            .reduce(|(low, top), (y0, y1)| (low.min(y0), top.max(y1)));
         Seams { page, ..self }
     }
 
     /// How far down the text of the page goes, and where it starts.
-    pub(crate) fn page(&self) -> (f64, f64) {
+    pub(crate) fn page(&self) -> Option<(f64, f64)> {
         self.page
     }
 
@@ -242,7 +241,7 @@ pub(crate) fn seams(blocks: &[Block], levels: &[Option<Level>]) -> Seams {
         head,
         tail,
         edges: Edges::default(),
-        page: (0.0, 0.0),
+        page: None,
     }
 }
 
