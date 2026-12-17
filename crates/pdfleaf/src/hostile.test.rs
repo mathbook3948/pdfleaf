@@ -838,6 +838,28 @@ pub fn fused_cells(count: usize) -> Vec<u8> {
     })
 }
 
+pub fn figure_sheet(rows: usize) -> Vec<u8> {
+    let top = 100 + 12 * rows;
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..rows {
+        let y = top - 12 * row;
+        let cells: [String; 3] = match row % 3 {
+            2 => ["alpha".into(), "beta".into(), "gamma".into()],
+            _ => [row.to_string(), "20".into(), "30".into()],
+        };
+        content.push_str(&format!("1 0 0 1 20 {y} Tm (Row) Tj\n"));
+        for (cell, text) in cells.iter().enumerate() {
+            content.push_str(&format!("1 0 0 1 {} {y} Tm ({text}) Tj\n", 200 + 60 * cell));
+        }
+    }
+    content.push_str("ET\n");
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 {}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", top + 40).into_bytes();
+        objects[3] = stream_object("", &content);
+        objects[4] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec();
+    })
+}
+
 pub fn many_fonts_on_one_line(fonts: usize) -> Vec<u8> {
     let first_font = 6;
     let listed: String = (0..fonts)

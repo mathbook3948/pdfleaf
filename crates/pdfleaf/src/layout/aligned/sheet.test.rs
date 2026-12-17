@@ -1,9 +1,12 @@
+use std::sync::Arc;
+
 use super::*;
 use crate::layout::aligned::tests::line;
 use crate::layout::aligned::tests::row;
 use crate::layout::blocks::Leading;
 use crate::layout::tables::Panels;
 use crate::layout::tables::Table;
+use crate::text::FontStyle;
 
 fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
     super::super::detect(lines, &Leading::default())
@@ -226,4 +229,62 @@ fn text_set_at_a_word_space_after_words_of_one_width_is_not_cut() {
     let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(cells_of(&tables)[1], vec!["Anna", "Berlin Land"]);
+}
+
+fn monospace(mut line: Line) -> Line {
+    line.font = Arc::new(FontStyle {
+        monospace: true,
+        ..FontStyle::default()
+    });
+    line
+}
+
+fn phones(at: &[f64]) -> Vec<Line> {
+    let mut lines = row(&["Name", "Phone"], &[72.0, 200.0], 700.0);
+    for (row, numbers) in [
+        ["010", "3273", "8288"],
+        ["010", "4412", "9031"],
+        ["010", "5520", "1177"],
+        ["010", "6638", "2204"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        let baseline = 680.0 - 20.0 * row as f64;
+        lines.push(line("Anna", 72.0, baseline));
+        lines.push(monospace(fused(numbers, at, false, baseline)));
+    }
+    lines
+}
+
+#[test]
+fn digit_groups_a_font_space_apart_in_a_monospace_font_are_not_cut() {
+    let (tables, _, _) = detect(phones(&[200.0, 220.0, 245.0]));
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].cols, 2);
+    assert_eq!(tables[0].rows()[1][1], "010 3273 8288");
+}
+
+#[test]
+fn digit_groups_two_font_spaces_apart_in_a_monospace_font_are_cut() {
+    let (tables, _, _) = detect(phones(&[200.0, 225.0, 255.0]));
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].cols, 4);
+    assert_eq!(tables[0].rows()[1], vec!["Anna", "010", "3273", "8288"]);
+}
+
+#[test]
+fn a_header_set_left_over_figures_set_right_is_cut_one_word_to_a_column() {
+    let (tables, _, _) = detect(sheet(&["Q1", "Q2", "Q3"], &FIGURES));
+    assert_eq!(tables[0].rows()[0], vec!["Region", "Q1", "Q2", "Q3"]);
+}
+
+#[test]
+fn a_header_whose_words_crowd_one_column_stays_whole() {
+    let lefts = [200.0, 212.0, 262.0];
+    let mut lines = sheet(&["Q1", "Q2", "Q3"], &FIGURES);
+    lines[1] = fused(&["Q1", "Q2", "Q3"], &lefts, false, 700.0);
+    let (tables, _, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[0], vec!["Region", "Q1 Q2 Q3"]);
 }

@@ -35,6 +35,11 @@ fn a_line_fused_from_many_cells_costs_in_step_with_their_number() {
 }
 
 #[test]
+fn a_sheet_of_figures_with_a_text_row_every_third_row_costs_in_step_with_its_rows() {
+    assert_scales("figure sheet", 300, hostile::figure_sheet);
+}
+
+#[test]
 fn a_hundred_thousand_rectangles_cost_in_step_with_their_number() {
     assert_scales("rectangles", 2_000, hostile::tiny_rectangles);
 }

@@ -11,14 +11,19 @@ use crate::layout::Line;
 use crate::layout::lines::WORD_SPACE;
 use crate::work;
 
+const OWN_SPACES: f64 = 2.0;
+const NO_COLUMN: usize = usize::MAX;
+
 struct Word {
     x0: f64,
     x1: f64,
+    chars: usize,
     figure: bool,
 }
 
 struct Cell {
     size: f64,
+    apart: f64,
     members: Vec<usize>,
     words: Vec<Word>,
 }
@@ -54,10 +59,22 @@ fn words_of(line: &Line) -> Option<Vec<Word>> {
             .map(|(text, (_, x0, x1))| Word {
                 x0,
                 x1,
+                chars: text.chars().count(),
                 figure: is_number(text),
             })
             .collect(),
     )
+}
+
+fn apart_of(line: &Line, words: &[Word]) -> f64 {
+    let own_space = match line.font.monospace {
+        true => words
+            .iter()
+            .max_by_key(|word| word.chars)
+            .map_or(0.0, |word| (word.x1 - word.x0) / word.chars as f64),
+        false => 0.0,
+    };
+    (WORD_SPACE * line.size).max(OWN_SPACES * own_space)
 }
 
 fn cells_by_band(run: &Run, lines: &[Line]) -> Vec<Vec<Cell>> {
@@ -72,12 +89,16 @@ fn cells_by_band(run: &Run, lines: &[Line]) -> Vec<Vec<Cell>> {
             };
             let cell = here[band].get_or_insert(Cell {
                 size: entry.size,
+                apart: 0.0,
                 members: Vec::new(),
                 words: Vec::new(),
             });
             cell.members.push(*index);
             match words_of(line) {
-                Some(words) => cell.words.extend(words),
+                Some(words) => {
+                    cell.apart = cell.apart.max(apart_of(line, &words));
+                    cell.words.extend(words);
+                }
                 None => cell.size = f64::NAN,
             }
         }
@@ -127,7 +148,7 @@ fn figure_plan(cells: &[Cell]) -> Option<Plan> {
                 && cell
                     .words
                     .windows(2)
-                    .all(|pair| pair[1].x0 - pair[0].x1 >= WORD_SPACE * cell.size)
+                    .all(|pair| pair[1].x0 - pair[0].x1 >= cell.apart)
         });
     let lined_up = steady
         && (0..count).all(|word| {
@@ -176,30 +197,84 @@ fn text_plan(cells: &[Cell]) -> Option<Plan> {
     })
 }
 
-fn column_of(word: (f64, f64), columns: &[(f64, f64)]) -> Option<usize> {
-    let mut over = columns
+struct Columns {
+    pieces: Vec<(f64, f64)>,
+    by_x0: Vec<(f64, usize)>,
+    by_x1: Vec<(f64, usize)>,
+    by_middle: Vec<(f64, usize)>,
+}
+
+fn sorted_by(pieces: &[(f64, f64)], key: impl Fn(&(f64, f64)) -> f64) -> Vec<(f64, usize)> {
+    let mut keys: Vec<(f64, usize)> = pieces
         .iter()
         .enumerate()
-        .filter(|(_, (x0, x1))| word.0 < *x1 && word.1 > *x0)
-        .map(|(at, _)| at);
-    match (over.next(), over.next()) {
-        (Some(only), None) => Some(only),
-        _ => None,
+        .map(|(at, p)| (key(p), at))
+        .collect();
+    keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+    keys
+}
+
+fn nearest(keys: &[(f64, usize)], at: f64) -> Option<(f64, usize)> {
+    let above = keys.partition_point(|key| key.0 < at);
+    let below = above.checked_sub(1).map(|index| keys[index]);
+    [below, keys.get(above).copied()]
+        .into_iter()
+        .flatten()
+        .map(|(key, column)| ((key - at).abs(), column))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+impl Columns {
+    fn new(mut pieces: Vec<(f64, f64)>) -> Columns {
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Columns {
+            by_x0: sorted_by(&pieces, |p| p.0),
+            by_x1: sorted_by(&pieces, |p| p.1),
+            by_middle: sorted_by(&pieces, |p| (p.0 + p.1) / 2.0),
+            pieces,
+        }
+    }
+
+    fn nearest_to(&self, (x0, x1): (f64, f64)) -> usize {
+        let within = match (self.by_x0.first(), self.by_x1.last()) {
+            (Some(first), Some(last)) => x1 > first.0 && x0 < last.0,
+            _ => false,
+        };
+        if !within {
+            return NO_COLUMN;
+        }
+        [
+            nearest(&self.by_x0, x0),
+            nearest(&self.by_x1, x1),
+            nearest(&self.by_middle, (x0 + x1) / 2.0),
+        ]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(NO_COLUMN, |(_, column)| column)
     }
 }
 
-fn cuts_over(line: &Line, columns: &[(f64, f64)]) -> Vec<usize> {
+fn cuts_over(line: &Line, columns: &Columns) -> Vec<usize> {
     let Some(spans) = line.word_spans() else {
         return Vec::new();
     };
-    work::add(spans.len() * columns.len());
-    let over: Vec<Option<usize>> = spans
+    work::add(spans.len() * (columns.pieces.len().max(1).ilog2() as usize + 1));
+    let at: Vec<usize> = spans
         .iter()
-        .map(|(_, x0, x1)| column_of((*x0, *x1), columns))
+        .map(|(_, x0, x1)| columns.nearest_to((*x0, *x1)))
         .collect();
-    (1..over.len())
-        .filter(|word| over[*word] != over[*word - 1])
-        .collect()
+    let mapped: Vec<usize> = at
+        .iter()
+        .copied()
+        .filter(|column| *column != NO_COLUMN)
+        .collect();
+    match mapped.windows(2).all(|pair| pair[0] < pair[1]) {
+        true => (1..at.len())
+            .filter(|word| at[*word] != NO_COLUMN || at[*word - 1] != NO_COLUMN)
+            .collect(),
+        false => Vec::new(),
+    }
 }
 
 fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
@@ -224,7 +299,7 @@ fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
     if cuts.is_empty() {
         return cuts;
     }
-    columns.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let columns = Columns::new(columns);
     let others: Vec<usize> = run
         .entries
         .iter()
@@ -246,10 +321,24 @@ fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
 /// agree on, and sets the rows again on the columns that make.
 ///
 /// The rows agree on a column of figures when the cells that hold figures only all hold as many
-/// of them, at least as many rows as make a table, and the edges of each figure line up from row
-/// to row. They agree on a column of text when a word starts at the same place in each row while
-/// the word before it ends at a different place. A single row, or rows that differ in the number
-/// of words, are never cut.
+/// of them, at least as many rows as make a table, the edges of each figure line up from row to
+/// row, and each gap between figures is at least as wide as a word space of the line. A word
+/// space is the larger of half an em and, in a monospace font, twice the advance of a glyph,
+/// because a gap there is a whole number of advances and the plain space is one of them, so
+/// digit groups a space apart, such as a phone number or a date, are one cell while two blank
+/// columns are a cut. A proportional font has no such measure that holds across fonts, since its
+/// space is a fraction of an em that the layout does not know, so half an em stays the bound for
+/// it. They agree on a column of text when a word starts at the same place in each row while the
+/// word before it ends at a different place. A single row, or rows that differ in the number of
+/// words, are never cut, and neither is a band in which a figures cell wraps onto two lines.
+///
+/// The other lines of the band are cut to match only when their words map one to one onto the
+/// planned columns. Each word takes the column whose left edge, right edge, or centre is nearest
+/// to its own, and a word that lies outside the span from the first column to the last, such as
+/// a row label, takes none. The words map one to one when each column gets at most one word and
+/// the words come in the order of the columns, so a header set at the left of a column of figures
+/// set at the right is cut at the same places, while one whose words crowd a column or run out of
+/// order stays whole. Cuts fall between two words only when one of them takes a column.
 pub(super) fn split_columns<'a>(page: &mut Page, run: &Run<'a>) -> Option<Run<'a>> {
     let cuts = cuts_of(run, &page.lines);
     let mut changed = false;
