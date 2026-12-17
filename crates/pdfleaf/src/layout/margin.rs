@@ -1,7 +1,7 @@
-use crate::keep::retain_kept;
 use crate::layout::aligned::MIN_FLOW_WIDTH;
 use crate::layout::lines::continues;
 use crate::layout::median;
+use crate::retain::retain_kept;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TextChar;

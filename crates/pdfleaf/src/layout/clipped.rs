@@ -1,6 +1,6 @@
-use crate::keep::retain_kept;
 use crate::layout::lines::glued;
 use crate::layout::tilted;
+use crate::retain::retain_kept;
 use crate::text::TextChar;
 use crate::text::ink::Ink;
 use crate::work;

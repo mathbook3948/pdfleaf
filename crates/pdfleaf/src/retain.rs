@@ -5,5 +5,5 @@ pub(crate) fn retain_kept<T>(items: &mut Vec<T>, keep: &[bool]) {
 }
 
 #[cfg(test)]
-#[path = "keep.test.rs"]
+#[path = "retain.test.rs"]
 mod tests;

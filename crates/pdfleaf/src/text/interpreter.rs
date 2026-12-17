@@ -6,7 +6,7 @@ use crate::error::Error;
 use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::font::load::Font;
-use crate::keep::retain_kept;
+use crate::retain::retain_kept;
 use crate::syntax::content::ContentParser;
 use crate::syntax::content::Operation;
 use crate::syntax::object::Dictionary;

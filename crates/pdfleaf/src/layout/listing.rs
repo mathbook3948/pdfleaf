@@ -1,4 +1,3 @@
-use crate::keep::retain_kept;
 use crate::layout::aligned::MIN_FLOW_WIDTH;
 use crate::layout::fixed::evenly;
 use crate::layout::lines::glued;
@@ -10,6 +9,7 @@ use crate::layout::margin::chains;
 use crate::layout::margin::horizontal;
 use crate::layout::margin::rules_between;
 use crate::layout::margin::runs;
+use crate::retain::retain_kept;
 use crate::text::Ruling;
 use crate::text::TextChar;
 use crate::work;
