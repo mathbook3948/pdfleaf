@@ -983,3 +983,30 @@ fn a_paragraph_that_runs_through_many_pages_comes_out_whole() {
     );
     assert!(markdown.ends_with("[^6]: Note on page 5.\n"), "{markdown}");
 }
+
+#[test]
+fn a_table_that_runs_through_many_pages_costs_in_step_with_the_pages() {
+    assert_scales("table pages", 40, hostile::table_pages);
+}
+
+#[test]
+fn a_table_that_runs_through_many_pages_comes_out_as_one_table() {
+    let markdown = Document::from_bytes(hostile::table_pages(6))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert_eq!(
+        markdown
+            .lines()
+            .filter(|line| line.starts_with("| ---"))
+            .count(),
+        1,
+        "{markdown}"
+    );
+    assert_eq!(
+        markdown.matches("| Store | City | Revenue |").count(),
+        1,
+        "{markdown}"
+    );
+    assert!(markdown.ends_with("| Store 179 | City 179 | 279 |\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\n<!-- page 4 -->\n\n<!-- page 5 -->\n\n<!-- page 6 -->\n"), "{markdown}");
+}

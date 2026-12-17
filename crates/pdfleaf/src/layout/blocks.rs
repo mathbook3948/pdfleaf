@@ -1,6 +1,7 @@
 use crate::layout::Joint;
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::Spine;
 use crate::layout::Table;
 use crate::layout::joint_of;
 use crate::text::Direction;
@@ -486,6 +487,53 @@ impl Foot {
     /// How the text of the lead joins the text of the paragraph.
     pub(crate) fn joint(&self, lead: &Lead) -> Joint {
         joint_of(self.tail.as_str(), lead.head.as_str(), self.code)
+    }
+}
+
+/// What the last item of a page shows of itself to the page after: the foot of a paragraph, or
+/// the spine of a pipe table.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Trail {
+    Paragraph(Foot),
+    Table(Spine),
+}
+
+/// What the first item of a page shows of itself to the page before: the lead of a paragraph, or
+/// the spine of a pipe table.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Onset {
+    Paragraph(Lead),
+    Table(Spine),
+}
+
+impl Trail {
+    /// Whether the item of `onset` goes on from this one: a paragraph from a paragraph as
+    /// `Foot::goes_into` says, and a table from a table as `Spine::continues` says.
+    pub(crate) fn goes_into(&self, onset: &Onset) -> bool {
+        match (self, onset) {
+            (Trail::Paragraph(foot), Onset::Paragraph(lead)) => foot.goes_into(lead),
+            (Trail::Table(spine), Onset::Table(next)) => spine.continues(next),
+            _ => false,
+        }
+    }
+
+    /// Whether this item ran out of room at the foot of a page whose text starts at `top`, as the
+    /// item of `onset` on a page whose text goes down to `low` shows, as `Spine::fills_page` says
+    /// for a table. A paragraph shows it already by a full last line.
+    pub(crate) fn fills(&self, top: f64, onset: &Onset, low: f64) -> bool {
+        match (self, onset) {
+            (Trail::Table(spine), Onset::Table(next)) => spine.fills_page(top, next, low),
+            _ => true,
+        }
+    }
+
+    /// This trail for an item that went on from the item of `earlier`: a table keeps the first row
+    /// of the table it goes on from.
+    pub(crate) fn after(self, earlier: &Trail) -> Trail {
+        match (self, earlier) {
+            (Trail::Table(spine), Trail::Table(first)) => Trail::Table(spine.headed_by(first)),
+            (trail, _) => trail,
+        }
     }
 }
 

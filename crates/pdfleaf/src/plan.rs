@@ -12,9 +12,10 @@ use crate::heading::HeadingModel;
 use crate::heading::Stats;
 use crate::heading::Survey;
 use crate::heading::analyze;
-use crate::layout::Foot;
 use crate::layout::Joint;
+use crate::layout::Onset;
 use crate::layout::Rect;
+use crate::layout::Trail;
 use crate::markdown::Joins;
 use crate::markdown::Level;
 use crate::markdown::Links;
@@ -57,7 +58,8 @@ impl Variant {
 }
 
 struct Carry {
-    foot: Foot,
+    foot: Trail,
+    top: f64,
     held: String,
 }
 
@@ -66,6 +68,34 @@ fn close_carry(out: &mut String, held: &str, marker: &str, rest: &str) {
     out.push('\n');
     out.push_str(marker);
     push_rest(out, rest);
+}
+
+fn push_lead(out: &mut String, foot: &Trail, lead: &Onset, text: &str) {
+    match (foot, lead) {
+        (Trail::Paragraph(foot), Onset::Paragraph(lead)) => {
+            match foot.joint(lead) {
+                Joint::Hyphen if out.ends_with('-') => {
+                    out.pop();
+                }
+                Joint::Hyphen | Joint::Space => out.push(' '),
+                Joint::Tight => {}
+            }
+            out.push_str(text);
+        }
+        (Trail::Table(above), Onset::Table(next)) => {
+            let mut lines = text.splitn(3, '\n');
+            let (first, _, rows) = (lines.next(), lines.next(), lines.next());
+            if let Some(first) = first.filter(|_| !above.repeated_by(next)) {
+                out.push('\n');
+                out.push_str(first);
+            }
+            if let Some(rows) = rows {
+                out.push('\n');
+                out.push_str(rows);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn push_rest(out: &mut String, rest: &str) {
@@ -200,7 +230,9 @@ fn read_variant(
                 body: Some(body),
                 notes,
                 text: Text::Whole(rendered),
-                seams: seams(&analysis.blocks, &levels).with_edges(edges),
+                seams: seams(&analysis.blocks, &levels)
+                    .with_edges(edges)
+                    .over(&analysis.blocks),
             };
             return (variant, spans);
         }
@@ -218,7 +250,9 @@ fn read_variant(
             let (rendered, found, edges) =
                 render_marked(&analysis.blocks, &levels, &resolved.definitions);
             shown = Text::Whole(rendered);
-            joints = seams(&analysis.blocks, &levels).with_edges(edges);
+            joints = seams(&analysis.blocks, &levels)
+                .with_edges(edges)
+                .over(&analysis.blocks);
             spans = found;
         }
         let variant = Variant {
@@ -667,32 +701,30 @@ impl<'m> Plan<'m> {
                 .and_then(Seams::foot)
                 .filter(|_| marks.trail.is_some());
             let lead = seams.as_ref().and_then(Seams::lead).zip(marks.lead.clone());
+            let (low, top) = seams.as_ref().map_or((0.0, 0.0), Seams::page);
             let onto = carry.take();
             match (onto, lead) {
                 (Some(mut onto), Some((lead, range)))
-                    if joined.is_none() && onto.foot.goes_into(lead) =>
+                    if joined.is_none()
+                        && onto.foot.goes_into(lead)
+                        && onto.foot.fills(onto.top, lead, low) =>
                 {
-                    match onto.foot.joint(lead) {
-                        Joint::Hyphen if out.ends_with('-') => {
-                            out.pop();
-                        }
-                        Joint::Hyphen | Joint::Space => out.push(' '),
-                        Joint::Tight => {}
-                    }
-                    out.push_str(&text[range.clone()]);
+                    push_lead(out, &onto.foot, lead, &text[range.clone()]);
                     let after = &text[range.end..];
                     match (foot, marks.trail) {
                         (Some(foot), Some(end)) if end == range.end => {
                             onto.held.push('\n');
                             onto.held.push_str(&marker);
                             push_rest(&mut onto.held, after);
-                            onto.foot = *foot;
+                            onto.foot = foot.clone().after(&onto.foot);
+                            onto.top = top;
                             carry = Some(onto);
                         }
                         (Some(foot), Some(end)) => {
                             close_carry(out, &onto.held, &marker, &text[range.end..end]);
                             carry = Some(Carry {
-                                foot: *foot,
+                                foot: foot.clone(),
+                                top,
                                 held: text[end..].to_string(),
                             });
                         }
@@ -717,7 +749,8 @@ impl<'m> Plan<'m> {
                         out.push_str(&text);
                         if let (Some(foot), Some(end)) = (foot, marks.trail) {
                             carry = Some(Carry {
-                                foot: *foot,
+                                foot: foot.clone(),
+                                top,
                                 held: out.split_off(start + end),
                             });
                         }

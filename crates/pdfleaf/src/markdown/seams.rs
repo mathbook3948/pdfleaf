@@ -5,10 +5,10 @@ use super::MAX_INDENT;
 use super::fenced_body;
 use super::longest_run;
 use crate::layout::Block;
-use crate::layout::Foot;
-use crate::layout::Lead;
 use crate::layout::Line;
+use crate::layout::Onset;
 use crate::layout::TextBlock;
+use crate::layout::Trail;
 use crate::text::Direction;
 use crate::text::FontStyle;
 use crate::work;
@@ -88,13 +88,13 @@ pub(crate) struct Tail {
     left: f64,
 }
 
-/// The ends of a page that a paragraph can run across: the foot, when the last item of the page is
-/// a paragraph that wraps against a right edge, and the lead, when the first item is a paragraph,
-/// each with the byte of the text of the page where its paragraph ends.
+/// The ends of a page that an item can run across: the foot, when the last item of the page is a
+/// paragraph that wraps against a right edge or a pipe table, and the lead, when the first item is
+/// a paragraph or a pipe table, each with the byte of the text of the page where its item ends.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Edges {
-    pub(super) foot: Option<(Foot, usize)>,
-    pub(super) lead: Option<(Lead, usize)>,
+    pub(super) foot: Option<(Trail, usize)>,
+    pub(super) lead: Option<(Onset, usize)>,
 }
 
 /// How a page can join the listing of the page before it, and be joined by the page after.
@@ -106,6 +106,7 @@ pub(crate) struct Seams {
     head: Option<Head>,
     tail: Option<Tail>,
     edges: Edges,
+    page: (f64, f64),
 }
 
 /// A listing that is open at the end of a page: the face of its last line, the left edge its
@@ -143,17 +144,34 @@ impl Seams {
         Seams { edges, ..self }
     }
 
-    /// The foot of the last paragraph of the page.
-    pub(crate) fn foot(&self) -> Option<&Foot> {
+    /// These seams on a page whose text goes from the top of the highest of `blocks` down to the
+    /// foot of the lowest.
+    pub(crate) fn over(self, blocks: &[Block]) -> Seams {
+        let page = blocks
+            .iter()
+            .map(Block::rect)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, top), rect| {
+                (low.min(rect.y0), top.max(rect.y1))
+            });
+        Seams { page, ..self }
+    }
+
+    /// How far down the text of the page goes, and where it starts.
+    pub(crate) fn page(&self) -> (f64, f64) {
+        self.page
+    }
+
+    /// The foot of the last item of the page.
+    pub(crate) fn foot(&self) -> Option<&Trail> {
         self.edges.foot.as_ref().map(|(foot, _)| foot)
     }
 
-    /// The lead of the first paragraph of the page.
-    pub(crate) fn lead(&self) -> Option<&Lead> {
+    /// The lead of the first item of the page.
+    pub(crate) fn lead(&self) -> Option<&Onset> {
         self.edges.lead.as_ref().map(|(lead, _)| lead)
     }
 
-    /// The bytes where the first and the last paragraph of the page end, in the text of the page.
+    /// The bytes where the first and the last item of the page end, in the text of the page.
     pub(crate) fn ends(&self) -> (Option<usize>, Option<usize>) {
         (
             self.edges.lead.as_ref().map(|(_, end)| *end),
@@ -224,6 +242,7 @@ pub(crate) fn seams(blocks: &[Block], levels: &[Option<Level>]) -> Seams {
         head,
         tail,
         edges: Edges::default(),
+        page: (0.0, 0.0),
     }
 }
 

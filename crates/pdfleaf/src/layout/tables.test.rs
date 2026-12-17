@@ -910,3 +910,112 @@ fn two_line_labels_in_an_open_strip_stay_one_cell_for_each_column() {
     assert!(!tables[0].has_spans());
     assert_eq!(texts(&tables[0])[0][0], "Full name");
 }
+
+fn spine(left: f64, columns: &[(f64, f64)], header: &[&str]) -> Spine {
+    Spine {
+        left,
+        right: columns.last().map_or(left, |column| column.1),
+        top: 720.0,
+        bottom: 72.0,
+        step: 14.0,
+        columns: columns.to_vec(),
+        header: header.iter().map(|cell| cell.to_string()).collect(),
+    }
+}
+
+const THREE: [(f64, f64); 3] = [(72.0, 150.0), (200.0, 280.0), (330.0, 400.0)];
+
+#[test]
+fn columns_that_lie_over_each_other_one_to_one_are_one_table() {
+    let next = [(74.0, 140.0), (210.0, 290.0), (320.0, 410.0)];
+    assert!(spine(72.0, &THREE, &[]).continues(&spine(74.0, &next, &[])));
+}
+
+#[test]
+fn a_table_shifted_by_mirrored_margins_goes_on_when_its_columns_keep_their_places() {
+    let shifted = THREE.map(|(x0, x1)| (x0 + 40.0, x1 + 40.0));
+    assert!(spine(72.0, &THREE, &[]).continues(&spine(112.0, &shifted, &[])));
+}
+
+#[test]
+fn tables_with_other_column_counts_do_not_go_on() {
+    let two = [(72.0, 150.0), (200.0, 400.0)];
+    assert!(!spine(72.0, &THREE, &[]).continues(&spine(72.0, &two, &[])));
+}
+
+#[test]
+fn a_column_split_differently_does_not_go_on() {
+    let split = [(72.0, 250.0), (260.0, 300.0), (330.0, 400.0)];
+    assert!(!spine(72.0, &THREE, &[]).continues(&spine(72.0, &split, &[])));
+}
+
+#[test]
+fn columns_that_miss_each_other_do_not_go_on() {
+    let missed = [(72.0, 150.0), (290.0, 300.0), (330.0, 400.0)];
+    assert!(!spine(72.0, &THREE, &[]).continues(&spine(72.0, &missed, &[])));
+}
+
+#[test]
+fn a_table_much_wider_than_the_one_before_does_not_go_on() {
+    let wide = [(72.0, 150.0), (200.0, 280.0), (330.0, 800.0)];
+    assert!(!spine(72.0, &THREE, &[]).continues(&spine(72.0, &wide, &[])));
+}
+
+#[test]
+fn columns_out_of_order_do_not_go_on() {
+    let tangled = [(72.0, 260.0), (200.0, 280.0), (330.0, 400.0)];
+    assert!(!spine(72.0, &tangled, &[]).continues(&spine(72.0, &tangled, &[])));
+}
+
+#[test]
+fn a_header_is_repeated_when_every_cell_of_it_is() {
+    let header = spine(72.0, &THREE, &["Store", "City", "Staff"]);
+    assert!(header.repeated_by(&spine(72.0, &THREE, &["Store", "City", "Staff"])));
+    assert!(!header.repeated_by(&spine(72.0, &THREE, &["Store", "City", "Part"])));
+}
+
+#[test]
+fn a_table_that_goes_on_keeps_the_header_of_the_table_it_goes_on_from() {
+    let first = spine(72.0, &THREE, &["Store", "City", "Staff"]);
+    let second = spine(72.0, &THREE, &["Store 2", "City 2", "5"]).headed_by(&first);
+    assert!(first.repeated_by(&second));
+}
+
+#[test]
+fn a_table_with_a_column_that_holds_no_text_has_no_spine() {
+    let table = Table {
+        rect: Rect {
+            x0: 10.0,
+            y0: 0.0,
+            x1: 30.0,
+            y1: 20.0,
+        },
+        rows: 1,
+        cols: 2,
+        cells: Vec::new(),
+    };
+    assert!(table.spine().is_none());
+}
+
+fn placed(top: f64, bottom: f64) -> Spine {
+    Spine {
+        top,
+        bottom,
+        ..spine(72.0, &THREE, &["a", "b", "c"])
+    }
+}
+
+#[test]
+fn a_table_that_reached_the_foot_of_a_full_page_ran_out_of_room() {
+    assert!(placed(720.0, 72.0).fills_page(720.0, &placed(720.0, 300.0), 300.0));
+}
+
+#[test]
+fn a_table_on_a_page_whose_text_starts_lower_than_the_next_table_did_not_run_out_of_room() {
+    assert!(!placed(500.0, 72.0).fills_page(500.0, &placed(720.0, 300.0), 300.0));
+}
+
+#[test]
+fn a_table_above_text_that_reaches_lower_on_the_next_page_left_room_for_another_row() {
+    assert!(!placed(720.0, 300.0).fills_page(720.0, &placed(720.0, 400.0), 72.0));
+}

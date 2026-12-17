@@ -2085,3 +2085,48 @@ pub fn carried_pages(pages: usize) -> Vec<u8> {
         .collect();
     paged(&contents)
 }
+
+pub fn ruled_rows(x: u32, top: u32, widths: &[u32], rows: &[Vec<String>]) -> String {
+    let mut content = String::new();
+    for (at, row) in rows.iter().enumerate() {
+        let bottom = top - 20 * (at as u32 + 1);
+        let mut left = x;
+        for (cell, width) in row.iter().zip(widths) {
+            content.push_str(&format!("{left} {bottom} {width} 20 re S\n"));
+            content.push_str(&format!(
+                "BT /F1 10 Tf {} {} Td ({cell}) Tj ET\n",
+                left + 4,
+                bottom + 6
+            ));
+            left += width;
+        }
+    }
+    content
+}
+
+pub fn store_rows(range: std::ops::Range<usize>) -> Vec<Vec<String>> {
+    range
+        .map(|at| {
+            vec![
+                format!("Store {at}"),
+                format!("City {at}"),
+                format!("{}", 100 + at),
+            ]
+        })
+        .collect()
+}
+
+pub fn header_row() -> Vec<String> {
+    ["Store", "City", "Revenue"].map(String::from).to_vec()
+}
+
+pub fn table_pages(pages: usize) -> Vec<u8> {
+    let contents: Vec<String> = (0..pages)
+        .map(|page| {
+            let mut rows = vec![header_row()];
+            rows.extend(store_rows(page * 30..page * 30 + 30));
+            ruled_rows(72, 740, &[120, 120, 120], &rows)
+        })
+        .collect();
+    paged(&contents)
+}
