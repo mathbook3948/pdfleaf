@@ -2,9 +2,6 @@ use crate::layout::Rect;
 use crate::layout::order::Item;
 use crate::work;
 
-const REACH: f64 = 2.0;
-const SLACK: f64 = 0.5;
-
 #[derive(Clone, Copy)]
 enum Side {
     Above,
@@ -18,9 +15,17 @@ fn gap(block: &Rect, picture: &Rect, side: Side) -> Option<f64> {
     }
 }
 
-/// Marks the blocks that sit against a picture: those that overlap a free picture horizontally
-/// and lie above or below it, close enough that no line of text can stand between them. Of the
-/// blocks on one side of a picture, only those about as near to it as the nearest are marked.
+fn gap_beyond(block: &Rect, other: &Rect, side: Side) -> Option<f64> {
+    match side {
+        Side::Above => (other.y1 <= block.y0).then_some(block.y0 - other.y1),
+        Side::Below => (other.y0 >= block.y1).then_some(other.y0 - block.y1),
+    }
+}
+
+/// Marks the blocks that read as the caption of a free picture. On each side of a picture, the
+/// nearest block that overlaps it horizontally, with no such block between them, is a caption
+/// when it sits at least as close to the picture as to the nearest text beyond it, or when
+/// nothing lies beyond it.
 pub(super) fn mark(items: &mut [Item]) {
     let pictures: Vec<Rect> = items
         .iter()
@@ -38,16 +43,37 @@ pub(super) fn mark(items: &mut [Item]) {
                 .enumerate()
                 .filter_map(|(at, item)| {
                     let block = item.as_text()?;
-                    let first = block.lines.first()?;
+                    block.lines.first()?;
                     (block.rect.horizontal_overlap(picture) > 0.0)
                         .then(|| gap(&block.rect, picture, side))
                         .flatten()
-                        .map(|gap| (at, gap, first.size))
+                        .map(|gap| (at, gap, gap + block.rect.y1 - block.rect.y0))
                 })
                 .collect();
-            let nearest = near.iter().map(|near| near.1).fold(f64::INFINITY, f64::min);
-            for (at, gap, size) in near {
-                against[at] |= gap <= REACH * size && gap <= nearest + SLACK * size;
+            let nearest_far = near.iter().map(|near| near.2).fold(f64::INFINITY, f64::min);
+            let candidates: Vec<(usize, f64)> = near
+                .iter()
+                .filter(|near| near.1 <= nearest_far)
+                .map(|near| (near.0, near.1))
+                .collect();
+            work::add_product(candidates.len(), items.len());
+            for (at, gap) in candidates {
+                let Some(block) = items[at].as_text() else {
+                    continue;
+                };
+                let beyond = items
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != at)
+                    .filter_map(|(_, item)| {
+                        let other = item.as_text()?;
+                        other.lines.first()?;
+                        (other.rect.horizontal_overlap(&block.rect) > 0.0)
+                            .then(|| gap_beyond(&block.rect, &other.rect, side))
+                            .flatten()
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                against[at] |= gap <= beyond;
             }
         }
     }
