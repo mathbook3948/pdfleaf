@@ -335,3 +335,23 @@ fn a_header_label_of_two_words_is_one_cell_over_its_column() {
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows()[0], vec!["Region", "First Q", "Q2", "Q3"]);
 }
+
+#[test]
+fn units_mapped_out_of_order_are_left_whole_without_judging_holes() {
+    let columns = Columns::new(vec![(200.0, 210.0), (300.0, 310.0), (400.0, 410.0)]);
+    let units = [
+        Unit {
+            first: 0,
+            last: 0,
+            x0: 395.0,
+            x1: 405.0,
+        },
+        Unit {
+            first: 1,
+            last: 1,
+            x0: 195.0,
+            x1: 205.0,
+        },
+    ];
+    assert_eq!(place(&units, &columns, true), None);
+}

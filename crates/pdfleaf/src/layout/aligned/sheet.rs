@@ -265,11 +265,11 @@ struct Unit {
 fn place(units: &[Unit], columns: &Columns, filled: bool) -> Option<Vec<usize>> {
     let (at, mapped) = mapped_over(units, columns);
     let increasing = mapped.windows(2).all(|pair| pair[0] < pair[1]);
-    let holeless = match (mapped.first(), mapped.last()) {
+    let holeless = || match (mapped.first(), mapped.last()) {
         (Some(first), Some(last)) => last - first + 1 == mapped.len(),
         _ => true,
     };
-    (increasing && (holeless || !filled)).then(|| {
+    (increasing && (!filled || holeless())).then(|| {
         (1..at.len())
             .filter(|unit| at[*unit] != NO_COLUMN || at[*unit - 1] != NO_COLUMN)
             .map(|unit| units[unit].first)
