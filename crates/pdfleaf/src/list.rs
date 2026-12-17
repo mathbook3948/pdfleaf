@@ -594,7 +594,11 @@ pub(crate) fn runs_on(above: &Line, line: &Line, edge: f64) -> bool {
 /// number after it. Only a number can say so, because a letter or a roman numeral would also
 /// match the initials of two names.
 pub(crate) fn follows(open: &Marker, open_x: f64, next: &Marker, next_x: f64, size: f64) -> bool {
-    match (open.kind, next.kind) {
+    follows_kind(open.kind, open_x, next.kind, next_x, size)
+}
+
+fn follows_kind(open: Kind, open_x: f64, next: Kind, next_x: f64, size: f64) -> bool {
+    match (open, next) {
         (Kind::Ordered(open), Kind::Ordered(next)) => {
             open.style() == next.style()
                 && open
@@ -603,6 +607,16 @@ pub(crate) fn follows(open: &Marker, open_x: f64, next: &Marker, next_x: f64, si
                 && (next_x - open_x).abs() <= INDENT_STEP * size
         }
         _ => false,
+    }
+}
+
+/// Whether an item of kind `next` at `next_x` is the next sibling of an item of kind `open` at
+/// `open_x`: a bullet beside a bullet at the same position, or the number after a number as
+/// `follows` says. A bullet and a number are never siblings.
+pub(crate) fn is_sibling(open: Kind, open_x: f64, next: Kind, next_x: f64, size: f64) -> bool {
+    match (open, next) {
+        (Kind::Bullet, Kind::Bullet) => (next_x - open_x).abs() <= INDENT_STEP * size,
+        _ => follows_kind(open, open_x, next, next_x, size),
     }
 }
 

@@ -42,6 +42,7 @@ mod weave;
 pub(crate) use blocks::Block;
 pub(crate) use blocks::Onset;
 pub(crate) use blocks::Picture;
+pub(crate) use blocks::Seat;
 pub(crate) use blocks::TextBlock;
 pub(crate) use blocks::Trail;
 pub(crate) use bullets::insert as insert_bullets;
