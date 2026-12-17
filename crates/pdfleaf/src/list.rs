@@ -156,8 +156,8 @@ pub(crate) enum Kind {
 impl Kind {
     /// Whether the item is an entry of a Markdown ordered list, which only a number written in
     /// digits can be. An item marked by a letter, a roman numeral, a CJK numeral, a circled
-    /// number, or a number in square brackets is a bullet item that keeps its marker in its text, as Markdown has no list that
-    /// would write that marker.
+    /// number, or a number in square brackets is a bullet item that keeps its marker in its
+    /// text, as Markdown has no list that would write that marker.
     pub(crate) fn is_numbered(self) -> bool {
         matches!(self, Kind::Ordered(ordinal) if ordinal.arabic().is_some())
     }

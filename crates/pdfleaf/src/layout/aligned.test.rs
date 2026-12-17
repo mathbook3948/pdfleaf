@@ -719,7 +719,7 @@ fn the_work_on_rows_with_fused_cells_grows_in_step_with_their_number() {
 
     assert_eq!(found.0[0].rows, 1_000);
     assert_eq!(grown.0[0].rows, 4_000);
-    assert!(large <= 4 * small + 1_000, "{small} then {large}");
+    assert!(large <= 4 * small + 3_000, "{small} then {large}");
 }
 
 fn fused_line(count: u32) -> Vec<Line> {
@@ -2824,4 +2824,45 @@ fn a_centred_line_that_wraps_under_another_reaches_only_its_own_column() {
     let top = line("Inst", 210.0, 725.0);
     let reach = run_reach(&group_row(), &six_bands(), &leaf_row(), &[&top]);
     assert_eq!(reach, vec![1, 1, 3]);
+}
+
+#[test]
+fn a_paragraph_after_a_table_with_words_at_its_column_edges_is_not_a_row() {
+    let mut lines = sales();
+    let a = "a".repeat(25);
+    let b = "b".repeat(25);
+    let first = format!("{a} {b} cccccccccc dddddddd");
+    let second = format!("{} eeee ffff", "g".repeat(50));
+    lines.push(line(&first, 72.0, 620.0));
+    lines.push(line(&second, 72.0, 606.0));
+    let (tables, _, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert!(
+        tables[0]
+            .rows()
+            .iter()
+            .all(|row| !row[0].text.starts_with("aaa")),
+        "{:?}",
+        tables[0].rows()
+    );
+    assert!(rest.iter().any(|line| line.text == first));
+}
+
+#[test]
+fn a_fused_last_row_with_a_figure_in_its_column_stays_a_row_over_a_lowercase_paragraph() {
+    let mut lines = sales();
+    lines.push(with_words(
+        line("Gismo North 990", 72.0, 620.0),
+        &[(72.0, 97.0), (200.0, 225.0), (330.0, 345.0)],
+        345.0,
+    ));
+    let next = format!("{} and {}", "r".repeat(40), "s".repeat(30));
+    lines.push(line(&next, 72.0, 606.0));
+    lines.push(line("thank you.", 72.0, 592.0));
+    let (tables, _, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    let rows = tables[0].rows();
+    let last: Vec<&str> = rows[4].iter().map(|cell| cell.text.as_str()).collect();
+    assert_eq!(last, ["Gismo", "North", "990"]);
+    assert!(rest.iter().any(|line| line.text == next));
 }

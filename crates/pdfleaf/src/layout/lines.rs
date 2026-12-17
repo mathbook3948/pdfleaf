@@ -484,10 +484,10 @@ impl Head {
 }
 
 /// The markers that stand alone on a line of a page, such as a bullet or `(2)`, or open one,
-/// with where each starts. A marker is joined to the text set after it, however far that text is, only when
-/// another marker of its kind starts in the same column, as the markers of a list do, whether
-/// that one stands alone or opens a line with its text one word space after it, when it holds a
-/// mark that is not a letter or digit. A lone one is left as the line it is.
+/// with where each starts. A marker is joined to the text set after it, however far that text
+/// is, only when another marker of its kind starts in the same column, as the markers of a list
+/// do. That one may stand alone too, or open a line with its text a word space after it when it
+/// holds a mark that is not a letter or digit. A lone one is left as the line it is.
 #[derive(Debug, Default)]
 pub(crate) struct Siblings {
     marks: Vec<(Sort, f64, f64)>,
