@@ -1690,3 +1690,179 @@ fn damaged_type3_procedures_leave_the_other_glyphs_readable() {
     let text = read_text(crate::hostile::type3_damaged(100_000));
     assert!(text.contains('a'), "{text}");
 }
+
+fn rows_from(range: Range<usize>) -> Vec<String> {
+    range.map(crate::hostile::full_row).collect()
+}
+
+fn joined_rows(range: Range<usize>) -> String {
+    rows_from(range).join(" ")
+}
+
+fn page_of(rows: &[String], noted: Option<usize>) -> String {
+    crate::hostile::rows_at(72, 700, rows, noted)
+}
+
+fn next_paragraph() -> String {
+    crate::hostile::rows_at(72, 600, &["Next paragraph starts here.".to_string()], None)
+}
+
+fn carried(contents: &[String]) -> Document {
+    Document::from_bytes(crate::hostile::paged(contents)).unwrap()
+}
+
+fn end_of_paragraph(rows: &mut Vec<String>) -> String {
+    rows.push("tail end.".to_string());
+    page_of(rows, None) + &next_paragraph()
+}
+
+#[test]
+fn a_paragraph_that_runs_from_one_page_onto_the_next_is_one_paragraph() {
+    let mut second = rows_from(5..7);
+    let document = carried(&[
+        page_of(&rows_from(0..5), None),
+        end_of_paragraph(&mut second),
+    ]);
+    assert_eq!(
+        document.markdown(..).unwrap(),
+        format!(
+            "<!-- page 1 -->\n\n{} tail end.\n\n<!-- page 2 -->\n\nNext paragraph starts here.\n",
+            joined_rows(0..7)
+        )
+    );
+}
+
+#[test]
+fn a_word_hyphenated_across_a_page_break_is_joined_without_the_hyphen() {
+    let mut first = rows_from(0..4);
+    first.push("alpha bravo charlie delta echo foxtrot gol-".to_string());
+    let mut second = vec!["f bravo charlie delta echo foxtrot alpha".to_string()];
+    second.push(crate::hostile::full_row(6));
+    let document = carried(&[page_of(&first, None), end_of_paragraph(&mut second)]);
+    let markdown = document.markdown(..).unwrap();
+    assert!(
+        markdown.contains("echo foxtrot golf bravo charlie delta echo foxtrot alpha "),
+        "{markdown}"
+    );
+    assert!(!markdown.contains("gol-"), "{markdown}");
+    assert_eq!(markdown.matches("<!-- page").count(), 2);
+    assert!(markdown.find("tail end.").unwrap() < markdown.find("<!-- page 2").unwrap());
+}
+
+#[test]
+fn a_page_that_opens_with_an_indented_line_starts_a_new_paragraph() {
+    let mut second = rows_from(5..7);
+    let mut content = crate::hostile::rows_at(90, 700, &second[..1], None);
+    content.push_str(&crate::hostile::rows_at(72, 686, &second[1..], None));
+    second.clear();
+    let document = carried(&[page_of(&rows_from(0..5), None), content]);
+    assert_eq!(
+        document.markdown(..).unwrap(),
+        format!(
+            "<!-- page 1 -->\n\n{}\n\n<!-- page 2 -->\n\n{}\n",
+            joined_rows(0..5),
+            joined_rows(5..7)
+        )
+    );
+}
+
+#[test]
+fn a_page_that_ends_a_sentence_leaves_the_next_page_apart() {
+    let mut first = rows_from(0..4);
+    first.push(format!("{}.", crate::hostile::full_row(4)));
+    let mut second = rows_from(5..7);
+    let document = carried(&[page_of(&first, None), end_of_paragraph(&mut second)]);
+    let markdown = document.markdown(..).unwrap();
+    let (before, after) = markdown.split_once("<!-- page 2 -->").unwrap();
+    assert!(before.trim_end().ends_with("delta."), "{markdown}");
+    assert!(!before.contains("tail end."), "{markdown}");
+    assert!(after.contains("tail end."), "{markdown}");
+}
+
+#[test]
+fn the_notes_of_a_page_stay_before_its_marker_when_the_paragraph_goes_on() {
+    let mut second = rows_from(5..7);
+    let mut first = crate::hostile::rows_at(72, 700, &rows_from(0..5), Some(1));
+    first.push_str("BT /F1 8 Tf 72 50 Td (1 Note one.) Tj ET\n");
+    let document = carried(&[first, end_of_paragraph(&mut second)]);
+    let markdown = document.markdown(..).unwrap();
+    let parts: Vec<&str> = markdown.split("\n\n").collect();
+    assert_eq!(parts.len(), 5, "{markdown}");
+    assert_eq!(parts[0], "<!-- page 1 -->");
+    assert!(parts[1].ends_with(" tail end."), "{markdown}");
+    assert!(parts[1].contains("[^1]"), "{markdown}");
+    assert_eq!(parts[2], "[^1]: Note one.");
+    assert_eq!(parts[3], "<!-- page 2 -->");
+    assert_eq!(parts[4], "Next paragraph starts here.\n");
+}
+
+#[test]
+fn a_paragraph_that_fills_a_page_goes_on_to_the_third_page() {
+    let mut third = rows_from(12..14);
+    let document = carried(&[
+        page_of(&rows_from(0..5), None),
+        page_of(&rows_from(5..12), None),
+        end_of_paragraph(&mut third),
+    ]);
+    assert_eq!(
+        document.markdown(..).unwrap(),
+        format!(
+            "<!-- page 1 -->\n\n{} tail end.\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nNext paragraph starts here.\n",
+            joined_rows(0..14)
+        )
+    );
+}
+
+#[test]
+fn a_page_read_alone_starts_with_the_fragment_that_ran_on_to_it() {
+    let mut second = rows_from(5..7);
+    let document = carried(&[
+        page_of(&rows_from(0..5), None),
+        end_of_paragraph(&mut second),
+    ]);
+    assert_eq!(
+        document.markdown(1..2).unwrap(),
+        format!(
+            "<!-- page 2 -->\n\n{} tail end.\n\nNext paragraph starts here.\n",
+            joined_rows(5..7)
+        )
+    );
+    assert_eq!(
+        document.markdown(0..1).unwrap(),
+        format!("<!-- page 1 -->\n\n{}\n", joined_rows(0..5))
+    );
+}
+
+#[test]
+fn running_furniture_does_not_keep_a_paragraph_from_going_on() {
+    let furnish = |content: String, page: usize| {
+        format!(
+            "BT /F1 9 Tf 72 770 Td (Running Title) Tj ET\nBT /F1 9 Tf 300 30 Td (Page) Tj ET\nBT /F1 9 Tf 300 20 Td ({}) Tj ET\n{content}",
+            page + 1
+        )
+    };
+    let mut third = rows_from(12..14);
+    let document = carried(&[
+        furnish(page_of(&rows_from(0..5), None), 0),
+        furnish(page_of(&rows_from(5..12), None), 1),
+        furnish(end_of_paragraph(&mut third), 2),
+    ]);
+    assert_eq!(
+        document.markdown(..).unwrap(),
+        format!(
+            "<!-- page 1 -->\n\nRunning Title\n\n{} tail end.\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nNext paragraph starts here.\n",
+            joined_rows(0..14)
+        )
+    );
+}
+
+#[test]
+fn short_lines_at_the_top_of_the_next_page_do_not_go_on_with_a_paragraph() {
+    let short = ["Prepared by".to_string(), "Kim Minsu".to_string()];
+    let second = page_of(&short, None) + &next_paragraph();
+    let document = carried(&[page_of(&rows_from(0..5), None), second]);
+    let markdown = document.markdown(..).unwrap();
+    let (before, after) = markdown.split_once("<!-- page 2 -->").unwrap();
+    assert!(!before.contains("Prepared by"), "{markdown}");
+    assert!(after.contains("Prepared by"), "{markdown}");
+}

@@ -28,9 +28,12 @@ use emphasis::without_uniform_emphasis;
 pub(crate) use inline::Links;
 use inline::render_inline;
 use seams::Continuation;
+pub(crate) use seams::Edges;
 pub(crate) use seams::Open;
 pub(crate) use seams::Seams;
 use seams::breaks_column;
+use seams::closes_page;
+use seams::column_margin;
 use seams::continues;
 use seams::is_prose;
 use seams::left_of;
@@ -131,11 +134,11 @@ impl Rendered {
         let mut from = 0;
         for range in cuts.iter().chain(std::iter::once(&end)) {
             while let Some((at, slot)) = slots.next_if(|(at, _)| *at < range.start) {
-                visit(Piece::Text(&self.text[from..*at]));
+                visit(Piece::Text(&self.text[from..*at], from));
                 from = *at;
                 visit(Piece::Slot(slot));
             }
-            visit(Piece::Text(&self.text[from..range.start]));
+            visit(Piece::Text(&self.text[from..range.start], from));
             while slots.next_if(|(at, _)| *at < range.end).is_some() {}
             from = range.end;
         }
@@ -146,7 +149,7 @@ impl Rendered {
     pub(crate) fn cut(&self, cuts: &[Range<usize>]) -> Rendered {
         let mut cut = Rendered::default();
         self.walk(cuts, |piece| match piece {
-            Piece::Text(text) => cut.push_str(text),
+            Piece::Text(text, _) => cut.push_str(text),
             Piece::Slot(slot) => cut.slot(slot.clone()),
         });
         cut
@@ -183,11 +186,15 @@ impl Rendered {
         links: &mut Links,
         levels: &[usize],
     ) {
-        self.write_after(cuts, out, first_note, links, levels, None);
+        self.write_after(cuts, out, first_note, links, levels, Joins::default());
     }
 
     /// Writes as `write` does, but when `open` is the listing the page before ends with, the
     /// first block of the page is the next lines of it, closed by the fence of `open`.
+    ///
+    /// The `ends` of `joins` are the bytes of the text, in its own places, where the first
+    /// paragraph of the page and where the last one end. The result says where they lie in what
+    /// was written.
     pub(crate) fn write_after(
         &self,
         cuts: &[Range<usize>],
@@ -195,18 +202,34 @@ impl Rendered {
         first_note: usize,
         links: &mut Links,
         levels: &[usize],
-        open: Option<&Open>,
-    ) {
+        joins: Joins,
+    ) -> Marks {
+        let Joins { open, ends } = joins;
         let mut levels = levels.iter();
         let mut skip = 0;
+        let mut marks = Marks::default();
+        let start = out.len();
         self.walk(cuts, |piece| match piece {
-            Piece::Text(text) if skip > 0 => {
+            Piece::Text(text, _) if skip > 0 => {
                 let taken = skip.min(text.len());
                 skip -= taken;
                 out.push_str(&text[taken..]);
             }
             Piece::Slot(_) if skip > 0 => {}
-            Piece::Text(text) => out.push_str(text),
+            Piece::Text(text, from) => {
+                let at = out.len();
+                out.push_str(text);
+                let within = |end: Option<usize>| {
+                    end.filter(|end| (from..=from + text.len()).contains(end))
+                        .map(|end| at + end - from)
+                };
+                if marks.lead.is_none() {
+                    marks.lead = within(ends.0).map(|end| start..end);
+                }
+                if marks.trail.is_none() {
+                    marks.trail = within(ends.1);
+                }
+            }
             Piece::Slot(Slot::Head(next)) => {
                 if let Some(open) = open {
                     out.push_str(&next.lines_after(open));
@@ -224,11 +247,29 @@ impl Rendered {
             Piece::Slot(Slot::Link(url)) => out.push_str(&links.label(url).to_string()),
         });
         links.write_definitions(out);
+        marks
     }
 }
 
+/// What `write_after` knows of the pages around the one it writes: the listing the page before
+/// ends with, and the bytes where the first and the last paragraph of the page end.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Joins<'a> {
+    pub(crate) open: Option<&'a Open>,
+    pub(crate) ends: (Option<usize>, Option<usize>),
+}
+
+/// Where the paragraphs that join across pages lie in what `write_after` wrote: the byte range of
+/// the first paragraph of the page, when it can go on a paragraph of the page before, and the
+/// byte where the last paragraph ends, when the page after can go on it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Marks {
+    pub(crate) lead: Option<Range<usize>>,
+    pub(crate) trail: Option<usize>,
+}
+
 enum Piece<'a> {
-    Text(&'a str),
+    Text(&'a str, usize),
     Slot(&'a Slot),
 }
 
@@ -243,7 +284,7 @@ pub(crate) fn render_marked(
     blocks: &[Block],
     levels: &[Option<Level>],
     definitions: &[(usize, Inline)],
-) -> (Rendered, Vec<Range<usize>>) {
+) -> (Rendered, Vec<Range<usize>>, Edges) {
     let mut markers = list_markers(blocks, levels).into_iter();
     let mut parts = Vec::with_capacity(blocks.len());
     let mut chains = Vec::new();
@@ -251,6 +292,7 @@ pub(crate) fn render_marked(
     let mut above: Option<&TextBlock> = None;
     let mut head_items = 0;
     let mut carrier: Option<(usize, &TextBlock)> = None;
+    let mut opens_with_paragraph = false;
     for (at, (block, level)) in blocks.iter().zip(levels).enumerate() {
         let text = block.as_text().filter(|text| level.is_none() && !text.code);
         let prose = text.filter(|text| is_prose(text));
@@ -277,6 +319,10 @@ pub(crate) fn render_marked(
         carrier = prose
             .filter(|_| matches!(markup.last(), Some(Markup::Paragraph(_))))
             .map(|prose| (at, prose));
+        if at == 0 {
+            opens_with_paragraph =
+                prose.is_some() && matches!(markup.first(), Some(Markup::Paragraph(_)));
+        }
         if at == 0 && continues(block, *level).is_some() {
             head_items = markup.len();
         }
@@ -411,7 +457,27 @@ pub(crate) fn render_marked(
             out.push('\n');
         }
     }
-    (out, spans)
+    let ends_with_paragraph = carrier.is_some_and(|(at, _)| at + 1 == blocks.len());
+    let foot = (ends_with_paragraph
+        && quotes.last() == Some(&false)
+        && closes_page(blocks, blocks.len() - 1, false))
+    .then(|| blocks.last()?.as_text()?.foot())
+    .flatten()
+    .zip(spans.last().map(|span| span.end));
+    let lead =
+        (opens_with_paragraph && quotes.first() == Some(&false) && closes_page(blocks, 0, true))
+            .then(|| {
+                Some(
+                    blocks
+                        .first()?
+                        .as_text()?
+                        .lead()?
+                        .within(column_margin(blocks, 0)),
+                )
+            })
+            .flatten()
+            .zip(spans.first().map(|span| span.end));
+    (out, spans, Edges { foot, lead })
 }
 
 #[cfg(test)]
@@ -422,7 +488,7 @@ pub(crate) fn render_page(
     first_link: usize,
 ) -> (String, usize) {
     let levels: Vec<Option<Level>> = levels.iter().map(|level| level.map(Level::Known)).collect();
-    let (rendered, _) = render_marked(blocks, &levels, definitions);
+    let (rendered, _, _) = render_marked(blocks, &levels, definitions);
     let mut links = Links::new(first_link);
     let mut out = String::new();
     rendered.write(&[], &mut out, 0, &mut links, &[]);
@@ -461,7 +527,7 @@ pub(crate) fn render_from(
         .into_iter()
         .map(|level| level.map(Level::Known))
         .collect();
-    let (rendered, _) = render_marked(&analysis.blocks, &levels, &resolved.definitions);
+    let (rendered, _, _) = render_marked(&analysis.blocks, &levels, &resolved.definitions);
     let mut links = Links::new(labels.link);
     let mut out = String::new();
     rendered.write(&[], &mut out, labels.note, &mut links, &[]);

@@ -5,6 +5,8 @@ use super::MAX_INDENT;
 use super::fenced_body;
 use super::longest_run;
 use crate::layout::Block;
+use crate::layout::Foot;
+use crate::layout::Lead;
 use crate::layout::Line;
 use crate::layout::TextBlock;
 use crate::text::Direction;
@@ -86,6 +88,15 @@ pub(crate) struct Tail {
     left: f64,
 }
 
+/// The ends of a page that a paragraph can run across: the foot, when the last item of the page is
+/// a paragraph that wraps against a right edge, and the lead, when the first item is a paragraph,
+/// each with the byte of the text of the page where its paragraph ends.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Edges {
+    pub(super) foot: Option<(Foot, usize)>,
+    pub(super) lead: Option<(Lead, usize)>,
+}
+
 /// How a page can join the listing of the page before it, and be joined by the page after.
 ///
 /// `head` is set when the first block is all typed lines, and `tail` is the face of the last
@@ -94,6 +105,7 @@ pub(crate) struct Tail {
 pub(crate) struct Seams {
     head: Option<Head>,
     tail: Option<Tail>,
+    edges: Edges,
 }
 
 /// A listing that is open at the end of a page: the face of its last line, the left edge its
@@ -126,6 +138,41 @@ impl Open {
 }
 
 impl Seams {
+    /// These seams, with the ends of the page that a paragraph can run across.
+    pub(crate) fn with_edges(self, edges: Edges) -> Seams {
+        Seams { edges, ..self }
+    }
+
+    /// The foot of the last paragraph of the page.
+    pub(crate) fn foot(&self) -> Option<&Foot> {
+        self.edges.foot.as_ref().map(|(foot, _)| foot)
+    }
+
+    /// The lead of the first paragraph of the page.
+    pub(crate) fn lead(&self) -> Option<&Lead> {
+        self.edges.lead.as_ref().map(|(lead, _)| lead)
+    }
+
+    /// The bytes where the first and the last paragraph of the page end, in the text of the page.
+    pub(crate) fn ends(&self) -> (Option<usize>, Option<usize>) {
+        (
+            self.edges.lead.as_ref().map(|(_, end)| *end),
+            self.edges.foot.as_ref().map(|(_, end)| *end),
+        )
+    }
+
+    /// These seams for a page whose text is the text `base` with stretches cut out, where the
+    /// first and the last paragraph of the page end at the bytes `first` and `last` of `base`.
+    pub(crate) fn within(mut self, first: usize, last: usize) -> Seams {
+        if let Some((_, end)) = self.edges.lead.as_mut() {
+            *end = first;
+        }
+        if let Some((_, end)) = self.edges.foot.as_mut() {
+            *end = last;
+        }
+        self
+    }
+
     /// The face and left edge a listing at the end of the page goes on from, when the page went
     /// on with the listing `joined`, or after nothing.
     pub(crate) fn end(&self, joined: Option<&Open>) -> Option<(Face, f64)> {
@@ -173,7 +220,11 @@ pub(crate) fn seams(blocks: &[Block], levels: &[Option<Level>]) -> Seams {
                 left: left_of(block),
             })
         });
-    Seams { head, tail }
+    Seams {
+        head,
+        tail,
+        edges: Edges::default(),
+    }
 }
 
 pub(super) fn continues(block: &Block, level: Option<Level>) -> Option<&TextBlock> {
@@ -186,6 +237,36 @@ pub(super) fn continues(block: &Block, level: Option<Level>) -> Option<&TextBloc
             && !text.lines.is_empty()
             && text.lines.iter().all(Line::typed)
     })
+}
+
+/// Whether the block at `at` is where the text of the page ends, or with `opening` where it
+/// starts: no other block sits under it in its column, or beside it in a column further on, or
+/// with `opening` over it or beside it in a column before it.
+pub(super) fn closes_page(blocks: &[Block], at: usize, opening: bool) -> bool {
+    work::add(blocks.len());
+    let edge = blocks[at].rect();
+    blocks.iter().enumerate().all(|(other, block)| {
+        let rect = block.rect();
+        let beside = rect.y1.min(edge.y1) - rect.y0.max(edge.y0) > 0.0;
+        let (past, farther) = match opening {
+            false => (rect.y1 < edge.y0, rect.x0 >= edge.x1),
+            true => (rect.y0 > edge.y1, rect.x1 <= edge.x0),
+        };
+        let in_column = rect.horizontal_overlap(&edge) > 0.0;
+        other == at || !(past && in_column || beside && farther)
+    })
+}
+
+/// The right margin of the column of the block at `at`: the farthest right edge that a block
+/// beside or under it, in that column, wraps against, when one does.
+pub(super) fn column_margin(blocks: &[Block], at: usize) -> Option<f64> {
+    work::add(blocks.len());
+    let column = blocks[at].rect();
+    blocks
+        .iter()
+        .filter(|block| block.rect().horizontal_overlap(&column) > 0.0)
+        .filter_map(|block| block.as_text()?.wrap_edge())
+        .max_by(f64::total_cmp)
 }
 
 pub(super) fn breaks_column(blocks: &[Block], from: usize, to: usize) -> bool {

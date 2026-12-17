@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A paragraph that runs from the foot of one page onto the top of the next reads as one paragraph, where the page marker split it in two. The part on the next page joins the paragraph before the marker, as a column break already joined, and a word hyphenated across the break joins without the hyphen. It joins only when the last line of the page was full and ended no sentence, the next page opens with a full, unindented line in the same size and style, and both blocks sit where the text of their page ends and starts, so a page read in a scrambled order does not join two different passages.
+
 ## 0.1.17
 
 ### Added

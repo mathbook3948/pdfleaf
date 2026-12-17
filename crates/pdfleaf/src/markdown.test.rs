@@ -1627,7 +1627,7 @@ fn written(
 #[test]
 fn a_page_leaves_its_link_and_note_labels_to_be_filled_in() {
     let block = block_of(vec![rich(&[plain("see "), linked("a", "https://a.test/")])]);
-    let (rendered, spans) = render_marked(&[block], &[None], &[]);
+    let (rendered, spans, _) = render_marked(&[block], &[None], &[]);
     assert_eq!(rendered.text, "see [a][]\n");
     assert_eq!(
         rendered.slots,
@@ -1646,7 +1646,7 @@ fn a_heading_of_a_shape_waits_for_its_level() {
     let analysis = crate::heading::analyze(&blocks, 10.0);
     let shape = analysis.shapes[0].unwrap();
     let levels = [Some(Level::Shape(shape)), None];
-    let (rendered, spans) = render_marked(&blocks, &levels, &[]);
+    let (rendered, spans, _) = render_marked(&blocks, &levels, &[]);
     assert_eq!(rendered.slots, vec![(0, Slot::Level(shape))]);
     assert_eq!(spans[0], 0..13);
     assert_eq!(

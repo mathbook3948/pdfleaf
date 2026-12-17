@@ -1,6 +1,7 @@
 use super::*;
 use crate::layout::Block;
 use crate::layout::TextBlock;
+use crate::markdown::Joins;
 use crate::markdown::Links;
 use crate::markdown::render_marked;
 use crate::markdown::tests::block_of;
@@ -9,9 +10,19 @@ use crate::markdown::tests::styled;
 
 fn render_after(blocks: &[Block], open: Option<&Open>) -> String {
     let levels = vec![None; blocks.len()];
-    let (rendered, _) = render_marked(blocks, &levels, &[]);
+    let (rendered, _, _) = render_marked(blocks, &levels, &[]);
     let mut out = String::new();
-    rendered.write_after(&[], &mut out, 1, &mut Links::new(1), &[], open);
+    rendered.write_after(
+        &[],
+        &mut out,
+        1,
+        &mut Links::new(1),
+        &[],
+        Joins {
+            open,
+            ends: (None, None),
+        },
+    );
     out
 }
 
@@ -109,4 +120,37 @@ fn a_continuation_that_is_a_whole_page_leaves_its_fence_to_be_taken_back_again()
     let out = render_after(&blocks, Some(&open));
     let next = Open::at_end(&out, seams.end(Some(&open)).unwrap()).unwrap();
     assert_eq!(next, open);
+}
+
+fn boxed(x0: f64, y0: f64, x1: f64, y1: f64) -> Block {
+    let Block::Text(mut text) = block_of(Vec::new()) else {
+        unreachable!()
+    };
+    text.rect = crate::layout::Rect { x0, y0, x1, y1 };
+    Block::Text(text)
+}
+
+#[test]
+fn the_foot_of_the_last_column_closes_the_page_and_the_foot_of_an_earlier_one_does_not() {
+    let left = boxed(40.0, 100.0, 200.0, 700.0);
+    let right = boxed(220.0, 300.0, 380.0, 700.0);
+    assert!(closes_page(&[left.clone(), right.clone()], 1, false));
+    assert!(!closes_page(&[right, left], 1, false));
+}
+
+#[test]
+fn a_block_with_another_under_it_in_its_column_does_not_close_the_page() {
+    let upper = boxed(40.0, 300.0, 200.0, 700.0);
+    let lower = boxed(40.0, 100.0, 200.0, 280.0);
+    assert!(!closes_page(&[lower, upper], 1, false));
+}
+
+#[test]
+fn only_the_top_of_the_first_column_opens_the_page() {
+    let left = boxed(40.0, 100.0, 200.0, 700.0);
+    let right = boxed(220.0, 300.0, 380.0, 700.0);
+    let over = boxed(40.0, 710.0, 200.0, 740.0);
+    assert!(closes_page(&[left.clone(), right.clone()], 0, true));
+    assert!(!closes_page(&[right, left.clone()], 0, true));
+    assert!(!closes_page(&[left, over], 0, true));
 }

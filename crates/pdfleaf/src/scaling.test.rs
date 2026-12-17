@@ -950,3 +950,36 @@ fn slit_boxes(count: usize) -> (Vec<crate::layout::Rect>, Vec<crate::layout::Rec
         .collect();
     (held, images)
 }
+
+#[test]
+fn a_paragraph_that_runs_through_many_pages_with_notes_costs_in_step_with_the_pages() {
+    assert_scales("carried pages", 40, hostile::carried_pages);
+    let length = |pages: usize| {
+        Document::from_bytes(hostile::carried_pages(pages))
+            .unwrap()
+            .markdown(..)
+            .unwrap()
+            .len()
+    };
+    assert!(length(160) <= ALLOWED_GROWTH as usize * length(40));
+}
+
+#[test]
+fn a_paragraph_that_runs_through_many_pages_comes_out_whole() {
+    let markdown = Document::from_bytes(hostile::carried_pages(6))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    let paragraphs = markdown
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with("<!--") && !line.starts_with("[^"))
+        .count();
+    assert_eq!(paragraphs, 1, "{markdown}");
+    assert!(
+        markdown.contains(
+            "[^1]: Note on page 0.\n\n<!-- page 2 -->\n\n[^2]: Note on page 1.\n\n<!-- page 3 -->\n"
+        ),
+        "{markdown}"
+    );
+    assert!(markdown.ends_with("[^6]: Note on page 5.\n"), "{markdown}");
+}

@@ -178,7 +178,7 @@ fn written(blocks: &[Block], labels: &[usize], first_note: usize) -> String {
         })
         .collect();
     let levels = vec![None; blocks.len()];
-    let (rendered, _) = render_marked(blocks, &levels, &definitions);
+    let (rendered, _, _) = render_marked(blocks, &levels, &definitions);
     let mut out = String::new();
     rendered.write(&[], &mut out, first_note, &mut Links::new(1), &[]);
     out

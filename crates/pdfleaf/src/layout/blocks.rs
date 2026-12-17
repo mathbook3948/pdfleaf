@@ -1,6 +1,8 @@
+use crate::layout::Joint;
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::Table;
+use crate::layout::joint_of;
 use crate::text::Direction;
 use crate::work;
 
@@ -263,15 +265,50 @@ impl TextBlock {
     }
 
     /// Whether `next` carries on the last paragraph of this block past a column break: it starts
-    /// higher on the page and right of this block, at the size and style of the last line. This
-    /// block wraps from one line onto the next at least twice, so its right edge is a margin and
-    /// not the end of its widest line alone. Its last line was full against that edge and ended
-    /// no sentence, and the first line of `next` is full too, running on into the line under it.
-    /// Both lines read left to right, as the column order and the right edge assume.
+    /// higher on the page and right of this block, and the foot of this block goes on in the lead
+    /// of `next`.
     pub(crate) fn carries_into(&self, next: &TextBlock) -> bool {
-        let ([_, .., last], [first, second, ..]) = (self.lines.as_slice(), next.lines.as_slice())
-        else {
+        let (Some((last, edge)), Some(lead)) = (self.foot_line(), next.lead()) else {
             return false;
+        };
+        next.lines[0].rect.y1 > last.rect.y0
+            && next.rect.x0 >= edge
+            && goes_on(&Face::of(last), edge, edge - self.rect.x0, &lead)
+    }
+
+    /// The foot of this block.
+    pub(crate) fn foot(&self) -> Option<Foot> {
+        self.foot_line().map(|(last, edge)| Foot {
+            face: Face::of(last),
+            edge,
+            measure: edge - self.rect.x0,
+            code: last.runs.last().is_some_and(|run| run.style.code),
+            tail: Tip::end_of(&last.text),
+        })
+    }
+
+    /// The lead of this block, measured against the right edge it wraps against itself.
+    pub(crate) fn lead(&self) -> Option<Lead> {
+        let [first, second, ..] = self.lines.as_slice() else {
+            return None;
+        };
+        Some(Lead {
+            first: Face::of(first),
+            second: Face::of(second),
+            left: self.rect.x0,
+            margin: self.wrap_edge(),
+            head: Tip::start_of(&first.text),
+        })
+    }
+
+    /// The right edge this block wraps against at least twice, when it does.
+    pub(crate) fn wrap_edge(&self) -> Option<f64> {
+        self.foot_line().map(|(_, edge)| edge)
+    }
+
+    fn foot_line(&self) -> Option<(&Line, f64)> {
+        let [_, .., last] = self.lines.as_slice() else {
+            return None;
         };
         let edge = self.rect.x1;
         let wraps = self
@@ -279,15 +316,7 @@ impl TextBlock {
             .windows(2)
             .filter(|pair| crate::list::runs_on(&pair[0], &pair[1], edge))
             .count();
-        wraps >= MIN_MARGIN_WRAPS
-            && first.rect.y1 > last.rect.y0
-            && next.rect.x0 >= edge
-            && style_of(last) == style_of(first)
-            && same_size(last.size, first.size)
-            && crate::list::continues_sentence(last, first, edge)
-            && crate::list::runs_on(first, second, next.rect.x1)
-            && reads_rightward(&last.text)
-            && reads_rightward(&first.text)
+        (wraps >= MIN_MARGIN_WRAPS).then_some((last, edge))
     }
 
     fn hangs_under_marker(&self, last: &Line, line: &Line, leading: &Leading, limit: f64) -> bool {
@@ -339,6 +368,138 @@ impl TextBlock {
         self.rect = self.rect.union(line.rect);
         self.lines.push(line);
     }
+}
+
+/// What the rule that a paragraph goes on across a break reads of one line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Face {
+    style: (bool, bool),
+    size: f64,
+    x0: f64,
+    reach: f64,
+    first_word: f64,
+    bare: bool,
+    ends_sentence: bool,
+    rightward: bool,
+}
+
+impl Face {
+    fn of(line: &Line) -> Face {
+        Face {
+            style: style_of(line),
+            size: line.size,
+            x0: line.rect.x0,
+            reach: line.reach_past_space(),
+            first_word: line.first_word,
+            bare: crate::list::is_bare_marker(line.text.trim()),
+            ends_sentence: crate::list::ends_sentence(&line.text),
+            rightward: reads_rightward(&line.text),
+        }
+    }
+
+    fn runs_on(&self, next: &Face, edge: f64) -> bool {
+        self.reach + next.first_word > edge
+            && !self.bare
+            && next.x0 >= self.x0 - crate::list::INDENT_STEP * next.size
+    }
+}
+
+const TIP: usize = 24;
+
+/// The start or the end of the text of a line, cut at a character, which is all that tells how
+/// the text goes on from it or after it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Tip {
+    len: u8,
+    bytes: [u8; TIP],
+}
+
+impl Tip {
+    fn start_of(text: &str) -> Tip {
+        let mut end = text.len().min(TIP);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        Tip::of(&text[..end])
+    }
+
+    fn end_of(text: &str) -> Tip {
+        let mut start = text.len().saturating_sub(TIP);
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+        Tip::of(&text[start..])
+    }
+
+    fn of(text: &str) -> Tip {
+        let mut bytes = [0; TIP];
+        bytes[..text.len()].copy_from_slice(text.as_bytes());
+        Tip {
+            len: text.len() as u8,
+            bytes,
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or_default()
+    }
+}
+
+/// The last line of a paragraph, the right edge its block wraps against, which only a block
+/// that wraps against it at least twice has, and the measure from its left edge to that one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Foot {
+    face: Face,
+    edge: f64,
+    measure: f64,
+    code: bool,
+    tail: Tip,
+}
+
+/// The first two lines of a paragraph, the left edge of their block, and the right margin of
+/// its column where a block there wraps against one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Lead {
+    first: Face,
+    second: Face,
+    left: f64,
+    margin: Option<f64>,
+    head: Tip,
+}
+
+impl Lead {
+    /// The lead with the right margin `margin` of its column, which blocks there wrap against,
+    /// in place of its own.
+    pub(crate) fn within(self, margin: Option<f64>) -> Lead {
+        Lead { margin, ..self }
+    }
+}
+
+impl Foot {
+    /// Whether the paragraph ends in a full line that ends no sentence, and the paragraph of
+    /// `lead` goes on from it: in the same style and size, from a line that starts in the middle
+    /// of a sentence and is full too, and not indented past the line under it.
+    pub(crate) fn goes_into(&self, lead: &Lead) -> bool {
+        goes_on(&self.face, self.edge, self.measure, lead)
+    }
+
+    /// How the text of the lead joins the text of the paragraph.
+    pub(crate) fn joint(&self, lead: &Lead) -> Joint {
+        joint_of(self.tail.as_str(), lead.head.as_str(), self.code)
+    }
+}
+
+fn goes_on(last: &Face, edge: f64, measure: f64, lead: &Lead) -> bool {
+    let (first, second) = (&lead.first, &lead.second);
+    let size = first.size.max(second.size).max(1.0);
+    last.style == first.style
+        && same_size(last.size, first.size)
+        && first.x0 <= second.x0 + SAME_EDGE * size
+        && last.runs_on(first, edge)
+        && !last.ends_sentence
+        && first.runs_on(second, lead.margin.unwrap_or(lead.left + measure))
+        && last.rightward
+        && first.rightward
 }
 
 /// Whether `line` sits one ordinary line below `above`, flush with its left edge and in the same

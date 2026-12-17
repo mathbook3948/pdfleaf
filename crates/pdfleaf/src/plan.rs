@@ -12,9 +12,13 @@ use crate::heading::HeadingModel;
 use crate::heading::Stats;
 use crate::heading::Survey;
 use crate::heading::analyze;
+use crate::layout::Foot;
+use crate::layout::Joint;
 use crate::layout::Rect;
+use crate::markdown::Joins;
 use crate::markdown::Level;
 use crate::markdown::Links;
+use crate::markdown::Marks;
 use crate::markdown::Open;
 use crate::markdown::Rendered;
 use crate::markdown::Seams;
@@ -49,6 +53,26 @@ impl Variant {
                 Text::Cut(cuts) => cuts.capacity() * std::mem::size_of::<Range<usize>>(),
                 Text::Missing => 0,
             }
+    }
+}
+
+struct Carry {
+    foot: Foot,
+    held: String,
+}
+
+fn close_carry(out: &mut String, held: &str, marker: &str, rest: &str) {
+    out.push_str(held);
+    out.push('\n');
+    out.push_str(marker);
+    push_rest(out, rest);
+}
+
+fn push_rest(out: &mut String, rest: &str) {
+    let rest = rest.trim_start_matches('\n');
+    if !rest.is_empty() {
+        out.push('\n');
+        out.push_str(rest);
     }
 }
 
@@ -111,16 +135,25 @@ impl Digest {
         first_note: usize,
         next_link: &mut usize,
         open: Option<&Open>,
-    ) -> usize {
+    ) -> (usize, Marks) {
+        let mut marks = Marks::default();
         if let Some((rendered, cuts)) = self.text(mask) {
             let levels = rendered
                 .levels(cuts, |shape| model.level_of(shape))
                 .unwrap_or_default();
             let mut links = Links::new(*next_link);
-            rendered.write_after(cuts, out, first_note, &mut links, &levels, open);
+            let ends = self.variants[mask].seams.ends();
+            marks = rendered.write_after(
+                cuts,
+                out,
+                first_note,
+                &mut links,
+                &levels,
+                Joins { open, ends },
+            );
             *next_link = links.next_label();
         }
-        self.variants[mask].notes
+        (self.variants[mask].notes, marks)
     }
 }
 
@@ -160,13 +193,14 @@ fn read_variant(
                 .into_iter()
                 .map(|level| level.map(Level::Known))
                 .collect();
-            let (rendered, spans) = render_marked(&analysis.blocks, &levels, &resolved.definitions);
+            let (rendered, spans, edges) =
+                render_marked(&analysis.blocks, &levels, &resolved.definitions);
             let variant = Variant {
                 stats: None,
                 body: Some(body),
                 notes,
                 text: Text::Whole(rendered),
-                seams: seams(&analysis.blocks, &levels),
+                seams: seams(&analysis.blocks, &levels).with_edges(edges),
             };
             return (variant, spans);
         }
@@ -181,9 +215,10 @@ fn read_variant(
                 .iter()
                 .map(|shape| shape.map(Level::Shape))
                 .collect();
-            let (rendered, found) = render_marked(&analysis.blocks, &levels, &resolved.definitions);
+            let (rendered, found, edges) =
+                render_marked(&analysis.blocks, &levels, &resolved.definitions);
             shown = Text::Whole(rendered);
-            joints = seams(&analysis.blocks, &levels);
+            joints = seams(&analysis.blocks, &levels).with_edges(edges);
             spans = found;
         }
         let variant = Variant {
@@ -202,14 +237,19 @@ fn cuts_to(
     base_spans: &[Range<usize>],
     other: &Rendered,
     spans: &[Range<usize>],
-) -> Option<Vec<Range<usize>>> {
+) -> Option<(Vec<Range<usize>>, usize, usize)> {
     let mut kept = vec![false; base_spans.len()];
     let mut next = 0;
-    for span in spans {
+    let (mut first, mut last) = (0, 0);
+    for (at, span) in spans.iter().enumerate() {
         let found = (next..base_spans.len())
             .find(|at| base.text[base_spans[*at].clone()] == other.text[span.clone()])?;
         kept[found] = true;
         next = found + 1;
+        if at == 0 {
+            first = base_spans[found].end;
+        }
+        last = base_spans[found].end;
     }
     let mut cuts: Vec<Range<usize>> = Vec::new();
     let mut leading = true;
@@ -228,7 +268,7 @@ fn cuts_to(
             }
         }
     }
-    Some(cuts)
+    Some((cuts, first, last))
 }
 
 fn patched(
@@ -243,11 +283,12 @@ fn patched(
     if rendered.text.is_empty() {
         return other;
     }
-    let cuts =
-        cuts_to(base, base_spans, rendered, spans).filter(|cuts| base.cut(cuts) == *rendered);
+    let cuts = cuts_to(base, base_spans, rendered, spans)
+        .filter(|(cuts, _, _)| base.cut(cuts) == *rendered);
     match cuts {
-        Some(cuts) => Variant {
+        Some((cuts, first, last)) => Variant {
             text: Text::Cut(cuts),
+            seams: other.seams.within(first, last),
             ..other
         },
         None => other,
@@ -561,11 +602,15 @@ impl<'m> Plan<'m> {
         let mut next_link = 1;
         let mut readable = 0;
         let mut open: Option<Open> = None;
+        let mut carry: Option<Carry> = None;
         let mut text = String::new();
         for position in 0..self.order.len() {
             let (index, is_read) = self.order[position];
             let marker = format!("<!-- page {} -->\n", index + 1);
             if !is_read {
+                if let Some(carry) = carry.take() {
+                    out.push_str(&carry.held);
+                }
                 if position > 0 {
                     out.push('\n');
                 }
@@ -605,7 +650,7 @@ impl<'m> Plan<'m> {
                 .take()
                 .filter(|open| seams.as_ref().is_some_and(|seams| seams.goes_on(open)));
             text.clear();
-            let notes = match mask {
+            let (notes, marks) = match mask {
                 Some(mask) => digest.write(
                     mask,
                     model,
@@ -614,27 +659,82 @@ impl<'m> Plan<'m> {
                     &mut next_link,
                     joined.as_ref(),
                 ),
-                None => 0,
+                None => (0, Marks::default()),
             };
             next_note += notes;
-            match &joined {
-                Some(open) => open.reopen(out),
-                None if position > 0 => out.push('\n'),
-                None => {}
-            }
-            out.push_str(&marker);
-            if !text.is_empty() {
-                if joined.is_none() {
-                    out.push('\n');
+            let foot = seams
+                .as_ref()
+                .and_then(Seams::foot)
+                .filter(|_| marks.trail.is_some());
+            let lead = seams.as_ref().and_then(Seams::lead).zip(marks.lead.clone());
+            let onto = carry.take();
+            match (onto, lead) {
+                (Some(mut onto), Some((lead, range)))
+                    if joined.is_none() && onto.foot.goes_into(lead) =>
+                {
+                    match onto.foot.joint(lead) {
+                        Joint::Hyphen if out.ends_with('-') => {
+                            out.pop();
+                        }
+                        Joint::Hyphen | Joint::Space => out.push(' '),
+                        Joint::Tight => {}
+                    }
+                    out.push_str(&text[range.clone()]);
+                    let after = &text[range.end..];
+                    match (foot, marks.trail) {
+                        (Some(foot), Some(end)) if end == range.end => {
+                            onto.held.push('\n');
+                            onto.held.push_str(&marker);
+                            push_rest(&mut onto.held, after);
+                            onto.foot = *foot;
+                            carry = Some(onto);
+                        }
+                        (Some(foot), Some(end)) => {
+                            close_carry(out, &onto.held, &marker, &text[range.end..end]);
+                            carry = Some(Carry {
+                                foot: *foot,
+                                held: text[end..].to_string(),
+                            });
+                        }
+                        _ => close_carry(out, &onto.held, &marker, after),
+                    }
                 }
-                out.push_str(&text);
+                (onto, _) => {
+                    if let Some(onto) = onto {
+                        out.push_str(&onto.held);
+                    }
+                    match &joined {
+                        Some(open) => open.reopen(out),
+                        None if position > 0 => out.push('\n'),
+                        None => {}
+                    }
+                    out.push_str(&marker);
+                    if !text.is_empty() {
+                        if joined.is_none() {
+                            out.push('\n');
+                        }
+                        let start = out.len();
+                        out.push_str(&text);
+                        if let (Some(foot), Some(end)) = (foot, marks.trail) {
+                            carry = Some(Carry {
+                                foot: *foot,
+                                held: out.split_off(start + end),
+                            });
+                        }
+                    }
+                }
             }
             open = seams
+                .as_ref()
+                .filter(|_| carry.is_none())
                 .and_then(|seams| seams.end(joined.as_ref()))
                 .and_then(|face| Open::at_end(out, face));
             self.summary = self.summary.saturating_sub(digest.weight());
             digest.variants = Vec::new();
             self.report();
+        }
+        if let Some(carry) = carry {
+            out.push_str(&carry.held);
         }
     }
 

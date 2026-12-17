@@ -1083,3 +1083,107 @@ fn a_flush_line_above_indented_lines_that_does_not_repeat_the_shape_stays_apart(
     let blocks = build(set_at(&rows, PITCH));
     assert_eq!(texts(&blocks)[0], vec![rows[0].0]);
 }
+
+fn paragraph(rows: &[(&str, f64)], size: f64) -> TextBlock {
+    let lines: Vec<Line> = rows
+        .iter()
+        .enumerate()
+        .map(|(at, (text, x0))| line(text, *x0, 100.0, 300.0 - 12.0 * at as f64, size))
+        .collect();
+    let rect = lines
+        .iter()
+        .map(|line| line.rect)
+        .reduce(Rect::union)
+        .unwrap();
+    TextBlock {
+        code: false,
+        lines,
+        rect,
+        tilted: false,
+        direction: Direction::Rightward,
+        mirrored: false,
+        figure: false,
+        vertical: false,
+        entry: None,
+        right_margin: None,
+        captions: false,
+    }
+}
+
+fn foot_of(last: &str) -> Foot {
+    paragraph(
+        &[("one two three", 0.0), ("four five six", 0.0), (last, 0.0)],
+        10.0,
+    )
+    .foot()
+    .unwrap()
+}
+
+fn lead_of(first: &str, first_x0: f64, size: f64) -> Lead {
+    paragraph(
+        &[
+            (first, first_x0),
+            ("ten eleven twelve", 0.0),
+            ("last one", 0.0),
+        ],
+        size,
+    )
+    .lead()
+    .unwrap()
+}
+
+#[test]
+fn a_full_last_line_goes_on_in_a_full_first_line_that_starts_flush() {
+    assert!(foot_of("seven eight nine").goes_into(&lead_of("and ten eleven", 0.0, 10.0)));
+}
+
+#[test]
+fn a_first_line_indented_past_the_line_under_it_opens_a_new_paragraph() {
+    let foot = foot_of("seven eight nine");
+    assert!(!foot.goes_into(&lead_of("and ten eleven", 15.0, 10.0)));
+    assert!(foot.goes_into(&lead_of("and ten eleven", 0.5, 10.0)));
+}
+
+#[test]
+fn a_last_line_that_ends_a_sentence_is_not_gone_on_from() {
+    assert!(!foot_of("seven eight nine.").goes_into(&lead_of("and ten eleven", 0.0, 10.0)));
+    assert!(!foot_of("seven eight nine;").goes_into(&lead_of("and ten eleven", 0.0, 10.0)));
+}
+
+#[test]
+fn a_lead_of_another_size_or_style_is_not_a_continuation() {
+    let foot = foot_of("seven eight nine");
+    assert!(!foot.goes_into(&lead_of("and ten eleven", 0.0, 14.0)));
+    let mut bold = paragraph(&[("and ten eleven", 0.0), ("ten eleven twelve", 0.0)], 10.0);
+    for line in &mut bold.lines {
+        line.font = Arc::new(FontStyle {
+            bold: true,
+            ..FontStyle::default()
+        });
+    }
+    assert!(!foot.goes_into(&bold.lead().unwrap()));
+}
+
+#[test]
+fn a_block_that_wraps_against_its_edge_fewer_than_twice_has_no_foot() {
+    let mut short = paragraph(
+        &[("one two three", 0.0), ("four", 0.0), ("five", 0.0)],
+        10.0,
+    );
+    short.lines[1].rect.x1 = 30.0;
+    short.lines[2].rect.x1 = 30.0;
+    short.lines[2].first_word = 10.0;
+    assert!(short.foot().is_none());
+    assert!(paragraph(&[("only", 0.0)], 10.0).lead().is_none());
+}
+
+#[test]
+fn a_hyphen_at_the_end_of_the_foot_drops_when_the_lead_starts_in_lower_case() {
+    let lead = lead_of("ght and ten", 0.0, 10.0);
+    assert_eq!(foot_of("seven ei-").joint(&lead), Joint::Hyphen);
+    assert_eq!(foot_of("seven eight").joint(&lead), Joint::Space);
+    assert_eq!(
+        foot_of("seven 10-").joint(&lead_of("12 and ten", 0.0, 10.0)),
+        Joint::Tight
+    );
+}
