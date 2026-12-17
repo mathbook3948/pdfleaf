@@ -1,0 +1,95 @@
+use crate::layout::Block;
+use crate::layout::Rect;
+use crate::layout::TextBlock;
+use crate::list::INDENT_STEP;
+use crate::list::runs_on;
+use crate::text::Direction;
+
+const MIN_LINES: usize = 2;
+
+/// For each block, whether it is a block quote: a paragraph of running text set in from the body
+/// text on both sides, which lines that wrap by their own measure show.
+///
+/// A block of at most two lines is never a quote, since its one wrapped line would be judged
+/// against a measure it sets itself.
+///
+/// `plain` says which blocks have nothing but paragraphs to write. A block qualifies against
+/// the block right before or right after it that is running text too, when its lines start right
+/// of that block's left edge by an indent, and its measure is narrower in fit: the first word of
+/// a line it wrapped would have fit on the line above within the neighbour's right edge. A block
+/// that reaches the right edge of its neighbour, such as the continuation of a list item, does
+/// not qualify, and neither does one that sits beside its neighbour instead of under it.
+pub(crate) fn quoted(blocks: &[Block], no_level: &[bool], plain: &[bool]) -> Vec<bool> {
+    let prose: Vec<Option<&TextBlock>> = blocks
+        .iter()
+        .zip(no_level.iter().zip(plain))
+        .map(|(block, (no_level, plain))| {
+            block
+                .as_text()
+                .filter(|text| *no_level && *plain && is_prose(text) && wraps(text))
+        })
+        .collect();
+    (0..blocks.len())
+        .map(|at| {
+            prose[at]
+                .filter(|block| block.lines.len() > MIN_LINES)
+                .is_some_and(|block| {
+                    let before = at.checked_sub(1).and_then(|before| prose[before]);
+                    let after = prose.get(at + 1).copied().flatten();
+                    [before, after]
+                        .into_iter()
+                        .flatten()
+                        .any(|neighbour| set_in_from(block, neighbour))
+                })
+        })
+        .collect()
+}
+
+fn is_prose(block: &TextBlock) -> bool {
+    block.direction == Direction::Rightward
+        && !block.tilted
+        && !block.figure
+        && !block.code
+        && !block.vertical
+        && !block.mirrored
+        && block.entry.is_none()
+}
+
+fn wraps(block: &TextBlock) -> bool {
+    block.lines.len() > 1
+        && block
+            .lines
+            .windows(2)
+            .all(|pair| runs_on(&pair[0], &pair[1], block.rect.x1))
+}
+
+fn set_in_from(block: &TextBlock, neighbour: &TextBlock) -> bool {
+    let Some(first) = block.lines.first() else {
+        return false;
+    };
+    let indented = |x: f64, size: f64| x >= neighbour.rect.x0 + INDENT_STEP * size;
+    indented(block.rect.x0, first.size)
+        && block
+            .lines
+            .iter()
+            .skip(1)
+            .all(|line| indented(line.rect.x0, line.size))
+        && block.lines.windows(2).any(|pair| {
+            runs_on(&pair[0], &pair[1], block.rect.x1)
+                && !runs_on(&pair[0], &pair[1], neighbour.rect.x1)
+        })
+        && block
+            .lines
+            .iter()
+            .skip(1)
+            .all(|line| line.rect.x0 - block.rect.x0 <= INDENT_STEP * line.size)
+        && ((block.rect.x0 - neighbour.rect.x0) - (neighbour.rect.x1 - block.rect.x1)).abs()
+            <= INDENT_STEP * first.size
+        && neighbour.rect.x0 < block.rect.x0
+        && neighbour.rect.x1 > block.rect.x1
+        && !overlaps_vertically(&neighbour.rect, &block.rect)
+}
+
+fn overlaps_vertically(a: &Rect, b: &Rect) -> bool {
+    a.y0.min(a.y1) < b.y0.max(b.y1) && b.y0.min(b.y1) < a.y0.max(a.y1)
+}

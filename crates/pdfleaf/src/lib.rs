@@ -52,6 +52,7 @@ mod outline;
 mod page;
 mod plan;
 mod punctuation;
+mod quote;
 #[cfg(feature = "ocr")]
 mod scan;
 mod sentence;

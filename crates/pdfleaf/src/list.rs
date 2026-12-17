@@ -5,7 +5,7 @@ use crate::work;
 
 const SENTENCE_ENDS: [char; 6] = ['.', ';', ':', '!', '?', '\u{3002}'];
 const MAX_DEPTH: usize = 8;
-const INDENT_STEP: f64 = 0.5;
+pub(crate) const INDENT_STEP: f64 = 0.5;
 const MAX_POSITIONS: usize = 16;
 const MAX_ROMAN: u32 = 39;
 const MAX_BRIDGE_BLOCKS: usize = 6;
