@@ -56,6 +56,7 @@ pub(crate) use lines::Line;
 pub(crate) use lines::LineTag;
 pub(crate) use lines::Mono;
 pub(crate) use lines::join_inline;
+pub(crate) use lines::join_onto;
 #[cfg(test)]
 pub(crate) use tables::Cell;
 pub(crate) use tables::Table;
