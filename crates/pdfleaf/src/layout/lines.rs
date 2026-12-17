@@ -34,7 +34,7 @@ const MAX_SCRIPT_SHIFT: f64 = 0.6;
 const MAX_PAGE_NUMBER_CHARS: usize = 4;
 const LEADER_DOTS: usize = 4;
 const SET_APART: f64 = 2.0;
-const WORD_SPACE: f64 = 0.5;
+pub(in crate::layout) const WORD_SPACE: f64 = 0.5;
 const MAX_COLUMNS: usize = 512;
 
 /// The text of a line set in a monospace font at one advance, laid on the grid of its columns.

@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- A spreadsheet printed to PDF, whose figure columns sit closer than a line break, as a LibreOffice Calc sheet with right-aligned numbers does, reads as one column for each figure, where the figures of a row ran together in one cell. A cell is cut only when at least three rows hold as many figures, all set apart by more than a word space, with their right or left edges in line, so prose with numbers, dates, ranges, and a single row stay whole. Text that starts at one place in every row after words that end at a different place each time is cut the same way.
 - A numbered list whose markers sit in a column far from their text, such as `(1)` to `(4)` with the texts at the same x on the same baselines, reads as a numbered list, where the markers came out as one paragraph and the texts as another. A marker joins text farther than four ems away only when markers one above or one below it in its column have text starting in that same column, so accounting negatives such as `(785)` in table columns stay as they are, and a row whose text has a third part set far off stays a table row.
 
 ## 0.1.16

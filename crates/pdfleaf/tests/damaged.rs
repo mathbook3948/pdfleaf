@@ -768,6 +768,11 @@ fn a_line_fused_from_very_many_cells_is_survived() {
 }
 
 #[test]
+fn a_long_sheet_of_figures_with_text_rows_is_survived() {
+    survives(hostile::figure_sheet(6_000));
+}
+
+#[test]
 fn a_widget_whose_appearance_runs_past_the_content_cap_leaves_the_page_read() {
     assert_eq!(
         first_page_refusal(hostile::widgets_sharing_appearance_of(1, 100 << 20)),
