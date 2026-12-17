@@ -257,26 +257,32 @@ impl Columns {
 
 struct Unit {
     first: usize,
+    last: usize,
     x0: f64,
     x1: f64,
 }
 
 fn place(units: &[Unit], columns: &Columns) -> Option<Vec<usize>> {
-    let at: Vec<usize> = units
-        .iter()
-        .map(|unit| columns.nearest_to((unit.x0, unit.x1)))
-        .collect();
-    let mapped: Vec<usize> = at
-        .iter()
-        .copied()
-        .filter(|column| *column != NO_COLUMN)
-        .collect();
+    let (at, mapped) = mapped_over(units, columns);
     mapped.windows(2).all(|pair| pair[0] < pair[1]).then(|| {
         (1..at.len())
             .filter(|unit| at[*unit] != NO_COLUMN || at[*unit - 1] != NO_COLUMN)
             .map(|unit| units[unit].first)
             .collect()
     })
+}
+
+fn mapped_over(units: &[Unit], columns: &Columns) -> (Vec<usize>, Vec<usize>) {
+    let at: Vec<usize> = units
+        .iter()
+        .map(|unit| columns.nearest_to((unit.x0, unit.x1)))
+        .collect();
+    let mapped = at
+        .iter()
+        .copied()
+        .filter(|column| *column != NO_COLUMN)
+        .collect();
+    (at, mapped)
 }
 
 fn own_space(line: &Line, spans: &[(usize, f64, f64)]) -> f64 {
@@ -292,7 +298,7 @@ fn own_space(line: &Line, spans: &[(usize, f64, f64)]) -> f64 {
         false => spans
             .windows(2)
             .map(|pair| pair[1].1 - pair[0].2)
-            .fold(f64::INFINITY, f64::min),
+            .fold(WORD_SPACE * line.size, f64::min),
     }
 }
 
@@ -301,9 +307,13 @@ fn phrases(line: &Line, spans: &[(usize, f64, f64)]) -> Vec<Unit> {
     let mut units: Vec<Unit> = Vec::new();
     for (word, (_, x0, x1)) in spans.iter().enumerate() {
         match units.last_mut() {
-            Some(unit) if x0 - unit.x1 <= joins => unit.x1 = *x1,
+            Some(unit) if x0 - unit.x1 <= joins => {
+                unit.x1 = *x1;
+                unit.last = word;
+            }
             _ => units.push(Unit {
                 first: word,
+                last: word,
                 x0: *x0,
                 x1: *x1,
             }),
@@ -323,14 +333,39 @@ fn cuts_over(line: &Line, columns: &Columns) -> Vec<usize> {
         .enumerate()
         .map(|(first, (_, x0, x1))| Unit {
             first,
+            last: first,
             x0: *x0,
             x1: *x1,
         })
         .collect();
     place(&words, columns).unwrap_or_else(|| {
         work::add(cost);
-        place(&phrases(line, &spans), columns).unwrap_or_default()
+        let units = phrases(line, &spans);
+        match reaches_two(&units, &spans, columns) || has_hole(&units, columns) {
+            true => Vec::new(),
+            false => place(&units, columns).unwrap_or_default(),
+        }
     })
+}
+
+fn reaches_two(units: &[Unit], spans: &[(usize, f64, f64)], columns: &Columns) -> bool {
+    units.iter().any(|unit| {
+        let mut reached = spans[unit.first..=unit.last]
+            .iter()
+            .map(|(_, x0, x1)| columns.nearest_to((*x0, *x1)))
+            .filter(|column| *column != NO_COLUMN);
+        reached
+            .next()
+            .is_some_and(|first| reached.any(|column| column != first))
+    })
+}
+
+fn has_hole(units: &[Unit], columns: &Columns) -> bool {
+    let (_, mapped) = mapped_over(units, columns);
+    match (mapped.first(), mapped.last()) {
+        (Some(first), Some(last)) => (first + 1..*last).any(|column| !mapped.contains(&column)),
+        _ => false,
+    }
 }
 
 fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
@@ -404,9 +439,13 @@ fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
 /// font a gap is a whole number of advances and the plain space is one of them, so the advance
 /// of a glyph, taken from the longest word as the cells do, is the space. In a proportional font
 /// the narrowest gap on the line is the plain space, because no gap can be narrower than the
-/// space between two words, while a gap between columns is that and more. Phrases are only tried
-/// when the words alone do not map, since a header whose columns are all one gap apart has no
-/// narrowest gap that is a space.
+/// space between two words, while a gap between columns is that and more, but it is bounded by a
+/// word space of half an em, since on a header of single-word labels some pair is always the
+/// narrowest and is no space. Phrases are only tried when the words alone do not map, since a
+/// header whose columns are all one gap apart has no narrowest gap that is a space. The line
+/// stays whole when the words of one phrase reach into two planned columns, or when a planned
+/// column between the first and the last that get a phrase gets none, because such a header is
+/// doubtful and a line left whole is the safe failure.
 pub(super) fn split_columns<'a>(page: &mut Page, run: &Run<'a>) -> Option<Run<'a>> {
     let cuts = cuts_of(run, &page.lines);
     let mut changed = false;

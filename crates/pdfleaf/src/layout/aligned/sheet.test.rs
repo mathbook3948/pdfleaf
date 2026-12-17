@@ -281,12 +281,49 @@ fn a_header_set_left_over_figures_set_right_is_cut_one_word_to_a_column() {
 
 #[test]
 fn a_header_whose_words_crowd_one_column_stays_whole() {
+    let lefts = [200.0, 212.0, 262.0];
+    let mut lines = sheet(&["Q1", "Q2", "Q3"], &FIGURES);
+    lines[1] = fused(&["Q1", "Q2", "Q3"], &lefts, false, 700.0);
+    let (tables, _, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows()[0], vec!["Region", "Q1 Q2 Q3"]);
+}
+
+#[test]
+fn a_header_whose_words_crowd_evenly_stays_whole() {
     let lefts = [200.0, 212.0, 224.0];
     let mut lines = sheet(&["Q1", "Q2", "Q3"], &FIGURES);
     lines[1] = fused(&["Q1", "Q2", "Q3"], &lefts, false, 700.0);
     let (tables, _, _) = detect(lines);
     assert_eq!(tables.len(), 1);
     assert_eq!(tables[0].rows()[0], vec!["Region", "Q1 Q2 Q3", "", ""]);
+}
+
+#[test]
+fn the_narrowest_gap_of_single_word_labels_is_not_a_word_space() {
+    let lefts = [196.0, 213.0, 233.0];
+    let mut lines = sheet(&["Q1", "Q2", "Q3"], &FIGURES);
+    lines[1] = fused(&["Q1", "Q2", "Q3"], &lefts, false, 700.0);
+    let (tables, _, _) = detect(lines);
+    assert_eq!(tables[0].rows()[0], vec!["Region", "Q1 Q2 Q3"]);
+}
+
+#[test]
+fn a_phrase_reaching_two_columns_leaves_the_line_whole() {
+    let lefts = [195.0, 226.0, 240.0];
+    let mut lines = sheet(&["Q1", "Q2", "Q3"], &FIGURES);
+    lines[1] = fused(&["Alpha", "B", "C"], &lefts, false, 700.0);
+    let (tables, _, _) = detect(lines);
+    assert_eq!(tables[0].rows()[0], vec!["Region", "Alpha B C"]);
+}
+
+#[test]
+fn a_phrase_that_leaves_an_interior_column_empty_leaves_the_line_whole() {
+    let lefts = [190.0, 218.0, 250.0];
+    let mut lines = sheet(&["Q1", "Q2", "Q3"], &FIGURES);
+    lines[1] = fused(&["First", "Q", "Q3"], &lefts, false, 700.0);
+    let (tables, _, _) = detect(lines);
+    assert_eq!(tables[0].rows()[0], vec!["Region", "First Q Q3"]);
 }
 
 #[test]
