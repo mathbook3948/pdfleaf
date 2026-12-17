@@ -39,6 +39,7 @@ const MAX_CID_TO_GLYPH_BYTES: usize = 1 << 17;
 const MAX_WIDTH_ENTRIES: usize = 1 << 20;
 const FLAG_FIXED_PITCH: i64 = 1;
 const FLAG_SYMBOLIC: i64 = 1 << 2;
+const SYMBOL_AREA: u32 = 0xF000;
 const FLAG_ITALIC: i64 = 1 << 6;
 const FLAG_FORCE_BOLD: i64 = 1 << 18;
 const FONT_OVERHEAD_BYTES: usize = 32 << 10;
@@ -111,6 +112,7 @@ struct CidWidths {
 struct Composite {
     encoding: Arc<CMap>,
     to_unicode: Option<Arc<CMap>>,
+    symbol: bool,
     collection: Option<Collection>,
     program_first: bool,
     program: Option<Arc<Program>>,
@@ -222,6 +224,7 @@ impl Composite {
                 }
             })
             .unwrap_or_default();
+        let text = from_symbol_area(text, self.symbol);
         let width = self.width(cid);
         Glyph {
             code,
@@ -507,6 +510,29 @@ fn clean_text(text: &str) -> String {
         }
     }
     cleaned
+}
+
+fn is_symbol_font(base_font: &str) -> bool {
+    strip_subset_prefix(base_font)
+        .to_ascii_lowercase()
+        .contains("symbol")
+}
+
+fn from_symbol_area(text: String, symbol: bool) -> String {
+    let in_area = |c: char| (SYMBOL_AREA..=SYMBOL_AREA + 0xFF).contains(&u32::from(c));
+    if !symbol || !text.chars().any(in_area) {
+        return text;
+    }
+    text.chars()
+        .map(|c| {
+            in_area(c)
+                .then(|| u8::try_from(u32::from(c) - SYMBOL_AREA).ok())
+                .flatten()
+                .and_then(|code| BaseEncoding::Symbol.glyph_name(code))
+                .and_then(unicode_for_glyph_name)
+                .unwrap_or_else(|| c.to_string())
+        })
+        .collect()
 }
 
 fn strip_subset_prefix(name: &str) -> &str {
@@ -887,6 +913,7 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
         .is_none_or(|flags| flags as i64 & FLAG_SYMBOLIC != 0);
     let latin1_fallback = source.subtype == b"TrueType" && symbolic;
     let type3 = source.subtype == b"Type3";
+    let symbol = is_symbol_font(source.base_font);
     let standard = (!type3)
         .then(|| StandardWidths::for_font(source.base_font))
         .flatten();
@@ -927,11 +954,14 @@ fn simple_glyphs(source: &SimpleSource, matrix_scale: f64) -> Vec<Glyph> {
                 };
                 readable.then(|| clean_text(&char::from(byte).to_string()))
             };
-            let text = from_cmap
-                .or_else(from_name)
-                .or_else(from_program)
-                .or_else(from_latin1)
-                .unwrap_or_default();
+            let text = from_symbol_area(
+                from_cmap
+                    .or_else(from_name)
+                    .or_else(from_program)
+                    .or_else(from_latin1)
+                    .unwrap_or_default(),
+                symbol,
+            );
             let index = i64::from(byte) - first;
             let width = usize::try_from(index)
                 .ok()
@@ -1129,6 +1159,7 @@ impl Font {
             kind: Kind::Composite(Box::new(Composite {
                 encoding: encoding.value,
                 to_unicode: to_unicode.map(|shared| shared.value),
+                symbol: is_symbol_font(base_font),
                 collection,
                 program_first,
                 program: program.map(|shared| shared.value),
