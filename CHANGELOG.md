@@ -8,6 +8,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - A table whose group header is shorter than the columns it heads and centered over them, such as a title over five year columns, spans those columns, where it sat over the middle one only.
 - A table whose group titles sit in the gutters between the columns they head, such as `Men` and `Women` each centered over two year columns, spans those columns, where each title opened an empty column of its own. A lone line in a gutter, a title centered over one column, and two labels on one line that would land in the same column, stay as they were.
+- A table whose two-level header puts each group title centered over its columns, such as `Instruction` and `Alignment` each over three dataset columns beside a `Properties` label, reads that row as part of the header with its spans, where the row was left above the table as separate paragraphs.
 
 ## 0.1.14
 
