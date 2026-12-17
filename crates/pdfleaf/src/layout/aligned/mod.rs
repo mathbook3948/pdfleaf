@@ -13,6 +13,7 @@ use self::reading::read_as_columns;
 use self::reading::read_as_lines;
 use self::reading::reference_kind;
 use self::reading::take_columns;
+use self::sheet::split_columns;
 use crate::layout::Line;
 use crate::layout::blocks::Leading;
 use crate::layout::median;
@@ -28,6 +29,7 @@ pub(super) use self::classify::runs_on;
 mod classify;
 mod header;
 mod reading;
+mod sheet;
 
 const SAME_BASELINE: f64 = 0.4;
 const MAX_ROW_PITCH: f64 = 4.0;
@@ -980,6 +982,15 @@ fn reopen<'a>(page: &mut Page, run: &Run<'a>, entry: &Entry) -> Option<Run<'a>> 
         let changed = pieces.len() != earlier.members.len();
         cut.push(changed.then_some(pieces));
     }
+    recut(page, run, cut, Some(entry))
+}
+
+fn recut<'a>(
+    page: &mut Page,
+    run: &Run<'a>,
+    cut: Vec<Option<Vec<Line>>>,
+    last: Option<&Entry>,
+) -> Option<Run<'a>> {
     let start = page.lines.len();
     let mut entries: Vec<Entry> = Vec::with_capacity(run.entries.len());
     let mut swaps: Vec<(usize, Vec<usize>)> = Vec::new();
@@ -1008,17 +1019,15 @@ fn reopen<'a>(page: &mut Page, run: &Run<'a>, entry: &Entry) -> Option<Run<'a>> 
         _ => false,
     };
     let kept = opened
-        && entries
-            .iter()
-            .skip(1)
-            .chain(std::iter::once(entry))
-            .all(|next| match continues(&rebuilt, next, &page.lines) {
+        && entries.iter().skip(1).chain(last).all(|next| {
+            match continues(&rebuilt, next, &page.lines) {
                 Some(bands) => {
                     rebuilt.push(next.clone(), bands);
                     true
                 }
                 None => false,
-            });
+            }
+        });
     if !kept {
         page.lines.truncate(start);
         return None;
@@ -1099,12 +1108,9 @@ pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Pa
             [only] if only.is_row => Some(only.clone()),
             _ => None,
         };
-        grids.extend(finish(
-            std::mem::replace(&mut run, Run::new(leading)),
-            &mut page,
-            &groups,
-            &mut floor,
-        ));
+        let ended = std::mem::replace(&mut run, Run::new(leading));
+        let ended = split_columns(&mut page, &ended).unwrap_or(ended);
+        grids.extend(finish(ended, &mut page, &groups, &mut floor));
         let members: Vec<&Line> = entry
             .members
             .iter()
@@ -1115,6 +1121,7 @@ pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Pa
             _ => orphan = None,
         }
     }
+    let run = split_columns(&mut page, &run).unwrap_or(run);
     grids.extend(finish(run, &mut page, &groups, &mut floor));
     page.restore_unused(&grids);
     let kinds: Vec<Reading> = grids

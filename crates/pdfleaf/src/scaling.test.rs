@@ -35,6 +35,24 @@ fn a_line_fused_from_many_cells_costs_in_step_with_their_number() {
 }
 
 #[test]
+fn a_sheet_of_fused_figures_with_a_text_row_every_third_row_costs_in_step_with_its_columns() {
+    assert_scales("figure sheet", 300, hostile::figure_sheet);
+}
+
+#[test]
+fn the_figure_sheet_is_cut_into_one_column_for_each_figure() {
+    let markdown = Document::from_bytes(hostile::figure_sheet(5))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    let figures = markdown
+        .lines()
+        .find(|line| line.contains("| 100 |"))
+        .unwrap();
+    assert_eq!(figures.matches('|').count(), 7, "{markdown}");
+}
+
+#[test]
 fn a_hundred_thousand_rectangles_cost_in_step_with_their_number() {
     assert_scales("rectangles", 2_000, hostile::tiny_rectangles);
 }

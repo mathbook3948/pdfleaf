@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A spreadsheet printed to PDF, whose figure columns sit closer than a line break, as a LibreOffice Calc sheet with right-aligned numbers does, reads as one column for each figure, where the figures of a row ran together in one cell. A cell is cut only when at least three rows hold as many figures, all set apart by more than a word space, with their right or left edges in line, so prose with numbers, dates, ranges, and a single row stay whole. Text that starts at one place in every row after words that end at a different place each time is cut the same way.
+
 ## 0.1.16
 
 ### Added
