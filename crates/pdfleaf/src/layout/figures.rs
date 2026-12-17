@@ -8,6 +8,7 @@ use crate::layout::legends;
 use crate::layout::legends::Legend;
 use crate::layout::overlap;
 use crate::list::Marker;
+use crate::sets::Sets;
 use crate::text::Direction;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
@@ -374,7 +375,7 @@ struct Edge {
 }
 
 fn tile_images(images: &[Rect]) -> Vec<Rect> {
-    let mut parents: Vec<usize> = (0..images.len()).collect();
+    let mut sets = Sets::new(images.len());
     for across in [false, true] {
         let mut edges: Vec<Edge> = images
             .iter()
@@ -428,9 +429,7 @@ fn tile_images(images: &[Rect]) -> Vec<Rect> {
                     if (edge.at - at).abs() > SEAM {
                         continue;
                     }
-                    let a = find(&mut parents, edge.image);
-                    let b = find(&mut parents, image);
-                    parents[a] = b;
+                    sets.union(edge.image, image);
                 }
                 mine.push((edge.hi, edge.image, edge.at));
             }
@@ -439,7 +438,7 @@ fn tile_images(images: &[Rect]) -> Vec<Rect> {
     }
     let mut merged: Vec<Option<Rect>> = vec![None; images.len()];
     for (at, rect) in images.iter().enumerate() {
-        let root = find(&mut parents, at);
+        let root = sets.find(at);
         merged[root] = Some(merged[root].map_or(*rect, |held| held.union(*rect)));
     }
     merged.into_iter().flatten().collect()
@@ -518,7 +517,7 @@ fn stacks(above: &Line, below: &Line) -> bool {
 fn runs_of(tier: &[usize], lines: &[Line]) -> Vec<usize> {
     let capped = tier.len().min(MAX_TIER);
     work::add_product(capped, capped);
-    let mut parents: Vec<usize> = (0..tier.len()).collect();
+    let mut sets = Sets::new(tier.len());
     for first in 0..capped {
         for second in first + 1..capped {
             let (a, b) = (&lines[tier[first]], &lines[tier[second]]);
@@ -528,12 +527,11 @@ fn runs_of(tier: &[usize], lines: &[Line]) -> Vec<usize> {
                 (b, a)
             };
             if stacks(above, below) {
-                let (x, y) = (find(&mut parents, first), find(&mut parents, second));
-                parents[x] = y;
+                sets.union(first, second);
             }
         }
     }
-    (0..tier.len()).map(|at| find(&mut parents, at)).collect()
+    (0..tier.len()).map(|at| sets.find(at)).collect()
 }
 
 fn titles(claimed: &[usize], lines: &[Line], boxes: &[Rect]) -> Vec<usize> {
@@ -732,16 +730,8 @@ fn rows_of(lines: &[&Line]) -> usize {
     rows
 }
 
-fn find(parents: &mut [usize], mut at: usize) -> usize {
-    while parents[at] != at {
-        parents[at] = parents[parents[at]];
-        at = parents[at];
-    }
-    at
-}
-
 fn columns_of(lines: &[&Line]) -> usize {
-    let mut parents: Vec<usize> = (0..lines.len()).collect();
+    let mut sets = Sets::new(lines.len());
     for edge in [
         (|r: &Rect| r.x0) as fn(&Rect) -> f64,
         |r: &Rect| r.x1,
@@ -753,14 +743,11 @@ fn columns_of(lines: &[&Line]) -> usize {
             let (a, b) = (lines[pair[0]], lines[pair[1]]);
             let reach = SAME_COLUMN * a.size.min(b.size);
             if edge(&b.rect) - edge(&a.rect) <= reach {
-                let (ra, rb) = (find(&mut parents, pair[0]), find(&mut parents, pair[1]));
-                parents[ra] = rb;
+                sets.union(pair[0], pair[1]);
             }
         }
     }
-    (0..lines.len())
-        .filter(|&at| find(&mut parents, at) == at)
-        .count()
+    (0..lines.len()).filter(|&at| sets.find(at) == at).count()
 }
 
 fn scattered(lines: &[&Line]) -> bool {

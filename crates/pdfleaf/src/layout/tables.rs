@@ -9,6 +9,7 @@ use crate::layout::lines::LineCount;
 use crate::layout::lines::Siblings;
 use crate::layout::median;
 use crate::layout::panels;
+use crate::sets::Sets;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TableCell;
@@ -162,35 +163,6 @@ pub(super) fn joined(rulings: &[Ruling], orientation: Orientation) -> Vec<Segmen
         index = end;
     }
     out
-}
-
-struct Sets {
-    parent: Vec<usize>,
-}
-
-impl Sets {
-    fn new(len: usize) -> Sets {
-        Sets {
-            parent: (0..len).collect(),
-        }
-    }
-
-    fn find(&mut self, mut item: usize) -> usize {
-        while self.parent[item] != item {
-            self.parent[item] = self.parent[self.parent[item]];
-            item = self.parent[item];
-        }
-        item
-    }
-
-    fn union(&mut self, a: usize, b: usize) -> bool {
-        let (a, b) = (self.find(a), self.find(b));
-        if a == b {
-            return false;
-        }
-        self.parent[a.max(b)] = a.min(b);
-        true
-    }
 }
 
 fn components(horizontals: &[Segment], verticals: &[Segment]) -> Vec<(Vec<Segment>, Vec<Segment>)> {

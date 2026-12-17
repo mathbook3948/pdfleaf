@@ -55,6 +55,7 @@ mod punctuation;
 #[cfg(feature = "ocr")]
 mod scan;
 mod sentence;
+mod sets;
 mod store;
 mod syntax;
 mod text;
