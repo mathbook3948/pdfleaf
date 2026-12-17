@@ -115,6 +115,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A header line that sits wholly in the gutter between two columns goes to the nearer of them, unless another line on its baseline goes there too.
 - A row above the header of two or more lines, each in a gutter and centered over its own run of two or more filled cells of the header row, short of all columns, is a row of group titles, and the header row under it joins the header.
 - A group title spans exactly the run it was taken in for.
+- A header line centered over a run of filled cells in the row under it covers that run when a header row has to reach across the columns, unless a line one line pitch above it sits on the same center, as a wrapped title's first line does.
 - A centered run may end at the column a header cell sits in as well as start there.
 - A header cell and the one under it in the same column are one cell when each holds the center of the other and the second sits at the pitch of a wrapped line, unless every cell of the row would join the row above.
 - The header rows that take spans are the leading rows of the grown header that leave a column empty, and the row after them.

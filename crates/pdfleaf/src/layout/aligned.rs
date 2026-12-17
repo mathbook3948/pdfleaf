@@ -2174,19 +2174,24 @@ fn above_cluster(
 }
 
 fn is_spread(piece: &Piece, bands: &[Band], stacked: bool) -> bool {
-    let mut cols = piece.cols.clone();
-    cols.dedup();
-    work::add(piece.lines.len());
-    let covered: usize = piece
+    let reach: Vec<usize> = piece
         .lines
         .iter()
         .map(|line| hits(bands, line.rect.x0, line.rect.x1).len())
-        .sum();
-    let single = covered == piece.lines.len();
-    let reaches = covered * HEADER_COVER.1 >= bands.len() * HEADER_COVER.0;
+        .collect();
+    reaches_across(piece, &reach, bands.len(), stacked)
+}
+
+fn reaches_across(piece: &Piece, reach: &[usize], bands: usize, stacked: bool) -> bool {
+    let mut cols = piece.cols.clone();
+    cols.dedup();
+    work::add(piece.lines.len());
+    let covered: usize = reach.iter().sum();
+    let single = reach.iter().all(|count| *count == 1);
+    let reaches = covered * HEADER_COVER.1 >= bands * HEADER_COVER.0;
     match cols.len() {
         0 | 1 => false,
-        2 => single && (stacked || covered == bands.len()) || (stacked && reaches),
+        2 => single && (stacked || covered == bands) || (stacked && reaches),
         _ => reaches,
     }
 }
@@ -2303,16 +2308,22 @@ fn stacked_under(wrap: &Piece, above: &Piece, bands: &[Band]) -> Option<Piece> {
     Some(Piece { lines, cols })
 }
 
-fn group_runs(piece: &Piece, below: &[Below], cols: usize) -> Option<Vec<Range<usize>>> {
-    work::add(piece.lines.len() + below.len() + cols);
+fn extents_of(below: &[Below], cols: usize) -> Vec<Option<(f64, f64)>> {
+    work::add(below.len() + cols);
     let mut extents: Vec<Option<(f64, f64)>> = vec![None; cols];
     for cell in below {
         let (x0, x1) = (cell.line.rect.x0, cell.line.rect.x1);
         let extent = extents[cell.col].get_or_insert((x0, x1));
         *extent = (extent.0.min(x0), extent.1.max(x1));
     }
-    if piece.lines.len() < MIN_COLUMNS || piece.cols.windows(2).any(|pair| pair[0] >= pair[1]) {
-        return None;
+    extents
+}
+
+fn centred_runs(piece: &Piece, extents: &[Option<(f64, f64)>]) -> Vec<Option<Range<usize>>> {
+    work::add(piece.lines.len());
+    let cols = extents.len();
+    if piece.cols.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return vec![None; piece.lines.len()];
     }
     piece
         .lines
@@ -2323,15 +2334,62 @@ fn group_runs(piece: &Piece, below: &[Below], cols: usize) -> Option<Vec<Range<u
             let lo = at.checked_sub(1).map_or(0, |left| piece.cols[left] + 1);
             let hi = piece.cols.get(at + 1).copied().unwrap_or(cols);
             let centre = (line.rect.x0 + line.rect.x1) / 2.0;
-            let over_one = extents
-                .iter()
-                .flatten()
-                .any(|extent| extent.0 <= centre && centre <= extent.1);
-            if over_one {
-                return None;
-            }
             centred_over(centre, line.size, col, lo..hi, |at| extents[at])
                 .filter(|run| run.len() < cols)
+        })
+        .collect()
+}
+
+fn group_runs(piece: &Piece, below: &[Below], cols: usize) -> Option<Vec<Range<usize>>> {
+    if piece.lines.len() < MIN_COLUMNS {
+        return None;
+    }
+    let extents = extents_of(below, cols);
+    let in_gutters = piece.lines.iter().all(|line| {
+        let centre = (line.rect.x0 + line.rect.x1) / 2.0;
+        !extents
+            .iter()
+            .flatten()
+            .any(|extent| extent.0 <= centre && centre <= extent.1)
+    });
+    if !in_gutters {
+        return None;
+    }
+    centred_runs(piece, &extents).into_iter().collect()
+}
+
+fn piece_cells(piece: &Piece) -> Vec<Below> {
+    piece
+        .lines
+        .iter()
+        .zip(&piece.cols)
+        .map(|(line, col)| Below {
+            col: *col,
+            line: line.clone(),
+        })
+        .collect()
+}
+
+fn run_reach(piece: &Piece, bands: &[Band], below: &[Below], over: &[&Line]) -> Vec<usize> {
+    let runs = centred_runs(piece, &extents_of(below, bands.len()));
+    work::add(piece.lines.len() * (over.len() + 1));
+    piece
+        .lines
+        .iter()
+        .zip(runs)
+        .map(|(line, run)| {
+            let hit = hits(bands, line.rect.x0, line.rect.x1).len();
+            let centre = (line.rect.x0 + line.rect.x1) / 2.0;
+            let wrapped = over.iter().any(|top| {
+                let pitch = top.baseline - line.baseline;
+                pitch > 0.0
+                    && pitch <= MAX_LINE_PITCH * top.size.max(line.size)
+                    && ((top.rect.x0 + top.rect.x1) / 2.0 - centre).abs() <= SAME_EDGE * line.size
+            });
+            match (run, wrapped) {
+                (Some(run), false) => run.len().max(hit),
+                _ => hit,
+            }
         })
         .collect()
 }
@@ -2402,7 +2460,31 @@ fn grow_upward(
             grouping = true;
             continue;
         }
-        if !is_spread(&above.piece, &run.settled, !accepted.is_empty()) {
+        let under = pending
+            .last()
+            .or_else(|| accepted.last().and_then(|stack| stack.first()))
+            .map(|row| piece_cells(&row.piece));
+        let over: Vec<&Line> = above
+            .groups
+            .start
+            .checked_sub(1)
+            .filter(|top| *top >= floor)
+            .map_or(&[][..], |top| groups[top].as_slice())
+            .iter()
+            .map(|index| &page.lines[*index])
+            .collect();
+        let reach = run_reach(
+            &above.piece,
+            &run.settled,
+            under.as_deref().unwrap_or(&body_cells),
+            &over,
+        );
+        if !reaches_across(
+            &above.piece,
+            &reach,
+            run.settled.len(),
+            !accepted.is_empty(),
+        ) {
             if completes(&pending, &above, run.settled.len()) {
                 accepted.extend(
                     pending
@@ -2429,7 +2511,7 @@ fn grow_upward(
         for (wrap, piece) in pending.iter_mut().zip(stacked) {
             wrap.piece = piece;
         }
-        let mut stack = vec![above];
+        let mut stack = vec![Above { row: true, ..above }];
         stack.extend(pending.drain(..).rev());
         accepted.push(stack);
     }
