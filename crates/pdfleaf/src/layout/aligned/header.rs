@@ -435,9 +435,9 @@ impl<'a> Run<'a> {
     }
 }
 
-pub(super) struct Piece {
-    pub(super) lines: Vec<Line>,
-    pub(super) cols: Vec<usize>,
+struct Piece {
+    lines: Vec<Line>,
+    cols: Vec<usize>,
 }
 
 fn cut_wide(line: &Line, bands: &[Band], pieces: &mut Vec<Line>) {
@@ -526,10 +526,7 @@ fn in_gutter(bands: &[Band], line: &Line) -> Option<usize> {
     }
 }
 
-pub(super) fn settle_strays(
-    members: &[(Line, Option<usize>)],
-    bands: &[Band],
-) -> Option<Vec<(Line, usize)>> {
+fn settle_strays(members: &[(Line, Option<usize>)], bands: &[Band]) -> Option<Vec<(Line, usize)>> {
     let mut settled: Vec<(Line, usize)> = Vec::with_capacity(members.len());
     for at in 0..members.len() {
         let col = match members[at].1 {
@@ -686,7 +683,7 @@ fn above_cluster(
     })
 }
 
-pub(super) fn is_spread(piece: &Piece, bands: &[Band], stacked: bool) -> bool {
+fn is_spread(piece: &Piece, bands: &[Band], stacked: bool) -> bool {
     let reach: Vec<usize> = piece
         .lines
         .iter()
@@ -695,7 +692,7 @@ pub(super) fn is_spread(piece: &Piece, bands: &[Band], stacked: bool) -> bool {
     reaches_across(piece, &reach, bands.len(), stacked)
 }
 
-pub(super) fn reaches_across(piece: &Piece, reach: &[usize], bands: usize, stacked: bool) -> bool {
+fn reaches_across(piece: &Piece, reach: &[usize], bands: usize, stacked: bool) -> bool {
     let mut cols = piece.cols.clone();
     cols.dedup();
     work::add(piece.lines.len());
@@ -709,9 +706,9 @@ pub(super) fn reaches_across(piece: &Piece, reach: &[usize], bands: usize, stack
     }
 }
 
-pub(super) struct Below {
-    pub(super) col: usize,
-    pub(super) line: Line,
+struct Below {
+    col: usize,
+    line: Line,
 }
 
 pub(super) fn number_count(text: &str) -> usize {
@@ -883,12 +880,7 @@ fn piece_cells(piece: &Piece) -> Vec<Below> {
         .collect()
 }
 
-pub(super) fn run_reach(
-    piece: &Piece,
-    bands: &[Band],
-    below: &[Below],
-    over: &[&Line],
-) -> Vec<usize> {
+fn run_reach(piece: &Piece, bands: &[Band], below: &[Below], over: &[&Line]) -> Vec<usize> {
     let runs = centred_runs(piece, &extents_of(below, bands.len()));
     work::add(piece.lines.len() * (over.len() + 1));
     piece
@@ -1079,3 +1071,7 @@ pub(super) fn grow_upward(
     run.entries.splice(0..0, entries);
     true
 }
+
+#[cfg(test)]
+#[path = "header.test.rs"]
+mod tests;

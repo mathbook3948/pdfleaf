@@ -1,17 +1,17 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use self::classify::Reference;
 use self::classify::leads_on;
-use self::classify::reference_kind;
 use self::header::build_table;
 use self::header::grow_upward;
 use self::header::join_header_wraps;
 use self::header::number_count;
 use self::reading::Reading;
+use self::reading::Reference;
 use self::reading::mark_entries;
 use self::reading::read_as_columns;
 use self::reading::read_as_lines;
+use self::reading::reference_kind;
 use self::reading::take_columns;
 use crate::layout::Line;
 use crate::layout::blocks::Leading;

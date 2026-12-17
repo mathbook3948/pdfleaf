@@ -3,9 +3,6 @@ use super::MAX_LINE_PITCH;
 use super::MAX_SIZE_RATIO;
 use super::SAME_BASELINE;
 use super::SAME_EDGE;
-use super::classify::Reference;
-use super::classify::is_closed;
-use super::classify::reference_kind;
 use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::tables::Panels;
@@ -223,3 +220,58 @@ pub(super) fn read_as_lines(grid: &Grid, slots: &mut [Option<Line>]) -> Vec<Line
     }
     out
 }
+
+fn is_reference(token: &str) -> bool {
+    let token = token.trim_end_matches(',');
+    let number = ["ff", "f", "n"]
+        .iter()
+        .find_map(|suffix| token.strip_suffix(suffix))
+        .unwrap_or(token);
+    number.starts_with(|char: char| char.is_ascii_digit())
+        && number
+            .chars()
+            .all(|char| char.is_ascii_digit() || matches!(char, '-' | '\u{2013}' | '\u{2014}'))
+}
+
+pub(super) fn is_closed(text: &str) -> bool {
+    text.trim_end().ends_with(':')
+        || text.split_whitespace().next_back().is_some_and(|last| {
+            is_reference(last) && !last.ends_with([',', '-', '\u{2013}', '\u{2014}'])
+        })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Reference {
+    Entry,
+    Only,
+    Other,
+}
+
+pub(super) fn reference_kind(text: &str) -> Reference {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let Some(last) = tokens.last() else {
+        return Reference::Other;
+    };
+    if !is_reference(last) {
+        return Reference::Other;
+    }
+    let mut start = tokens.len() - 1;
+    while start > 0 && tokens[start - 1].ends_with(',') && is_reference(tokens[start - 1]) {
+        start -= 1;
+    }
+    if start == 0 {
+        return Reference::Only;
+    }
+    let titled = tokens[start - 1].ends_with(',')
+        && tokens[..start]
+            .iter()
+            .any(|token| token.chars().any(char::is_alphabetic));
+    match titled {
+        true => Reference::Entry,
+        false => Reference::Other,
+    }
+}
+
+#[cfg(test)]
+#[path = "reading.test.rs"]
+mod tests;
