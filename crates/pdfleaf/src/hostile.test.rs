@@ -1117,6 +1117,21 @@ pub fn numbered_table(items: usize) -> Vec<u8> {
     page_of_content(&content, 12 * items + 60)
 }
 
+pub fn numbered_table_with_inner_gap(items: usize) -> Vec<u8> {
+    let mut content = String::from("BT /F1 10 Tf\n");
+    for row in 0..items {
+        let y = 12 * (items - row) + 20;
+        content.push_str(&format!(
+            "1 0 0 1 72 {y} Tm ({}.) Tj 1 0 0 1 200 {y} Tm (Alice) Tj \
+             1 0 0 1 250 {y} Tm (Kim) Tj 1 0 0 1 400 {y} Tm ({}) Tj\n",
+            row + 1,
+            row % 90 + 10
+        ));
+    }
+    content.push_str("ET\n");
+    page_of_content(&content, 12 * items + 60)
+}
+
 pub fn list_in_two_columns(items: usize) -> Vec<u8> {
     let rows = items / 2 + 1;
     let mut content = String::from("BT /F1 10 Tf\n");

@@ -427,10 +427,14 @@ fn follows_marker(last: &TextChar, next: &TextChar) -> bool {
         && gap <= MARKER_GAP * size
 }
 
-fn is_far_text(last: &TextChar, next: &TextChar) -> bool {
+fn on_baseline(last: &TextChar, next: &TextChar) -> bool {
     let size = last.size.max(next.size).max(1.0);
     (next.origin_y - last.origin_y).abs() <= SAME_BASELINE * size
-        && next.x0 - last.x1 > MARKER_GAP * size
+}
+
+fn is_far_text(last: &TextChar, next: &TextChar) -> bool {
+    let size = last.size.max(next.size).max(1.0);
+    on_baseline(last, next) && next.x0 - last.x1 > MARKER_GAP * size
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -605,7 +609,9 @@ impl Siblings {
                             record.tabled = true;
                         }
                     }
-                    pending = counted.len()..counted.len();
+                    if is_far_text(last, char) || !on_baseline(last, char) {
+                        pending = counted.len()..counted.len();
+                    }
                     if !led && is_far_text(last, char) && head.stands_alone(before) {
                         counted.extend(head.counted().into_iter().map(|(lane, value)| Counted {
                             lane,

@@ -681,6 +681,16 @@ fn a_numbered_row_with_a_third_part_far_off_stays_a_table() {
 }
 
 #[test]
+fn a_numbered_row_with_a_near_break_before_its_far_part_stays_a_table() {
+    let markdown = Document::from_bytes(hostile::numbered_table_with_inner_gap(4))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert!(markdown.contains("| 1. | Alice | Kim | 10 |"), "{markdown}");
+    assert!(markdown.contains("| 4. | Alice | Kim | 13 |"), "{markdown}");
+}
+
+#[test]
 fn the_list_files_are_read_as_lists() {
     for (file, breaks) in [
         (hostile::long_list(30), 0),

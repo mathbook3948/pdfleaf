@@ -708,6 +708,7 @@ fn very_long_and_very_deep_lists_are_survived() {
     survives(hostile::alike_far_markers(20_000));
     survives(hostile::misaligned_far_markers(20_000));
     survives(hostile::numbered_table(20_000));
+    survives(hostile::numbered_table_with_inner_gap(20_000));
     survives(hostile::list_in_two_columns(20_000));
 }
 

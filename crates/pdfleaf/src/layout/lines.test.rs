@@ -635,6 +635,23 @@ fn a_far_marker_whose_row_has_a_third_part_far_off_does_not_join() {
 }
 
 #[test]
+fn a_far_marker_whose_row_has_a_far_part_after_a_near_break_does_not_join() {
+    let mut chars = Vec::new();
+    for (row, marker) in ["1.", "2.", "3."].into_iter().enumerate() {
+        let baseline = 100.0 - 20.0 * row as f64;
+        let mark = glyph(marker, 10.0, baseline, 10.0);
+        let name = glyph("Alice", 200.0, baseline, 10.0);
+        let surname = glyph("Kim", 200.0 + name.x1 - name.x0 + 20.0, baseline, 10.0);
+        let score = glyph("91", 400.0, baseline, 10.0);
+        chars.extend([mark, name, surname, score]);
+    }
+    let lines = build(chars);
+    let texts = texts(&lines);
+    assert_eq!(texts.len(), 12, "{texts:?}");
+    assert_eq!(texts[0], "1.");
+}
+
+#[test]
 fn a_far_marker_joins_when_only_the_sibling_row_has_no_third_part() {
     let mut chars = far_rows(&[("1.", 200.0), ("2.", 200.0)]);
     let mark = glyph("3.", 10.0, 40.0, 10.0);
