@@ -2,7 +2,11 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
-## Unreleased
+## 0.1.17
+
+### Added
+
+- A paragraph of three lines or more set in from the body text equally on both sides, as a quotation environment sets one, even when it is ragged on the right, is written as a `>` block quote, and quote paragraphs in a row stay one quote. A paragraph that only starts further right, as the continuation of a list item does, stays a paragraph.
 
 ### Fixed
 
@@ -10,10 +14,6 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 - A numbered list whose markers sit in a column far from their text, such as `(1)` to `(4)` with the texts at the same x on the same baselines, reads as a numbered list, where the markers came out as one paragraph and the texts as another. A marker joins text farther than four ems away only when markers one above or one below it in its column have text starting in that same column, so accounting negatives such as `(785)` in table columns stay as they are, and a row whose text has a third part set far off stays a table row.
 
 ## 0.1.16
-
-### Added
-
-- A paragraph of three lines or more set in from the body text equally on both sides, as a quotation environment sets one, even when it is ragged on the right, is written as a `>` block quote, and quote paragraphs in a row stay one quote. A paragraph that only starts further right, as the continuation of a list item does, stays a paragraph.
 
 ### Fixed
 
