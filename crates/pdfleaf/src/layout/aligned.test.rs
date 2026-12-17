@@ -2702,3 +2702,63 @@ fn a_header_line_that_wraps_over_one_column_is_not_a_group() {
     let (tables, _, _) = detect(lines);
     assert!(tables.iter().all(|table| !table.has_spans()));
 }
+
+const PAIRS: [f64; 5] = [72.0, 170.0, 240.0, 340.0, 410.0];
+
+fn two_groups() -> Vec<Line> {
+    let mut lines = vec![line("Men", 207.5, 714.0), line("Women", 372.5, 714.0)];
+    lines.extend(row(
+        &["Region", "2021", "2022", "2021", "2022"],
+        &PAIRS,
+        700.0,
+    ));
+    for (step, name) in ["North", "South", "East", "West"].iter().enumerate() {
+        let baseline = 686.0 - 14.0 * step as f64;
+        lines.extend(row(&[name, "12.5", "14.1", "9.8", "7.2"], &PAIRS, baseline));
+    }
+    lines
+}
+
+#[test]
+fn group_titles_set_in_the_gutters_between_their_columns_span_them() {
+    let (tables, _, rest) = detect(two_groups());
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert_eq!((tables[0].rows, tables[0].cols), (6, 5));
+    assert_eq!(spans_of(&tables[0]), vec![(0, 1, 1, 2), (0, 3, 1, 2)]);
+    assert_eq!(tables[0].rows()[0][1], "Men");
+    assert_eq!(tables[0].rows()[0][3], "Women");
+}
+
+#[test]
+fn a_title_centred_over_one_column_is_not_a_group_title() {
+    let mut lines = two_groups();
+    lines[0] = line("Men", 172.5, 714.0);
+    lines.remove(1);
+    let (tables, _, _) = detect(lines);
+    assert!(tables.iter().all(|table| !table.has_spans()));
+}
+
+#[test]
+fn two_labels_on_one_line_never_share_a_gutter_column() {
+    let bands = [
+        Band {
+            x0: 72.0,
+            x1: 102.0,
+        },
+        Band {
+            x0: 170.0,
+            x1: 190.0,
+        },
+    ];
+    let members = [
+        (line("Date", 72.0, 700.0), Some(0)),
+        (line("No", 110.0, 700.0), None),
+    ];
+    assert!(settle_strays(&members, &bands).is_none());
+    let lone = [(line("Men", 120.0, 700.0), None)];
+    assert_eq!(
+        settle_strays(&lone, &bands).map(|settled| settled[0].1),
+        Some(0)
+    );
+}
