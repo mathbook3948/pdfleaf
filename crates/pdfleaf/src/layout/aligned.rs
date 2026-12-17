@@ -82,6 +82,7 @@ struct Run<'a> {
     bands: Vec<Band>,
     settled: Vec<Band>,
     spans: HashMap<usize, usize>,
+    groups: HashMap<usize, Range<usize>>,
     header: usize,
     rows: usize,
     last_row: usize,
@@ -187,6 +188,7 @@ struct Grid<'a> {
     set_apart: bool,
     header: usize,
     bands: Vec<Band>,
+    groups: HashMap<usize, Range<usize>>,
     cells: Vec<Vec<Vec<usize>>>,
 }
 
@@ -209,6 +211,7 @@ impl<'a> Run<'a> {
             bands: Vec::new(),
             settled: Vec::new(),
             spans: HashMap::new(),
+            groups: HashMap::new(),
             header: 0,
             rows: 0,
             last_row: 0,
@@ -478,6 +481,7 @@ impl<'a> Run<'a> {
             set_apart,
             header,
             bands: self.settled.clone(),
+            groups: self.groups.clone(),
             cells,
         }
     }
@@ -1300,7 +1304,10 @@ fn header_spans(grid: &Grid, lines: &[Option<Line>]) -> (Members, Spans) {
             if hits(&grid.bands, x0, x1).len() > 1 {
                 continue;
             }
-            if let Some(run) = centred_run(&members, row, col, lines) {
+            let carried = members[row][col]
+                .iter()
+                .find_map(|index| grid.groups.get(index).cloned());
+            if let Some(run) = carried.or_else(|| centred_run(&members, row, col, lines)) {
                 let moved = std::mem::take(&mut members[row][col]);
                 members[row][run.start] = moved;
                 runs.insert((row, run.start), run.len());
@@ -1846,6 +1853,7 @@ impl<'a> Run<'a> {
     fn below(&self, lead: usize, lines: &[Line]) -> Option<Run<'a>> {
         let mut body = Run::new(self.leading);
         body.spans.clone_from(&self.spans);
+        body.groups.clone_from(&self.groups);
         for entry in &self.entries[lead..] {
             let members: Vec<&Line> = entry.members.iter().map(|index| &lines[*index]).collect();
             let bands = widen(&body.bands, &members)?;
@@ -2029,6 +2037,7 @@ fn settle_strays(members: &[(Line, Option<usize>)], bands: &[Band]) -> Option<Ve
                 match near {
                     Some(near) => near.1,
                     None => {
+                        work::add(members.len());
                         let col = in_gutter(bands, stray)?;
                         let beside = members.iter().enumerate().any(|(other, (line, _))| {
                             other != at
@@ -2095,6 +2104,7 @@ struct Above {
     baseline: f64,
     size: f64,
     row: bool,
+    runs: Vec<Range<usize>>,
 }
 
 fn above_cluster(
@@ -2159,6 +2169,7 @@ fn above_cluster(
         baseline,
         size,
         row: false,
+        runs: Vec::new(),
     })
 }
 
@@ -2292,7 +2303,7 @@ fn stacked_under(wrap: &Piece, above: &Piece, bands: &[Band]) -> Option<Piece> {
     Some(Piece { lines, cols })
 }
 
-fn groups_columns(piece: &Piece, below: &[Below], cols: usize) -> bool {
+fn group_runs(piece: &Piece, below: &[Below], cols: usize) -> Option<Vec<Range<usize>>> {
     work::add(piece.lines.len() + below.len() + cols);
     let mut extents: Vec<Option<(f64, f64)>> = vec![None; cols];
     for cell in below {
@@ -2300,9 +2311,14 @@ fn groups_columns(piece: &Piece, below: &[Below], cols: usize) -> bool {
         let extent = extents[cell.col].get_or_insert((x0, x1));
         *extent = (extent.0.min(x0), extent.1.max(x1));
     }
-    !piece.lines.is_empty()
-        && piece.cols.windows(2).all(|pair| pair[0] < pair[1])
-        && piece.lines.iter().enumerate().all(|(at, line)| {
+    if piece.lines.len() < MIN_COLUMNS || piece.cols.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return None;
+    }
+    piece
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
             let col = piece.cols[at];
             let lo = at.checked_sub(1).map_or(0, |left| piece.cols[left] + 1);
             let hi = piece.cols.get(at + 1).copied().unwrap_or(cols);
@@ -2311,10 +2327,13 @@ fn groups_columns(piece: &Piece, below: &[Below], cols: usize) -> bool {
                 .iter()
                 .flatten()
                 .any(|extent| extent.0 <= centre && centre <= extent.1);
-            !over_one
-                && centred_over(centre, line.size, col, lo..hi, |at| extents[at])
-                    .is_some_and(|run| run.len() < cols)
+            if over_one {
+                return None;
+            }
+            centred_over(centre, line.size, col, lo..hi, |at| extents[at])
+                .filter(|run| run.len() < cols)
         })
+        .collect()
 }
 
 fn grow_upward(
@@ -2357,7 +2376,6 @@ fn grow_upward(
         let Some(above) = above_cluster(page, run, groups, cursor, floor, seed.as_ref()) else {
             break;
         };
-
         if above.size > MAX_SIZE_RATIO * body
             || reads_as_body(&above.piece, &pending, &body_cells, &edges)
         {
@@ -2371,11 +2389,16 @@ fn grow_upward(
         seeded |= seed.take().is_some();
         cursor = above.groups.start;
         below = (above.baseline, above.size);
-        if accepted.is_empty()
-            && pending.is_empty()
-            && groups_columns(&above.piece, &body_cells, run.settled.len())
-        {
-            accepted.push(vec![Above { row: true, ..above }]);
+        let runs = match accepted.is_empty() && pending.is_empty() {
+            true => group_runs(&above.piece, &body_cells, run.settled.len()),
+            false => None,
+        };
+        if let Some(runs) = runs {
+            accepted.push(vec![Above {
+                row: true,
+                runs,
+                ..above
+            }]);
             grouping = true;
             continue;
         }
@@ -2437,6 +2460,9 @@ fn grow_upward(
             page.replace(&old, made.members.clone());
             for (index, col) in made.members.iter().zip(above.piece.cols) {
                 run.spans.insert(*index, col);
+            }
+            for (index, cover) in made.members.iter().zip(above.runs) {
+                run.groups.insert(*index, cover);
             }
             entries.push(made);
         }

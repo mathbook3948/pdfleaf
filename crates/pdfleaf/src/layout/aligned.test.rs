@@ -303,6 +303,7 @@ fn description_grid() -> (Vec<Line>, Grid<'static>) {
         set_apart: false,
         header: 0,
         bands: Vec::new(),
+        groups: HashMap::new(),
         cells,
     };
     (lines, grid)
@@ -2761,4 +2762,21 @@ fn two_labels_on_one_line_never_share_a_gutter_column() {
         settle_strays(&lone, &bands).map(|settled| settled[0].1),
         Some(0)
     );
+}
+
+#[test]
+fn a_lone_line_in_a_gutter_above_a_table_is_not_a_group_title() {
+    let mut lines = vec![line("2", 237.5, 714.0)];
+    lines.extend(two_groups().split_off(2));
+    let (tables, _, _) = detect(lines);
+    assert!(tables.iter().all(|table| !table.has_spans()));
+}
+
+#[test]
+fn a_group_title_over_the_label_column_spans_it_too() {
+    let mut lines = vec![line("Men", 123.5, 714.0), line("Women", 372.5, 714.0)];
+    lines.extend(two_groups().split_off(2));
+    let (tables, _, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(spans_of(&tables[0]), vec![(0, 0, 1, 2), (0, 3, 1, 2)]);
 }
