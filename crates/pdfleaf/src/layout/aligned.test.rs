@@ -882,7 +882,7 @@ fn a_unit_line_under_a_header_at_a_wider_pitch_is_a_row_of_its_own() {
 #[test]
 fn a_header_wrapped_over_two_lines_is_one_row_when_the_second_line_sits_close() {
     let mut lines = row(&["Item", "Region", "Sales"], &WIDE, 732.0);
-    lines.push(line("total", 190.0, 722.0));
+    lines.push(line("total", 190.0, 718.0));
     lines.extend(body_rows(700.0));
     let (tables, _, rest) = detect(lines);
     assert!(rest.is_empty(), "{rest:?}");
@@ -2621,6 +2621,84 @@ fn a_wide_body_cell_that_crosses_a_gutter_is_not_a_span() {
     let mut lines = sales();
     lines.extend(row(&["Total across all regions"], &[72.0], 620.0));
     lines.extend(row(&["Spare", "West", "7"], &XS, 600.0));
+    let (tables, _, _) = detect(lines);
+    assert!(tables.iter().all(|table| !table.has_spans()));
+}
+
+const YEARS: [f64; 5] = [150.0, 230.0, 310.0, 390.0, 470.0];
+
+fn centred_group(title: &str, title_x: f64) -> Vec<Line> {
+    let width = 5.0 * title.chars().count() as f64;
+    let mut lines = vec![spread(title, title_x, title_x + width, 718.0)];
+    lines.extend(row(&["Remittance"], &[560.0], 718.0));
+    lines.extend(row(&["Country"], &[72.0], 707.7));
+    lines.extend(row(&["inflows"], &[560.0], 707.7));
+    lines.extend(row(&["(US$"], &[560.0], 697.4));
+    lines.extend(row(
+        &["Early", "Middle", "Later", "Recent", "Latest"],
+        &YEARS,
+        700.7,
+    ));
+    for (step, name) in ["Cambodia", "Indonesia", "Thailand", "Viet Nam"]
+        .iter()
+        .enumerate()
+    {
+        let baseline = 683.8 - 13.0 * step as f64;
+        lines.extend(row(&[name], &[72.0], baseline));
+        lines.extend(row(
+            &["7.5%", "9.4%", "4.0%", "18.6%", "2.7%"],
+            &YEARS,
+            baseline,
+        ));
+        lines.extend(row(&["1,272"], &[560.0], baseline));
+    }
+    lines
+}
+
+#[test]
+fn a_header_centred_over_a_run_of_headers_spans_them() {
+    let (tables, _, rest) = detect(centred_group("Average annual growth", 272.5));
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(tables.len(), 1);
+    assert!(
+        spans_of(&tables[0]).contains(&(0, 1, 1, 5)),
+        "{:?}",
+        spans_of(&tables[0])
+    );
+    assert_eq!(tables[0].rows()[0][1], "Average annual growth");
+}
+
+#[test]
+fn a_header_off_centre_of_the_run_beneath_it_takes_no_span() {
+    let (tables, _, _) = detect(centred_group("Growth", 150.0));
+    assert!(
+        tables
+            .iter()
+            .all(|table| !spans_of(table).contains(&(0, 1, 1, 5)))
+    );
+}
+
+#[test]
+fn a_header_line_that_wraps_over_one_column_is_not_a_group() {
+    let mut lines = vec![spread("Net", 317.5, 332.5, 711.7)];
+    lines.extend(row(&["Country"], &[72.0], 700.7));
+    lines.extend(row(
+        &["Early", "Middle", "Later", "Recent", "Latest"],
+        &YEARS,
+        700.7,
+    ));
+    for (step, name) in ["Cambodia", "Indonesia", "Thailand", "Viet Nam"]
+        .iter()
+        .enumerate()
+    {
+        let baseline = 683.8 - 13.0 * step as f64;
+        lines.extend(row(&[name], &[72.0], baseline));
+        lines.extend(row(
+            &["7.5%", "9.4%", "4.0%", "18.6%", "2.7%"],
+            &YEARS,
+            baseline,
+        ));
+    }
     let (tables, _, _) = detect(lines);
     assert!(tables.iter().all(|table| !table.has_spans()));
 }

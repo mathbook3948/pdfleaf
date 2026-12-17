@@ -1221,13 +1221,84 @@ fn header_rows(grid: &Grid) -> usize {
     }
 }
 
+fn centred_run(
+    members: &Members,
+    row: usize,
+    col: usize,
+    lines: &[Option<Line>],
+) -> Option<Range<usize>> {
+    let (x0, x1) = extent_of(&members[row][col], lines)?;
+    let size = members[row][col]
+        .iter()
+        .filter_map(|index| lines[*index].as_ref())
+        .map(|line| line.size)
+        .fold(0.0, f64::max);
+    let below = members.get(row + 1)?;
+    let free = |at: usize| at == col || members[row][at].is_empty();
+    let lo = (0..col)
+        .rev()
+        .take_while(|at| free(*at))
+        .last()
+        .unwrap_or(col);
+    let hi = (col..members[row].len())
+        .take_while(|at| free(*at))
+        .last()
+        .unwrap_or(col);
+    work::add(hi - lo + 1);
+    let mut best: Option<Range<usize>> = None;
+    for start in lo..=col {
+        for end in (col + 1..=hi).rev() {
+            if best
+                .as_ref()
+                .is_some_and(|best| best.len() >= end + 1 - start)
+            {
+                break;
+            }
+            work::add(end + 1 - start);
+            let Some(left) = extent_of(&below[start], lines) else {
+                break;
+            };
+            let Some(right) = extent_of(&below[end], lines) else {
+                continue;
+            };
+            if below[start..=end].iter().any(Vec::is_empty) {
+                continue;
+            }
+            let middle = (left.0 + right.1) / 2.0;
+            if (middle - (x0 + x1) / 2.0).abs() <= SAME_EDGE * size {
+                best = Some(start..end + 1);
+            }
+        }
+    }
+    best
+}
+
 fn header_spans(grid: &Grid, lines: &[Option<Line>]) -> (Members, Spans) {
     let header = header_rows(grid);
     work::add(header * grid.cols);
     let mut members = grid.cells.clone();
     let mut spans = HashMap::new();
+    let mut runs: HashMap<(usize, usize), usize> = HashMap::new();
+    for row in 0..header.saturating_sub(1) {
+        for col in 0..grid.cols {
+            let Some((x0, x1)) = extent_of(&members[row][col], lines) else {
+                continue;
+            };
+            if hits(&grid.bands, x0, x1).len() > 1 {
+                continue;
+            }
+            if let Some(run) = centred_run(&members, row, col, lines) {
+                let moved = std::mem::take(&mut members[row][col]);
+                members[row][run.start] = moved;
+                runs.insert((row, run.start), run.len());
+            }
+        }
+    }
     let reach = |members: &Members, row: usize, col: usize| {
         let (x0, x1) = extent_of(&members[row][col], lines)?;
+        if let Some(run) = runs.get(&(row, col)) {
+            return Some(*run);
+        }
         let reach = hits(&grid.bands, x0, x1).end.saturating_sub(col).max(1);
         work::add(reach);
         let free = members[row][col + 1..]
