@@ -162,7 +162,9 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A run of lines whose glyphs that show ink are all in a monospace font at one advance, laid one under the other, is a code block, and renders in a fence of backticks with each line on its own line.
 - A font is monospace when its descriptor or its name says so, and a line is set in one only when its glyphs also share one advance, so a proportional font that claims fixed pitch makes no code.
 - A code block keeps the indentation of each line, and a gap inside a line, as spaces counted in the advance of its font from the left edge of the block.
+- The line pitch of a code block is the smallest step between two of its lines, so a listing set with space after each line reads one line to a step, and a block with a single step takes at most 1.4 times its size for the pitch.
 - A gap of a line pitch or more between two lines of a code block is a blank line, up to three.
+- A line joins the code block above it when it sits at most 2.6 times its size below, or at most two of the block's own smallest steps below, so a blank line in a listing set with space after each line leaves it one block.
 - A code block is never escaped, and its fence is longer than the longest run of backticks in it, and at least three.
 - A code block holds a letter and either a bracket, semicolon, equals sign, angle bracket, backslash, dollar sign, bar, or backtick in at least a third of its lines, or indentation, and is no larger than the body of the page.
 - Indentation is two lines that start two or more columns of the font right of the left edge of the block on its grid, or a line that ends in a colon followed by a line two or more columns right of it.

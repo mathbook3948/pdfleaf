@@ -447,3 +447,21 @@ fn lines_of_no_prose_that_share_one_baseline_are_not_code() {
     assert!(blocks.is_empty());
     assert_eq!(rest.len(), 3);
 }
+
+#[test]
+fn a_listing_set_with_paragraph_spacing_keeps_a_blank_line_of_its_own_pitch() {
+    let mut lines = body(700.0);
+    lines.extend([
+        code("def main():", 50.0, 600.0),
+        code("x = load()", 50.0 + 4.0 * PITCH, 576.0),
+        code("print(x)", 50.0 + 4.0 * PITCH, 552.0),
+        code("main()", 50.0, 504.0),
+    ]);
+
+    let (blocks, _) = detect(lines);
+
+    assert_eq!(
+        texts(&blocks),
+        vec![vec!["def main():", "x = load()", "print(x)", "main()"]]
+    );
+}

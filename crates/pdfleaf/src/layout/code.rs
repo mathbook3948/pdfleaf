@@ -22,6 +22,7 @@ const SYMBOLS: &str = "{}[]();=<>\\$|`";
 pub(super) const CODE_ONLY: &str = ";{}`";
 const MIN_INDENT: f64 = 2.0;
 const MIN_INDENTED_LINES: usize = 2;
+const BLANK_STEPS: f64 = 2.0;
 
 struct Seg {
     parts: Vec<usize>,
@@ -37,6 +38,7 @@ struct Group {
     last: f64,
     size: f64,
     pitch: f64,
+    unit: f64,
     closed: bool,
     below_prose: Option<(f64, f64)>,
 }
@@ -148,6 +150,7 @@ fn open_group(seg: Seg, above: Option<(f64, f64)>) -> Group {
         last: seg.baseline,
         size: seg.size,
         pitch,
+        unit: f64::INFINITY,
         closed: false,
         below_prose: above,
         segs: vec![seg],
@@ -160,7 +163,8 @@ fn joins(group: &Group, seg: &Seg, pitch: f64) -> Option<f64> {
     let ratio = group.size.max(seg.size) / group.size.min(seg.size).max(0.01);
     (!group.closed
         && step > SAME_ROW * size
-        && step <= MAX_STEP * size
+        && (step <= MAX_STEP * size
+            || group.unit.is_finite() && (step / group.unit).round() <= BLANK_STEPS)
         && ratio <= SAME_SIZE
         && (group.pitch - pitch).abs() <= SAME_PITCH * group.pitch
         && group.rect.horizontal_overlap(&seg.rect) > 0.0)
@@ -190,8 +194,9 @@ fn sweep(lines: &[Line]) -> Vec<Group> {
                 .filter_map(|(at, group)| joins(group, &seg, pitch).map(|step| (at, step)))
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             match target {
-                Some((at, _)) => {
+                Some((at, step)) => {
                     let group = &mut groups[at];
+                    group.unit = group.unit.min(step);
                     group.rect = group.rect.union(seg.rect);
                     group.last = seg.baseline;
                     group.segs.push(seg);
@@ -401,7 +406,7 @@ pub(super) fn has_prose(lines: &[Line]) -> bool {
 ///
 /// A listing is a run of lines whose glyphs that show ink are all in a monospace font at one
 /// advance, the lines a little more than a line pitch apart, or a few pitches where blank lines
-/// fall, overlapping across, and of one size and one advance, with no line of any other kind
+/// fall, or up to two of the smallest steps already in the listing, overlapping across, and of one size and one advance, with no line of any other kind
 /// between two of them. A line that a gap wider than a word space cut in two on the page is
 /// whole again when the gap fills whole columns of its grid. A listing holds a letter, and
 /// either a bracket, a semicolon, an equals sign, an angle bracket, a backslash, a dollar sign,
