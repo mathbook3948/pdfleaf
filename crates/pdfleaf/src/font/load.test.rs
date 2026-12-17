@@ -1443,3 +1443,17 @@ fn a_procedure_cut_inside_a_number_declares_no_wrong_box() {
     let (objects, font) = procs_font(&[("a", stream(&head))], &[(97, "a")], [0, 0, 0, 0]);
     assert_eq!(font.extent(&objects, 97).ascent, 40.0 * 0.001);
 }
+
+#[test]
+fn a_symbol_font_mapped_into_the_private_use_area_reads_as_its_symbol() {
+    let cmap = "1 begincodespacerange <00> <FF> endcodespacerange
+        2 beginbfchar <B7> <F0B7> <61> <F061> endbfchar";
+    let entries = [
+        ("Encoding", name("WinAnsiEncoding")),
+        ("ToUnicode", stream(cmap)),
+    ];
+    let symbol = named("DAAAAA+OpenSymbol", &entries);
+    assert_eq!(texts(&symbol, b"\xb7a"), ["\u{2022}", "\u{3B1}"]);
+    let other = named("Wingdings", &entries);
+    assert_eq!(texts(&other, b"\xb7a"), ["\u{F0B7}", "\u{F061}"]);
+}
