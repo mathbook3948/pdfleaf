@@ -62,7 +62,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A letter, a roman numeral, or a single digit with a bracket that has no neighbour also counts when the marker of the same style one step higher opens a block a few blocks after it, at the same indent, an upper bound that keeps unrelated markers from pairing, with no heading or table between them, and each of the two opens a block of more than one line at the block's left edge, so a lettered item with several paragraphs keeps its sequence and a one line subsection title or an indented paragraph start does not.
 - A marker that already has a neighbour does not reach across body text to the next one.
 - A bullet or a number that stands alone on its line joins the text after it on the same baseline across a hanging indent, except the hyphen, the asterisk, and the en dash, which a cell or a line also holds.
-- A numbered marker joins far text when the markers next to its number have text in that column.
+- A numbered marker joins far text when the markers next to its number have text in that column, unless its row has a third part set far from that text, which makes it a table row.
 - A small round shape, or a small filled square, that a page paints just left of the first glyph of a line is a bullet.
 - A painted shape is a bullet only when it is painted in the color of the glyph it leads and has nothing close to its left on the line, so chart legends and inline separators stay text.
 - A painted shape is a bullet only when another shape of its kind sits in its column on the page.

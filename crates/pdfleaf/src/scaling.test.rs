@@ -499,6 +499,15 @@ fn far_markers_with_scattered_texts_cost_in_step_with_their_items() {
 }
 
 #[test]
+fn far_markers_set_off_their_texts_cost_in_step_with_their_items() {
+    assert_scales(
+        "misaligned far markers",
+        1_000,
+        hostile::misaligned_far_markers,
+    );
+}
+
+#[test]
 fn a_list_in_two_columns_costs_in_step_with_its_items() {
     assert_scales("two columns", 500, hostile::list_in_two_columns);
 }
@@ -659,6 +668,16 @@ fn markers_far_from_their_text_make_a_numbered_list() {
         markdown.ends_with("1. item number 0\n2. item number 1\n3. item number 2\n"),
         "{markdown}"
     );
+}
+
+#[test]
+fn a_numbered_row_with_a_third_part_far_off_stays_a_table() {
+    let markdown = Document::from_bytes(hostile::numbered_table(4))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    assert!(markdown.contains("| 1. | name 0 | 10 |"), "{markdown}");
+    assert!(markdown.contains("| 4. | name 3 | 13 |"), "{markdown}");
 }
 
 #[test]

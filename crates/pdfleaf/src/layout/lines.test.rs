@@ -619,6 +619,35 @@ fn far_markers_whose_texts_start_at_different_x_do_not_join() {
 }
 
 #[test]
+fn a_far_marker_whose_row_has_a_third_part_far_off_does_not_join() {
+    let mut chars = Vec::new();
+    for (row, marker) in ["1.", "2.", "3."].into_iter().enumerate() {
+        let baseline = 100.0 - 20.0 * row as f64;
+        let mark = glyph(marker, 10.0, baseline, 10.0);
+        let name = glyph("T", 200.0, baseline, 10.0);
+        let score = glyph("9", 350.0, baseline, 10.0);
+        chars.extend([mark, name, score]);
+    }
+    let lines = build(chars);
+    let texts = texts(&lines);
+    assert_eq!(texts.len(), 9, "{texts:?}");
+    assert_eq!(texts[0], "1.");
+}
+
+#[test]
+fn a_far_marker_joins_when_only_the_sibling_row_has_no_third_part() {
+    let mut chars = far_rows(&[("1.", 200.0), ("2.", 200.0)]);
+    let mark = glyph("3.", 10.0, 40.0, 10.0);
+    let name = glyph("T", 200.0, 40.0, 10.0);
+    let score = glyph("9", 350.0, 40.0, 10.0);
+    chars.extend([mark, name, score]);
+    let lines = build(chars);
+    let texts = texts(&lines);
+    assert_eq!(&texts[..2], ["1. Tx", "2. Tx"], "{texts:?}");
+    assert_eq!(&texts[2..], ["3.", "T", "9"], "{texts:?}");
+}
+
+#[test]
 fn a_bullet_alone_joins_text_set_apart_by_a_hanging_indent() {
     let chars = marker_rows([("\u{2022}", 10.0), ("\u{2022}", 10.0)], 25.0);
     assert_eq!(texts(&build(chars)), vec!["\u{2022} Tx", "\u{2022} Tx"]);

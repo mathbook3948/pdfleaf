@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A numbered list whose markers sit in a column far from their text, such as `(1)` to `(4)` with the texts at the same x on the same baselines, reads as a numbered list, where the markers came out as one paragraph and the texts as another. A marker joins text farther than four ems away only when markers one above or one below it in its column have text starting in that same column, so accounting negatives such as `(785)` in table columns stay as they are.
+- A numbered list whose markers sit in a column far from their text, such as `(1)` to `(4)` with the texts at the same x on the same baselines, reads as a numbered list, where the markers came out as one paragraph and the texts as another. A marker joins text farther than four ems away only when markers one above or one below it in its column have text starting in that same column, so accounting negatives such as `(785)` in table columns stay as they are, and a row whose text has a third part set far off stays a table row.
 
 ## 0.1.16
 

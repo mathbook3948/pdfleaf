@@ -516,12 +516,19 @@ impl Head {
 /// it holds a mark that is not a letter or digit. Or it may be a numbered marker alone on its
 /// baseline, such as `(2)`, whose column holds the marker for the number one above or one below
 /// it, that has text far from it too, starting in the column where the text of this one starts,
-/// so that markers and texts are two columns that count up row by row. A lone one is left as the
-/// line it is.
+/// so that markers and texts are two columns that count up row by row. Both rows must end with
+/// that text, with no third part set far from it on the line, or the line is a table row. A
+/// lone one is left as the line it is.
+///
+/// A column is a run of starts chained by gaps of at most half an em of the larger of the two
+/// neighbours, so a lookup names the column of a start by binary search and then finds the
+/// marker one above or below by binary search, in time logarithmic in the markers held.
 #[derive(Debug, Default)]
 pub(crate) struct Siblings {
     marks: Vec<(Sort, f64, f64)>,
-    counted: Vec<Counted>,
+    counted: Vec<(Lane, u32, u32, u32)>,
+    marker_columns: Columns,
+    text_columns: Columns,
 }
 
 #[derive(Debug)]
@@ -530,6 +537,51 @@ struct Counted {
     value: u32,
     x0: f64,
     text_x: f64,
+    reach: f64,
+    tabled: bool,
+}
+
+#[derive(Debug, Default)]
+struct Columns {
+    starts: Vec<(f64, u32)>,
+}
+
+fn search_cost(len: usize) -> usize {
+    (usize::BITS - len.leading_zeros()) as usize + 1
+}
+
+impl Columns {
+    fn chain(mut starts: Vec<(f64, f64)>) -> Columns {
+        work::add(starts.len() * search_cost(starts.len()));
+        starts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut column = 0;
+        let mut previous: Option<(f64, f64)> = None;
+        let starts = starts
+            .into_iter()
+            .map(|(x, reach)| {
+                if previous.is_some_and(|(before, near)| x - before > near.max(reach)) {
+                    column += 1;
+                }
+                previous = Some((x, reach));
+                (x, column)
+            })
+            .collect();
+        Columns { starts }
+    }
+
+    fn column_of(&self, x: f64, reach: f64) -> Option<u32> {
+        work::add(search_cost(self.starts.len()));
+        let above = self.starts.partition_point(|start| start.0 < x);
+        let below = above.checked_sub(1).map(|index| self.starts[index]);
+        let above = self.starts.get(above).copied();
+        [below, above]
+            .into_iter()
+            .flatten()
+            .map(|(start, column)| ((start - x).abs(), column))
+            .filter(|(gap, _)| *gap <= reach)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, column)| column)
+    }
 }
 
 impl Siblings {
@@ -538,7 +590,8 @@ impl Siblings {
     pub(crate) fn of(chars: &[TextChar]) -> Siblings {
         work::add(chars.len());
         let mut marks = Vec::new();
-        let mut counted = Vec::new();
+        let mut counted: Vec<Counted> = Vec::new();
+        let mut pending = 0..0;
         let mut head = Head::default();
         let mut led = false;
         let mut last: Option<&TextChar> = None;
@@ -547,13 +600,22 @@ impl Siblings {
             match last {
                 Some(last) if !continues(last, char) => {
                     marks.extend(head.mark(led));
+                    if is_far_text(last, char) {
+                        for record in &mut counted[pending.clone()] {
+                            record.tabled = true;
+                        }
+                    }
+                    pending = counted.len()..counted.len();
                     if !led && is_far_text(last, char) && head.stands_alone(before) {
                         counted.extend(head.counted().into_iter().map(|(lane, value)| Counted {
                             lane,
                             value,
                             x0: head.x0,
                             text_x: char.x0,
+                            reach: COLUMN_TOLERANCE * head.size.max(1.0),
+                            tabled: false,
                         }));
+                        pending.end = counted.len();
                     }
                     head.clear();
                     led = false;
@@ -569,12 +631,39 @@ impl Siblings {
         }
         marks.extend(head.mark(led));
         marks.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        counted.sort_by(|a, b| {
-            (a.lane, a.value)
-                .cmp(&(b.lane, b.value))
-                .then(a.x0.total_cmp(&b.x0))
-        });
-        Siblings { marks, counted }
+        counted.retain(|record| !record.tabled);
+        let marker_columns = Columns::chain(
+            counted
+                .iter()
+                .map(|record| (record.x0, record.reach))
+                .collect(),
+        );
+        let text_columns = Columns::chain(
+            counted
+                .iter()
+                .map(|record| (record.text_x, record.reach))
+                .collect(),
+        );
+        work::add(counted.len() * search_cost(counted.len()) * 2);
+        let mut counted: Vec<_> = counted
+            .iter()
+            .filter_map(|record| {
+                Some((
+                    record.lane,
+                    record.value,
+                    marker_columns.column_of(record.x0, record.reach)?,
+                    text_columns.column_of(record.text_x, record.reach)?,
+                ))
+            })
+            .collect();
+        counted.sort_unstable();
+        counted.dedup();
+        Siblings {
+            marks,
+            counted,
+            marker_columns,
+            text_columns,
+        }
     }
 
     fn joins(&self, head: &Head) -> bool {
@@ -592,28 +681,28 @@ impl Siblings {
             .is_some()
     }
 
+    fn holds(&self, key: (Lane, u32, u32, u32)) -> bool {
+        work::add(search_cost(self.counted.len()));
+        self.counted.binary_search(&key).is_ok()
+    }
+
     fn joins_far(&self, head: &Head, before: Option<&TextChar>, next: &TextChar) -> bool {
         if self.counted.is_empty() || !head.stands_alone(before) {
             return false;
         }
         let reach = COLUMN_TOLERANCE * head.size.max(1.0);
+        let (Some(marker), Some(text)) = (
+            self.marker_columns.column_of(head.x0, reach),
+            self.text_columns.column_of(next.x0, reach),
+        ) else {
+            return false;
+        };
         head.counted().into_iter().any(|(lane, value)| {
-            [value.checked_sub(1), value.checked_add(1)]
-                .into_iter()
-                .flatten()
-                .any(|near| {
-                    let start = self.counted.partition_point(|row| {
-                        (row.lane, row.value) < (lane, near)
-                            || ((row.lane, row.value) == (lane, near) && row.x0 < head.x0 - reach)
-                    });
-                    self.counted[start..]
-                        .iter()
-                        .take_while(|row| {
-                            (row.lane, row.value) == (lane, near) && row.x0 <= head.x0 + reach
-                        })
-                        .inspect(|_| work::add(1))
-                        .any(|row| (row.text_x - next.x0).abs() <= reach)
-                })
+            self.holds((lane, value, marker, text))
+                && [value.checked_sub(1), value.checked_add(1)]
+                    .into_iter()
+                    .flatten()
+                    .any(|near| self.holds((lane, near, marker, text)))
         })
     }
 }
