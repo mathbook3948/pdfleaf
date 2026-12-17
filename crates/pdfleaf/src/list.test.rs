@@ -1161,3 +1161,13 @@ fn a_second_row_of_choices_filled_only_in_the_second_column_stays_flat() {
         assert_eq!(shape(&numbered_at(&mut nesting, text, x)).0, 0);
     }
 }
+
+#[test]
+fn a_number_in_square_brackets_is_a_marker_kept_in_the_text() {
+    let ordinal = ordered("[12] Smith, J. A study.");
+    assert_eq!(ordinal.number, Some(12));
+    assert_eq!(ordinal.delimiter, Delimiter::Squared);
+    assert!(!marker("[12] Smith").kind().is_numbered());
+    assert_eq!(kind("[a] letter"), None);
+    assert_eq!(kind("[x] done"), None);
+}

@@ -971,3 +971,27 @@ fn a_line_that_holds_two_cells_of_one_table_is_marked_as_mixing_them() {
     assert_eq!(a.join(LineTag::Paragraph), LineTag::None);
     assert_eq!(a.join(LineTag::None), LineTag::None);
 }
+
+fn marker_rows_apart(markers: [(&str, f64); 2]) -> Vec<TextChar> {
+    let mut chars = Vec::new();
+    for (row, (marker, gap)) in markers.into_iter().enumerate() {
+        let baseline = 100.0 - 20.0 * row as f64;
+        let mark = glyph(marker, 10.0, baseline, 10.0);
+        let first = glyph("T", mark.x1 + gap, baseline, 10.0);
+        let second = next_to(&first, "x", 0.0);
+        chars.extend([mark, first, second]);
+    }
+    chars
+}
+
+#[test]
+fn a_marker_alone_joins_its_text_when_a_marker_in_its_column_opens_a_line_with_its_text() {
+    let chars = marker_rows_apart([("[1]", 25.0), ("[2]", 8.0)]);
+    assert_eq!(texts(&build(chars)), vec!["[1] Tx", "[2] Tx"]);
+}
+
+#[test]
+fn a_word_of_letters_or_digits_opening_a_line_is_no_sibling_of_a_marker_alone() {
+    let chars = marker_rows_apart([("[1]", 25.0), ("A", 8.0)]);
+    assert_eq!(texts(&build(chars)), vec!["[1]", "Tx", "A Tx"]);
+}
