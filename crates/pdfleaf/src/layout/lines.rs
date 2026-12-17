@@ -474,34 +474,50 @@ impl Head {
         }
         sort_of(&self.text)
     }
+
+    fn mark(&self, led: bool) -> Option<(Sort, f64, f64)> {
+        let punctuated = self.text.chars().any(|char| !char.is_alphanumeric());
+        self.sort()
+            .filter(|_| !led || punctuated)
+            .map(|sort| (sort, self.x0, self.size))
+    }
 }
 
-/// The markers that stand alone on a line of a page, such as a bullet or `(2)`, with where each
-/// starts. A marker is joined to the text set after it, however far that text is, only when
-/// another marker of its kind starts in the same column, as the markers of a list do. A lone
-/// one is left as the line it is.
+/// The markers that stand alone on a line of a page, such as a bullet or `(2)`, or open one,
+/// with where each starts. A marker is joined to the text set after it, however far that text
+/// is, only when another marker of its kind starts in the same column, as the markers of a list
+/// do. That one may stand alone too, or open a line with its text a word space after it when it
+/// holds a mark that is not a letter or digit. A lone one is left as the line it is.
 #[derive(Debug, Default)]
 pub(crate) struct Siblings {
     marks: Vec<(Sort, f64, f64)>,
 }
 
 impl Siblings {
-    /// The markers that stand alone on a line of `chars`, taken in the order of the content
-    /// stream.
+    /// The markers that stand alone on a line of `chars` or open one, taken in the order of the
+    /// content stream.
     pub(crate) fn of(chars: &[TextChar]) -> Siblings {
         work::add(chars.len());
         let mut marks = Vec::new();
         let mut head = Head::default();
+        let mut led = false;
         let mut last: Option<&TextChar> = None;
         for char in chars {
-            if last.is_some_and(|last| !continues(last, char)) {
-                marks.extend(head.sort().map(|sort| (sort, head.x0, head.size)));
-                head.clear();
+            match last {
+                Some(last) if !continues(last, char) => {
+                    marks.extend(head.mark(led));
+                    head.clear();
+                    led = false;
+                }
+                Some(last) if !glued(last, char) && head.glyphs > 0 => led = true,
+                _ => {}
             }
-            head.push(char);
+            if !led {
+                head.push(char);
+            }
             last = Some(char);
         }
-        marks.extend(head.sort().map(|sort| (sort, head.x0, head.size)));
+        marks.extend(head.mark(led));
         marks.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         Siblings { marks }
     }
