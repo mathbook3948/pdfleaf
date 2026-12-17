@@ -831,15 +831,17 @@ fn fenced_body(block: &TextBlock) -> String {
         .map(|line| line.mono.as_deref())
         .collect();
     let left = left_of(block);
-    let leading = block
+    let steps: Vec<f64> = block
         .lines
         .windows(2)
         .map(|pair| pair[0].baseline - pair[1].baseline)
         .filter(|step| *step > 0.0)
-        .fold(
-            MAX_LEADING * block.lines.first().map_or(0.0, |line| line.size),
-            f64::min,
-        );
+        .collect();
+    let cap = match steps.len() {
+        0 | 1 => MAX_LEADING * block.lines.first().map_or(0.0, |line| line.size),
+        _ => f64::INFINITY,
+    };
+    let leading = steps.into_iter().fold(cap, f64::min);
     let mut body = String::new();
     let mut above: Option<&Line> = None;
     for (line, mono) in block.lines.iter().zip(&monos) {
