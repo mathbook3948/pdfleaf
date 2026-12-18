@@ -9,6 +9,7 @@ use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Mono;
 use crate::layout::Onset;
+use crate::layout::Seat;
 use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::Trail;
@@ -60,10 +61,9 @@ enum Markup {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
-    kind: Kind,
-    x: f64,
+    seat: Seat,
     y: f64,
-    size: f64,
+    start: Option<f64>,
     text: Inline,
 }
 
@@ -295,6 +295,7 @@ pub(crate) fn render_marked(
     let mut head_items = 0;
     let mut carrier: Option<(usize, &TextBlock)> = None;
     let mut opens_with_paragraph = false;
+    let mut ends_with_item = None;
     for (at, (block, level)) in blocks.iter().zip(levels).enumerate() {
         let text = block.as_text().filter(|text| level.is_none() && !text.code);
         let prose = text.filter(|text| is_prose(text));
@@ -321,6 +322,18 @@ pub(crate) fn render_marked(
         carrier = prose
             .filter(|_| matches!(markup.last(), Some(Markup::Paragraph(_))))
             .map(|prose| (at, prose));
+        if at + 1 == blocks.len() {
+            ends_with_item = prose
+                .zip(markup.last())
+                .and_then(|(prose, markup)| match markup {
+                    Markup::Item(item) => item
+                        .start
+                        .zip(prose.foot())
+                        .map(|(start, foot)| (item.seat, start, foot)),
+                    _ => None,
+                })
+                .map(|(seat, start, foot)| Trail::Item(foot, seat, start));
+        }
         if at == 0 {
             opens_with_paragraph =
                 prose.is_some() && matches!(markup.first(), Some(Markup::Paragraph(_)));
@@ -355,7 +368,9 @@ pub(crate) fn render_marked(
     let mut entry: Option<usize> = None;
     for (index, item) in items.iter().enumerate() {
         let placed = match item {
-            Markup::Item(item) => Some(nesting.place(item.kind, item.x, item.y, item.size)),
+            Markup::Item(item) => {
+                Some(nesting.place(item.seat.kind, item.seat.x, item.y, item.seat.size))
+            }
             _ => {
                 nesting.end();
                 None
@@ -397,7 +412,7 @@ pub(crate) fn render_marked(
                     out.push_str(&" ".repeat(placed.indent));
                     out.push_str(&placed.label);
                 }
-                let dashes = if item.kind.is_numbered() { 3 } else { 2 };
+                let dashes = if item.seat.kind.is_numbered() { 3 } else { 2 };
                 out.append(escape_line_start(render_inline(&item.text, true), dashes));
             }
             Markup::Entry(_, text) => {
@@ -472,7 +487,7 @@ pub(crate) fn render_marked(
     {
         table.spine().map(Trail::Table)
     } else {
-        None
+        ends_with_item
     }
     .filter(|_| quotes.last() == Some(&false) && closes_page(blocks, last, false))
     .zip(spans.last().map(|span| span.end));
@@ -481,7 +496,13 @@ pub(crate) fn render_marked(
             .first()
             .and_then(Block::as_text)
             .and_then(TextBlock::lead)
-            .map(|lead| Onset::Paragraph(lead.within(column_margin(blocks, 0))))
+            .map(|lead| {
+                let lead = lead.within(column_margin(blocks, 0));
+                Onset::Paragraph(match items.get(1) {
+                    Some(Markup::Item(next)) => lead.followed_by(next.seat),
+                    _ => lead,
+                })
+            })
     } else if let (Some(Block::Table(table)), Some(Markup::Table(_))) =
         (blocks.first(), items.first())
     {
@@ -822,10 +843,9 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker
     pending.clear();
     match open {
         Some((marker, first, _)) => items.push(Markup::Item(Item {
-            kind: marker.kind(),
-            x: first.rect.x0,
+            seat: Seat::of(first, marker.kind()),
             y: first.baseline,
-            size: first.size,
+            start: first.item_text_start(),
             text: without_uniform_emphasis(&text.slice_from(marker.dropped()).without_blank()),
         })),
         None => items.push(Markup::Paragraph(text.without_blank())),

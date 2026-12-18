@@ -985,6 +985,25 @@ fn a_paragraph_that_runs_through_many_pages_comes_out_whole() {
 }
 
 #[test]
+fn a_list_item_that_runs_through_many_pages_costs_in_step_with_the_pages() {
+    assert_scales("carried item pages", 40, hostile::carried_items);
+}
+
+#[test]
+fn a_list_item_that_runs_through_many_pages_comes_out_whole() {
+    let markdown = Document::from_bytes(hostile::carried_items(6))
+        .unwrap()
+        .markdown(..)
+        .unwrap();
+    let items = markdown
+        .lines()
+        .filter(|line| line.starts_with("1. "))
+        .count();
+    assert_eq!(items, 1, "{markdown}");
+    assert!(!markdown.contains("\n2. "), "{markdown}");
+}
+
+#[test]
 fn a_table_that_runs_through_many_pages_costs_in_step_with_the_pages() {
     assert_scales("table pages", 40, hostile::table_pages);
 }

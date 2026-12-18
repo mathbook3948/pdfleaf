@@ -1779,6 +1779,164 @@ fn a_page_that_ends_a_sentence_leaves_the_next_page_apart() {
     assert!(after.contains("tail end."), "{markdown}");
 }
 
+fn item_rows(top: u32, number: usize, rows: &[String], noted: Option<usize>) -> String {
+    let y = top;
+    let mut content = format!(
+        "BT /F1 12 Tf 72 {y} Td ({number}.) Tj 18 0 Td ({}) Tj ET\n",
+        rows[0]
+    );
+    content.push_str(&crate::hostile::rows_at(90, top - 14, &rows[1..], noted));
+    content
+}
+
+fn list_ending_in_full_row(noted: Option<usize>) -> String {
+    let mut content = item_rows(700, 5, &rows_from(0..2), noted);
+    content.push_str(&item_rows(658, 6, &rows_from(2..4), None));
+    content.push_str(&item_rows(616, 7, &rows_from(4..7), None));
+    content
+}
+
+fn item_tail_page(left: u32) -> String {
+    let mut rows = rows_from(7..8);
+    rows.push("tail end.".to_string());
+    let mut content = crate::hostile::rows_at(left, 700, &rows, None);
+    content.push_str(&item_rows(660, 8, &rows_from(8..10), None));
+    content
+}
+
+#[test]
+fn a_list_item_that_runs_from_one_page_onto_the_next_is_one_item() {
+    let document = carried(&[list_ending_in_full_row(None), item_tail_page(90)]);
+    let markdown = document.markdown(..).unwrap();
+    let (before, after) = markdown.split_once("<!-- page 2 -->").unwrap();
+    let item = format!("7. {} {} tail end.", joined_rows(4..7), joined_rows(7..8));
+    assert!(before.trim_end().ends_with(&item), "{markdown}");
+    assert!(after.trim_start().starts_with("8. "), "{markdown}");
+    assert!(!after.contains("tail end."), "{markdown}");
+}
+
+fn short_rows(texts: &[&str]) -> Vec<String> {
+    texts.iter().map(|text| (*text).to_string()).collect()
+}
+
+fn item_tail_then(tail: &[String], rest: impl Fn(u32) -> String) -> String {
+    let mut content = crate::hostile::rows_at(90, 700, tail, None);
+    let below = 700 - 14 * tail.len() as u32 - 12;
+    content.push_str(&rest(below));
+    content
+}
+
+fn sibling_items(top: u32) -> String {
+    let mut content = item_rows(top, 8, &rows_from(8..10), None);
+    content.push_str(&item_rows(top - 42, 9, &rows_from(10..12), None));
+    content
+}
+
+fn bullet_items(top: u32) -> String {
+    format!(
+        "BT /F1 12 Tf 72 {top} Td (-) Tj 18 0 Td ({}) Tj ET\n",
+        rows_from(8..9)[0]
+    )
+}
+
+fn paragraph_below(top: u32) -> String {
+    crate::hostile::rows_at(72, top, &rows_from(8..10), None)
+}
+
+fn page_break_of(second: String) -> (String, String) {
+    let document = carried(&[list_ending_in_full_row(None), second]);
+    let markdown = document.markdown(..).unwrap();
+    let (before, after) = markdown.split_once("<!-- page 2 -->").unwrap();
+    (before.to_string(), after.to_string())
+}
+
+#[test]
+fn one_short_line_of_an_item_before_its_siblings_goes_on_the_item() {
+    let tail = short_rows(&["tail end."]);
+    let (before, after) = page_break_of(item_tail_then(&tail, sibling_items));
+    assert!(before.trim_end().ends_with("tail end."), "{before}");
+    assert!(!after.contains("tail end."), "{after}");
+    assert!(after.trim_start().starts_with("8. "), "{after}");
+}
+
+#[test]
+fn two_short_lines_of_an_item_before_its_siblings_go_on_the_item() {
+    let tail = short_rows(&["a short tail", "tail end."]);
+    let (before, after) = page_break_of(item_tail_then(&tail, sibling_items));
+    assert!(
+        before.trim_end().ends_with("a short tail tail end."),
+        "{before}"
+    );
+    assert!(after.trim_start().starts_with("8. "), "{after}");
+}
+
+#[test]
+fn a_short_caption_before_a_paragraph_stays_apart_from_the_item() {
+    let tail = short_rows(&["Figure 3: tools by office", "drawn from the 2026 survey"]);
+    let (before, after) = page_break_of(item_tail_then(&tail, paragraph_below));
+    assert!(before.trim_end().ends_with(&joined_rows(4..7)), "{before}");
+    assert!(after.contains("Figure 3: tools by office"), "{after}");
+}
+
+#[test]
+fn one_short_line_before_a_paragraph_stays_apart_from_the_item() {
+    let tail = short_rows(&["Figure 3: tools by office"]);
+    let (before, after) = page_break_of(item_tail_then(&tail, paragraph_below));
+    assert!(before.trim_end().ends_with(&joined_rows(4..7)), "{before}");
+    assert!(after.contains("Figure 3: tools by office"), "{after}");
+}
+
+#[test]
+fn a_short_tail_before_a_sibling_of_another_kind_stays_apart_from_the_item() {
+    let tail = short_rows(&["tail end."]);
+    let (before, after) = page_break_of(item_tail_then(&tail, bullet_items));
+    assert!(before.trim_end().ends_with(&joined_rows(4..7)), "{before}");
+    assert!(after.contains("tail end."), "{after}");
+}
+
+#[test]
+fn the_last_item_of_a_list_goes_on_in_a_full_line_without_a_sibling_after_it() {
+    let mut tail = rows_from(7..8);
+    tail.push("tail end.".to_string());
+    let (before, after) = page_break_of(item_tail_then(&tail, paragraph_below));
+    assert!(before.trim_end().ends_with("tail end."), "{before}");
+    assert!(!after.contains("tail end."), "{after}");
+}
+
+#[test]
+fn a_paragraph_flush_with_the_list_after_a_page_break_stays_apart() {
+    let document = carried(&[list_ending_in_full_row(None), item_tail_page(72)]);
+    let markdown = document.markdown(..).unwrap();
+    let (before, after) = markdown.split_once("<!-- page 2 -->").unwrap();
+    assert!(
+        before.trim_end().ends_with(&joined_rows(4..7)),
+        "{markdown}"
+    );
+    assert!(after.contains("tail end."), "{markdown}");
+}
+
+#[test]
+fn the_notes_of_a_page_stay_before_its_marker_when_a_list_item_goes_on() {
+    let mut first = list_ending_in_full_row(Some(0));
+    first.push_str("BT /F1 8 Tf 72 50 Td (1 Note one.) Tj ET\n");
+    let document = carried(&[first, item_tail_page(90)]);
+    let markdown = document.markdown(..).unwrap();
+    let (before, after) = markdown.split_once("<!-- page 2 -->").unwrap();
+    assert!(before.contains("tail end."), "{markdown}");
+    assert!(before.contains("[^1]"), "{markdown}");
+    assert!(before.trim_end().ends_with("[^1]: Note one."), "{markdown}");
+    assert!(!after.contains("tail end."), "{markdown}");
+}
+
+#[test]
+fn a_page_of_an_item_tail_read_alone_is_unchanged() {
+    let document = carried(&[list_ending_in_full_row(None), item_tail_page(90)]);
+    let alone = document.markdown(1..2).unwrap();
+    let tail = format!("<!-- page 2 -->\n\n{} tail end.\n\n8. ", joined_rows(7..8));
+    assert!(alone.starts_with(&tail), "{alone}");
+    assert_eq!(alone.matches("<!-- page").count(), 1, "{alone}");
+}
+
 #[test]
 fn the_notes_of_a_page_stay_before_its_marker_when_the_paragraph_goes_on() {
     let mut second = rows_from(5..7);

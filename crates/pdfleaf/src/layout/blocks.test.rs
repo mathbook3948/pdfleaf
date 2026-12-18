@@ -1150,6 +1150,118 @@ fn a_last_line_that_ends_a_sentence_is_not_gone_on_from() {
     assert!(!foot_of("seven eight nine;").goes_into(&lead_of("and ten eleven", 0.0, 10.0)));
 }
 
+fn seat() -> Seat {
+    Seat {
+        kind: crate::list::Kind::Bullet,
+        x: 0.0,
+        size: 10.0,
+        style: (false, false),
+    }
+}
+
+fn short_lead_of(first: &str, first_x0: f64, lines: usize) -> Lead {
+    let rows = [(first, first_x0), ("two", first_x0), ("three", first_x0)];
+    let mut block = paragraph(&rows[..lines], 10.0);
+    for line in &mut block.lines {
+        line.rect.x1 = first_x0 + 20.0;
+        line.first_word = 10.0;
+    }
+    block.lead().unwrap()
+}
+
+fn item_lead_of(first: &str, first_x0: f64) -> Lead {
+    let rows = [
+        (first, first_x0),
+        ("ten eleven twelve", first_x0),
+        ("last", first_x0),
+    ];
+    paragraph(&rows, 10.0).lead().unwrap()
+}
+
+#[test]
+fn a_short_lead_at_the_text_of_an_item_goes_on_only_before_a_sibling_item() {
+    let foot = foot_of("seven eight nine");
+    for lines in 1..=3 {
+        let lead = short_lead_of("and ten", 30.0, lines);
+        assert!(!foot.goes_on_item(&seat(), 30.0, &lead), "{lines}");
+        let sibling = Seat { x: 0.5, ..seat() };
+        assert!(
+            foot.goes_on_item(&seat(), 30.0, &lead.followed_by(sibling)),
+            "{lines}"
+        );
+    }
+}
+
+#[test]
+fn an_item_of_another_kind_style_size_or_place_is_no_sibling() {
+    let foot = foot_of("seven eight nine");
+    let lead = short_lead_of("and ten", 30.0, 2);
+    let numbered = crate::list::Marker::parse("3. x").unwrap().kind();
+    let others = [
+        Seat {
+            kind: numbered,
+            ..seat()
+        },
+        Seat {
+            style: (true, false),
+            ..seat()
+        },
+        Seat {
+            size: 14.0,
+            ..seat()
+        },
+        Seat { x: 30.0, ..seat() },
+    ];
+    for other in others {
+        assert!(
+            !foot.goes_on_item(&seat(), 30.0, &lead.followed_by(other)),
+            "{other:?}"
+        );
+    }
+}
+
+#[test]
+fn the_number_after_the_item_is_its_sibling() {
+    let foot = foot_of("seven eight nine");
+    let lead = short_lead_of("and ten", 30.0, 1);
+    let kind = |text: &str| crate::list::Marker::parse(text).unwrap().kind();
+    let open = Seat {
+        kind: kind("3. x"),
+        ..seat()
+    };
+    let next = |text: &str| Seat {
+        kind: kind(text),
+        ..seat()
+    };
+    assert!(foot.goes_on_item(&open, 30.0, &lead.followed_by(next("4. y"))));
+    assert!(!foot.goes_on_item(&open, 30.0, &lead.followed_by(next("7. y"))));
+    assert!(!foot.goes_on_item(&open, 30.0, &lead.followed_by(next("4) y"))));
+}
+
+#[test]
+fn a_full_lead_at_the_text_of_an_item_goes_on_without_a_sibling() {
+    let foot = foot_of("seven eight nine");
+    assert!(foot.goes_on_item(&seat(), 30.0, &item_lead_of("and ten eleven", 30.0)));
+    assert!(foot.goes_on_item(&seat(), 30.0, &item_lead_of("and ten eleven", 30.5)));
+}
+
+#[test]
+fn a_lead_flush_with_the_marker_of_an_item_is_not_its_continuation() {
+    let foot = foot_of("seven eight nine");
+    let sibling = seat();
+    assert!(!foot.goes_on_item(&seat(), 30.0, &lead_of("and ten eleven", 0.0, 10.0)));
+    assert!(!foot.goes_on_item(&seat(), 30.0, &lead_of("and ten eleven", 45.0, 10.0)));
+    let flush = lead_of("and ten eleven", 0.0, 10.0).followed_by(sibling);
+    assert!(!foot.goes_on_item(&seat(), 30.0, &flush));
+}
+
+#[test]
+fn an_item_that_ends_a_sentence_is_not_gone_on_from() {
+    let lead = lead_of("and ten eleven", 30.0, 10.0);
+    assert!(!foot_of("seven eight nine.").goes_on_item(&seat(), 30.0, &lead));
+    assert!(!foot_of("seven eight nine;").goes_on_item(&seat(), 30.0, &lead));
+}
+
 #[test]
 fn a_lead_of_another_size_or_style_is_not_a_continuation() {
     let foot = foot_of("seven eight nine");
@@ -1174,7 +1286,11 @@ fn a_block_that_wraps_against_its_edge_fewer_than_twice_has_no_foot() {
     short.lines[2].rect.x1 = 30.0;
     short.lines[2].first_word = 10.0;
     assert!(short.foot().is_none());
-    assert!(paragraph(&[("only", 0.0)], 10.0).lead().is_none());
+    assert!(
+        paragraph(&[("only", 0.0)], 10.0)
+            .lead()
+            .is_some_and(|lead| lead.second.is_none())
+    );
 }
 
 #[test]

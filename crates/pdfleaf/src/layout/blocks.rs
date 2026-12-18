@@ -288,17 +288,21 @@ impl TextBlock {
         })
     }
 
-    /// The lead of this block, measured against the right edge it wraps against itself.
+    /// The lead of this block, measured against the right edge it wraps against itself. A block of
+    /// one line has a lead without a second line, which only a sibling item after it can carry on.
     pub(crate) fn lead(&self) -> Option<Lead> {
-        let [first, second, ..] = self.lines.as_slice() else {
-            return None;
-        };
+        let first = self.lines.first()?;
         Some(Lead {
             first: Face::of(first),
-            second: Face::of(second),
+            second: self
+                .lines
+                .get(1)
+                .filter(|line| !starts_item(line))
+                .map(Face::of),
             left: self.rect.x0,
             margin: self.wrap_edge(),
             head: Tip::start_of(&first.text),
+            next: None,
         })
     }
 
@@ -457,15 +461,50 @@ pub(crate) struct Foot {
     tail: Tip,
 }
 
-/// The first two lines of a paragraph, the left edge of their block, and the right margin of
-/// its column where a block there wraps against one.
+/// The first two lines of a paragraph, the left edge of their block, the right margin of its
+/// column where a block there wraps against one, and the list item that comes right after the
+/// paragraph, when one does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Lead {
     first: Face,
-    second: Face,
+    second: Option<Face>,
     left: f64,
     margin: Option<f64>,
     head: Tip,
+    next: Option<Seat>,
+}
+
+/// Where a list item stands: its kind, the x of its marker, its size, and its font style.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Seat {
+    pub(crate) kind: crate::list::Kind,
+    pub(crate) x: f64,
+    pub(crate) size: f64,
+    style: (bool, bool),
+}
+
+impl Seat {
+    /// The seat of the item of kind `kind` that opens with `line`.
+    pub(crate) fn of(line: &Line, kind: crate::list::Kind) -> Seat {
+        Seat {
+            kind,
+            x: line.rect.x0,
+            size: line.size,
+            style: style_of(line),
+        }
+    }
+
+    fn precedes(&self, next: &Seat) -> bool {
+        self.style == next.style
+            && same_size(self.size, next.size)
+            && crate::list::is_sibling(
+                self.kind,
+                self.x,
+                next.kind,
+                next.x,
+                self.size.max(next.size).max(1.0),
+            )
+    }
 }
 
 impl Lead {
@@ -473,6 +512,14 @@ impl Lead {
     /// in place of its own.
     pub(crate) fn within(self, margin: Option<f64>) -> Lead {
         Lead { margin, ..self }
+    }
+
+    /// The lead with the item `next` that comes right after its paragraph.
+    pub(crate) fn followed_by(self, next: Seat) -> Lead {
+        Lead {
+            next: Some(next),
+            ..self
+        }
     }
 }
 
@@ -484,17 +531,37 @@ impl Foot {
         goes_on(&self.face, self.edge, self.measure, lead)
     }
 
+    /// Whether the list item `seat` this is the foot of, whose text starts at the x `start`, goes
+    /// on in the paragraph of `lead`: in the same style and size, from a line that starts in the
+    /// middle of a sentence at the left edge of the text of the item, as far as a line of the item
+    /// itself may stray from it. The list has to say so: either the item after the paragraph is
+    /// the sibling of this one, or the paragraph runs on as one does, from a full first line.
+    pub(crate) fn goes_on_item(&self, seat: &Seat, start: f64, lead: &Lead) -> bool {
+        let (last, first) = (&self.face, &lead.first);
+        let size = last.size.max(first.size).max(1.0);
+        let sibling = lead.next.as_ref().is_some_and(|next| seat.precedes(next));
+        last.style == first.style
+            && same_size(last.size, first.size)
+            && (first.x0 - start).abs() <= SAME_EDGE * size
+            && last.runs_on(first, self.edge)
+            && !last.ends_sentence
+            && last.rightward
+            && first.rightward
+            && (sibling || lead.runs_full(self.measure))
+    }
+
     /// How the text of the lead joins the text of the paragraph.
     pub(crate) fn joint(&self, lead: &Lead) -> Joint {
         joint_of(self.tail.as_str(), lead.head.as_str(), self.code)
     }
 }
 
-/// What the last item of a page shows of itself to the page after: the foot of a paragraph, or
-/// the spine of a pipe table.
+/// What the last item of a page shows of itself to the page after: the foot of a paragraph, the
+/// foot of a list item with its seat and the x where its text starts, or the spine of a pipe table.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Trail {
     Paragraph(Foot),
+    Item(Foot, Seat, f64),
     Table(Spine),
 }
 
@@ -508,10 +575,14 @@ pub(crate) enum Onset {
 
 impl Trail {
     /// Whether the item of `onset` goes on from this one: a paragraph from a paragraph as
-    /// `Foot::goes_into` says, and a table from a table as `Spine::continues` says.
+    /// `Foot::goes_into` says, a list item from a paragraph as `Foot::goes_on_item` says, and a
+    /// table from a table as `Spine::continues` says.
     pub(crate) fn goes_into(&self, onset: &Onset) -> bool {
         match (self, onset) {
             (Trail::Paragraph(foot), Onset::Paragraph(lead)) => foot.goes_into(lead),
+            (Trail::Item(foot, seat, start), Onset::Paragraph(lead)) => {
+                foot.goes_on_item(seat, *start, lead)
+            }
             (Trail::Table(spine), Onset::Table(next)) => spine.continues(next),
             _ => false,
         }
@@ -541,9 +612,12 @@ impl Trail {
     }
 
     /// This trail for an item that went on from the item of `earlier`: a table keeps the first row
-    /// of the table it goes on from.
+    /// of the table it goes on from, and the tail of a list item keeps where its text starts.
     pub(crate) fn after(self, earlier: &Trail) -> Trail {
         match (self, earlier) {
+            (Trail::Paragraph(foot), Trail::Item(_, seat, start)) => {
+                Trail::Item(foot, *seat, *start)
+            }
             (Trail::Table(spine), Trail::Table(first)) => Trail::Table(spine.headed_by(first)),
             (trail, _) => trail,
         }
@@ -551,16 +625,26 @@ impl Trail {
 }
 
 fn goes_on(last: &Face, edge: f64, measure: f64, lead: &Lead) -> bool {
-    let (first, second) = (&lead.first, &lead.second);
-    let size = first.size.max(second.size).max(1.0);
+    let first = &lead.first;
     last.style == first.style
         && same_size(last.size, first.size)
-        && first.x0 <= second.x0 + SAME_EDGE * size
         && last.runs_on(first, edge)
         && !last.ends_sentence
-        && first.runs_on(second, lead.margin.unwrap_or(lead.left + measure))
+        && lead.runs_full(measure)
         && last.rightward
         && first.rightward
+}
+
+impl Lead {
+    fn runs_full(&self, measure: f64) -> bool {
+        let Some(second) = &self.second else {
+            return false;
+        };
+        let first = &self.first;
+        let size = first.size.max(second.size).max(1.0);
+        first.x0 <= second.x0 + SAME_EDGE * size
+            && first.runs_on(second, self.margin.unwrap_or(self.left + measure))
+    }
 }
 
 /// Whether `line` sits one ordinary line below `above`, flush with its left edge and in the same

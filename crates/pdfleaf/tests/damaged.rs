@@ -609,6 +609,11 @@ fn a_paragraph_that_runs_through_many_pages_with_notes_is_survived() {
 }
 
 #[test]
+fn a_list_item_that_runs_through_many_pages_is_survived() {
+    survives(hostile::carried_items(300));
+}
+
+#[test]
 fn a_table_that_runs_through_many_pages_is_survived() {
     survives(hostile::table_pages(300));
 }
