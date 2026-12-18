@@ -205,7 +205,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 
 ## Open
 
-- A list whose markers hang left of the body text, at the top of a page with no paragraph before it, can take a paragraph after it at the body margin as another paragraph of its last item, since only its marker tells where the body starts.
+- A list whose markers hang left of the body text, at the top of a page or of a column with no paragraph of that column before it, can take a paragraph after it at the body margin as another paragraph of its last item, since only its marker, or the margin of another column, tells where the body starts.
 - A quote is not found when its neighbours merged with it into one block.
 - A real quote right under a picture with nothing between reads as its caption and is not a quote.
 - A quote is not found when its neighbours merged into one block of several paragraphs.
