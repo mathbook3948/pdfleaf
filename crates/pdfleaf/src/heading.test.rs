@@ -862,3 +862,39 @@ fn a_tagged_heading_at_the_body_size_takes_the_level_of_larger_headings_with_its
         [Some(1), Some(2), Some(3), Some(2), Some(3), Some(4)]
     );
 }
+
+#[test]
+fn bold_terms_each_beside_a_plain_description_are_not_headings() {
+    let term = |text: &str, baseline: f64| block_of(vec![line(text, 10.0, true, 50.0, baseline)]);
+    let says = |text: &str, baseline: f64| block_of(vec![line(text, 10.0, false, 150.0, baseline)]);
+    let page = page_of(vec![
+        term("Anchor", 160.0),
+        says("A fixed point that a link can jump to", 160.0),
+        term("Baseline", 140.0),
+        says("The line most letters sit on", 140.0),
+    ]);
+    let levels = levels_of(vec![page]);
+    assert_eq!(levels[0][6..], [None, None, None, None]);
+}
+
+#[test]
+fn a_bold_heading_beside_the_start_of_a_paragraph_in_the_next_column_stays_a_heading() {
+    let heading = block_of(vec![line("Methods", 10.0, true, 50.0, 160.0)]);
+    let beside = block_of(vec![line(
+        "Plain text of the next column",
+        10.0,
+        false,
+        150.0,
+        160.0,
+    )]);
+    let below = block_of(vec![line(
+        "Plain text under the heading",
+        10.0,
+        false,
+        50.0,
+        140.0,
+    )]);
+    let page = page_of(vec![heading, beside, below]);
+    let levels = levels_of(vec![page]);
+    assert_eq!(levels[0][6], Some(1));
+}

@@ -93,7 +93,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Where every obstacle across such a gap has a side that runs on through its level, the region is cut at the gap as if it had no obstacle.
 - Obstacles take no part in the size, the numbering, the baselines, or the facing blocks of a region.
 - A table is one unit of the cut, with the box of its grid, so the text around it is cut as it would be around any other block.
-- Blocks that share baselines across most of a horizontal group read row by row, so the entries of a list set in columns keep the pairs they sit in.
+- Blocks that share baselines across most of a horizontal group read row by row, so the entries of a list set in columns keep the pairs they sit in, and each part cut from a group read this way keeps reading row by row while its blocks still share baselines across the gap, however few rows it holds, so the last rows of a glossary or a form keep their pairs.
 - Blocks on the two sides of a column gap read row by row when every block that faces another across the gap starts with a marker of a numbered lane, and the pairs of blocks whose markers are of one lane and count on from the left one to the right one along a baseline outnumber the pairs that count on down each side, with at least two rows that each hold such a pair, so a grid of choices keeps its order whatever lane each question uses.
 - A single row of choices is left to the gutter.
 - A region decided as such a grid passes the decision on to the parts above and below the rows it cuts, as long as their blocks that face each other still start with a marker of a numbered lane and no column cut has come between, so a short last row or a line under the grid is not decided again on less evidence.

@@ -472,7 +472,7 @@ fn a_page_with_one_to_three_on_the_left_and_four_to_six_on_the_right_reads_by_co
 }
 
 #[test]
-fn numbered_terms_with_unnumbered_descriptions_keep_the_order_of_main() {
+fn numbered_terms_with_unnumbered_descriptions_read_row_by_row_to_the_last_row() {
     let blocks = grid(
         &[
             "1. alpha",
@@ -494,8 +494,8 @@ fn numbered_terms_with_unnumbered_descriptions_keep_the_order_of_main() {
             "2. beta",
             "the second thing",
             "3. gamma",
-            "4. delta",
             "the third thing",
+            "4. delta",
             "the fourth thing"
         ]
     );

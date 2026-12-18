@@ -33,6 +33,7 @@ const ROW_NEIGHBORS: usize = 8;
 const ROW_MATES: usize = 2;
 const NUMBER_GAP: f64 = 4.0;
 const SET_APART: f64 = 4.0;
+const SAME_EDGE: f64 = 0.1;
 const STACK_GAP: f64 = 0.6;
 const CAPTION_LABELS: [&str; 10] = [
     "figure", "fig", "table", "chart", "diagram", "exhibit", "plate", "listing", "graph", "map",
@@ -615,6 +616,62 @@ fn in_row(blocks: &[Block]) -> Vec<bool> {
             .collect();
         mates.sort_by(|a, b| a.0.total_cmp(&b.0));
         result[*index] = mates.len() >= ROW_MATES && !set_apart(&mates, *x0, *x1);
+    }
+    for (index, label) in labels(blocks, &places).into_iter().enumerate() {
+        result[index] |= label;
+    }
+    result
+}
+
+fn labels(blocks: &[Block], places: &[(f64, f64, f64, usize)]) -> Vec<bool> {
+    let size_of = |index: usize| blocks[index].as_text().map_or(0.0, block_size);
+    let mut mate: Vec<Option<f64>> = vec![None; blocks.len()];
+    for (at, (baseline, x0, x1, index)) in places.iter().enumerate() {
+        let one_line = blocks[*index]
+            .as_text()
+            .is_some_and(|block| block.lines.len() == 1);
+        let size = size_of(*index);
+        let near = places
+            [at.saturating_sub(ROW_NEIGHBORS)..(at + 1 + ROW_NEIGHBORS).min(places.len())]
+            .iter()
+            .filter(|other| {
+                other.3 != *index && (other.0 - baseline).abs() <= SAME_BASELINE * size
+            });
+        let (mut left, mut right) = (false, None::<(f64, usize)>);
+        for other in near {
+            left |= other.2 <= *x0;
+            if other.1 >= *x1 && right.is_none_or(|(nearest, _)| other.1 < nearest) {
+                right = Some((other.1, other.3));
+            }
+        }
+        let plain = |mate: usize| {
+            blocks[mate]
+                .as_text()
+                .and_then(|block| block.lines.first())
+                .is_some_and(|line| !line.font.bold)
+        };
+        mate[*index] = right
+            .filter(|(_, mate)| one_line && !left && plain(*mate))
+            .map(|(x, _)| x);
+    }
+    let mut column: Vec<&(f64, f64, f64, usize)> = places.iter().collect();
+    column.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut result = vec![false; blocks.len()];
+    for (at, (_, x0, x1, index)) in column.iter().enumerate() {
+        let Some(own) = mate[*index] else {
+            continue;
+        };
+        let edge = SAME_EDGE * size_of(*index);
+        let below = column[at + 1..(at + 1 + ROW_NEIGHBORS).min(column.len())]
+            .iter()
+            .find(|other| other.1 < *x1 && other.2 > *x0);
+        if let Some(below) = below
+            && (below.1 - x0).abs() <= edge
+            && mate[below.3].is_some_and(|next| (next - own).abs() <= edge)
+        {
+            result[*index] = true;
+            result[below.3] = true;
+        }
     }
     result
 }

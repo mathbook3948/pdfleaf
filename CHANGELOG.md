@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A glossary set as bold terms with their descriptions beside them, on shared baselines, reads each term before its own description, and the terms stay paragraphs, where the last rows came out as all their terms and then all their descriptions and every bold term became a heading. A part cut from a group of blocks read row by row keeps reading row by row while its blocks share baselines across the gap, so the last rows of a form or a grid of labels keep their pairs too. A bold one-line term is no heading when the term under it in its column also has a plain description starting at the same place.
+
 ## 0.1.18
 
 ### Fixed
