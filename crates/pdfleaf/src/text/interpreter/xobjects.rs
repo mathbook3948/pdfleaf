@@ -6,8 +6,6 @@ use super::MAX_FORM_DEPTH;
 use super::MAX_PICS;
 #[cfg(feature = "ocr")]
 use super::MAX_SCANS;
-use super::MAX_STORED_PIC_SIDE;
-use super::MIN_PIC_SQUARENESS;
 use super::Scope;
 use super::annotations;
 use crate::error::Error;
@@ -26,6 +24,11 @@ use crate::text::ScanImage;
 use crate::text::geometry::Matrix;
 use crate::text::ink::Ink;
 use crate::work;
+
+/// The longest side, in points, of a placed image that is kept in `PageContent::pics`. It bounds
+/// what the page stores, not what counts as a bullet, which layout decides from the line.
+pub(crate) const MAX_STORED_PIC_SIDE: f64 = 40.0;
+const MIN_PIC_SQUARENESS: f64 = 0.5;
 
 pub(super) enum Image {
     Shown { stencil: bool, id: PicId },
@@ -241,7 +244,7 @@ impl Interpreter<'_> {
         }
     }
 
-    pub(super) fn draw_form(&mut self, entry: &Object, resources: &Dictionary, depth: usize) {
+    fn draw_form(&mut self, entry: &Object, resources: &Dictionary, depth: usize) {
         let reference = entry.as_reference();
         if reference.is_some_and(|reference| self.forms_open.contains(&reference)) {
             return;

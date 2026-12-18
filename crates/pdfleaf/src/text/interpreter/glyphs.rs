@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use super::Interpreter;
-use super::MAX_GLYPHS;
 use super::QUARTER_TURN_TOLERANCE_DEGREES;
 use super::Scope;
 use crate::error::Error;
@@ -14,6 +13,8 @@ use crate::text::Direction;
 use crate::text::TextChar;
 use crate::text::geometry::Matrix;
 use crate::work;
+
+const MAX_GLYPHS: usize = 1_000_000;
 
 struct Placed {
     x0: f64,

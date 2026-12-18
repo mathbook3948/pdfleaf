@@ -69,17 +69,11 @@ impl<'a> PageMarks<'a> {
 
 const MAX_STACK: usize = 64;
 const MAX_FORM_DEPTH: usize = 12;
-const MAX_GLYPHS: usize = 1_000_000;
 const MAX_FORM_CALLS: usize = 10_000;
 const MAX_MARKS: usize = 4096;
 const MAX_PICS: usize = 2_000;
 #[cfg(feature = "ocr")]
 pub(crate) const MAX_SCANS: usize = 64;
-
-/// The longest side, in points, of a placed image that is kept in `PageContent::pics`. It bounds
-/// what the page stores, not what counts as a bullet, which layout decides from the line.
-pub(crate) const MAX_STORED_PIC_SIDE: f64 = 40.0;
-const MIN_PIC_SQUARENESS: f64 = 0.5;
 pub(crate) const MAX_CONTENT_BYTES: usize = 64 << 20;
 pub(crate) const QUARTER_TURN_TOLERANCE_DEGREES: f64 = 10.0;
 
