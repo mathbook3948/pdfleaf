@@ -2384,3 +2384,26 @@ fn a_second_paragraph_of_a_list_item_and_the_list_under_it_stay_in_the_item() {
         "{markdown}"
     );
 }
+
+#[test]
+fn bullets_before_korean_chinese_and_japanese_items_start_their_items() {
+    let document = pdfleaf::Document::open(fixture("cjk-bullets-writer.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let items: Vec<&str> = markdown
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            "- 첫째 항목입니다.",
+            "- 둘째 항목은 조금 더 길게 씁니다.",
+            "- 셋째",
+            "- 第一项内容。",
+            "- 第二项 内容 比较 长。",
+            "- 最初の 項目です。",
+            "- 二番目の 項目。",
+        ]
+    );
+    assert!(!markdown.contains('\u{2022}'), "{markdown}");
+}
