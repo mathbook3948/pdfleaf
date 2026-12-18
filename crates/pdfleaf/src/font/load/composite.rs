@@ -413,6 +413,12 @@ impl Font {
             &encoding.value,
             program.as_ref().map(|shared| &*shared.value),
         );
+        let style = Arc::new(read_style(
+            base_font,
+            descriptor.as_ref(),
+            program.as_ref().map(|shared| &*shared.value),
+            resolver,
+        ));
         let program_first =
             encoding.value.collection().is_none() && has_cid_to_gid_stream(resolver, &descendant);
         let to_unicode = read_to_unicode(resolver, dict);
@@ -450,7 +456,7 @@ impl Font {
                 budget,
                 id,
             })),
-            style: Arc::new(read_style(base_font, descriptor.as_ref(), resolver)),
+            style,
             ascent,
             descent,
             vertical,
