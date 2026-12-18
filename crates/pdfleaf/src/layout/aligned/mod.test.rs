@@ -2742,3 +2742,28 @@ fn a_fused_last_row_with_a_figure_in_its_column_stays_a_row_over_a_lowercase_par
     assert_eq!(last, ["Gismo", "North", "990"]);
     assert!(rest.iter().any(|line| line.text == next));
 }
+
+#[test]
+fn a_paragraph_line_that_wraps_back_to_its_start_is_not_mended_into_a_row() {
+    let terms = ["Anchor", "Baseline", "Cell", "Delimiter"];
+    let mut lines = Vec::new();
+    let mut baseline = 700.0;
+    for term in terms {
+        lines.push(line(term, 72.0, baseline));
+        lines.push(line(
+            "A plain description that runs across the column and wraps onto",
+            162.0,
+            baseline,
+        ));
+        lines.push(line("the next line of the entry.", 162.0, baseline - 14.0));
+        baseline -= 34.0;
+    }
+    let first = "Closing paragraph then the text carries on with more words that reach the edge";
+    lines.push(line(first, 72.0, baseline));
+    lines.push(line("edge before it wraps.", 72.0, baseline - 14.0));
+    let (tables, _, rest) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].rows, 4);
+    let texts: Vec<&str> = rest.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts[0], first);
+}
