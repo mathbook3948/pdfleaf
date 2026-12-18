@@ -41,7 +41,7 @@ fn without_emphasis(inline: &Inline, bold: bool, italic: bool) -> Inline {
 pub(super) fn settle_emphasis(items: Vec<Markup>, chains: &[usize]) -> Vec<Markup> {
     let mut shared: HashMap<usize, (bool, bool)> = HashMap::new();
     for (item, chain) in items.iter().zip(chains) {
-        if let Markup::Paragraph(text) = item {
+        if let Markup::Paragraph(text, _) = item {
             let (bold, italic) = uniform_emphasis(text);
             let entry = shared.entry(*chain).or_insert((true, true));
             entry.0 &= bold;
@@ -52,9 +52,9 @@ pub(super) fn settle_emphasis(items: Vec<Markup>, chains: &[usize]) -> Vec<Marku
         .into_iter()
         .zip(chains)
         .map(|(item, chain)| match item {
-            Markup::Paragraph(text) => {
+            Markup::Paragraph(text, left) => {
                 let (bold, italic) = shared[chain];
-                Markup::Paragraph(without_emphasis(&text, bold, italic))
+                Markup::Paragraph(without_emphasis(&text, bold, italic), left)
             }
             other => other,
         })

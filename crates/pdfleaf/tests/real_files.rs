@@ -2357,3 +2357,30 @@ fn headings_only_the_tags_mark_are_headings() {
     assert!(markdown.contains("\n## Findings by campus\n"), "{markdown}");
     assert_eq!(markdown.matches("\n#").count(), 2, "{markdown}");
 }
+
+#[test]
+fn a_second_paragraph_of_a_list_item_and_the_list_under_it_stay_in_the_item() {
+    let document = pdfleaf::Document::open(fixture("list-item-paragraphs.pdf")).unwrap();
+    let markdown = page_markdown(&document, 0);
+    let starts: Vec<String> = markdown
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| line.split(". The").next().unwrap_or(line).to_string())
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            "Steps to follow:",
+            "1. Step 1 text",
+            "   A second paragraph of the step",
+            "   1. Detail a",
+            "   2. Detail b",
+            "2. Step 2 text",
+            "   A second paragraph of the step",
+            "   1. Detail a",
+            "   2. Detail b",
+            "Closing paragraph",
+        ],
+        "{markdown}"
+    );
+}

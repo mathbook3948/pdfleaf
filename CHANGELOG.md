@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A second paragraph of a list item, set where the item's text starts, stays in the item, indented under it, where it ended the list as a plain paragraph and the nested list under it restarted at the top level. The levels nested under that item close at the paragraph, and the list goes on after it, so the next item keeps its number. A paragraph that starts anywhere else still ends the list.
+
 ## 0.1.18
 
 ### Fixed

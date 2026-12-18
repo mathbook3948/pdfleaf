@@ -95,7 +95,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A deeper item is indented by the width of its parent's marker and the space after it, and numbered and bulleted lists nest in each other.
 - Nesting is bounded, and an item past the bound stays at the deepest level.
 - A nested numbered list that starts above 1 follows a blank line, since CommonMark lets only a list that starts at 1 interrupt a paragraph.
-- A list that spans several blocks of a page is one list, and a paragraph or a heading ends it.
+- A list that spans several blocks of a page is one list, and a paragraph or a heading ends it, except a paragraph whose lines all start where the text of an open item starts, after its marker, which is another paragraph of that item: it is indented under the item's text, the levels nested under that item close, and the list goes on after it, so a nested list under that paragraph nests in the item.
 - Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
 - The kind of an ordered item is its closer or wrapping, its case, and its script (ASCII, fullwidth, or circled), and a change of any of them, or from a digit marker to another one, at one level starts a new list.
 - An ordered list that directly follows another ordered list at the same level closes its numbers with the other of `.` and `)`, so CommonMark reads two lists and not one loose list.
@@ -105,6 +105,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
 - The fixture `image-bullet-lists.pdf` is a Chrome print of the HTML beside it, with a list whose bullets are images, a lone icon before a line, and icons in the cells of a table.
+- The fixture `list-item-paragraphs.pdf` is the LibreOffice conversion of the HTML beside it, with `soffice --headless --convert-to pdf`.
 - The fixture `choice-grids.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `circled-choice-grids.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
 - The fixture `mixed-choice-lanes.pdf` is a Chrome print of the HTML beside it, made with `google-chrome --headless --print-to-pdf`, and `mixed-choice-lanes-writer.pdf` is the LibreOffice conversion of the `.fodt` beside it.
@@ -204,6 +205,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 
 ## Open
 
+- A list whose markers hang left of the body text, so the text of its items starts at the body margin, takes every paragraph after it at that margin as another paragraph of its last item, until a heading or another block ends it.
 - A quote is not found when its neighbours merged with it into one block.
 - A real quote right under a picture with nothing between reads as its caption and is not a quote.
 - A quote is not found when its neighbours merged into one block of several paragraphs.

@@ -25,17 +25,17 @@ fn next_row(nesting: &Nesting) -> f64 {
 
 fn bullet_at(nesting: &mut Nesting, x: f64) -> Placed {
     let y = next_row(nesting);
-    nesting.place(Kind::Bullet, x, y, 10.0)
+    nesting.place(Kind::Bullet, (x, None), y, 10.0)
 }
 
 fn numbered_at(nesting: &mut Nesting, text: &str, x: f64) -> Placed {
     let y = next_row(nesting);
-    nesting.place(marker(text).kind(), x, y, 10.0)
+    nesting.place(marker(text).kind(), (x, None), y, 10.0)
 }
 
 fn numbered_beside(nesting: &mut Nesting, text: &str, x: f64) -> Placed {
     let y = nesting.last.map_or(500.0, |(_, y)| y);
-    nesting.place(marker(text).kind(), x, y, 10.0)
+    nesting.place(marker(text).kind(), (x, None), y, 10.0)
 }
 
 fn shape(placed: &Placed) -> (usize, &str, bool) {
@@ -1126,7 +1126,7 @@ fn an_item_higher_than_the_row_before_it_starts_over() {
     numbered_beside(&mut nesting, "1. a", 100.0);
     numbered_beside(&mut nesting, "2. a", 170.0);
     let y = nesting.last.map_or(0.0, |(_, y)| y) + 40.0;
-    let placed = nesting.place(marker("3. a").kind(), 300.0, y, 10.0);
+    let placed = nesting.place(marker("3. a").kind(), (300.0, None), y, 10.0);
     assert_eq!(shape(&placed), (0, "3. ", false));
 }
 
@@ -1137,7 +1137,10 @@ fn a_column_whose_first_item_sits_beside_the_last_of_the_column_before_is_one_le
         assert_eq!(shape(&bullet_at(&mut nesting, 72.0)).0, 0);
     }
     let y = nesting.last.map_or(0.0, |(_, y)| y);
-    assert_eq!(shape(&nesting.place(Kind::Bullet, 320.0, y, 11.0)).0, 0);
+    assert_eq!(
+        shape(&nesting.place(Kind::Bullet, (320.0, None), y, 11.0)).0,
+        0
+    );
     for _ in 0..4 {
         assert_eq!(shape(&bullet_at(&mut nesting, 320.0)).0, 0);
     }
@@ -1148,7 +1151,7 @@ fn an_item_right_of_every_marker_position_of_a_level_still_nests() {
     let mut nesting = Nesting::default();
     bullet_at(&mut nesting, 72.0);
     let y = nesting.last.map_or(0.0, |(_, y)| y);
-    nesting.place(Kind::Bullet, 320.0, y, 10.0);
+    nesting.place(Kind::Bullet, (320.0, None), y, 10.0);
     assert_eq!(shape(&bullet_at(&mut nesting, 340.0)).0, 2);
 }
 

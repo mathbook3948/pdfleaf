@@ -664,6 +664,7 @@ enum Shape {
 #[derive(Debug)]
 struct Level {
     xs: Vec<f64>,
+    text: Option<f64>,
     indent: usize,
     label_width: usize,
     shape: Option<Shape>,
@@ -696,6 +697,21 @@ impl Nesting {
         self.last = None;
     }
 
+    /// Where a paragraph whose first line starts at `x`, in text of size `size`, goes on an open
+    /// item: the indent of the text of the deepest open item whose text starts at `x`. The levels
+    /// nested under that item close, and the list stays open for the items after the paragraph.
+    /// A paragraph at no item's text closes every level.
+    pub(crate) fn inside(&mut self, x: f64, size: f64) -> Option<usize> {
+        let margin = INDENT_STEP * size;
+        let at = self.levels.iter().rposition(|level| {
+            work::add(1);
+            level.text.is_some_and(|text| (text - x).abs() <= margin)
+        })?;
+        self.levels.truncate(at + 1);
+        let level = &self.levels[at];
+        Some(level.indent + level.label_width)
+    }
+
     /// Puts the next item of the run, whose marker sits at `x` on the baseline `y` in text of
     /// size `size`, at the level that its position names. An item to the right of the item
     /// before it on the same baseline is its sibling, whatever its `x`, since items set side by
@@ -704,7 +720,13 @@ impl Nesting {
     /// sits right of the first position of the level and pops when it sits left of the leftmost.
     /// An item above the one before it, on the page,
     /// starts a new column and closes the levels.
-    pub(crate) fn place(&mut self, kind: Kind, x: f64, y: f64, size: f64) -> Placed {
+    pub(crate) fn place(
+        &mut self,
+        kind: Kind,
+        (x, text): (f64, Option<f64>),
+        y: f64,
+        size: f64,
+    ) -> Placed {
         work::add(1);
         let margin = INDENT_STEP * size;
         let beside = self
@@ -788,6 +810,7 @@ impl Nesting {
             if level.star { "* " } else { "- " }.to_string()
         };
         level.label_width = label.len();
+        level.text = text;
         Placed {
             indent: level.indent,
             label,
@@ -800,6 +823,7 @@ impl Level {
     fn at(x: f64, indent: usize) -> Level {
         Level {
             xs: vec![x],
+            text: None,
             indent,
             label_width: 0,
             shape: None,
