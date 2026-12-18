@@ -191,8 +191,18 @@ pub(super) fn cff(spec: &CffSpec) -> Vec<u8> {
 }
 
 pub(super) fn cff_with_sids(sids: &[u16], custom: &[Vec<u8>], codes: &[u8]) -> Vec<u8> {
+    cff_weighted(sids, custom, codes, None)
+}
+
+pub(super) fn cff_weighted(
+    sids: &[u16],
+    custom: &[Vec<u8>],
+    codes: &[u8],
+    weight: Option<u16>,
+) -> Vec<u8> {
     let glyph_count = sids.len() + 1;
-    let top_len = 5 * 3 + 3;
+    let entries = 3 + usize::from(weight.is_some());
+    let top_len = 6 * entries;
     let prefix = [
         vec![1, 0, 4, 2],
         cff_index(&[b"Test".to_vec()]),
@@ -218,6 +228,10 @@ pub(super) fn cff_with_sids(sids: &[u16], custom: &[Vec<u8>], codes: &[u8]) -> V
     top.push(16);
     top.extend(cff_int(char_strings_at as u32));
     top.push(17);
+    if let Some(weight) = weight {
+        top.extend(cff_int(u32::from(weight)));
+        top.push(4);
+    }
     let prefix = [
         vec![1, 0, 4, 2],
         cff_index(&[b"Test".to_vec()]),

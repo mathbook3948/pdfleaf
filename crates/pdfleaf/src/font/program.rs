@@ -41,12 +41,27 @@ fn type1_encoding(data: &[u8]) -> Option<Vec<Option<String>>> {
     seen.then_some(names)
 }
 
+fn type1_weight(data: &[u8]) -> Option<String> {
+    let clear = data
+        .windows(5)
+        .position(|window| window == b"eexec")
+        .map_or(data, |end| &data[..end]);
+    work::add(clear.len());
+    let start = clear.windows(7).position(|window| window == b"/Weight")?;
+    let rest = &clear[start + 7..];
+    let open = rest.iter().position(|byte| !byte.is_ascii_whitespace())?;
+    let rest = rest[open..].strip_prefix(b"(")?;
+    let close = rest.iter().position(|byte| *byte == b')')?;
+    Some(String::from_utf8_lossy(&rest[..close]).into_owned())
+}
+
 /// The parts of an embedded font file that give glyphs a Unicode text.
 #[derive(Debug, Default)]
 pub(crate) struct Program {
     sfnt: Option<Sfnt>,
     cff: Option<Cff>,
     type1_names: Option<Vec<Option<String>>>,
+    type1_weight: Option<String>,
     bytes: usize,
 }
 
@@ -84,6 +99,7 @@ impl Program {
             let type1_names = type1_encoding(&data);
             return Some(Program {
                 type1_names,
+                type1_weight: type1_weight(&data),
                 bytes,
                 ..Program::default()
             });
@@ -102,8 +118,17 @@ impl Program {
             sfnt: Some(sfnt),
             cff,
             type1_names: None,
+            type1_weight: None,
             bytes,
         })
+    }
+
+    /// The weight the font file names for itself, such as `Bold`, from a Type 1 font's clear
+    /// text or a CFF top dictionary.
+    pub(crate) fn weight(&self) -> Option<&str> {
+        self.type1_weight
+            .as_deref()
+            .or_else(|| self.cff.as_ref()?.weight())
     }
 
     /// The size of the font file, which is what keeping the program costs.

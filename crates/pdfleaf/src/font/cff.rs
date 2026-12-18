@@ -6,6 +6,7 @@ use crate::work;
 
 const FIRST_CUSTOM_SID: usize = 391;
 const MAX_OPERANDS: usize = 48;
+const OP_WEIGHT: u16 = 4;
 const OP_CHARSET: u16 = 15;
 const OP_ENCODING: u16 = 16;
 const OP_CHAR_STRINGS: u16 = 17;
@@ -238,6 +239,7 @@ pub(crate) struct Cff {
     cid_to_glyph: Option<HashMap<u32, u32>>,
     ros: Option<(String, String)>,
     encoding: Vec<Option<u32>>,
+    weight: Option<String>,
 }
 
 impl Cff {
@@ -269,6 +271,9 @@ impl Cff {
                 .get(data, custom)
                 .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
         };
+        let weight = operand(&top, OP_WEIGHT)
+            .and_then(|sid| u16::try_from(sid).ok())
+            .and_then(string);
         if cid_keyed {
             work::add(charset.len());
             let cid_to_glyph = charset
@@ -290,6 +295,7 @@ impl Cff {
                 cid_to_glyph: Some(cid_to_glyph),
                 ros,
                 encoding: Vec::new(),
+                weight,
             });
         }
         work::add(charset.len());
@@ -320,7 +326,13 @@ impl Cff {
             cid_to_glyph: None,
             ros: None,
             encoding,
+            weight,
         })
+    }
+
+    /// The weight the top dictionary names, such as `Bold`.
+    pub(crate) fn weight(&self) -> Option<&str> {
+        self.weight.as_deref()
     }
 
     /// Whether the font is CID-keyed under the character collection of this registry and ordering.

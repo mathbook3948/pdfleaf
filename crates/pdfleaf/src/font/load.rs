@@ -262,7 +262,22 @@ fn read_to_unicode(resolver: &dyn Resolve, dict: &Dictionary) -> Option<Shared<C
 
 const BOLD_WORDS: [&str; 5] = ["medi", "demi", "bd", "bld", "bol"];
 
-fn read_style(name: &str, descriptor: Option<&Dictionary>, resolver: &dyn Resolve) -> FontStyle {
+fn names_bold(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    ["bold", "black", "heavy", "semibold"]
+        .iter()
+        .any(|word| lower.contains(word))
+        || lower
+            .split(|char: char| !char.is_ascii_alphanumeric())
+            .any(|word| BOLD_WORDS.contains(&word))
+}
+
+fn read_style(
+    name: &str,
+    descriptor: Option<&Dictionary>,
+    program: Option<&Program>,
+    resolver: &dyn Resolve,
+) -> FontStyle {
     let lower = name.to_ascii_lowercase();
     let flags = descriptor
         .and_then(|descriptor| number_entry(resolver, descriptor, "Flags"))
@@ -271,12 +286,8 @@ fn read_style(name: &str, descriptor: Option<&Dictionary>, resolver: &dyn Resolv
     let angle = descriptor.and_then(|descriptor| number_entry(resolver, descriptor, "ItalicAngle"));
     let bold = flags & FLAG_FORCE_BOLD != 0
         || weight.is_some_and(|weight| weight >= BOLD_WEIGHT)
-        || ["bold", "black", "heavy", "semibold"]
-            .iter()
-            .any(|word| lower.contains(word))
-        || lower
-            .split(|char: char| !char.is_ascii_alphanumeric())
-            .any(|word| BOLD_WORDS.contains(&word));
+        || names_bold(name)
+        || program.and_then(Program::weight).is_some_and(names_bold);
     let italic = flags & FLAG_ITALIC != 0
         || angle.is_some_and(|angle| angle != 0.0)
         || lower.contains("italic")
@@ -369,7 +380,12 @@ impl Font {
         });
         Font {
             kind: Kind::Simple(glyphs),
-            style: Arc::new(read_style(&base_font, descriptor.as_ref(), resolver)),
+            style: Arc::new(read_style(
+                &base_font,
+                descriptor.as_ref(),
+                program.as_deref(),
+                resolver,
+            )),
             ascent,
             descent,
             vertical: false,

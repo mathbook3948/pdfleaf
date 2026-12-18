@@ -1,6 +1,7 @@
 use super::*;
 use crate::font::test_fonts::CffSpec;
 use crate::font::test_fonts::cff;
+use crate::font::test_fonts::cff_weighted;
 use crate::font::test_fonts::cmap;
 use crate::font::test_fonts::format4;
 use crate::font::test_fonts::post_v2;
@@ -134,4 +135,27 @@ fn only_a_cff_with_the_matching_ros_follows_a_collection() {
     assert!(truetype(cmap(&[]), None).follows_collection("Japan1"));
     let type1 = Program::parse(b"%!PS-AdobeFont-1.0\n".to_vec()).expect("a font");
     assert!(!type1.follows_collection("Japan1"));
+}
+
+#[test]
+fn a_type1_program_names_its_weight_in_its_clear_text() {
+    let text = "%!PS-AdobeFont-1.0: Foo\n/FontInfo 7 dict dup begin\n/Weight (Demibold) readonly def\nend readonly def\ncurrentfile eexec";
+    let program = Program::parse(text.as_bytes().to_vec()).expect("a font");
+    assert_eq!(program.weight(), Some("Demibold"));
+}
+
+#[test]
+fn a_weight_past_the_clear_text_of_a_type1_program_is_not_read() {
+    let text = "%!PS-AdobeFont-1.0: Foo\ncurrentfile eexec\n/Weight (Bold)";
+    let program = Program::parse(text.as_bytes().to_vec()).expect("a font");
+    assert_eq!(program.weight(), None);
+}
+
+#[test]
+fn a_cff_program_names_its_weight_by_a_standard_or_a_custom_string() {
+    let standard = Program::parse(cff_weighted(&[391], &[b"a".to_vec()], &[65], Some(384)));
+    assert_eq!(standard.expect("a font").weight(), Some("Bold"));
+    let custom = [b"a".to_vec(), b"Semibold".to_vec()];
+    let custom = Program::parse(cff_weighted(&[391], &custom, &[65], Some(392)));
+    assert_eq!(custom.expect("a font").weight(), Some("Semibold"));
 }

@@ -1459,3 +1459,23 @@ fn a_symbol_font_mapped_into_the_private_use_area_reads_as_its_symbol() {
     let other = named("Wingdings", &entries);
     assert_eq!(texts(&other, b"\xb7a"), ["\u{F0B7}", "\u{F061}"]);
 }
+
+fn with_type1_program(base_font: &str, program: &str) -> Font {
+    let mut objects = HashMap::new();
+    objects.insert(7, Object::Dictionary(dict(&[("FontFile", reference(8))])));
+    objects.insert(8, stream(program));
+    let entries = [
+        ("Subtype", name("Type1")),
+        ("BaseFont", name(base_font)),
+        ("FontDescriptor", reference(7)),
+    ];
+    load_with(&Objects(objects), &entries)
+}
+
+#[test]
+fn a_font_whose_program_names_a_bold_weight_is_bold() {
+    let program = "%!PS-AdobeFont-1.0: CMBX10\n/FontInfo 7 dict dup begin\n/Weight (Bold) readonly def\nend readonly def\ncurrentfile eexec";
+    assert!(with_type1_program("ABCDEF+CMBX10", program).style.bold);
+    let regular = program.replace("(Bold)", "(Medium)");
+    assert!(!with_type1_program("ABCDEF+CMR10", &regular).style.bold);
+}
