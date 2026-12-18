@@ -153,11 +153,15 @@ fn only_the_pieces_that_lost_a_neighbor_are_marked_apart() {
 }
 
 #[test]
-fn spaces_shown_apart_from_their_line_go_back_into_its_word_gaps() {
+fn spaces_shown_apart_from_their_line_in_its_word_gaps_are_dropped() {
     let mut chars = vec![glyph(" ", 22.0, 100.0)];
     chars.extend(row("ab", 0.0, 100.0));
     chars.push(glyph("c", 33.0, 100.0));
-    assert_eq!(read(chars), "ab c");
+    weave(&mut chars);
+    assert_eq!(chars.len(), 3);
+    let lines = crate::layout::lines::build(&chars);
+    let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["ab c"]);
 }
 
 #[test]

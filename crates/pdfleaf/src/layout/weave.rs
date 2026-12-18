@@ -223,7 +223,11 @@ fn absorb(
     scratch: &mut Scratch,
     failed: &mut usize,
 ) -> bool {
-    let current_is_small = current.count <= other.count;
+    let current_is_small = match (current.inked, other.inked) {
+        (true, false) => false,
+        (false, true) => true,
+        _ => current.count <= other.count,
+    };
     let (big, small) = match current_is_small {
         true => (&mut *other, &*current),
         false => (&mut *current, &*other),
@@ -237,7 +241,9 @@ fn absorb(
         *failed += scratch.small.len() + steps;
         return false;
     }
-    put(map, &scratch.small, current_is_small);
+    if small.inked {
+        put(map, &scratch.small, current_is_small);
+    }
     if current_is_small {
         current.items = other.release();
     } else {
@@ -278,9 +284,9 @@ fn tail(ids: &mut Vec<usize>, groups: &[Group]) -> usize {
 /// their glyphs go in order from left to right. Glyphs of other pieces keep their order, and the
 /// first glyph of every piece that no longer follows the glyph it followed in the stream is marked
 /// `apart`, so taking a piece out from between two others never joins those two. A piece of only
-/// spaces joins a piece with ink only when it lies within that piece, as word spaces set in
-/// another font do, keeps the inked piece where it was in the stream, and parts nothing when it
-/// is taken out, so a marker shown before the spaces of its line still reads with that line.
+/// spaces that lies within a piece with ink and fits its word gaps, as word spaces set in another
+/// font do, is dropped, since the gaps already part the words, and the glyphs on either side of
+/// it are not marked apart, so a marker shown before the spaces of its line still reads with it.
 ///
 /// Each new piece is tried only against the groups near the piece itself, and once the checks
 /// that fail have cost a multiple of the glyph count the page stops joining, so the cost stays
@@ -343,16 +349,22 @@ pub(crate) fn weave(chars: &mut Vec<TextChar>) {
     }
     let mut live: Vec<&Group> = groups.iter().filter(|group| group.alive).collect();
     live.sort_by_key(|group| group.first);
-    let mut inked = Vec::with_capacity(chars.len() + 1);
-    inked.push(0);
-    for char in chars.iter() {
-        let ink = char.text.chars().any(|char| !char.is_whitespace());
-        inked.push(inked.last().copied().unwrap_or(0) + ink as usize);
+    let mut kept = vec![false; chars.len()];
+    for group in &live {
+        match &group.items {
+            Items::Run(run) => run.clone().for_each(|at| kept[at] = true),
+            Items::Joined(map) => map.values().for_each(|&at| kept[at] = true),
+        }
+    }
+    let mut held = Vec::with_capacity(chars.len() + 1);
+    held.push(0);
+    for keeps in kept {
+        held.push(held.last().copied().unwrap_or(0) + keeps as usize);
     }
     let mut slots: Vec<Option<TextChar>> = std::mem::take(chars).into_iter().map(Some).collect();
     let mut out = Output {
         slots: &mut slots,
-        inked: &inked,
+        held: &held,
         chars,
         before: None,
     };
@@ -366,7 +378,7 @@ pub(crate) fn weave(chars: &mut Vec<TextChar>) {
 
 struct Output<'a> {
     slots: &'a mut [Option<TextChar>],
-    inked: &'a [usize],
+    held: &'a [usize],
     chars: &'a mut Vec<TextChar>,
     before: Option<usize>,
 }
@@ -380,7 +392,7 @@ impl Output<'_> {
             char.apart |= place == 0
                 && self
                     .before
-                    .is_some_and(|before| at <= before || self.inked[at] > self.inked[before + 1]);
+                    .is_some_and(|before| at <= before || self.held[at] > self.held[before + 1]);
             self.before = Some(at);
             self.chars.push(char);
         }

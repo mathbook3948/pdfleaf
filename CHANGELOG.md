@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A bulleted list in Korean, Chinese, or Japanese whose items start with a character of the fallback font reads as a list, where each bullet came out as a paragraph of its own after its item. A producer such as LibreOffice shows the word spaces of such a line in another font, apart from its words, and those spaces stood between the bullet and its text; spaces that lie within a line's words now go back into its word gaps, and taking them out no longer parts the bullet from the line.
+- A bulleted list in Korean, Chinese, or Japanese whose items start with a character of the fallback font reads as a list, where each bullet came out as a paragraph of its own after its item. A producer such as LibreOffice shows the word spaces of such a line in another font, apart from its words, and those spaces stood between the bullet and its text; spaces that sit in the word gaps of a line on their baseline are now dropped, as the gaps already part the words, and dropping them no longer parts the bullet from the line.
 - A glossary term too long for its tab stop, whose description starts further right and wraps back under the descriptions above, keeps the wrapped tail of its description in the table, where the tail, such as one last word, fell out as a paragraph of its own under the table. A lone line that starts where a column starts belongs to that column even when the term of its row reaches over that start.
 
 ## 0.1.19
