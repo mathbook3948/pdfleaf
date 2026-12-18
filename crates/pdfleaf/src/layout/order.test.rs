@@ -925,3 +925,44 @@ fn a_picture_shorter_than_a_line_cannot_split_a_column() {
     };
     assert_eq!(order_around(blocks, &[strip]), ["La", "Lb", "Ra", "Rb"]);
 }
+
+#[test]
+fn column_headings_under_a_centred_title_open_their_columns() {
+    let blocks = vec![
+        block("Title", 150.0, 270.0, 10_300.0),
+        block("First author", 120.0, 170.0, 10_270.0),
+        block("Second author", 250.0, 300.0, 10_270.0),
+        block("Abstract", 0.0, 60.0, 10_230.0),
+        block("Related", 220.0, 330.0, 10_230.0),
+        paragraph("L0", 0.0, 200.0, 10_200.0, 4),
+        paragraph("L1", 0.0, 200.0, 10_130.0, 4),
+        paragraph("R0", 220.0, 420.0, 10_188.0, 4),
+        paragraph("R1", 220.0, 420.0, 10_118.0, 4),
+    ];
+    assert_eq!(
+        labels(blocks),
+        vec![
+            "Title",
+            "First author",
+            "Second author",
+            "Abstract",
+            "L0",
+            "L1",
+            "Related",
+            "R0",
+            "R1"
+        ]
+    );
+}
+
+#[test]
+fn a_caption_over_one_column_stays_at_the_top_of_its_column() {
+    let blocks = vec![
+        block("Caption", 260.0, 380.0, 10_250.0),
+        paragraph("L0", 0.0, 200.0, 10_200.0, 4),
+        paragraph("L1", 0.0, 200.0, 10_130.0, 4),
+        paragraph("R0", 220.0, 420.0, 10_188.0, 4),
+        paragraph("R1", 220.0, 420.0, 10_118.0, 4),
+    ];
+    assert_eq!(labels(blocks), vec!["L0", "L1", "Caption", "R0", "R1"]);
+}

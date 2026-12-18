@@ -54,6 +54,8 @@ impl Item {
 /// right, and where it has no such gap, into its bands between horizontal gaps, read top to
 /// bottom. Consecutive bands that share a column gap with prose wrapping at it are cut into
 /// columns together, so two columns above or below a full-width figure read column by column.
+/// A band whose own column gap a block of the bands above it reaches over starts a new run of
+/// bands, so column headings under a centred title open their columns.
 /// The lines that start at the right edge of a gap count only against the blocks that could
 /// have started there: a block none of whose lines starts at the edge, and which starts inside
 /// the extent of the column that is flush at it, as an indented quotation often does, is set in
@@ -292,7 +294,9 @@ fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
             true => Vec::new(),
             false => intersect(&common, &gaps, NARROW_GAP * size),
         };
-        if shared.is_empty() || (bounded(&common) && !bounded(&shared)) {
+        let opens =
+            !bounded(&common) && bounded(&shared) && spans_gap(&run, &gaps, NARROW_GAP * size);
+        if shared.is_empty() || (bounded(&common) && !bounded(&shared)) || opens {
             flush(std::mem::take(&mut run), &common, rows, &mut out);
             common = gaps;
         } else {
@@ -310,6 +314,17 @@ fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
             Slice::Columns(blocks, _) | Slice::Rest(blocks) => blocks,
         })
         .collect())
+}
+
+fn spans_gap(run: &[Vec<Item>], gaps: &[(f64, f64)], floor: f64) -> bool {
+    gaps.iter()
+        .filter(|(lo, hi)| lo.is_finite() && hi.is_finite())
+        .any(|&(lo, hi)| {
+            run.iter()
+                .flatten()
+                .map(Item::rect)
+                .any(|rect| rect.x1.min(hi) - rect.x0.max(lo) > floor)
+        })
 }
 
 fn bounded(gaps: &[(f64, f64)]) -> bool {
