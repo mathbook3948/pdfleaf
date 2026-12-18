@@ -899,7 +899,7 @@ fn figure_bands(run: &Run, lines: &[Line]) -> Vec<bool> {
         .collect()
 }
 
-fn fits_figures(run: &Run, trial: &Entry, lines: &[Line]) -> bool {
+fn fits_figures(run: &Run, trial: &Entry, lines: &[Line]) -> Option<bool> {
     let figures = figure_bands(run, lines);
     let mut landed = trial
         .members
@@ -907,23 +907,45 @@ fn fits_figures(run: &Run, trial: &Entry, lines: &[Line]) -> bool {
         .map(|index| &lines[*index])
         .filter(|line| hits(&run.bands, line.rect.x0, line.rect.x1).any(|band| figures[band]))
         .peekable();
-    if landed.peek().is_none() {
-        return true;
-    }
+    landed.peek()?;
     let (mut numbers, mut wordy) = (0usize, false);
     for line in landed {
         let figure = number_count(&line.text) > 0;
         numbers += usize::from(figure);
         wordy |= !figure && line.text.split_whitespace().nth(1).is_some();
     }
-    numbers > 0 && !wordy
+    Some(numbers > 0 && !wordy)
 }
 
-fn mend(page: &mut Page, run: &Run, entry: &Entry) -> Option<(Entry, Vec<Band>)> {
+fn wraps_to_start(run: &Run, entry: &Entry, next: Option<&Vec<usize>>, lines: &[Line]) -> bool {
+    let ([only], Some([below])) = (entry.members.as_slice(), next.map(Vec::as_slice)) else {
+        return false;
+    };
+    let (line, below) = (&lines[*only], &lines[*below]);
+    (below.rect.x0 - line.rect.x0).abs() <= SAME_EDGE * line.size
+        && line.baseline - below.baseline <= run.leading.limit(line) * line.size.max(below.size)
+        && leads_on(line, below, line.rect.x1.max(below.rect.x1))
+        && {
+            let mut pieces = Vec::new();
+            split_across(below, &run.bands, &mut pieces);
+            pieces.len() == 1
+        }
+}
+
+fn mend(
+    page: &mut Page,
+    run: &Run,
+    entry: &Entry,
+    next: Option<&Vec<usize>>,
+) -> Option<(Entry, Vec<Band>)> {
     let fixed = repaired(run, entry, &page.lines)?;
     let start = page.lines.len();
     let trial = page.put(entry, fixed);
-    match continues(run, &trial, &page.lines).filter(|_| fits_figures(run, &trial, &page.lines)) {
+    let fits = |trial: &Entry, lines: &[Line]| match fits_figures(run, trial, lines) {
+        Some(fits) => fits,
+        None => !wraps_to_start(run, entry, next, lines),
+    };
+    match continues(run, &trial, &page.lines).filter(|_| fits(&trial, &page.lines)) {
         Some(bands) => {
             page.replace(entry, trial.members.clone());
             Some((trial, bands))
@@ -1090,7 +1112,8 @@ pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Pa
             continue;
         }
         if bands.is_none()
-            && let Some((fixed, fixed_bands)) = mend(&mut page, &run, &entry)
+            && let Some((fixed, fixed_bands)) =
+                mend(&mut page, &run, &entry, groups.get(ordinal + 1))
         {
             entry = fixed;
             bands = Some(fixed_bands);

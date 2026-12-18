@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- The first line of a paragraph under a table of prose cells, such as a glossary of terms and their descriptions, stays in the paragraph, where its words at the column edges cut it into a last row of the table and left the rest of the paragraph behind. When none of its pieces lands in a column of figures, a line is not mended into a row when the line under it starts at its left edge one line pitch below and carries on its sentence without breaking at the column edges itself, as a paragraph wraps, since a row whose last cell wraps goes on under that cell.
+
 ## 0.1.18
 
 ### Fixed
