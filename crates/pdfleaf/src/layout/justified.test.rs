@@ -161,3 +161,40 @@ fn joining_grows_with_the_lines() {
     let (_, large) = work::measure(|| join(page(800)));
     assert!(large <= 5 * small + 100, "{small} -> {large}");
 }
+
+#[test]
+fn many_pieces_over_many_lines_grow_with_the_pieces() {
+    let page = |count: usize| -> Vec<Line> {
+        (0..count)
+            .flat_map(|index| {
+                let x = 40.0 * index as f64;
+                [
+                    line(&[("a", x, x + 10.0)], 700.0, 10.0),
+                    line(&[("b", x + 20.0, x + 30.0)], 688.0, 10.0),
+                ]
+            })
+            .collect()
+    };
+    let (_, small) = work::measure(|| join(page(500)));
+    let (_, large) = work::measure(|| join(page(2000)));
+    assert!(large <= 5 * small + 100, "{small} -> {large}");
+}
+
+#[test]
+fn a_long_chain_of_pieces_grows_with_the_pieces() {
+    let page = |count: usize| -> Vec<Line> {
+        let mut lines: Vec<Line> = (0..count)
+            .map(|index| {
+                let x = 30.0 * index as f64;
+                line(&[("a", x, x + 10.0)], 700.0, 10.0)
+            })
+            .collect();
+        let end = 30.0 * count as f64 - 20.0;
+        lines.push(line(&[("under", 0.0, end)], 688.0, 10.0));
+        lines
+    };
+    let (small_lines, small) = work::measure(|| join(page(500)));
+    let (_, large) = work::measure(|| join(page(2000)));
+    assert_eq!(small_lines.len(), 2);
+    assert!(large <= 5 * small + 100, "{small} -> {large}");
+}
