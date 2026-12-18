@@ -7,6 +7,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - A justified line set beside a drop cap, whose word gaps stretch wider than a word space can be, reads as one line in its paragraph, where its words came out as separate short paragraphs or in the wrong order. Pieces of one baseline join when every gap between their words is about as wide and the line below fills the same measure across the gap, so a form question and its check boxes stay apart.
+- A drop cap set by LibreOffice or Word, such as a large `T` beside the first three lines of a paragraph, starts the first word of its paragraph, so `This report` reads as one word, where the cap came out as a paragraph of its own ahead of `his report`. The cap joins the top line beside it when two or more lines start just right of it and the lowest shares its baseline, with a space when that line starts with a drawn space, as after a cap that is a word of its own like `A`.
 
 ## 0.1.21
 
