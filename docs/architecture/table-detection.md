@@ -82,6 +82,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A justified line that a gap splits into fragments joins again when the entries around it cross that gap with one line of text.
 - A first row whose cells are fused into one line is split at the gaps the following rows show, and the same split mends a later row whose cells fuse.
 - A line mended into a row by the words at the column edges is kept only when the pieces that land in a column of figures, one whose recent cells hold a number more often than not, include a number and hold nothing else but numbers or single words, so a paragraph line cut at those edges stays a paragraph and a real fused row such as `Shipping | 1 | included` stays a row.
+- When none of its pieces lands in a column of figures, a lone line is not mended into a row when the line under it, alone on its baseline, starts at the same left edge one line pitch below and carries on its sentence without breaking at the column edges itself, as the second line of a paragraph does, since a row whose last cell wraps goes on under that cell and not under the first, so a paragraph under a table of prose cells stays a paragraph.
 - A line is cut in one pass over its words and the columns it crosses, however many cells fused into it.
 - A run is read again with the lines cut at a gap that a later row shows between two cells in one column, when every line of the run across that gap has a word starting at the right edge of that gap, since a justified line has no such shared edge.
 - A cut or a join that no table keeps is undone, so text that is not a table reads as it was set.
@@ -162,7 +163,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 
 ## Open
 
-- A table with no column of figures has no evidence against a mend, so a paragraph line under it whose words happen to start at the column edges can still be cut into a last row.
+- A table with no column of figures has no evidence against a mend of a paragraph's only line, so a one-line paragraph under it whose words happen to start at the column edges can still be cut into a last row.
 - A row of text with a missing value under a header cell, in a column of figures, as `Total` and `n/a` under `Year`, `Q1` and `Q2`, still reads as the rest of the header.
 - A first body row of placeholders under an empty first cell, as `pending`, `n/a` and `-`, joins a wrapped header the same way a units row such as `USD`, `pct` and `USD` does, since the layout of the two is the same.
 - A header that wraps over lines that hold a number, or that sits at the pitch of the rows of a ruled band, still reads as one row for each line.
