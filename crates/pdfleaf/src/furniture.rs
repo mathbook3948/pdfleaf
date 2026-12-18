@@ -22,6 +22,13 @@ const MIN_LONG_SEQUENCE: usize = 3;
 
 type Member = (f64, usize, usize, bool);
 
+type NumberGroup = (Edge, NumberStyle, i64);
+
+fn number_group(candidate: &Candidate, index: i64) -> Option<NumberGroup> {
+    let number = candidate.page_number?;
+    Some((candidate.edge, number.style, number.value - index))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum NumberStyle {
     Arabic,
@@ -49,6 +56,11 @@ pub(crate) enum Edge {
 ///
 /// For a block at the `Side`, `y` is the gap between the block and the side of the page it is
 /// nearest to, so a title down the outer margin has the same `y` on a left and a right page.
+///
+/// A page number also counts as one when it lies further in from the edge than that tenth but
+/// still has no other text block between it and the edge, as a wide margin sets it, the page
+/// holds other text to set it apart from, and it is set no larger than a heading would be. Such a
+/// block is `inside` and takes part only in page number sequences, whose run of values proves it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Candidate {
     pub(crate) block: usize,
@@ -57,6 +69,7 @@ pub(crate) struct Candidate {
     pub(crate) y: f64,
     pub(crate) page_number: Option<PageNumber>,
     pub(crate) heading: bool,
+    pub(crate) inside: bool,
 }
 
 /// The displayed box of a page: its crop box turned by the page rotation, lowered to the origin.
@@ -90,10 +103,17 @@ pub(crate) fn candidates(blocks: &[Block], displayed: Rect) -> Vec<Candidate> {
             }
             continue;
         }
-        let Some(edge) = reach.edge(rect) else {
-            continue;
-        };
-        found.push(candidate(index, text, edge, rect.y0, body));
+        if let Some(edge) = reach.edge(rect) {
+            found.push(candidate(index, text, edge, rect.y0, body));
+        } else if let Some(edge) = reach.outermost(rect) {
+            let inside = Candidate {
+                inside: true,
+                ..candidate(index, text, edge, rect.y0, body)
+            };
+            if inside.page_number.is_some() && !inside.heading {
+                found.push(inside);
+            }
+        }
     }
     found
 }
@@ -116,6 +136,7 @@ fn candidate(index: usize, text: &TextBlock, edge: Edge, y: f64, body: f64) -> C
                 .lines
                 .iter()
                 .any(|line| line.size >= HEADING_RATIO * body),
+        inside: false,
     }
 }
 
@@ -152,6 +173,7 @@ struct Reach {
     displayed: Rect,
     highest_bottom: f64,
     lowest_top: f64,
+    texts: usize,
 }
 
 impl Reach {
@@ -169,6 +191,19 @@ impl Reach {
             displayed,
             highest_bottom: texts().map(|rect| rect.y0).fold(f64::MIN, f64::max),
             lowest_top: texts().map(|rect| rect.y1).fold(f64::MAX, f64::min),
+            texts: texts().count(),
+        }
+    }
+
+    fn outermost(&self, rect: Rect) -> Option<Edge> {
+        if self.texts < 2 || rect.y1.partial_cmp(&rect.y0) != Some(std::cmp::Ordering::Greater) {
+            None
+        } else if rect.y1 <= self.displayed.y1 && self.highest_bottom < rect.y1 {
+            Some(Edge::Top)
+        } else if rect.y0 >= self.displayed.y0 && self.lowest_top > rect.y0 {
+            Some(Edge::Bottom)
+        } else {
+            None
         }
     }
 
@@ -511,13 +546,12 @@ pub(crate) fn dropped_blocks(
 /// at least three pages, or both pages of a two-page range, hold one at the same edge, in the
 /// same style, whose value minus its page index is the same.
 pub(crate) fn page_numbers(pages: &[Vec<Candidate>], indices: &[usize]) -> Vec<HashSet<usize>> {
-    let mut groups: HashMap<(Edge, NumberStyle, i64), Vec<(usize, usize)>> = HashMap::new();
+    let mut groups: HashMap<NumberGroup, Vec<(usize, usize)>> = HashMap::new();
     for (page, (candidates, index)) in pages.iter().zip(indices).enumerate() {
-        let index = *index as i64;
         for candidate in candidates {
-            if let Some(number) = candidate.page_number {
+            if let Some(group) = number_group(candidate, *index as i64) {
                 groups
-                    .entry((candidate.edge, number.style, number.value - index))
+                    .entry(group)
                     .or_default()
                     .push((page, candidate.block));
             }
@@ -556,9 +590,10 @@ pub(crate) fn running(
     let mut groups: HashMap<(Edge, &str), Vec<Member>> = HashMap::new();
     for (page, candidates) in pages.iter().enumerate() {
         for candidate in candidates.iter().filter(|candidate| {
-            !numbered
-                .get(page)
-                .is_some_and(|blocks| blocks.contains(&candidate.block))
+            !candidate.inside
+                && !numbered
+                    .get(page)
+                    .is_some_and(|blocks| blocks.contains(&candidate.block))
         }) {
             groups
                 .entry((candidate.edge, candidate.key.as_str()))
@@ -623,7 +658,7 @@ pub(crate) struct Tracker {
     length: usize,
     passed: usize,
     readable: usize,
-    numbers: HashMap<(Edge, NumberStyle, i64), usize>,
+    numbers: HashMap<NumberGroup, usize>,
     running: [HashMap<String, Seen>; EDGES],
 }
 
@@ -659,11 +694,13 @@ impl Tracker {
         let mut keys = HashSet::new();
         let mut heights = HashSet::new();
         for candidate in candidates {
-            if let Some(number) = candidate.page_number {
-                let group = (candidate.edge, number.style, number.value - index as i64);
-                if numbers.insert(group) {
-                    *self.numbers.entry(group).or_default() += 1;
-                }
+            if let Some(group) = number_group(candidate, index as i64)
+                && numbers.insert(group)
+            {
+                *self.numbers.entry(group).or_default() += 1;
+            }
+            if candidate.inside {
+                continue;
             }
             let key = (candidate.edge, candidate.key.as_str());
             if keys.insert(key) {
@@ -704,8 +741,7 @@ impl Tracker {
         most: usize,
         least: usize,
     ) -> Fate {
-        if let Some(number) = candidate.page_number {
-            let group = (candidate.edge, number.style, number.value - index as i64);
+        if let Some(group) = number_group(candidate, index as i64) {
             let pages = self.numbers.get(&group).copied().unwrap_or(0) + 1;
             return if pages >= MIN_LONG_SEQUENCE {
                 Fate::Dropped

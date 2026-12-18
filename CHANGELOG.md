@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Page numbers set in a wide bottom or top margin, such as those of a LaTeX `article` on A4 paper, are left out as page numbers, where each came out as a paragraph at the end of its page. A number further in than the tenth of the page at its edge is a page number when nothing lies between it and that edge, its page holds other text, and it runs in step with the page index across the pages, as the numbers in the edge tenth already do.
 - Bold text in an embedded TrueType or OpenType font whose base font name says nothing of weight, such as an unnamed subset or a `PerfSansCIDBI`, reads as bold, where it came out plain. The weight class of the font's own `OS/2` table counts where the descriptor states no `/FontWeight`, bold from 600.
 - A block quote right after a list, such as a LaTeX `quote` under an `itemize`, reads as a `>` quote, where it joined the last item as an indented paragraph. A quote is judged against the running text on the far side of the list, since a list is no measure of the body.
 - A ruled table that draws no rule between two rows of figures, such as a LaTeX `tabular` with `\hline` only around its body, reads as one row for each line, where both rows came out in one row with the two values of each column in one cell. Two lines that share baselines in every column part into rows when every row has a lone figure in it, as they already did when every row ended in dot leaders.
