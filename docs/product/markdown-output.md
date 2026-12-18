@@ -57,6 +57,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A ragged-right quote is found, since its right measure is judged as a range.
 - The nearest block against a picture, nearer to it than to the text beyond, is never a quote.
 - A quote right after or before a list is measured against the running text on the far side of the list, so it stays a quote instead of joining the last item as one of its paragraphs.
+- A quote between two items of one list, set in from the text of the item before it as much as from the right edge of the running text, is a `>` quote inside that item, and the list goes on after it.
 - A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
 - A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
 - A circled number, a CJK numeral, and a bare fullwidth letter or digit is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, however large its number.

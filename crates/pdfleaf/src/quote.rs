@@ -49,11 +49,16 @@ fn measure(block: &TextBlock) -> (f64, f64) {
 /// The blocks of a list between a block and its neighbour are passed over, since a list is no
 /// measure of the body: a quote right after a list is judged against the running text before the
 /// list, and so is not taken for a paragraph of the list's last item.
+///
+/// A block between two blocks of a list sits in the text of the item before it, so its left side
+/// is also measured from `item_text`, where the text of the last item of each block starts, and
+/// its right side from the body, which the item's text shares.
 pub(crate) fn quoted(
     blocks: &[Block],
     no_level: &[bool],
     plain: &[bool],
     listed: &[bool],
+    item_text: &[Option<f64>],
 ) -> Vec<bool> {
     let prose: Vec<Option<&TextBlock>> = blocks
         .iter()
@@ -81,10 +86,14 @@ pub(crate) fn quoted(
                 .is_some_and(|block| {
                     let before = past_lists(at, -1);
                     let after = past_lists(at, 1);
-                    [before, after]
-                        .into_iter()
-                        .flatten()
-                        .any(|neighbour| set_in_from(block, neighbour))
+                    let item = at
+                        .checked_sub(1)
+                        .filter(|&above| listed[above] && listed.get(at + 1) == Some(&true))
+                        .and_then(|above| item_text[above]);
+                    [before, after].into_iter().flatten().any(|neighbour| {
+                        set_in_from(block, neighbour, neighbour.rect.x0)
+                            || item.is_some_and(|left| set_in_from(block, neighbour, left))
+                    })
                 })
         })
         .collect()
@@ -105,11 +114,11 @@ fn wraps(block: &TextBlock) -> bool {
     block.lines.len() > 1 && wrapped(block, block.rect.x1).count() == block.lines.len() - 1
 }
 
-fn set_in_from(block: &TextBlock, neighbour: &TextBlock) -> bool {
+fn set_in_from(block: &TextBlock, neighbour: &TextBlock, left: f64) -> bool {
     let Some(first) = block.lines.first() else {
         return false;
     };
-    let indented = |x: f64, size: f64| x >= neighbour.rect.x0 + INDENT_STEP * size;
+    let indented = |x: f64, size: f64| x >= left + INDENT_STEP * size;
     indented(block.rect.x0, first.size)
         && block
             .lines
@@ -125,8 +134,8 @@ fn set_in_from(block: &TextBlock, neighbour: &TextBlock) -> bool {
             .iter()
             .skip(1)
             .all(|line| line.rect.x0 - block.rect.x0 <= INDENT_STEP * line.size)
-        && equally_set_in(block, neighbour, INDENT_STEP * first.size)
-        && neighbour.rect.x0 < block.rect.x0
+        && equally_set_in(block, neighbour, left, INDENT_STEP * first.size)
+        && left < block.rect.x0
         && neighbour.rect.x1 > block.rect.x1
         && !overlaps_vertically(&neighbour.rect, &block.rect)
 }
@@ -135,8 +144,8 @@ fn overlaps_vertically(a: &Rect, b: &Rect) -> bool {
     a.y0.min(a.y1) < b.y0.max(b.y1) && b.y0.min(b.y1) < a.y0.max(a.y1)
 }
 
-fn equally_set_in(block: &TextBlock, neighbour: &TextBlock, tolerance: f64) -> bool {
-    let left = block.rect.x0 - neighbour.rect.x0;
+fn equally_set_in(block: &TextBlock, neighbour: &TextBlock, edge: f64, tolerance: f64) -> bool {
+    let left = block.rect.x0 - edge;
     let (low, high) = measure(block);
     let (neighbour_low, neighbour_high) = measure(neighbour);
     (left - tolerance).max(neighbour_low - high) <= (left + tolerance).min(neighbour_high - low)

@@ -744,6 +744,21 @@ impl Nesting {
         Some(level.indent + level.label_width)
     }
 
+    /// Where a block quote lying at `flow`, between two items of the list, goes on an open item:
+    /// the indent of the text of the deepest open item whose text starts left of the lines of the
+    /// quote by more than an indent step, since a quote is set in from the text it sits in. The
+    /// levels nested under that item close, and the list stays open for the items after it.
+    pub(crate) fn holds(&mut self, flow: Flow) -> Option<usize> {
+        let margin = INDENT_STEP * flow.size;
+        let at = self.levels.iter().rposition(|level| {
+            work::add(1);
+            level.text.is_some_and(|text| flow.x - text > margin)
+        })?;
+        self.levels.truncate(at + 1);
+        let level = &self.levels[at];
+        Some(level.indent + level.label_width)
+    }
+
     /// Puts the next item of the run, whose marker sits at `x` on the baseline `y` in text of
     /// size `size`, at the level that its position names. An item to the right of the item
     /// before it on the same baseline is its sibling, whatever its `x`, since items set side by
