@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::layout::Line;
+use crate::layout::MAX_LINE_PITCH;
 use crate::roman;
 use crate::work;
 
@@ -664,6 +665,8 @@ enum Shape {
 #[derive(Debug)]
 struct Level {
     xs: Vec<f64>,
+    text: Option<f64>,
+    bottom: f64,
     indent: usize,
     label_width: usize,
     shape: Option<Shape>,
@@ -682,6 +685,27 @@ pub(crate) struct Placed {
     pub(crate) tight: bool,
 }
 
+/// Where a list item lies on the page: the left edge of its marker, where its text starts, the
+/// baselines of its first and last lines, and its size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Spread {
+    pub(crate) x: f64,
+    pub(crate) text: Option<f64>,
+    pub(crate) top: f64,
+    pub(crate) bottom: f64,
+    pub(crate) size: f64,
+}
+
+/// Where a paragraph lies on the page: the left edge of its lines, the baseline of its first
+/// line, how many lines it has, and its size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Flow {
+    pub(crate) x: f64,
+    pub(crate) top: f64,
+    pub(crate) lines: usize,
+    pub(crate) size: f64,
+}
+
 /// The open levels of the list that the items so far build.
 #[derive(Debug, Default)]
 pub(crate) struct Nesting {
@@ -696,6 +720,30 @@ impl Nesting {
         self.last = None;
     }
 
+    /// Where a paragraph lying at `flow` goes on an open item: the indent of the text of the
+    /// deepest open item whose text starts where the lines of the paragraph start. That start must
+    /// lie right of `body`, the left edge of the last paragraph that was no part of a list, or,
+    /// before any, right of the list's outermost marker, so the paragraphs after a list whose
+    /// markers hang left of the body stay out of it. A paragraph of one line must also sit within
+    /// a line pitch under the item, as a wrapped tail does, since a lone indented line set apart
+    /// is as likely a paragraph of its own. The levels nested under that item close, and the list
+    /// stays open for the items after the paragraph.
+    pub(crate) fn inside(&mut self, flow: Flow, body: Option<f64>) -> Option<usize> {
+        let margin = INDENT_STEP * flow.size;
+        let floor = body.or_else(|| self.levels.first().map(Level::left))?;
+        let at = self.levels.iter().rposition(|level| {
+            work::add(1);
+            level.text.is_some_and(|text| {
+                (text - flow.x).abs() <= margin
+                    && text > floor + margin
+                    && (flow.lines > 1 || level.bottom - flow.top <= MAX_LINE_PITCH * flow.size)
+            })
+        })?;
+        self.levels.truncate(at + 1);
+        let level = &self.levels[at];
+        Some(level.indent + level.label_width)
+    }
+
     /// Puts the next item of the run, whose marker sits at `x` on the baseline `y` in text of
     /// size `size`, at the level that its position names. An item to the right of the item
     /// before it on the same baseline is its sibling, whatever its `x`, since items set side by
@@ -704,7 +752,14 @@ impl Nesting {
     /// sits right of the first position of the level and pops when it sits left of the leftmost.
     /// An item above the one before it, on the page,
     /// starts a new column and closes the levels.
-    pub(crate) fn place(&mut self, kind: Kind, x: f64, y: f64, size: f64) -> Placed {
+    pub(crate) fn place(&mut self, kind: Kind, spread: Spread) -> Placed {
+        let Spread {
+            x,
+            text,
+            top: y,
+            bottom,
+            size,
+        } = spread;
         work::add(1);
         let margin = INDENT_STEP * size;
         let beside = self
@@ -788,6 +843,8 @@ impl Nesting {
             if level.star { "* " } else { "- " }.to_string()
         };
         level.label_width = label.len();
+        level.text = text;
+        level.bottom = bottom;
         Placed {
             indent: level.indent,
             label,
@@ -800,6 +857,8 @@ impl Level {
     fn at(x: f64, indent: usize) -> Level {
         Level {
             xs: vec![x],
+            text: None,
+            bottom: f64::NAN,
             indent,
             label_width: 0,
             shape: None,

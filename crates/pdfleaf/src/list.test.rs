@@ -19,23 +19,33 @@ fn marker(text: &str) -> Marker {
     Marker::parse(text).unwrap()
 }
 
+fn spread(x: f64, y: f64, size: f64) -> Spread {
+    Spread {
+        x,
+        text: None,
+        top: y,
+        bottom: y,
+        size,
+    }
+}
+
 fn next_row(nesting: &Nesting) -> f64 {
     nesting.last.map_or(500.0, |(_, y)| y - 20.0)
 }
 
 fn bullet_at(nesting: &mut Nesting, x: f64) -> Placed {
     let y = next_row(nesting);
-    nesting.place(Kind::Bullet, x, y, 10.0)
+    nesting.place(Kind::Bullet, spread(x, y, 10.0))
 }
 
 fn numbered_at(nesting: &mut Nesting, text: &str, x: f64) -> Placed {
     let y = next_row(nesting);
-    nesting.place(marker(text).kind(), x, y, 10.0)
+    nesting.place(marker(text).kind(), spread(x, y, 10.0))
 }
 
 fn numbered_beside(nesting: &mut Nesting, text: &str, x: f64) -> Placed {
     let y = nesting.last.map_or(500.0, |(_, y)| y);
-    nesting.place(marker(text).kind(), x, y, 10.0)
+    nesting.place(marker(text).kind(), spread(x, y, 10.0))
 }
 
 fn shape(placed: &Placed) -> (usize, &str, bool) {
@@ -1126,7 +1136,7 @@ fn an_item_higher_than_the_row_before_it_starts_over() {
     numbered_beside(&mut nesting, "1. a", 100.0);
     numbered_beside(&mut nesting, "2. a", 170.0);
     let y = nesting.last.map_or(0.0, |(_, y)| y) + 40.0;
-    let placed = nesting.place(marker("3. a").kind(), 300.0, y, 10.0);
+    let placed = nesting.place(marker("3. a").kind(), spread(300.0, y, 10.0));
     assert_eq!(shape(&placed), (0, "3. ", false));
 }
 
@@ -1137,7 +1147,10 @@ fn a_column_whose_first_item_sits_beside_the_last_of_the_column_before_is_one_le
         assert_eq!(shape(&bullet_at(&mut nesting, 72.0)).0, 0);
     }
     let y = nesting.last.map_or(0.0, |(_, y)| y);
-    assert_eq!(shape(&nesting.place(Kind::Bullet, 320.0, y, 11.0)).0, 0);
+    assert_eq!(
+        shape(&nesting.place(Kind::Bullet, spread(320.0, y, 11.0))).0,
+        0
+    );
     for _ in 0..4 {
         assert_eq!(shape(&bullet_at(&mut nesting, 320.0)).0, 0);
     }
@@ -1148,7 +1161,7 @@ fn an_item_right_of_every_marker_position_of_a_level_still_nests() {
     let mut nesting = Nesting::default();
     bullet_at(&mut nesting, 72.0);
     let y = nesting.last.map_or(0.0, |(_, y)| y);
-    nesting.place(Kind::Bullet, 320.0, y, 10.0);
+    nesting.place(Kind::Bullet, spread(320.0, y, 10.0));
     assert_eq!(shape(&bullet_at(&mut nesting, 340.0)).0, 2);
 }
 
@@ -1170,4 +1183,49 @@ fn a_number_in_square_brackets_is_a_marker_kept_in_the_text() {
     assert!(!marker("[12] Smith").kind().is_numbered());
     assert_eq!(kind("[a] letter"), None);
     assert_eq!(kind("[x] done"), None);
+}
+
+fn item_with_text(nesting: &mut Nesting, x: f64, text: f64, top: f64, bottom: f64) -> Placed {
+    nesting.place(
+        Kind::Bullet,
+        Spread {
+            x,
+            text: Some(text),
+            top,
+            bottom,
+            size: 10.0,
+        },
+    )
+}
+
+fn flow(x: f64, top: f64, lines: usize) -> Flow {
+    Flow {
+        x,
+        top,
+        lines,
+        size: 10.0,
+    }
+}
+
+#[test]
+fn a_paragraph_at_the_text_of_an_item_goes_on_it() {
+    let mut nesting = Nesting::default();
+    let placed = item_with_text(&mut nesting, 72.0, 90.0, 500.0, 488.0);
+    let inside = nesting.inside(flow(90.0, 460.0, 3), Some(72.0));
+    assert_eq!(inside, Some(placed.label.len()));
+}
+
+#[test]
+fn a_paragraph_at_the_text_of_an_item_whose_marker_hangs_left_of_the_body_stays_apart() {
+    let mut nesting = Nesting::default();
+    item_with_text(&mut nesting, 54.0, 72.0, 500.0, 488.0);
+    assert_eq!(nesting.inside(flow(72.0, 460.0, 3), Some(72.0)), None);
+}
+
+#[test]
+fn a_lone_line_at_the_text_of_an_item_goes_on_it_only_one_line_pitch_under_it() {
+    let mut nesting = Nesting::default();
+    item_with_text(&mut nesting, 72.0, 90.0, 500.0, 488.0);
+    assert_eq!(nesting.inside(flow(90.0, 460.0, 1), Some(72.0)), None);
+    assert!(nesting.inside(flow(90.0, 476.0, 1), Some(72.0)).is_some());
 }
