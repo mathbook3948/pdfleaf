@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A block quote right after a list, such as a LaTeX `quote` under an `itemize`, reads as a `>` quote, where it joined the last item as an indented paragraph. A quote is judged against the running text on the far side of the list, since a list is no measure of the body.
+
 ## 0.1.20
 
 ### Fixed
