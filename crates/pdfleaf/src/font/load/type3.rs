@@ -4,7 +4,6 @@ use std::sync::OnceLock;
 use super::DEFAULT_ASCENT;
 use super::DEFAULT_DESCENT;
 use super::FIRST_OPERATOR_BYTES;
-use super::TYPE3_MAX_NORMALIZED_EMS;
 use super::dictionary_entry;
 use super::entry;
 use super::numbers;
@@ -18,6 +17,8 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::work;
+
+const TYPE3_MAX_NORMALIZED_EMS: f64 = 2.0;
 
 #[derive(Debug)]
 struct Proc {

@@ -3,18 +3,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
-use super::DEFAULT_COMPOSITE_WIDTH;
-use super::DEFAULT_VERTICAL_ADVANCE;
-use super::DEFAULT_VERTICAL_ORIGIN_Y;
 use super::FONT_OVERHEAD_BYTES;
 use super::Font;
 use super::Glyph;
 use super::Kind;
-use super::MAX_CID_TO_GLYPH_BYTES;
-use super::MAX_MEMOIZED_GLYPHS;
-use super::MAX_UNCACHED_MEMO_BYTES;
-use super::MAX_WIDTH_ENTRIES;
-use super::MEMO_TEXT_OVERHEAD_BYTES;
 use super::Vertical;
 use super::clean_text;
 use super::cmap_bytes;
@@ -40,6 +32,15 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::work;
+
+const DEFAULT_COMPOSITE_WIDTH: f64 = 1.0;
+const DEFAULT_VERTICAL_ORIGIN_Y: f64 = 0.88;
+const DEFAULT_VERTICAL_ADVANCE: f64 = -1.0;
+const MAX_CID_TO_GLYPH_BYTES: usize = 1 << 17;
+const MAX_WIDTH_ENTRIES: usize = 1 << 20;
+const MAX_MEMOIZED_GLYPHS: usize = 4096;
+const MAX_UNCACHED_MEMO_BYTES: usize = 1 << 20;
+const MEMO_TEXT_OVERHEAD_BYTES: usize = 16;
 
 #[derive(Debug)]
 struct VerticalMetrics {

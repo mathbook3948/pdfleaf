@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use super::DEFAULT_WIDTH;
-use super::FLAG_SYMBOLIC;
 use super::Glyph;
 use super::clean_text;
 use super::entry;
@@ -20,6 +18,9 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::work;
+
+const DEFAULT_WIDTH: f64 = 0.5;
+const FLAG_SYMBOLIC: i64 = 1 << 2;
 
 fn builtin_encoding(name: &str) -> Option<BaseEncoding> {
     match name {
