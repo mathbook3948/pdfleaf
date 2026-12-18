@@ -95,7 +95,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A deeper item is indented by the width of its parent's marker and the space after it, and numbered and bulleted lists nest in each other.
 - Nesting is bounded, and an item past the bound stays at the deepest level.
 - A nested numbered list that starts above 1 follows a blank line, since CommonMark lets only a list that starts at 1 interrupt a paragraph.
-- A list that spans several blocks of a page is one list, and a paragraph or a heading ends it, except a paragraph whose lines all start where the text of an open item starts, after its marker, which is another paragraph of that item: it is indented under the item's text, the levels nested under that item close, and the list goes on after it, so a nested list under that paragraph nests in the item.
+- A list that spans several blocks of a page is one list, and a paragraph or a heading ends it, except a paragraph whose lines all start where the text of an open item starts, after its marker and right of the left edge of the last paragraph outside a list, or of the list's outermost marker before any, which is another paragraph of that item, as long as a paragraph of one line sits within a line pitch under the item, as a wrapped tail does: it is indented under the item's text, the levels nested under that item close, and the list goes on after it, so a nested list under that paragraph nests in the item.
 - Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
 - The kind of an ordered item is its closer or wrapping, its case, and its script (ASCII, fullwidth, or circled), and a change of any of them, or from a digit marker to another one, at one level starts a new list.
 - An ordered list that directly follows another ordered list at the same level closes its numbers with the other of `.` and `)`, so CommonMark reads two lists and not one loose list.
@@ -205,7 +205,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 
 ## Open
 
-- A list whose markers hang left of the body text, so the text of its items starts at the body margin, takes every paragraph after it at that margin as another paragraph of its last item, until a heading or another block ends it.
+- A list whose markers hang left of the body text, at the top of a page with no paragraph before it, can take a paragraph after it at the body margin as another paragraph of its last item, since only its marker tells where the body starts.
 - A quote is not found when its neighbours merged with it into one block.
 - A real quote right under a picture with nothing between reads as its caption and is not a quote.
 - A quote is not found when its neighbours merged into one block of several paragraphs.

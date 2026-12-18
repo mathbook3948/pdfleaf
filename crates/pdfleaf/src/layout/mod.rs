@@ -40,6 +40,7 @@ mod toggles;
 mod weave;
 
 pub(crate) use blocks::Block;
+pub(crate) use blocks::MAX_LINE_PITCH;
 pub(crate) use blocks::Onset;
 pub(crate) use blocks::Picture;
 pub(crate) use blocks::Seat;

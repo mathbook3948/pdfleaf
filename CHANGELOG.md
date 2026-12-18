@@ -7,7 +7,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - The first line of a paragraph under a table of prose cells, such as a glossary of terms and their descriptions, stays in the paragraph, where its words at the column edges cut it into a last row of the table and left the rest of the paragraph behind. When none of its pieces lands in a column of figures, a line is not mended into a row when the line under it starts at its left edge one line pitch below and carries on its sentence without breaking at the column edges itself, as a paragraph wraps, since a row whose last cell wraps goes on under that cell.
-- A second paragraph of a list item, set where the item's text starts, stays in the item, indented under it, where it ended the list as a plain paragraph and the nested list under it restarted at the top level. The levels nested under that item close at the paragraph, and the list goes on after it, so the next item keeps its number. A paragraph that starts anywhere else still ends the list.
+- A second paragraph of a list item, set where the item's text starts, stays in the item, indented under it, where it ended the list as a plain paragraph and the nested list under it restarted at the top level. The levels nested under that item close at the paragraph, and the list goes on after it, so the next item keeps its number. A paragraph that starts anywhere else, at the body margin after a list whose markers hang left of the body, or as a lone line set a paragraph space under the item, still ends the list.
 
 ## 0.1.18
 

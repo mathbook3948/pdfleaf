@@ -15,9 +15,11 @@ use crate::layout::TextBlock;
 use crate::layout::Trail;
 use crate::layout::join_inline;
 use crate::layout::join_onto;
+use crate::list::Flow;
 use crate::list::Kind;
 use crate::list::Marker;
 use crate::list::Nesting;
+use crate::list::Spread;
 use crate::quote;
 use crate::work;
 
@@ -50,7 +52,7 @@ const MAX_LEADING: f64 = 1.4;
 #[derive(Clone, Debug, PartialEq)]
 enum Markup {
     Heading(Level, Inline),
-    Paragraph(Inline, Option<Left>),
+    Paragraph(Inline, Option<Flow>),
     Item(Item),
     Entry(usize, Inline),
     Table(Vec<Vec<Inline>>),
@@ -59,16 +61,11 @@ enum Markup {
     Image(String),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Left {
-    x: f64,
-    size: f64,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
     seat: Seat,
     y: f64,
+    bottom: f64,
     start: Option<f64>,
     text: Inline,
 }
@@ -371,19 +368,27 @@ pub(crate) fn render_marked(
     let mut out = Rendered::default();
     let mut spans = Vec::with_capacity(items.len());
     let mut nesting = Nesting::default();
+    let mut body: Option<f64> = None;
     let mut entry: Option<usize> = None;
     for (index, item) in items.iter().enumerate() {
         let inside = match item {
-            Markup::Paragraph(_, Some(left)) if !quotes[index] => nesting.inside(left.x, left.size),
+            Markup::Paragraph(_, Some(flow)) if !quotes[index] => nesting.inside(*flow, body),
             _ => None,
         };
+        if let (Markup::Paragraph(_, Some(flow)), None) = (item, inside) {
+            body = Some(flow.x);
+        }
         let placed = match item {
             _ if inside.is_some() => None,
             Markup::Item(item) => Some(nesting.place(
                 item.seat.kind,
-                (item.seat.x, item.start),
-                item.y,
-                item.seat.size,
+                Spread {
+                    x: item.seat.x,
+                    text: item.start,
+                    top: item.y,
+                    bottom: item.bottom,
+                    size: item.seat.size,
+                },
             )),
             _ => {
                 nesting.end();
@@ -855,18 +860,22 @@ fn flush(items: &mut Vec<Markup>, pending: &mut Vec<&Line>, open: Option<(Marker
         return;
     }
     let text = join_inline(pending.iter().copied());
-    let left = pending.first().map(|first| Left {
+    let left = pending.first().map(|first| Flow {
         x: pending
             .iter()
             .map(|line| line.rect.x0)
             .fold(first.rect.x0, f64::min),
+        top: first.baseline,
+        lines: pending.len(),
         size: first.size,
     });
+    let bottom = pending.last().map_or(f64::NAN, |line| line.baseline);
     pending.clear();
     match open {
         Some((marker, first, _)) => items.push(Markup::Item(Item {
             seat: Seat::of(first, marker.kind()),
             y: first.baseline,
+            bottom,
             start: first.item_text_start(),
             text: without_uniform_emphasis(&text.slice_from(marker.dropped()).without_blank()),
         })),

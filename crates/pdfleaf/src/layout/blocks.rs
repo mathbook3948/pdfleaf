@@ -7,7 +7,8 @@ use crate::layout::joint_of;
 use crate::text::Direction;
 use crate::work;
 
-const MAX_LINE_PITCH: f64 = 1.55;
+/// How far below a line, in its size, the next line of the same block can sit.
+pub(crate) const MAX_LINE_PITCH: f64 = 1.55;
 const MIN_MARGIN_WRAPS: usize = 2;
 const RIGHT_TO_LEFT: [std::ops::RangeInclusive<char>; 3] = [
     '\u{0590}'..='\u{08FF}',
