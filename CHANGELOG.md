@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A glossary term too long for its tab stop, whose description starts further right and wraps back under the descriptions above, keeps the wrapped tail of its description in the table, where the tail, such as one last word, fell out as a paragraph of its own under the table. A lone line that starts where a column starts belongs to that column even when the term of its row reaches over that start.
+
 ## 0.1.19
 
 ### Fixed

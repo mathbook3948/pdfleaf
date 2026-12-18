@@ -270,6 +270,49 @@ fn a_column_of_descriptions_that_each_end_a_sentence_is_a_table() {
 }
 
 #[test]
+fn a_lone_wrapped_line_at_a_column_start_joins_a_cell_that_its_label_overflowed() {
+    let xs = [72.0, 150.0];
+    let mut lines = Vec::new();
+    let mut top = 700.0;
+    for (name, first, second) in [
+        (
+            "Anchor",
+            "a fixed point in the text that a link",
+            "can jump to.",
+        ),
+        (
+            "Baseline",
+            "the line on which most letters sit and",
+            "rest on.",
+        ),
+        (
+            "Cell",
+            "one box of a table, set apart by rules",
+            "or by space.",
+        ),
+    ] {
+        lines.extend(row(&[name, first], &xs, top));
+        lines.push(line(second, 150.0, top - 12.0));
+        top -= 24.0;
+    }
+    lines.extend(row(
+        &["Grid reference number", "region of the map named by its"],
+        &[72.0, 185.0],
+        top,
+    ));
+    lines.push(line("number.", 150.0, top - 12.0));
+    let (tables, _, rest) = detect(lines);
+    assert!(rest.is_empty(), "{rest:?}");
+    assert_eq!(
+        tables[0].rows()[3],
+        vec![
+            "Grid reference number",
+            "region of the map named by its number."
+        ]
+    );
+}
+
+#[test]
 fn two_lines_of_flowing_text_are_too_little_to_call_a_column_prose() {
     let xs = [72.0, 330.0, 500.0];
     let mut lines = row(&["Alpha", "Bravo", "Charlie"], &xs, 700.0);
