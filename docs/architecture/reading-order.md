@@ -38,6 +38,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Text in vertical writing mode is not turned in this sense and keeps its headings.
 - Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.
 - Two stretches of glyphs on one baseline, at about one size, whose glyphs fit between each other with no gap wider than a third of the size where one stops and the other starts, are one line, and their glyphs go in order from left to right, as when a producer shows every glyph of one font and then every glyph of a fallback font.
+- A stretch of only spaces joins such a line only when it lies within the line's ink, as when a producer shows the word spaces of a line in another font before or after its words, and taking it out of the stream does not part the glyphs it stood between, so a marker shown before those spaces still starts the line of words it sits on.
 - A stretch of white space only is never put in order this way, and glyphs that overlap each other by more than a tenth of the size are not.
 - A stretch that is moved away from the stretches around it never joins them: the stretches it leaves side by side stay apart, so a small glyph that sat between two lines is not read as a subscript of the line it now follows.
 - Only stretches near a newly shown stretch are tried for a join with it, and once the checks that fail on a page have cost a multiple of its glyph count no more joins are tried on that page, so the cost stays near linear however the glyphs are drawn.

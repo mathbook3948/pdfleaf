@@ -153,6 +153,33 @@ fn only_the_pieces_that_lost_a_neighbor_are_marked_apart() {
 }
 
 #[test]
+fn spaces_shown_apart_from_their_line_go_back_into_its_word_gaps() {
+    let mut chars = vec![glyph(" ", 22.0, 100.0)];
+    chars.extend(row("ab", 0.0, 100.0));
+    chars.push(glyph("c", 33.0, 100.0));
+    assert_eq!(read(chars), "ab c");
+}
+
+#[test]
+fn spaces_shown_past_the_end_of_a_line_stay_where_the_stream_put_them() {
+    let mut chars = vec![glyph(" ", 22.0, 100.0)];
+    chars.extend(row("ab", 0.0, 100.0));
+    assert_eq!(read(chars), " ab");
+}
+
+#[test]
+fn a_marker_shown_before_the_spaces_of_its_line_starts_that_line() {
+    let mut chars = vec![glyph("\u{2022}", 0.0, 100.0), glyph(" ", 47.0, 100.0)];
+    chars.extend(row("ab", 25.0, 100.0));
+    chars.extend(row("cd", 58.0, 100.0));
+    weave(&mut chars);
+    let lines = crate::layout::lines::build(&chars);
+    let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert!(texts[0].starts_with('\u{2022}'), "{texts:?}");
+}
+
+#[test]
 fn glyphs_are_neither_lost_nor_repeated() {
     let mut chars = row("ab", 0.0, 100.0);
     chars.extend(row("fg", 55.0, 100.0));
