@@ -3,6 +3,7 @@ use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::aligned::HEADER_GAP;
 use crate::layout::aligned::MAX_LINE_PITCH;
+use crate::layout::aligned::is_number;
 use crate::layout::join_inline;
 use crate::layout::lines;
 use crate::layout::lines::LineCount;
@@ -29,7 +30,7 @@ const MIN_LATTICE_TEXT_CELLS: usize = 6;
 const LATTICE_TALL_SHARE: usize = 3;
 const MAX_GRID_CELLS: usize = 10_000;
 const MIN_STACKED_ROWS: usize = 3;
-const MIN_LEADER_ROWS: usize = 2;
+const MIN_ENTRY_ROWS: usize = 2;
 const LEADER_RUN: usize = 4;
 const SAME_LINE: f64 = 0.4;
 const MIN_WRAP_WORDS: usize = 3;
@@ -1318,11 +1319,12 @@ fn stacked_lines(cells: &[&Cell], xs: &[f64]) -> Option<Vec<Vec<(usize, Line)>>>
     }
     let whole = rows.iter().filter(|row| distinct(row) == columns).count();
     let partial = rows.iter().all(|row| distinct(row) >= MIN_COLUMNS);
-    let leaders = rows
-        .iter()
-        .all(|row| row.iter().any(|(_, line)| has_leader(&line.text)));
-    let needed = match leaders {
-        true => MIN_LEADER_ROWS,
+    let entries = rows.iter().all(|row| {
+        row.iter()
+            .any(|(_, line)| has_leader(&line.text) || is_number(line.text.trim()))
+    });
+    let needed = match entries {
+        true => MIN_ENTRY_ROWS,
         false => MIN_STACKED_ROWS,
     };
     (columns >= MIN_COLUMNS && whole >= needed && partial).then_some(rows)
