@@ -169,6 +169,47 @@ fn a_block_in_the_bottom_tenth_is_a_candidate() {
 }
 
 #[test]
+fn a_page_number_in_a_wide_bottom_margin_is_an_inside_candidate() {
+    let found = candidates_of(&[body(), footer("3", 150.0)]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].block, 1);
+    assert_eq!(found[0].edge, Edge::Bottom);
+    assert!(found[0].inside);
+}
+
+#[test]
+fn words_in_a_wide_bottom_margin_are_no_candidate() {
+    assert!(candidates_of(&[body(), footer("Draft", 150.0)]).is_empty());
+}
+
+#[test]
+fn a_section_number_set_as_large_as_a_heading_is_no_inside_candidate() {
+    let mut number = footer("2", 700.0);
+    if let Block::Text(text) = &mut number {
+        for line in &mut text.lines {
+            line.size *= 2.0;
+        }
+    }
+    assert!(candidates_of(&[number, body()]).is_empty());
+}
+
+#[test]
+fn a_number_that_is_the_only_text_of_its_page_is_no_inside_candidate() {
+    assert!(candidates_of(&[footer("3", 150.0)]).is_empty());
+}
+
+#[test]
+fn page_numbers_in_a_wide_margin_drop_as_a_sequence_but_take_no_part_in_running_footers() {
+    let pages: Vec<Vec<Candidate>> = (0..3)
+        .map(|page| page_of(vec![body(), footer(&(page + 1).to_string(), 150.0)]))
+        .collect();
+    let numbered = page_numbers(&pages, &[0, 1, 2]);
+    assert!(numbered.iter().all(|blocks| blocks.contains(&1)));
+    let none = vec![HashSet::new(); 3];
+    assert!(running(&pages, &none).iter().all(HashSet::is_empty));
+}
+
+#[test]
 fn a_block_with_another_block_above_it_is_not_a_candidate() {
     let found = candidates_of(&[
         footer("Running title", 770.0),
@@ -510,6 +551,7 @@ fn candidate(block: usize, edge: Edge, text: &str, y: f64, heading: bool) -> Can
         y,
         page_number: parse_page_number(text),
         heading,
+        inside: false,
     }
 }
 

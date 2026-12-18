@@ -9,6 +9,7 @@ Most documents repeat a header, a footer, or a page number on every page. Left i
 ## Decisions
 
 - Only a text block that lies wholly within the top or bottom tenth of the displayed page, with no other text block between it and that edge, can be furniture.
+- A page number may also lie further in than that tenth, as a wide margin such as the default of LaTeX on A4 sets it, when no other text block lies between it and the edge, its page holds other text, and it is set no larger than a heading, and such a block counts only toward a page number sequence and never toward a running header or footer.
 - A block whose whole text is a number, a Roman numeral, or one of those with the word Page or a slash or "of" and a total, optionally between dashes or brackets, reads as a value in one of three styles, Arabic, lower Roman, or upper Roman.
 - Such a block is a page number only when at least three pages read together, or both pages of a two-page range, hold one at the same edge, in the same style, whose value minus its page index in the document is the same, so a lone `2024` or `mix` stays and years at the foot of two pages of a longer range stay too.
 - `Document::markdown` drops every copy of a page number sequence, and a range of one page never drops a page number.
