@@ -676,6 +676,20 @@ fn a_band_of_two_lines_ending_in_dot_leaders_is_read_as_two_rows() {
 }
 
 #[test]
+fn a_band_of_two_lines_of_figures_is_read_as_two_rows() {
+    let (rulings, chars) = band_of_two_entries("4", "7");
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(texts(&tables[0])[1..], [vec!["40", "41"], vec!["70", "71"]]);
+}
+
+#[test]
+fn a_band_of_a_word_line_over_a_line_of_figures_stays_one_row() {
+    let (rulings, chars) = band_of_two_entries("x", "7");
+    let (tables, _) = detect(&rulings, chars);
+    assert_eq!(tables[0].rows, 2);
+}
+
+#[test]
 fn a_band_of_two_lines_without_leaders_stays_one_row() {
     let (rulings, chars) = band_of_two_entries("x", "y");
     let (tables, _) = detect(&rulings, chars);
