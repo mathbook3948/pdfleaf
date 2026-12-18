@@ -115,6 +115,24 @@ fn two_rows_are_too_few_to_cut_a_cell() {
 }
 
 #[test]
+fn two_rows_under_a_header_whose_words_line_up_with_their_figures_are_cut() {
+    let mut lines = vec![
+        line("Region", 72.0, 700.0),
+        fused(&["Q1", "Q2", "Q3"], &PITCH, true, 700.0),
+    ];
+    for (at, cells) in FIGURES[..2].iter().enumerate() {
+        let baseline = 680.0 - 20.0 * at as f64;
+        lines.push(line("North", 72.0, baseline));
+        lines.push(fused(cells, &PITCH, true, baseline));
+    }
+    let (tables, _, _) = detect(lines);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].cols, 4);
+    assert_eq!(tables[0].rows()[0], vec!["Region", "Q1", "Q2", "Q3"]);
+    assert_eq!(tables[0].rows()[2], vec!["North", "297", "821", "14"]);
+}
+
+#[test]
 fn figures_set_no_wider_than_a_word_space_apart_are_not_cut() {
     let tight = [[1, 234], [2, 345], [3, 456], [4, 567]];
     let mut lines = vec![line("Region", 72.0, 700.0), line("Amount", 200.0, 700.0)];

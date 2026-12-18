@@ -1151,7 +1151,7 @@ pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Pa
             _ => None,
         };
         let ended = std::mem::replace(&mut run, Run::new(leading));
-        let ended = split_columns(&mut page, &ended).unwrap_or(ended);
+        let ended = split_columns(&mut page, &ended, &groups).unwrap_or(ended);
         grids.extend(finish(ended, &mut page, &groups, &mut floor));
         let members: Vec<&Line> = entry
             .members
@@ -1163,7 +1163,7 @@ pub(crate) fn detect(lines: Vec<Line>, leading: &Leading) -> (Vec<Table>, Vec<Pa
             _ => orphan = None,
         }
     }
-    let run = split_columns(&mut page, &run).unwrap_or(run);
+    let run = split_columns(&mut page, &run, &groups).unwrap_or(run);
     grids.extend(finish(run, &mut page, &groups, &mut floor));
     page.restore_unused(&grids);
     let kinds: Vec<Reading> = grids
