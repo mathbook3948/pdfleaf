@@ -103,6 +103,19 @@ fn a_large_letter_off_the_baseline_of_the_lines_beside_it_stays_apart() {
 }
 
 #[test]
+fn a_large_logo_that_reaches_far_above_the_lines_beside_it_stays_apart() {
+    let lines = vec![
+        line("first line", 95.0, 95.0, 760.0, 12.0),
+        line("second line", 95.0, 95.0, 746.0, 12.0),
+        Line {
+            size: 60.0,
+            ..cap("AI", 746.0)
+        },
+    ];
+    assert_eq!(texts(&seat(lines)).len(), 3);
+}
+
+#[test]
 fn a_large_word_stays_apart() {
     let mut lines = paragraph();
     lines.push(cap("The", 746.0));

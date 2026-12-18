@@ -7,6 +7,7 @@ const SAME_SIZE: f64 = 0.1;
 const MAX_CAP_LETTERS: usize = 2;
 const MIN_BESIDE: usize = 2;
 const WORD_GAP: f64 = 1.0 / 6.0;
+const CAP_HEIGHT: f64 = 0.7;
 
 /// Sets a drop cap at the start of the line it begins.
 ///
@@ -14,10 +15,14 @@ const WORD_GAP: f64 = 1.0 / 6.0;
 /// paragraph and reaches down beside them, set on the baseline of the lowest of them. Lines of
 /// one size, at most half the cap's, whose start lies within one of their size right of the cap
 /// and whose baselines run from the cap's baseline up to its top sit beside it, and when at least
-/// two do and the lowest shares the cap's baseline, the cap's text joins the start of the top one.
+/// two do, the lowest shares the cap's baseline, and the cap's capitals reach the top of the top
+/// one to within its size, the cap's text joins the start of the top one.
 /// The cap is the first letter of that line's first word unless the line starts with a drawn
 /// space wider than a word gap, which parts a cap that is a word of its own from the rest.
 pub(super) fn seat(lines: Vec<Line>) -> Vec<Line> {
+    if !lines.iter().any(is_cap) {
+        return lines;
+    }
     let mut lines = lines;
     lines.sort_by(|a, b| a.baseline.total_cmp(&b.baseline));
     let mut rows: Vec<(f64, usize, usize)> = Vec::new();
@@ -52,7 +57,6 @@ pub(super) fn seat(lines: Vec<Line>) -> Vec<Line> {
             .filter(|&at| {
                 let line = &lines[at];
                 line.baseline >= cap.baseline - SAME_BASELINE * line.size
-                    && line.baseline <= cap.rect.y1
                     && line.rect.x0 >= cap.rect.x1 - WORD_GAP * line.size
                     && line.rect.x0 - cap.rect.x1 <= line.size
                     && line.size * 2.0 <= cap.size
@@ -98,9 +102,12 @@ fn seated(lines: &[Line], cap: &Line, beside: &[usize]) -> Option<usize> {
         .iter()
         .copied()
         .max_by(|&a, &b| lines[a].baseline.total_cmp(&lines[b].baseline))?;
+    let cap_top = cap.baseline + CAP_HEIGHT * cap.size;
+    let line_top = lines[top].baseline + CAP_HEIGHT * size;
     (one_size
         && beside.len() >= MIN_BESIDE
-        && (lowest - cap.baseline).abs() <= SAME_BASELINE * size)
+        && (lowest - cap.baseline).abs() <= SAME_BASELINE * size
+        && (cap_top - line_top).abs() <= size)
         .then_some(top)
 }
 
