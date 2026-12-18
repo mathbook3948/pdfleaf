@@ -166,6 +166,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - Headings and table cells carry links but no emphasis.
 - A table renders as a GitHub table, as table-detection decides, and its cells count toward neither the body size nor the headings.
 - A cell of figures or words that line up in three or more rows is cut into columns, unless the figures sit a space of their own font apart or a cell of the band wraps onto two lines.
+- A cell of figures that line up in two rows is cut too when a header row over them sets one word above each figure, lined up with them, as a header with a word for each column does over a short table of results.
 - `Document::markdown` joins a range of pages, each after a `<!-- page N -->` marker that counts from 1.
 - Markdown leaves out page numbers, running headers, and running footers, as page furniture decides.
 - A page whose text could not be read appears as its marker alone.

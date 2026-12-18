@@ -14,6 +14,7 @@ use crate::work;
 const OWN_SPACES: f64 = 2.0;
 const NO_COLUMN: usize = usize::MAX;
 
+#[derive(Clone)]
 struct Word {
     x0: f64,
     x1: f64,
@@ -109,6 +110,38 @@ fn cells_by_band(run: &Run, lines: &[Line]) -> Vec<Vec<Cell>> {
     bands
 }
 
+fn row_words(members: &[usize], lines: &[Line], size: f64) -> Cell {
+    work::add(members.len());
+    let mut words = Vec::new();
+    for index in members {
+        words.extend(words_of(&lines[*index]).unwrap_or_default());
+    }
+    words.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+    Cell {
+        size,
+        apart: 0.0,
+        members: members.to_vec(),
+        words,
+    }
+}
+
+fn whole_rows(run: &Run, lines: &[Line], above: Option<&[usize]>) -> Vec<Cell> {
+    let mut rows: Vec<Cell> = run
+        .entries
+        .iter()
+        .filter(|entry| entry.is_row)
+        .map(|entry| row_words(&entry.members, lines, entry.size))
+        .collect();
+    if let Some(members) = above {
+        let size = members
+            .iter()
+            .map(|index| lines[*index].size)
+            .fold(1.0, f64::max);
+        rows.push(row_words(members, lines, size));
+    }
+    rows
+}
+
 fn spread(cells: &[&Cell], edge: impl Fn(&Word) -> f64, word: usize) -> f64 {
     let (low, high) = cells
         .iter()
@@ -137,12 +170,46 @@ fn extents(cells: &[&Cell], cuts: &[usize], count: usize) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn figure_plan(cells: &[Cell]) -> Option<Plan> {
+fn lined_up(cells: &[&Cell], count: usize) -> bool {
+    let size = cells.iter().map(|cell| cell.size).fold(0.0, f64::max);
+    (0..count).all(|word| {
+        spread(cells, |word| word.x1, word) <= SAME_EDGE * size
+            || spread(cells, |word| word.x0, word) <= SAME_EDGE * size
+    })
+}
+
+fn headers_over(figures: &[&Cell], rows: &[Cell], count: usize) -> usize {
+    let (low, high) = figures
+        .iter()
+        .flat_map(|cell| &cell.words)
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), word| {
+            (low.min(word.x0), high.max(word.x1))
+        });
+    let widest = rows.iter().map(|row| row.words.len()).max().unwrap_or(0);
+    work::add(rows.len() * (widest.max(1).ilog2() as usize + 1));
+    rows.iter()
+        .filter_map(|row| {
+            let from = row.words.partition_point(|word| word.x1 <= low);
+            let to = row.words.partition_point(|word| word.x0 < high).max(from);
+            (to - from == count).then(|| Cell {
+                size: row.size,
+                apart: 0.0,
+                members: Vec::new(),
+                words: row.words[from..to].to_vec(),
+            })
+        })
+        .filter(|header| !header.is_figures())
+        .filter(|header| {
+            let cells: Vec<&Cell> = figures.iter().copied().chain([header]).collect();
+            lined_up(&cells, count)
+        })
+        .count()
+}
+
+fn figure_plan(cells: &[Cell], rows: &[Cell]) -> Option<Plan> {
     let figures: Vec<&Cell> = cells.iter().filter(|cell| cell.is_figures()).collect();
     let count = figures.first()?.words.len();
-    let size = figures.iter().map(|cell| cell.size).fold(0.0, f64::max);
     let steady = count >= 2
-        && figures.len() >= MIN_ROWS
         && figures.iter().all(|cell| {
             cell.words.len() == count
                 && cell
@@ -150,13 +217,12 @@ fn figure_plan(cells: &[Cell]) -> Option<Plan> {
                     .windows(2)
                     .all(|pair| pair[1].x0 - pair[0].x1 >= cell.apart)
         });
-    let lined_up = steady
-        && (0..count).all(|word| {
-            spread(&figures, |word| word.x1, word) <= SAME_EDGE * size
-                || spread(&figures, |word| word.x0, word) <= SAME_EDGE * size
-        });
+    let agreeing = steady
+        && lined_up(&figures, count)
+        && (figures.len() >= MIN_ROWS
+            || figures.len() + headers_over(&figures, rows, count) >= MIN_ROWS);
     let cuts: Vec<usize> = (1..count).collect();
-    lined_up.then(|| Plan {
+    agreeing.then(|| Plan {
         words: count,
         pieces: extents(&figures, &cuts, count),
         cuts,
@@ -365,11 +431,12 @@ fn reaches_two(units: &[Unit], spans: &[(usize, f64, f64)], columns: &Columns) -
     })
 }
 
-fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
+fn cuts_of(run: &Run, lines: &[Line], above: Option<&[usize]>) -> HashMap<usize, Vec<usize>> {
     let mut cuts: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut columns: Vec<(f64, f64)> = Vec::new();
+    let rows = whole_rows(run, lines, above);
     for cells in cells_by_band(run, lines) {
-        let Some(plan) = figure_plan(&cells).or_else(|| text_plan(&cells)) else {
+        let Some(plan) = figure_plan(&cells, &rows).or_else(|| text_plan(&cells)) else {
             continue;
         };
         columns.extend(&plan.pieces);
@@ -410,7 +477,12 @@ fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
 ///
 /// The rows agree on a column of figures when the cells that hold figures only all hold as many
 /// of them, at least as many rows as make a table, the edges of each figure line up from row to
-/// row, and each gap between figures is at least as wide as a word space of the line. A word
+/// row, and each gap between figures is at least as wide as a word space of the line. Any other
+/// row of the run, and the row just above it, as a header is, counts among those rows when the
+/// words it sets over the span of the figures are as many as the figures and line up with them
+/// and are not all figures themselves, so two rows of results under a header with a word for
+/// each column are cut while two rows alone are not. Such a row adds to the count only and never
+/// keeps the rows of figures from agreeing. A word
 /// space is the larger of half an em and, in a monospace font, twice the advance of a glyph,
 /// because a gap there is a whole number of advances and the plain space is one of them, so
 /// digit groups a space apart, such as a phone number or a date, are one cell while two blank
@@ -443,8 +515,18 @@ fn cuts_of(run: &Run, lines: &[Line]) -> HashMap<usize, Vec<usize>> {
 /// stays whole when the words of one phrase reach into two planned columns, or when a planned
 /// column between the first and the last that get a phrase gets none, because such a header is
 /// doubtful and a line left whole is the safe failure.
-pub(super) fn split_columns<'a>(page: &mut Page, run: &Run<'a>) -> Option<Run<'a>> {
-    let cuts = cuts_of(run, &page.lines);
+pub(super) fn split_columns<'a>(
+    page: &mut Page,
+    run: &Run<'a>,
+    groups: &[Vec<usize>],
+) -> Option<Run<'a>> {
+    let above = run
+        .entries
+        .first()
+        .and_then(|entry| entry.group.checked_sub(1))
+        .map(|group| groups[group].as_slice())
+        .filter(|members| members.iter().all(|index| !page.dead[*index]));
+    let cuts = cuts_of(run, &page.lines, above);
     let mut changed = false;
     let mut cut: Vec<Option<Vec<Line>>> = Vec::with_capacity(run.entries.len());
     for entry in &run.entries {
