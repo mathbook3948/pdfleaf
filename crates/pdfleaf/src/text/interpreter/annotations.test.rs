@@ -7,6 +7,7 @@ use crate::error::Result;
 use crate::hostile::assemble;
 use crate::hostile::stream_object;
 use crate::syntax::lexer::Lexer;
+use crate::syntax::object::Name;
 use crate::syntax::object::Stream;
 use crate::syntax::parser::parse_object;
 use crate::text::Direction;
