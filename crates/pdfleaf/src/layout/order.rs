@@ -70,9 +70,16 @@ impl Item {
 /// count on down each side more often, they read by columns whatever the baselines say.
 pub(crate) fn reading_order(blocks: Vec<Item>, rows: bool) -> Vec<Item> {
     let mut ordered = Vec::with_capacity(blocks.len());
-    cut(blocks, rows, false, 0, &mut ordered);
+    cut(blocks, rows, Held::Free, 0, &mut ordered);
     ordered.retain(|item| !is_obstacle(item));
     ordered
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    Free,
+    Rows,
+    Choices,
 }
 
 enum Slice {
@@ -80,7 +87,7 @@ enum Slice {
     Rest(Vec<Item>),
 }
 
-fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Vec<Item>) {
+fn cut(blocks: Vec<Item>, rows: bool, held: Held, depth: usize, ordered: &mut Vec<Item>) {
     work::add(blocks.len());
     if blocks.len() <= 1 || depth >= MAX_DEPTH {
         ordered.extend(sorted(blocks));
@@ -93,11 +100,11 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
         None => match around_obstacle(blocks, size) {
             Around::Parts(parts) => {
                 for part in parts {
-                    cut(part, rows, false, depth + 1, ordered);
+                    cut(part, rows, Held::Free, depth + 1, ordered);
                 }
                 return;
             }
-            Around::Open(text) => return cut(text, rows, grid, depth + 1, ordered),
+            Around::Open(text) => return cut(text, rows, held, depth + 1, ordered),
             Around::Same(blocks) => blocks,
         },
         Some(_) => blocks,
@@ -115,7 +122,9 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
         let numbers = numbering(&blocks, x, size);
         led = numbers.led;
         by_rows = match numbers.order {
-            Ordering::Equal => (grid && led) || shares_rows(&blocks, x, size),
+            Ordering::Equal => {
+                (held == Held::Choices && led) || shares_rows(&blocks, x, size, held != Held::Free)
+            }
             counted => counted.is_gt(),
         };
     }
@@ -135,7 +144,7 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
                 for slice in slices {
                     match slice {
                         Slice::Columns(blocks, x) => cut_at(blocks, x, rows, depth, ordered),
-                        Slice::Rest(blocks) => cut(blocks, rows, false, depth + 1, ordered),
+                        Slice::Rest(blocks) => cut(blocks, rows, Held::Free, depth + 1, ordered),
                     }
                 }
                 return;
@@ -145,15 +154,19 @@ fn cut(blocks: Vec<Item>, rows: bool, grid: bool, depth: usize, ordered: &mut Ve
                     .into_iter()
                     .filter(|block| !is_obstacle(block))
                     .collect();
-                return cut(blocks, rows, grid, depth + 1, ordered);
+                return cut(blocks, rows, held, depth + 1, ordered);
             }
             Err(blocks) => blocks,
         }
     };
     let (below, above) = blocks.into_iter().partition(|block| block.rect().y1 <= y);
-    let grid = by_rows && led;
-    cut(above, rows, grid, depth + 1, ordered);
-    cut(below, rows, grid, depth + 1, ordered);
+    let held = match (by_rows, led) {
+        (false, _) => Held::Free,
+        (true, false) => Held::Rows,
+        (true, true) => Held::Choices,
+    };
+    cut(above, rows, held, depth + 1, ordered);
+    cut(below, rows, held, depth + 1, ordered);
 }
 
 enum Around {
@@ -247,8 +260,8 @@ fn is_obstacle(item: &Item) -> bool {
 
 fn cut_at(blocks: Vec<Item>, x: f64, rows: bool, depth: usize, ordered: &mut Vec<Item>) {
     let (left, right) = blocks.into_iter().partition(|block| block.rect().x1 <= x);
-    cut(left, rows, false, depth + 1, ordered);
-    cut(right, rows, false, depth + 1, ordered);
+    cut(left, rows, Held::Free, depth + 1, ordered);
+    cut(right, rows, Held::Free, depth + 1, ordered);
 }
 
 fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
@@ -315,7 +328,7 @@ fn flush(run: Vec<Vec<Item>>, common: &[(f64, f64)], rows: bool, out: &mut Vec<S
         !(rows
             && match numbering(&all, x, size).order {
                 Ordering::Equal => {
-                    shares_rows(&all, x, size) || cells_in_rows(&all, &lengths, x, size)
+                    shares_rows(&all, x, size, false) || cells_in_rows(&all, &lengths, x, size)
                 }
                 counted => counted.is_gt(),
             })
@@ -483,7 +496,7 @@ fn gaps(blocks: &[Item], floor: f64) -> Vec<(f64, f64)> {
     found
 }
 
-fn shares_rows(blocks: &[Item], x: f64, size: f64) -> bool {
+fn shares_rows(blocks: &[Item], x: f64, size: f64, held: bool) -> bool {
     work::add(blocks.len());
     let mut sides: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
     for block in blocks.iter().filter_map(Item::as_text) {
@@ -511,7 +524,7 @@ fn shares_rows(blocks: &[Item], x: f64, size: f64) -> bool {
         }
     }
     let most = left.len().max(right.len());
-    (shared >= MIN_SHARED_ROWS || uneven >= MIN_UNEVEN_ROWS)
+    (shared >= MIN_SHARED_ROWS || uneven >= MIN_UNEVEN_ROWS || (held && shared > 0))
         && shared * SHARED_ROWS_SHARE.1 >= most * SHARED_ROWS_SHARE.0
 }
 
