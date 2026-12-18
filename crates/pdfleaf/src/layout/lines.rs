@@ -284,22 +284,27 @@ impl Line {
 
     /// The line with `next`, which sits on the same baseline to its right, set after it.
     pub(crate) fn joined_with(&self, next: &Line) -> Line {
+        let mut line = self.clone();
+        line.join(next);
+        line
+    }
+
+    /// Sets `next`, which sits on the same baseline to its right, after the line, in place, so a
+    /// line that takes many pieces one after another copies each piece once.
+    pub(crate) fn join(&mut self, next: &Line) {
         let mut text = Inline {
-            text: self.text.clone(),
-            runs: self.runs.clone(),
+            text: std::mem::take(&mut self.text),
+            runs: std::mem::take(&mut self.runs),
         };
         text.push_space();
         text.append(&next.text, &next.runs);
-        Line {
-            text: text.text,
-            runs: text.runs,
-            rect: self.rect.union(next.rect),
-            words: self.words.iter().chain(&next.words).copied().collect(),
-            annotation: self.annotation && next.annotation,
-            tag: self.tag.join(next.tag),
-            mono: None,
-            ..self.clone()
-        }
+        self.text = text.text;
+        self.runs = text.runs;
+        self.rect = self.rect.union(next.rect);
+        self.words.extend_from_slice(&next.words);
+        self.annotation = self.annotation && next.annotation;
+        self.tag = self.tag.join(next.tag);
+        self.mono = None;
     }
 
     /// Whether the line closes with a page number, as an entry of a table of contents does: a

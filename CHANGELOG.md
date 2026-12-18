@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A justified line set beside a drop cap, whose word gaps stretch wider than a word space can be, reads as one line in its paragraph, where its words came out as separate short paragraphs or in the wrong order. Pieces of one baseline join when every gap between their words is about as wide and the line below fills the same measure across the gap, so a form question and its check boxes stay apart.
+
 ## 0.1.21
 
 ### Fixed

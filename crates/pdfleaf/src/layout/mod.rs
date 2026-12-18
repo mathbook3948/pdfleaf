@@ -21,6 +21,7 @@ mod figures;
 mod fixed;
 pub(crate) use figures::Drawn;
 mod inline;
+mod justified;
 mod kinsoku;
 mod legends;
 mod lines;
@@ -344,6 +345,10 @@ fn read_group(
     let (listings, lines) = match horizontal {
         true => code::detect(lines),
         false => (Vec::new(), lines),
+    };
+    let lines = match horizontal {
+        true => justified::join(lines),
+        false => lines,
     };
     let (text, read) = tagged::detect(blocks::build_with(lines, &leading), &held_cells, cells);
     let tables = tables.chain(read);

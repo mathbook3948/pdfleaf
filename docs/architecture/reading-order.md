@@ -43,6 +43,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A stretch that is moved away from the stretches around it never joins them: the stretches it leaves side by side stay apart, so a small glyph that sat between two lines is not read as a subscript of the line it now follows.
 - Only stretches near a newly shown stretch are tried for a join with it, and once the checks that fail on a page have cost a multiple of its glyph count no more joins are tried on that page, so the cost stays near linear however the glyphs are drawn.
 - A gap wider than a sixth of the font size between two glyphs becomes one space.
+- Pieces of one size that a line was cut into at its stretched word gaps join again when all the gaps between their words are about as wide, as the gaps of a justified line are, and the line one pitch below crosses the gap in one piece and ends where the last piece ends, so a line set beside a drop cap reads as one line.
 - Glyphs that redraw earlier ones are dropped before any glyph is grouped, so every later step reads the text once.
 - A glyph redraws another when it shows the same text in the same font, direction, and writing mode, at about the same size, and sits where the other does.
 - Two glyphs sit in the same place when their boxes mostly overlap or their origins are close compared with the size and with the box of the glyph itself.
