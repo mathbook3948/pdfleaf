@@ -360,8 +360,17 @@ pub(crate) fn render_marked(
         .iter()
         .map(|markup| markup.iter().any(|item| matches!(item, Markup::Item(..))))
         .collect();
+    let item_text: Vec<Option<f64>> = parts
+        .iter()
+        .map(|markup| {
+            markup.iter().rev().find_map(|item| match item {
+                Markup::Item(item) => Some(item.start),
+                _ => None,
+            })?
+        })
+        .collect();
     let mut quotes = Vec::with_capacity(chains.len());
-    for (quoted, markup) in quote::quoted(blocks, &no_level, &plain, &listed)
+    for (quoted, markup) in quote::quoted(blocks, &no_level, &plain, &listed, &item_text)
         .into_iter()
         .zip(&parts)
     {
@@ -369,6 +378,7 @@ pub(crate) fn render_marked(
     }
     let items: Vec<Markup> = parts.into_iter().flatten().collect();
     let items = settle_emphasis(items, &chains);
+    let resumes = resumes_list(&items, &quotes);
     let mut out = Rendered::default();
     let mut spans = Vec::with_capacity(items.len());
     let mut nesting = Nesting::default();
@@ -377,6 +387,7 @@ pub(crate) fn render_marked(
     for (index, item) in items.iter().enumerate() {
         let inside = match item {
             Markup::Paragraph(_, Some(flow)) if !quotes[index] => nesting.inside(*flow, body),
+            Markup::Paragraph(_, Some(flow)) if resumes[index] => nesting.holds(*flow),
             _ => None,
         };
         if let (Markup::Paragraph(_, Some(flow)), None) = (item, inside) {
@@ -408,11 +419,15 @@ pub(crate) fn render_marked(
         entry = level;
         let quote = quotes[index];
         if index > 0 {
-            out.push_str(match (tight, quote && quotes[index - 1]) {
-                (_, true) => "\n>\n",
-                (true, _) => "\n",
-                _ => "\n\n",
-            });
+            match (tight, quote && quotes[index - 1]) {
+                (_, true) => {
+                    out.push('\n');
+                    out.push_str(&" ".repeat(inside.unwrap_or(0)));
+                    out.push_str(">\n");
+                }
+                (true, _) => out.push('\n'),
+                _ => out.push_str("\n\n"),
+            }
         }
         let start = out.text.len();
         match item {
@@ -425,10 +440,10 @@ pub(crate) fn render_marked(
                 out.append(escape_closing_hashes(render_inline(text, false)));
             }
             Markup::Paragraph(text, _) => {
+                out.push_str(&" ".repeat(inside.unwrap_or(0)));
                 if quote {
                     out.push_str("> ");
                 }
-                out.push_str(&" ".repeat(inside.unwrap_or(0)));
                 out.append(escape_line_start(render_inline(text, true), 3));
             }
             Markup::Item(item) => {
@@ -611,6 +626,20 @@ pub(crate) fn render(blocks: &[Block]) -> String {
 /// The size that covers the most characters of a page, table text included.
 pub(crate) fn body_size(blocks: &[Block]) -> f64 {
     Mass::of(blocks).body()
+}
+
+fn resumes_list(items: &[Markup], quotes: &[bool]) -> Vec<bool> {
+    let mut resumes = vec![false; items.len()];
+    let mut next_is_item = false;
+    for (at, item) in items.iter().enumerate().rev() {
+        work::add(1);
+        if quotes[at] {
+            resumes[at] = next_is_item;
+        } else {
+            next_is_item = matches!(item, Markup::Item(..));
+        }
+    }
+    resumes
 }
 
 fn render_table(rows: &[Vec<Inline>]) -> Rendered {

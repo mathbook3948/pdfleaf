@@ -204,3 +204,50 @@ fn a_paragraph_reaching_the_measure_after_a_list_stays_out_of_a_quote() {
     let blocks = [body(0.0), item, set_in(80.0, 500.0)];
     assert!(!render(&blocks).contains("> "));
 }
+
+fn item(text: &str, top: f64) -> Block {
+    let mut block = block(&[(text, 100.0, 300.0)], top);
+    if let Block::Text(text) = &mut block {
+        text.lines[0].words = vec![(100.0, 105.0), (115.0, 130.0), (135.0, 160.0)];
+    }
+    block
+}
+
+fn set_in_from_item(top: f64) -> Block {
+    block(
+        &[
+            ("A quotation set in", 165.0, 450.0),
+            ("from both sides", 165.0, 450.0),
+            ("ends.", 165.0, 200.0),
+        ],
+        top,
+    )
+}
+
+#[test]
+fn a_quote_between_two_items_set_in_from_the_item_text_is_quoted_in_the_item() {
+    let blocks = [
+        body(0.0),
+        item("\u{2022} An item", 50.0),
+        set_in_from_item(70.0),
+        item("\u{2022} Another item", 110.0),
+    ];
+    let rendered = render(&blocks);
+    assert!(
+        rendered
+            .contains("- An item\n\n  > A quotation set in from both sides ends.\n- Another item"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn a_quote_set_in_from_the_item_text_after_the_last_item_stays_out_of_the_list() {
+    let blocks = [
+        body(0.0),
+        item("\u{2022} An item", 50.0),
+        set_in_from_item(70.0),
+        body(110.0),
+    ];
+    let rendered = render(&blocks);
+    assert!(!rendered.contains("  > "), "{rendered}");
+}
