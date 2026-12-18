@@ -131,6 +131,11 @@ impl Program {
             .or_else(|| self.cff.as_ref()?.weight())
     }
 
+    /// The weight class an OpenType or TrueType font file gives in its `OS/2` table.
+    pub(crate) fn weight_class(&self) -> Option<u16> {
+        self.sfnt.as_ref()?.weight_class()
+    }
+
     /// The size of the font file, which is what keeping the program costs.
     pub(crate) fn bytes(&self) -> usize {
         self.bytes

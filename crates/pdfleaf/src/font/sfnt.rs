@@ -266,6 +266,11 @@ impl Sfnt {
         Some(sfnt)
     }
 
+    /// The weight class the `OS/2` table gives, from 100 for thin to 900 for black.
+    pub(crate) fn weight_class(&self) -> Option<u16> {
+        u16_at(self.table(b"OS/2")?, 4)
+    }
+
     /// The bytes of the table with `tag`, cut at the end of the font.
     pub(crate) fn table(&self, tag: &[u8; 4]) -> Option<&[u8]> {
         let table = self.tables.iter().find(|table| &table.tag == tag)?;
