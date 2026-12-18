@@ -186,3 +186,21 @@ fn a_second_line_that_starts_left_of_the_third_by_a_margin_stays_plain() {
     let blocks = [body(0.0), quote, body(100.0)];
     assert!(!render(&blocks).contains("> "));
 }
+
+#[test]
+fn a_quote_right_after_a_list_is_measured_against_the_body_before_the_list() {
+    let item = block(&[("\u{2022} An item of the list", 100.0, 300.0)], 50.0);
+    let blocks = [body(0.0), item, set_in(80.0, 450.0)];
+    let rendered = render(&blocks);
+    assert!(
+        rendered.ends_with("> A quotation set in from both sides ends.\n"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn a_paragraph_reaching_the_measure_after_a_list_stays_out_of_a_quote() {
+    let item = block(&[("\u{2022} An item of the list", 100.0, 300.0)], 50.0);
+    let blocks = [body(0.0), item, set_in(80.0, 500.0)];
+    assert!(!render(&blocks).contains("> "));
+}

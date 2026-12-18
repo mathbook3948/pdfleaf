@@ -38,13 +38,23 @@ fn measure(block: &TextBlock) -> (f64, f64) {
 /// A block of fewer than `MIN_QUOTE_LINES` lines is never a quote, since its one wrapped line
 /// would be judged against a measure it sets itself.
 ///
-/// `plain` says which blocks have nothing but paragraphs to write. A block qualifies against
-/// the block right before or right after it that is running text too, when its lines start right
-/// of that block's left edge by an indent, and its measure is narrower in fit: the first word of
-/// a line it wrapped would have fit on the line above within the neighbour's right edge. A block
-/// that reaches the right edge of its neighbour, such as the continuation of a list item, does
-/// not qualify, and neither does one that sits beside its neighbour instead of under it.
-pub(crate) fn quoted(blocks: &[Block], no_level: &[bool], plain: &[bool]) -> Vec<bool> {
+/// `plain` says which blocks have nothing but paragraphs to write, and `listed` which hold a list
+/// item. A block qualifies against the block right before or right after it that is running text
+/// too, when its lines start right of that block's left edge by an indent, and its measure is
+/// narrower in fit: the first word of a line it wrapped would have fit on the line above within
+/// the neighbour's right edge. A block that reaches the right edge of its neighbour, such as the
+/// continuation of a list item, does not qualify, and neither does one that sits beside its
+/// neighbour instead of under it.
+///
+/// The blocks of a list between a block and its neighbour are passed over, since a list is no
+/// measure of the body: a quote right after a list is judged against the running text before the
+/// list, and so is not taken for a paragraph of the list's last item.
+pub(crate) fn quoted(
+    blocks: &[Block],
+    no_level: &[bool],
+    plain: &[bool],
+    listed: &[bool],
+) -> Vec<bool> {
     let prose: Vec<Option<&TextBlock>> = blocks
         .iter()
         .zip(no_level.iter().zip(plain))
@@ -54,13 +64,23 @@ pub(crate) fn quoted(blocks: &[Block], no_level: &[bool], plain: &[bool]) -> Vec
                 .filter(|text| *no_level && *plain && is_prose(text) && wraps(text))
         })
         .collect();
+    let past_lists = |mut at: usize, step: isize| -> Option<&TextBlock> {
+        loop {
+            at = at.checked_add_signed(step)?;
+            match (prose.get(at)?, listed[at]) {
+                (Some(block), _) => return Some(block),
+                (None, true) => continue,
+                (None, false) => return None,
+            }
+        }
+    };
     (0..blocks.len())
         .map(|at| {
             prose[at]
                 .filter(|block| block.lines.len() >= MIN_QUOTE_LINES)
                 .is_some_and(|block| {
-                    let before = at.checked_sub(1).and_then(|before| prose[before]);
-                    let after = prose.get(at + 1).copied().flatten();
+                    let before = past_lists(at, -1);
+                    let after = past_lists(at, 1);
                     [before, after]
                         .into_iter()
                         .flatten()

@@ -356,8 +356,12 @@ pub(crate) fn render_marked(
                 .all(|item| matches!(item, Markup::Paragraph(..)))
         })
         .collect();
+    let listed: Vec<bool> = parts
+        .iter()
+        .map(|markup| markup.iter().any(|item| matches!(item, Markup::Item(..))))
+        .collect();
     let mut quotes = Vec::with_capacity(chains.len());
-    for (quoted, markup) in quote::quoted(blocks, &no_level, &plain)
+    for (quoted, markup) in quote::quoted(blocks, &no_level, &plain, &listed)
         .into_iter()
         .zip(&parts)
     {
