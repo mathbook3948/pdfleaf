@@ -6,7 +6,6 @@ use std::sync::Arc;
 use super::GraphicsState;
 use super::Interpreter;
 use super::MAX_FORM_CALLS;
-use super::Matrix;
 use crate::font::load::Font;
 use crate::syntax::content::ContentParser;
 use crate::syntax::object::Dictionary;
@@ -20,6 +19,7 @@ use crate::syntax::resolve::resolved;
 use crate::text::TextChar;
 use crate::text::Toggle;
 use crate::text::alt;
+use crate::text::geometry::Matrix;
 use crate::work;
 
 const MAX_ANNOTATIONS: usize = 16_384;

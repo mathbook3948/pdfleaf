@@ -15,7 +15,7 @@ use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::alt;
-use crate::text::interpreter::PageGeometry;
+use crate::text::geometry::PageGeometry;
 use crate::work;
 
 const MAX_NODES: usize = 1 << 21;

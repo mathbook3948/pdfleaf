@@ -8,6 +8,7 @@ use crate::text::ink::Ink;
 
 pub(crate) mod alt;
 mod clip;
+pub(crate) mod geometry;
 pub(crate) mod ink;
 pub(crate) mod interpreter;
 pub(crate) mod links;

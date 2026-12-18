@@ -9,7 +9,7 @@ use crate::layout::TextBlock;
 use crate::markdown;
 use crate::roman;
 use crate::text::Direction;
-use crate::text::interpreter::PageGeometry;
+use crate::text::geometry::PageGeometry;
 
 const EDGE_FRACTION: f64 = 0.1;
 const HEIGHT_TOLERANCE: f64 = 3.0;
