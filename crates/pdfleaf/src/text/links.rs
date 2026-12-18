@@ -4,8 +4,8 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
 use crate::text::TextChar;
-use crate::text::interpreter::PageGeometry;
-use crate::text::interpreter::displayed_point;
+use crate::text::geometry::PageGeometry;
+use crate::text::geometry::displayed_point;
 use crate::work;
 
 const MAX_ANNOTATIONS: usize = 16_384;

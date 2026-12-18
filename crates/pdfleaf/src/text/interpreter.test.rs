@@ -1,9 +1,11 @@
 use super::*;
+use crate::error::ErrorKind;
 use crate::error::Result;
 use crate::syntax::object::Name;
 use crate::syntax::object::Stream;
 use crate::text::Direction;
 use crate::text::Dot;
+use crate::text::Drawing;
 use crate::text::DrawingKind;
 use crate::text::Orientation;
 use crate::text::Pic;
