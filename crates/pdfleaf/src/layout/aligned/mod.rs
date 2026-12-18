@@ -133,7 +133,12 @@ fn widen(bands: &[Band], lines: &[&Line]) -> Option<Vec<Band>> {
                 band.x1 = band.x1.max(x1);
                 crossed.start
             }
-            _ => return None,
+            _ => {
+                let at = starting_band(&bands, crossed, line).filter(|_| lines.len() == 1)?;
+                let band = &mut bands[at];
+                band.x1 = band.x1.max(x1);
+                at
+            }
         };
         if last.is_some_and(|last| slot <= last) {
             return None;
@@ -153,9 +158,23 @@ fn bands_around(bands: &[Band], at: f64) -> Range<usize> {
     near.saturating_sub(1)..(near + 1).min(bands.len())
 }
 
+fn starting_band(bands: &[Band], crossed: Range<usize>, line: &Line) -> Option<usize> {
+    let [left, right] = [crossed.start, crossed.end.checked_sub(1)?];
+    (right == left + 1
+        && bands[left].x1 > bands[right].x0
+        && (line.rect.x0 - bands[right].x0).abs() <= SAME_EDGE * line.size)
+        .then_some(right)
+}
+
 fn band_of(bands: &[Band], line: &Line) -> Option<usize> {
     let center = (line.rect.x0 + line.rect.x1) / 2.0;
-    bands_around(bands, center)
+    let around = bands_around(bands, center);
+    if let Some(at) = starting_band(bands, around.clone(), line)
+        .filter(|at| holds(&bands[*at - 1], center) && holds(&bands[*at], center))
+    {
+        return Some(at);
+    }
+    around
         .filter(|index| holds(&bands[*index], center))
         .min_by(|a, b| {
             (center - bands[*a].center())
