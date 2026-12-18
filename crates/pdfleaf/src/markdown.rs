@@ -8,8 +8,10 @@ use crate::layout::Block;
 use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Mono;
+use crate::layout::Onset;
 use crate::layout::Table;
 use crate::layout::TextBlock;
+use crate::layout::Trail;
 use crate::layout::join_inline;
 use crate::layout::join_onto;
 use crate::list::Kind;
@@ -458,25 +460,37 @@ pub(crate) fn render_marked(
         }
     }
     let ends_with_paragraph = carrier.is_some_and(|(at, _)| at + 1 == blocks.len());
-    let foot = (ends_with_paragraph
-        && quotes.last() == Some(&false)
-        && closes_page(blocks, blocks.len() - 1, false))
-    .then(|| blocks.last()?.as_text()?.foot())
-    .flatten()
+    let last = blocks.len().saturating_sub(1);
+    let foot = if ends_with_paragraph {
+        blocks
+            .last()
+            .and_then(Block::as_text)
+            .and_then(TextBlock::foot)
+            .map(Trail::Paragraph)
+    } else if let (Some(Block::Table(table)), Some(Markup::Table(_))) =
+        (blocks.last(), items.last())
+    {
+        table.spine().map(Trail::Table)
+    } else {
+        None
+    }
+    .filter(|_| quotes.last() == Some(&false) && closes_page(blocks, last, false))
     .zip(spans.last().map(|span| span.end));
-    let lead =
-        (opens_with_paragraph && quotes.first() == Some(&false) && closes_page(blocks, 0, true))
-            .then(|| {
-                Some(
-                    blocks
-                        .first()?
-                        .as_text()?
-                        .lead()?
-                        .within(column_margin(blocks, 0)),
-                )
-            })
-            .flatten()
-            .zip(spans.first().map(|span| span.end));
+    let lead = if opens_with_paragraph {
+        blocks
+            .first()
+            .and_then(Block::as_text)
+            .and_then(TextBlock::lead)
+            .map(|lead| Onset::Paragraph(lead.within(column_margin(blocks, 0))))
+    } else if let (Some(Block::Table(table)), Some(Markup::Table(_))) =
+        (blocks.first(), items.first())
+    {
+        table.spine().map(Onset::Table)
+    } else {
+        None
+    }
+    .filter(|_| quotes.first() == Some(&false) && closes_page(blocks, 0, true))
+    .zip(spans.first().map(|span| span.end));
     (out, spans, Edges { foot, lead })
 }
 

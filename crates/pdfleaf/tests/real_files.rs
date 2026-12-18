@@ -451,7 +451,7 @@ fn numbered_pages(count: usize, number: impl Fn(usize) -> String) -> Vec<String>
 }
 
 #[test]
-fn a_table_header_repeated_on_every_page_stays_the_header_of_each_pages_table() {
+fn a_table_header_repeated_on_every_page_is_the_header_of_the_one_table_the_pages_make() {
     let pages: Vec<String> = (0..5)
         .map(|page| {
             let mut content = text_at(72, 760, "Name");
@@ -470,7 +470,7 @@ fn a_table_header_repeated_on_every_page_stays_the_header_of_each_pages_table() 
     let markdown = document.markdown(..).unwrap();
     assert_eq!(
         markdown.matches("| Name | Date | Amount |").count(),
-        5,
+        1,
         "{markdown}"
     );
     assert!(!markdown.contains("# Name"), "{markdown}");
@@ -1805,13 +1805,13 @@ fn the_first_line_of_a_program_set_off_by_a_blank_line_on_every_page_stays() {
 }
 
 #[test]
-fn a_table_header_row_repeated_on_every_page_stays() {
+fn a_table_header_row_repeated_on_every_page_is_kept_once() {
     let markdown = whole("table-header-repeated-on-every-page-writer.pdf");
     let pages = markdown.matches("<!-- page ").count();
     assert!(pages >= 3, "{markdown}");
     assert_eq!(
         markdown.matches("| Item | Count | Quantity |").count(),
-        pages,
+        1,
         "{markdown}"
     );
 }

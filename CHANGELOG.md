@@ -7,6 +7,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - A paragraph that runs from the foot of one page onto the top of the next reads as one paragraph, where the page marker split it in two. The part on the next page joins the paragraph before the marker, as a column break already joined, and a word hyphenated across the break joins without the hyphen. It joins only when the last line of the page was full and ended no sentence, the next page opens with a full, unindented line in the same size and style, and both blocks sit where the text of their page ends and starts, so a page read in a scrambled order does not join two different passages.
+- A table that runs from the foot of one page onto the top of the next reads as one table, where the page marker split it in two and the first row of the second part became a header. The rows of the next page follow the last row before the marker, and a first row that repeats the header is dropped. It joins only when both are plain pipe tables where the text of their page ends and starts, with as many columns, each lying over the column of the same place and no other, on pages of one size, and when the earlier table reaches the foot of the document's text area and the next one starts at its top, each within a row, with the margins measured from each page's own edges, so two separate tables of the same shape on pages with room left stay apart.
 
 ## 0.1.17
 

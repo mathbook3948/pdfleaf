@@ -57,7 +57,111 @@ pub(crate) struct Table {
     pub(crate) cells: Vec<Cell>,
 }
 
+/// What a table shows of itself where a page ends or starts, which tells whether the table of
+/// the next page goes on from it: the left and right edge of the table, the horizontal extent of
+/// the text of each column, and the text of the first row.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Spine {
+    left: f64,
+    right: f64,
+    top: f64,
+    bottom: f64,
+    step: f64,
+    columns: Vec<(f64, f64)>,
+    header: Vec<String>,
+}
+
+impl Spine {
+    /// Whether the table of `next` is the table of this one carried on to the next page: it has
+    /// as many columns, set in order, and once its left edge is moved onto the left edge of this
+    /// table each column lies over the column of the same place and no other, and the width of
+    /// the table differs by less than the widest column does.
+    pub(crate) fn continues(&self, next: &Spine) -> bool {
+        let shift = self.left - next.left;
+        let over = |ours: usize, theirs: usize| {
+            let (a, b) = (self.columns[ours], next.columns[theirs]);
+            a.1.min(b.1 + shift) - a.0.max(b.0 + shift) > 0.0
+        };
+        let widest = self
+            .columns
+            .iter()
+            .map(|(x0, x1)| x1 - x0)
+            .fold(0.0, f64::max);
+        self.columns.len() == next.columns.len()
+            && self.is_ordered()
+            && next.is_ordered()
+            && ((self.right - self.left) - (next.right - next.left)).abs() <= widest
+            && (0..self.columns.len())
+                .all(|at| over(at, at) && (at == 0 || !over(at - 1, at) && !over(at, at - 1)))
+    }
+
+    /// Whether the first row of `next` repeats the first row of this table, cell by cell.
+    pub(crate) fn repeated_by(&self, next: &Spine) -> bool {
+        self.header == next.header
+    }
+
+    /// Whether this table ran out of room at the foot of its page and `next` starts at the top
+    /// of the next page, in a document whose text goes from the foot `area.0` to the top `area.1`
+    /// of any of its pages: no other row of this table would have fit above that foot, and no
+    /// row of `next` above that top.
+    pub(crate) fn fills_page(&self, next: &Spine, area: (f64, f64)) -> bool {
+        self.bottom - self.step < area.0 && next.top + next.step > area.1
+    }
+
+    /// The smallest step from one row of the table to the next.
+    pub(crate) fn step(&self) -> f64 {
+        self.step
+    }
+
+    /// This spine with the first row of `earlier`, the table it goes on from.
+    pub(crate) fn headed_by(self, earlier: &Spine) -> Spine {
+        Spine {
+            header: earlier.header.clone(),
+            ..self
+        }
+    }
+
+    fn is_ordered(&self) -> bool {
+        self.columns.windows(2).all(|pair| pair[0].1 <= pair[1].0)
+    }
+}
+
 impl Table {
+    /// The spine of the table, when no span joins its cells and every column holds text.
+    pub(crate) fn spine(&self) -> Option<Spine> {
+        let mut columns: Vec<Option<(f64, f64)>> = vec![None; self.cols];
+        let mut header = vec![String::new(); self.cols];
+        let mut tops = vec![f64::NEG_INFINITY; self.rows];
+        for placement in self.placements() {
+            if placement.row_span > 1 || placement.col_span > 1 {
+                return None;
+            }
+            for line in &placement.lines {
+                tops[placement.row] = tops[placement.row].max(line.rect.y1);
+                let (x0, x1) = (line.rect.x0, line.rect.x1);
+                let extent = columns[placement.col].get_or_insert((x0, x1));
+                *extent = (extent.0.min(x0), extent.1.max(x1));
+            }
+            if placement.row == 0 {
+                header[placement.col] = join_inline(placement.lines).text.trim().to_string();
+            }
+        }
+        let step = tops
+            .windows(2)
+            .map(|pair| pair[0] - pair[1])
+            .filter(|step| step.is_finite() && *step > 0.0)
+            .fold(self.rect.height(), f64::min);
+        Some(Spine {
+            left: self.rect.x0,
+            right: self.rect.x1,
+            top: self.rect.y1,
+            bottom: self.rect.y0,
+            step,
+            columns: columns.into_iter().collect::<Option<Vec<_>>>()?,
+            header,
+        })
+    }
+
     /// Whether a cell covers more than one row or column once placed on the grid.
     pub(crate) fn has_spans(&self) -> bool {
         self.placements()

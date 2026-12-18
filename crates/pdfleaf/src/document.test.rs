@@ -1866,3 +1866,174 @@ fn short_lines_at_the_top_of_the_next_page_do_not_go_on_with_a_paragraph() {
     assert!(!before.contains("Prepared by"), "{markdown}");
     assert!(after.contains("Prepared by"), "{markdown}");
 }
+
+fn table_page(top: u32, widths: &[u32], rows: &[Vec<String>]) -> String {
+    crate::hostile::ruled_rows(72, top, widths, rows)
+}
+
+fn with_header(rows: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    let mut all = vec![crate::hostile::header_row()];
+    all.extend(rows);
+    all
+}
+
+fn separators(markdown: &str) -> usize {
+    markdown
+        .lines()
+        .filter(|line| line.starts_with("| ---"))
+        .count()
+}
+
+const THREE: [u32; 3] = [120, 120, 120];
+
+fn stores(range: Range<usize>) -> Vec<Vec<String>> {
+    crate::hostile::store_rows(range)
+}
+
+#[test]
+fn a_table_that_runs_onto_the_next_page_is_one_table_without_the_repeated_header() {
+    let document = carried(&[
+        table_page(740, &THREE, &with_header(stores(0..2))),
+        table_page(740, &THREE, &with_header(stores(2..4))),
+    ]);
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(
+        markdown.matches("| Store | City | Revenue |").count(),
+        1,
+        "{markdown}"
+    );
+    assert_eq!(separators(&markdown), 1, "{markdown}");
+    assert!(
+        markdown.contains("| Store 1 | City 1 | 101 |\n| Store 2 | City 2 | 102 |"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.ends_with("| Store 3 | City 3 | 103 |\n\n<!-- page 2 -->\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_table_whose_header_the_next_page_does_not_repeat_keeps_that_row_as_a_body_row() {
+    let document = carried(&[
+        table_page(740, &THREE, &with_header(stores(0..2))),
+        table_page(740, &THREE, &stores(2..4)),
+    ]);
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(separators(&markdown), 1, "{markdown}");
+    assert!(
+        markdown.contains("| Store 1 | City 1 | 101 |\n| Store 2 | City 2 | 102 |"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.ends_with("| Store 3 | City 3 | 103 |\n\n<!-- page 2 -->\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn tables_with_different_column_counts_stay_two_tables() {
+    let narrow = vec![
+        vec!["Store".to_string(), "City".to_string()],
+        vec!["Store 2".to_string(), "City 2".to_string()],
+    ];
+    let document = carried(&[
+        table_page(740, &THREE, &with_header(stores(0..2))),
+        table_page(740, &[180, 180], &narrow),
+    ]);
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(separators(&markdown), 2, "{markdown}");
+    assert!(
+        markdown.contains("\n\n<!-- page 2 -->\n\n| Store | City |"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_table_split_into_other_columns_stays_two_tables() {
+    let document = carried(&[
+        table_page(740, &THREE, &with_header(stores(0..2))),
+        table_page(740, &[60, 180, 120], &with_header(stores(2..4))),
+    ]);
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(separators(&markdown), 2, "{markdown}");
+}
+
+#[test]
+fn a_paragraph_under_the_table_keeps_the_next_table_apart() {
+    let mut first = table_page(740, &THREE, &with_header(stores(0..2)));
+    first.push_str(&crate::hostile::rows_at(
+        72,
+        600,
+        &["Summary below.".to_string()],
+        None,
+    ));
+    let document = carried(&[first, table_page(740, &THREE, &with_header(stores(2..4)))]);
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(separators(&markdown), 2, "{markdown}");
+}
+
+#[test]
+fn a_table_that_runs_through_three_pages_is_one_table() {
+    let document = carried(&[
+        table_page(740, &THREE, &with_header(stores(0..2))),
+        table_page(740, &THREE, &with_header(stores(2..4))),
+        table_page(740, &THREE, &with_header(stores(4..6))),
+    ]);
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(separators(&markdown), 1, "{markdown}");
+    assert_eq!(
+        markdown.matches("| Store | City | Revenue |").count(),
+        1,
+        "{markdown}"
+    );
+    assert!(
+        markdown.ends_with("| Store 5 | City 5 | 105 |\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn the_second_page_of_a_table_read_alone_is_unchanged() {
+    let document = carried(&[
+        table_page(740, &THREE, &with_header(stores(0..2))),
+        table_page(740, &THREE, &with_header(stores(2..4))),
+    ]);
+    let markdown = document.markdown(1..2).unwrap();
+    assert_eq!(
+        markdown.matches("| Store | City | Revenue |").count(),
+        1,
+        "{markdown}"
+    );
+    assert!(
+        markdown.starts_with("<!-- page 2 -->\n\n| Store | City | Revenue |"),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_footnote_of_the_first_page_stays_before_the_marker_of_the_table_that_goes_on() {
+    let mut first = page_of(&["Revenue by store".to_string()], Some(0))
+        + &table_page(700, &THREE, &with_header(stores(0..30)));
+    first.push_str("BT /F1 8 Tf 72 50 Td (1 Note on page one.) Tj ET\n");
+    let document = carried(&[first, table_page(720, &THREE, &with_header(stores(30..32)))]);
+    let markdown = document.markdown(..).unwrap();
+    assert_eq!(separators(&markdown), 1, "{markdown}");
+    let (before, after) = markdown.split_once("<!-- page 2 -->").unwrap();
+    assert!(
+        before.contains("| Store 31 | City 31 | 131 |"),
+        "{markdown}"
+    );
+    assert!(before.contains("Note on page one."), "{markdown}");
+    assert!(!after.contains('|'), "{markdown}");
+}
+
+#[test]
+fn a_table_that_ends_above_the_foot_of_the_text_area_does_not_go_on_to_the_next_page() {
+    let document = carried(&[
+        table_page(400, &THREE, &with_header(stores(0..2))),
+        table_page(740, &THREE, &with_header(stores(2..4))),
+        table_page(740, &THREE, &with_header(stores(4..34))),
+    ]);
+    assert_eq!(separators(&document.markdown(..).unwrap()), 3);
+}

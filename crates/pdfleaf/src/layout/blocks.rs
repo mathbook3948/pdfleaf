@@ -1,6 +1,7 @@
 use crate::layout::Joint;
 use crate::layout::Line;
 use crate::layout::Rect;
+use crate::layout::Spine;
 use crate::layout::Table;
 use crate::layout::joint_of;
 use crate::text::Direction;
@@ -486,6 +487,66 @@ impl Foot {
     /// How the text of the lead joins the text of the paragraph.
     pub(crate) fn joint(&self, lead: &Lead) -> Joint {
         joint_of(self.tail.as_str(), lead.head.as_str(), self.code)
+    }
+}
+
+/// What the last item of a page shows of itself to the page after: the foot of a paragraph, or
+/// the spine of a pipe table.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Trail {
+    Paragraph(Foot),
+    Table(Spine),
+}
+
+/// What the first item of a page shows of itself to the page before: the lead of a paragraph, or
+/// the spine of a pipe table.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Onset {
+    Paragraph(Lead),
+    Table(Spine),
+}
+
+impl Trail {
+    /// Whether the item of `onset` goes on from this one: a paragraph from a paragraph as
+    /// `Foot::goes_into` says, and a table from a table as `Spine::continues` says.
+    pub(crate) fn goes_into(&self, onset: &Onset) -> bool {
+        match (self, onset) {
+            (Trail::Paragraph(foot), Onset::Paragraph(lead)) => foot.goes_into(lead),
+            (Trail::Table(spine), Onset::Table(next)) => spine.continues(next),
+            _ => false,
+        }
+    }
+
+    /// Whether this item ran out of room at the foot of its page `earlier` and the item of
+    /// `onset` starts at the top of the next page `later`, in a document whose text leaves the
+    /// margins `margins` below and above it, as `Spine::fills_page` says for tables, which
+    /// also go on only between pages of one size. A paragraph shows it already by a full last
+    /// line.
+    pub(crate) fn fills(
+        &self,
+        onset: &Onset,
+        margins: (f64, f64),
+        earlier: Rect,
+        later: Rect,
+    ) -> bool {
+        match (self, onset) {
+            (Trail::Table(spine), Onset::Table(next)) => {
+                let step = spine.step();
+                (earlier.width() - later.width()).abs() <= step
+                    && (earlier.height() - later.height()).abs() <= step
+                    && spine.fills_page(next, (earlier.y0 + margins.0, later.y1 - margins.1))
+            }
+            _ => true,
+        }
+    }
+
+    /// This trail for an item that went on from the item of `earlier`: a table keeps the first row
+    /// of the table it goes on from.
+    pub(crate) fn after(self, earlier: &Trail) -> Trail {
+        match (self, earlier) {
+            (Trail::Table(spine), Trail::Table(first)) => Trail::Table(spine.headed_by(first)),
+            (trail, _) => trail,
+        }
     }
 }
 
