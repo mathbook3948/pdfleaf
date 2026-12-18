@@ -6,6 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Bold text in an embedded TrueType or OpenType font whose base font name says nothing of weight, such as an unnamed subset or a `PerfSansCIDBI`, reads as bold, where it came out plain. The weight class of the font's own `OS/2` table counts where the descriptor states no `/FontWeight`, bold from 600.
 - A block quote right after a list, such as a LaTeX `quote` under an `itemize`, reads as a `>` quote, where it joined the last item as an indented paragraph. A quote is judged against the running text on the far side of the list, since a list is no measure of the body.
 
 ## 0.1.20

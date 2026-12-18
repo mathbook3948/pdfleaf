@@ -282,7 +282,9 @@ fn read_style(
     let flags = descriptor
         .and_then(|descriptor| number_entry(resolver, descriptor, "Flags"))
         .map_or(0, |flags| flags as i64);
-    let weight = descriptor.and_then(|descriptor| number_entry(resolver, descriptor, "FontWeight"));
+    let weight = descriptor
+        .and_then(|descriptor| number_entry(resolver, descriptor, "FontWeight"))
+        .or_else(|| program.and_then(Program::weight_class).map(f64::from));
     let angle = descriptor.and_then(|descriptor| number_entry(resolver, descriptor, "ItalicAngle"));
     let bold = flags & FLAG_FORCE_BOLD != 0
         || weight.is_some_and(|weight| weight >= BOLD_WEIGHT)

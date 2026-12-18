@@ -159,3 +159,35 @@ fn a_cff_program_names_its_weight_by_a_standard_or_a_custom_string() {
     let custom = Program::parse(cff_weighted(&[391], &custom, &[65], Some(392)));
     assert_eq!(custom.expect("a font").weight(), Some("Semibold"));
 }
+
+#[test]
+fn an_opentype_program_gives_the_weight_class_of_its_os2_table() {
+    let os2 = [0u8, 4, 0, 0, 2, 188, 0, 5];
+    let cmap_table = cmap(&[(3, 1, format4(&[(0x41, 0x41, 1)]))]);
+    let program = Program::parse(sfnt(
+        0x0001_0000,
+        &[(b"cmap", cmap_table), (b"OS/2", os2.to_vec())],
+    ));
+    assert_eq!(program.expect("a font").weight_class(), Some(700));
+}
+
+#[test]
+fn an_os2_table_too_short_for_its_weight_class_gives_none() {
+    let cmap_table = cmap(&[(3, 1, format4(&[(0x41, 0x41, 1)]))]);
+    let program = Program::parse(sfnt(
+        0x0001_0000,
+        &[(b"cmap", cmap_table), (b"OS/2", vec![0, 4, 0, 0, 2])],
+    ));
+    assert_eq!(program.expect("a font").weight_class(), None);
+}
+
+#[test]
+fn an_opentype_cff_program_gives_the_weight_class_of_its_os2_table() {
+    let data = cff(&CffSpec {
+        glyph_names: &["uni0416"],
+        encoding: &[200],
+    });
+    let os2 = vec![0, 4, 0, 0, 1, 144, 0, 5];
+    let program = Program::parse(sfnt(0x4F54_544F, &[(b"CFF ", data), (b"OS/2", os2)]));
+    assert_eq!(program.expect("a font").weight_class(), Some(400));
+}

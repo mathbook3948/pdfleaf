@@ -1479,3 +1479,38 @@ fn a_font_whose_program_names_a_bold_weight_is_bold() {
     let regular = program.replace("(Bold)", "(Medium)");
     assert!(!with_type1_program("ABCDEF+CMR10", &regular).style.bold);
 }
+
+fn truetype_with_weight_class(class: u16, descriptor_weight: Option<i64>) -> Font {
+    use crate::font::test_fonts::cmap;
+    use crate::font::test_fonts::format4;
+    use crate::font::test_fonts::sfnt;
+    let [high, low] = class.to_be_bytes();
+    let os2 = vec![0, 4, 0, 0, high, low, 0, 5];
+    let cmap_table = cmap(&[(3, 1, format4(&[(0x41, 0x41, 1)]))]);
+    let program = sfnt(0x0001_0000, &[(b"cmap", cmap_table), (b"OS/2", os2)]);
+    let mut descriptor = vec![("FontFile2", reference(8))];
+    if let Some(weight) = descriptor_weight {
+        descriptor.push(("FontWeight", Object::Integer(weight)));
+    }
+    let mut objects = HashMap::new();
+    objects.insert(7, Object::Dictionary(dict(&descriptor)));
+    objects.insert(8, raw_stream(program));
+    let entries = [
+        ("Subtype", name("TrueType")),
+        ("BaseFont", name("ABCDEF+Subset")),
+        ("FontDescriptor", reference(7)),
+    ];
+    load_with(&Objects(objects), &entries)
+}
+
+#[test]
+fn a_bold_os2_weight_class_makes_a_font_bold_when_the_descriptor_states_no_weight() {
+    assert!(truetype_with_weight_class(700, None).style.bold);
+    assert!(!truetype_with_weight_class(400, None).style.bold);
+}
+
+#[test]
+fn a_descriptor_font_weight_wins_over_the_os2_weight_class() {
+    assert!(!truetype_with_weight_class(700, Some(400)).style.bold);
+    assert!(truetype_with_weight_class(400, Some(700)).style.bold);
+}
