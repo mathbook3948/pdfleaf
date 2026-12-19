@@ -407,7 +407,16 @@ impl Line {
 struct Builder<'a> {
     chars: &'a [TextChar],
     cells: &'a [TableCell],
-    space: f64,
+    spaces: &'a Spaces,
+}
+
+#[derive(Debug)]
+struct Spaces(HashMap<Arc<FontStyle>, f64, Seeded>);
+
+impl Default for Spaces {
+    fn default() -> Self {
+        Spaces(HashMap::with_hasher(Seeded::new()))
+    }
 }
 
 pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
@@ -549,7 +558,7 @@ pub(crate) struct Siblings {
     counted: Vec<(Lane, u32, u32, u32)>,
     marker_columns: Columns,
     text_columns: Columns,
-    space: f64,
+    spaces: Spaces,
 }
 
 #[derive(Debug)]
@@ -686,7 +695,7 @@ impl Siblings {
             counted,
             marker_columns,
             text_columns,
-            space: narrowest_space(chars),
+            spaces: narrowest_spaces(chars),
         }
     }
 
@@ -815,7 +824,11 @@ impl Builder<'_> {
                 let gap = char.x0 - previous.x1;
                 let threshold = WORD_GAP * previous.size.max(char.size);
                 let spaced = text.text.ends_with(' ') || char.text.starts_with(' ');
-                let seam = gap < self.space * char.size && changes_script(previous, char);
+                let seam = changes_script(previous, char)
+                    && [previous, char]
+                        .iter()
+                        .filter_map(|glyph| self.spaces.0.get(&glyph.font))
+                        .any(|space| gap < space * char.size);
                 if gap > threshold && !spaced && !seam {
                     text.push_space();
                 }
@@ -978,16 +991,21 @@ fn script_of(char: &TextChar, body: &Body) -> Script {
     }
 }
 
-fn narrowest_space(chars: &[TextChar]) -> f64 {
-    chars
+fn narrowest_spaces(chars: &[TextChar]) -> Spaces {
+    let mut spaces = Spaces::default();
+    let drawn = chars
         .iter()
-        .filter(|char| !char.text.is_empty() && char.text.chars().all(char::is_whitespace))
-        .filter(|char| char.x1 > char.x0 && char.size > 0.0)
-        .map(|char| (char.x1 - char.x0) / char.size)
-        .fold(0.0, |narrowest: f64, width| match narrowest > 0.0 {
-            true => narrowest.min(width),
-            false => width,
-        })
+        .filter(|char| matches!(&*char.text, " " | "\u{a0}"))
+        .filter(|char| char.x1 > char.x0 && char.size > 0.0);
+    for char in drawn {
+        let width = (char.x1 - char.x0) / char.size;
+        spaces
+            .0
+            .entry(char.font.clone())
+            .and_modify(|narrowest: &mut f64| *narrowest = narrowest.min(width))
+            .or_insert(width);
+    }
+    spaces
 }
 
 fn is_wide(char: char) -> bool {
@@ -1091,7 +1109,7 @@ pub(crate) fn build_with(
                 Builder {
                     chars: &chars[start..at],
                     cells,
-                    space: siblings.space,
+                    spaces: &siblings.spaces,
                 }
                 .finish(),
             );

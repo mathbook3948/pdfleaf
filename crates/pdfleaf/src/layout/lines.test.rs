@@ -1170,6 +1170,38 @@ fn the_narrowest_space_on_the_page_measures_seams_in_other_lines() {
 }
 
 #[test]
+fn a_seam_a_hair_narrower_than_a_drawn_space_is_no_space_and_a_hair_wider_is_one() {
+    assert_eq!(
+        texts(&build(seam_line(2.9, true))),
+        vec!["\u{c740} 3\u{c6d4}"]
+    );
+    assert_eq!(
+        texts(&build(seam_line(3.1, true))),
+        vec!["\u{c740} 3 \u{c6d4}"]
+    );
+}
+
+#[test]
+fn ideographic_and_thin_spaces_do_not_measure_a_seam() {
+    for blank in ["\u{3000}", "\u{2009}"] {
+        let mut chars = seam_line(2.0, true);
+        chars[1].text = blank.into();
+        assert_eq!(
+            texts(&build(chars)),
+            vec!["\u{c740} 3 \u{c6d4}"],
+            "{blank:?}"
+        );
+    }
+}
+
+#[test]
+fn a_space_drawn_in_another_font_does_not_measure_a_seam() {
+    let mut chars = seam_line(2.0, true);
+    chars[1].font = font(true);
+    assert_eq!(texts(&build(chars)), vec!["\u{c740} 3 \u{c6d4}"]);
+}
+
+#[test]
 fn a_circled_number_before_wide_script_keeps_its_space() {
     let mut chars = seam_line(2.0, true);
     chars[2].text = "\u{2460}".into();
