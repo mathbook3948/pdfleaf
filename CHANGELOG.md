@@ -4,6 +4,8 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+## 0.1.23
+
 ### Added
 
 - Struck-out text, such as a price crossed out in a LibreOffice, Word, or browser-printed document, renders between `~~` as GitHub Flavored Markdown strikethrough, where it came out as plain text. A line painted whole within the middle of the letters strikes them out when it starts at the left edge of the first and ends at the right edge of the last, so a grid line or a table border that runs past the text, or a highlighter stroke as tall as the letters, leaves it plain.

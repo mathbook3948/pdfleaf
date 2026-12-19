@@ -215,8 +215,8 @@ impl Marker {
         matches!(self.kind, Kind::Ordered(ordinal) if ordinal.is_weak())
     }
 
-    /// Whether the marker is a number with no dot, paren, or wrapping, which a table cell holds
-    /// as a plain value as often as it counts an item.
+    /// Whether the marker is a number or a numeral with no dot, paren, or wrapping, which a table
+    /// cell holds as a plain value as often as it counts an item.
     pub(crate) fn is_bare(&self) -> bool {
         matches!(self.kind, Kind::Ordered(ordinal) if ordinal.delimiter == Delimiter::Bare)
     }
