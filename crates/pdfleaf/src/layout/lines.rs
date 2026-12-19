@@ -407,6 +407,7 @@ impl Line {
 struct Builder<'a> {
     chars: &'a [TextChar],
     cells: &'a [TableCell],
+    space: f64,
 }
 
 pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
@@ -548,6 +549,7 @@ pub(crate) struct Siblings {
     counted: Vec<(Lane, u32, u32, u32)>,
     marker_columns: Columns,
     text_columns: Columns,
+    space: f64,
 }
 
 #[derive(Debug)]
@@ -684,6 +686,7 @@ impl Siblings {
             counted,
             marker_columns,
             text_columns,
+            space: narrowest_space(chars),
         }
     }
 
@@ -812,7 +815,8 @@ impl Builder<'_> {
                 let gap = char.x0 - previous.x1;
                 let threshold = WORD_GAP * previous.size.max(char.size);
                 let spaced = text.text.ends_with(' ') || char.text.starts_with(' ');
-                if gap > threshold && !spaced {
+                let seam = gap < self.space * char.size && changes_script(previous, char);
+                if gap > threshold && !spaced && !seam {
                     text.push_space();
                 }
             }
@@ -974,6 +978,34 @@ fn script_of(char: &TextChar, body: &Body) -> Script {
     }
 }
 
+fn narrowest_space(chars: &[TextChar]) -> f64 {
+    chars
+        .iter()
+        .filter(|char| !char.text.is_empty() && char.text.chars().all(char::is_whitespace))
+        .filter(|char| char.x1 > char.x0 && char.size > 0.0)
+        .map(|char| (char.x1 - char.x0) / char.size)
+        .fold(0.0, |narrowest: f64, width| match narrowest > 0.0 {
+            true => narrowest.min(width),
+            false => width,
+        })
+}
+
+fn is_wide(char: char) -> bool {
+    is_unspaced(char)
+        || matches!(char, '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7af}')
+}
+
+fn changes_script(last: &TextChar, next: &TextChar) -> bool {
+    let (Some(end), Some(start)) = (last.text.chars().next_back(), next.text.chars().next()) else {
+        return false;
+    };
+    is_word_char(end) && is_word_char(start) && is_wide(end) != is_wide(start)
+}
+
+fn is_word_char(char: char) -> bool {
+    char.is_alphabetic() || char.is_ascii_digit()
+}
+
 fn is_unspaced(char: char) -> bool {
     matches!(
         char,
@@ -1059,6 +1091,7 @@ pub(crate) fn build_with(
                 Builder {
                     chars: &chars[start..at],
                     cells,
+                    space: siblings.space,
                 }
                 .finish(),
             );

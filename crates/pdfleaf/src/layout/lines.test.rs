@@ -1104,3 +1104,75 @@ fn a_word_of_letters_or_digits_opening_a_line_is_no_sibling_of_a_marker_alone() 
     let chars = marker_rows_apart([("[1]", 25.0), ("A", 8.0)]);
     assert_eq!(texts(&build(chars)), vec!["[1]", "Tx", "A Tx"]);
 }
+
+fn seam_line(gap: f64, drawn_space: bool) -> Vec<TextChar> {
+    let mut chars = vec![glyph("\u{c740}", 0.0, 100.0, 10.0)];
+    let mut space = next_to(&chars[0], " ", 0.0);
+    space.x1 = space.x0 + 3.0;
+    let mut digit = next_to(&space, "3", 0.0);
+    if !drawn_space {
+        digit = next_to(&chars[0], "3", 3.0);
+    } else {
+        chars.push(space);
+    }
+    let month = next_to(&digit, "\u{c6d4}", gap);
+    chars.extend([digit, month]);
+    chars
+}
+
+#[test]
+fn a_gap_narrower_than_a_drawn_space_at_a_script_seam_is_no_space() {
+    assert_eq!(
+        texts(&build(seam_line(2.0, true))),
+        vec!["\u{c740} 3\u{c6d4}"]
+    );
+}
+
+#[test]
+fn a_gap_as_wide_as_a_drawn_space_at_a_script_seam_is_a_space() {
+    assert_eq!(
+        texts(&build(seam_line(3.5, true))),
+        vec!["\u{c740} 3 \u{c6d4}"]
+    );
+}
+
+#[test]
+fn a_script_seam_on_a_page_without_drawn_spaces_keeps_its_space() {
+    assert_eq!(
+        texts(&build(seam_line(2.0, false))),
+        vec!["\u{c740} 3 \u{c6d4}"]
+    );
+}
+
+#[test]
+fn a_narrow_gap_between_words_of_one_script_stays_a_space() {
+    let mut chars = seam_line(2.0, true);
+    chars[2].text = "a".into();
+    chars[3].text = "b".into();
+    assert_eq!(texts(&build(chars)), vec!["\u{c740} a b"]);
+}
+
+#[test]
+fn the_narrowest_space_on_the_page_measures_seams_in_other_lines() {
+    let mut chars = seam_line(2.0, true);
+    for char in &mut chars[2..] {
+        char.origin_y = 80.0;
+        char.y0 -= 20.0;
+        char.y1 -= 20.0;
+    }
+    let below = chars[2].x0;
+    for char in &mut chars[2..] {
+        char.x0 -= below;
+        char.x1 -= below;
+        char.origin_x -= below;
+    }
+    assert_eq!(texts(&build(chars)), vec!["\u{c740}", "3\u{c6d4}"]);
+}
+
+#[test]
+fn a_circled_number_before_wide_script_keeps_its_space() {
+    let mut chars = seam_line(2.0, true);
+    chars[2].text = "\u{2460}".into();
+    chars[3].text = "\u{4e00}".into();
+    assert_eq!(texts(&build(chars)), vec!["\u{c740} \u{2460} \u{4e00}"]);
+}
