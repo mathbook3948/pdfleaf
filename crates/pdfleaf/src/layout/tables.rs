@@ -19,6 +19,8 @@ use crate::text::TableCell;
 use crate::text::TextChar;
 use crate::work;
 
+mod spaced;
+
 const TOLERANCE: f64 = 2.0;
 const MIN_LINE_LENGTH: f64 = 2.0;
 const PRESENT_SHARE: f64 = 0.5;
@@ -969,7 +971,16 @@ pub(crate) fn detect(
         &centres,
         || narrowest(chars, |char| char.x1 - char.x0),
     );
-    let mut grids: Vec<Grid> = components(&horizontals, &verticals)
+    let mut glyphs = Glyphs {
+        chars,
+        index: None,
+        tests: 0,
+    };
+    let groups = spaced::frames_as_cells(components(&horizontals, &verticals), &mut glyphs);
+    let Glyphs {
+        index, mut tests, ..
+    } = glyphs;
+    let mut grids: Vec<Grid> = groups
         .iter()
         .filter_map(|(hs, vs)| grid_of(hs, vs))
         .collect();
@@ -977,10 +988,9 @@ pub(crate) fn detect(
         return Found::default();
     }
     grids.sort_by(|a, b| a.area().total_cmp(&b.area()));
-    let mut index = GlyphIndex::new(chars);
+    let mut index = index.unwrap_or_else(|| GlyphIndex::new(chars));
     let mut slots: Vec<Option<TextChar>> = chars.drain(..).map(Some).collect();
     let mut found = Found::default();
-    let mut tests = 0;
     for grid in &grids {
         if tests >= MAX_CLAIM_TESTS {
             break;
@@ -1081,6 +1091,23 @@ impl Window {
 enum Wanted {
     Any,
     Text,
+}
+
+struct Glyphs<'a> {
+    chars: &'a [TextChar],
+    index: Option<GlyphIndex>,
+    tests: usize,
+}
+
+impl Glyphs<'_> {
+    fn count(&mut self, window: &Window) -> Option<usize> {
+        if self.tests >= MAX_CLAIM_TESTS {
+            return None;
+        }
+        let chars = self.chars;
+        let index = self.index.get_or_insert_with(|| GlyphIndex::new(chars));
+        Some(index.count_text(window, &mut self.tests))
+    }
 }
 
 struct GlyphIndex {

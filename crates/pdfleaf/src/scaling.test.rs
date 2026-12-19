@@ -53,6 +53,11 @@ fn the_figure_sheet_is_cut_into_one_column_for_each_figure() {
 }
 
 #[test]
+fn boxes_drawn_apart_in_rows_cost_in_step_with_their_number() {
+    assert_scales("spaced boxes", 500, hostile::spaced_boxes);
+}
+
+#[test]
 fn a_hundred_thousand_rectangles_cost_in_step_with_their_number() {
     assert_scales("rectangles", 2_000, hostile::tiny_rectangles);
 }
