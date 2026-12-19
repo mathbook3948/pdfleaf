@@ -8,6 +8,7 @@ use crate::work;
 
 const ANGLE_GRAIN: f64 = 1.0e9;
 const JOIN_GAP: f64 = 0.15;
+const WRITTEN_PRECISION: f64 = 0.001;
 
 /// Settles which glyphs on a tilted baseline are text.
 ///
@@ -22,8 +23,9 @@ const JOIN_GAP: f64 = 0.15;
 /// a gap of about the square of the glyph width times the curvature over two, near 0.06 em for
 /// a 6 pt glyph on a seal of 30 pt radius, and the limit stays narrower than a word space, so
 /// each word along a curve is a run of its own. Glyphs at either end of a run that run the same
-/// way as their neighbour, shown by the same text operator and so placed by one matrix, are
-/// already a line and are left as they are, and the glyphs between
+/// way as their neighbour and sit on its baseline, to the thousandth of an em a written number
+/// keeps, or that one text operator showed on one matrix, are already a line and are left as
+/// they are, and the glyphs between
 /// them, each turned another way, are text along a curve. Those are laid along the straight line
 /// from the start of the first to the end of the last, each as far along as it lay from the
 /// start of the one before it, so they read as one line in their order.
@@ -62,9 +64,7 @@ fn unroll(chars: &mut [TextChar]) {
         while end < chars.len() && follows_round(&chars[end - 1], &chars[end]) {
             end += 1;
         }
-        let same = |a: usize, b: usize| {
-            chars[a].direction == chars[b].direction && chars[a].run == chars[b].run
-        };
+        let same = |a: usize, b: usize| lined(&chars[a], &chars[b]);
         let mut low = start;
         while low + 1 < end && same(low, low + 1) {
             low += 1;
@@ -88,6 +88,15 @@ fn unroll(chars: &mut [TextChar]) {
         }
         start = end;
     }
+}
+
+fn lined(last: &TextChar, next: &TextChar) -> bool {
+    if last.direction != next.direction {
+        return false;
+    }
+    let (_, from) = last.direction.upright(last.origin_x, last.origin_y);
+    let (_, to) = next.direction.upright(next.origin_x, next.origin_y);
+    last.run == next.run || (to - from).abs() <= WRITTEN_PRECISION * last.size.max(next.size)
 }
 
 fn frame(char: &TextChar) -> [f64; 4] {

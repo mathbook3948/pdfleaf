@@ -174,13 +174,37 @@ fn a_curve_reads_after_the_upright_text_beside_it_and_leaves_it_alone() {
 
 #[test]
 fn upright_text_that_runs_into_a_curve_stays_on_its_own_line() {
+    upright_text_runs_into_a_curve(false);
+}
+
+#[test]
+fn upright_text_shown_glyph_by_glyph_that_runs_into_a_curve_stays_on_its_own_line() {
+    upright_text_runs_into_a_curve(true);
+}
+
+fn upright_text_runs_into_a_curve(glyph_by_glyph: bool) {
     let mut chars: Vec<TextChar> = "Name:"
         .chars()
         .enumerate()
         .map(|(at, letter)| flat_glyph(&letter.to_string(), 170.0 + 6.0 * at as f64, 300.0))
         .collect();
+    if glyph_by_glyph {
+        for (at, char) in chars.iter_mut().enumerate() {
+            char.run = 100 + at;
+        }
+    }
     let flat: Vec<(f64, f64)> = chars.iter().map(|char| (char.x0, char.y0)).collect();
-    chars.extend(along_curve("curvedseal", 3.0));
+    chars.extend(
+        along_curve("curvedseal", 3.0)
+            .into_iter()
+            .enumerate()
+            .map(|(at, mut char)| {
+                if glyph_by_glyph {
+                    char.run = 200 + at;
+                }
+                char
+            }),
+    );
     let mut settled = chars.clone();
     settle(&mut settled);
     let kept: Vec<(f64, f64)> = settled[..5].iter().map(|char| (char.x0, char.y0)).collect();
