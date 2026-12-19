@@ -155,6 +155,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A fill-in blank of four or more underscores that ends a paragraph or a list item, after a space and some text, is left out with that space, so a form field reads as its label, and text that is only a blank keeps it.
 - Emphasis that covers a whole paragraph or list item is left out, since it says nothing about any one word.
 - A glyph that sits clearly above or below the baseline of the body glyphs of its line, and is set clearly smaller, is raised or lowered text of that line, and it never starts a line or a block of its own.
+- A run of glyphs set smaller than the glyph it touches, with its baseline inside that glyph's box and its own box reaching past it above or below, is raised or lowered text of that line too, as browsers set `sup` and `sub` only a little smaller, and the line goes on after it on the baseline it left.
 - A line takes its baseline and size from its body glyphs, so raised and lowered glyphs do not move them.
 - A space between words never counts as raised or lowered text.
 - Raised text renders as `<sup>text</sup>` and lowered text as `<sub>text</sub>`, and neither carries emphasis.

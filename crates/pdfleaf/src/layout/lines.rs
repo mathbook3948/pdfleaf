@@ -424,11 +424,21 @@ pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
     let shift = (next.origin_y - last.origin_y).abs();
     let same_baseline = shift <= SAME_BASELINE * size
         || is_script_shift(last, next, shift)
+        || attached(last, next)
         || columns::abreast(last, next);
+    same_baseline && spaced_on(last, next)
+}
+
+fn resumes(anchor: &TextChar, last: &TextChar, next: &TextChar) -> bool {
+    let size = anchor.size.max(next.size).max(1.0);
+    (next.origin_y - anchor.origin_y).abs() <= SAME_BASELINE * size && spaced_on(last, next)
+}
+
+fn spaced_on(last: &TextChar, next: &TextChar) -> bool {
+    let size = last.size.max(next.size).max(1.0);
     let gap = next.x0 - last.x1;
     !next.apart
         && last.annotation == next.annotation
-        && same_baseline
         && gap >= -BACKSTEP * size
         && gap <= LINE_BREAK_GAP * size
 }
@@ -810,6 +820,7 @@ impl Builder<'_> {
         work::add(self.chars.len());
         let first = self.chars.first()?;
         let body = self.body();
+        let scripts = scripts_of(self.chars, &body);
         let mut rect = rect_of(first);
         let mut text = Inline {
             text: String::with_capacity(self.chars.iter().map(|char| char.text.len()).sum()),
@@ -819,7 +830,7 @@ impl Builder<'_> {
         let mut word_end: Option<f64> = None;
         let mut words: Vec<(f64, f64)> = Vec::new();
         let mut open: Option<(f64, f64)> = None;
-        for char in self.chars {
+        for (char, &script) in self.chars.iter().zip(&scripts) {
             if let Some(previous) = previous {
                 let gap = char.x0 - previous.x1;
                 let threshold = WORD_GAP * previous.size.max(char.size);
@@ -857,7 +868,7 @@ impl Builder<'_> {
             text.push_as(
                 &char.text,
                 (char.font.bold, char.font.italic, char.fixed, char.struck),
-                script_of(char, &body),
+                script,
                 char.link.as_ref(),
             );
             rect = rect.union(rect_of(char));
@@ -957,6 +968,23 @@ struct Body {
     floor: f64,
 }
 
+fn attached(last: &TextChar, next: &TextChar) -> bool {
+    let (small, large) = if half_points(last.size) < half_points(next.size) {
+        (last, next)
+    } else {
+        (next, last)
+    };
+    let gap = next.x0 - last.x1;
+    half_points(small.size) < half_points(large.size)
+        && (large.y0..=large.y1).contains(&small.origin_y)
+        && (small.y1 > large.y1 || small.y0 < large.y0)
+        && (-BACKSTEP * small.size..=WORD_GAP * small.size).contains(&gap)
+}
+
+fn half_points(size: f64) -> f64 {
+    (size * 2.0).round()
+}
+
 fn is_script_shift(last: &TextChar, next: &TextChar, shift: f64) -> bool {
     let (small, large) = if last.size < next.size {
         (last.size, next.size)
@@ -980,6 +1008,54 @@ fn dominant_size(chars: &[TextChar]) -> f64 {
         .into_iter()
         .max_by(|a, b| a.1.cmp(&b.1).then(a.0.total_cmp(&b.0)))
         .map_or(0.0, |(size, _)| size)
+}
+
+fn scripts_of(chars: &[TextChar], body: &Body) -> Vec<Script> {
+    let set: Vec<Script> = chars.iter().map(|char| script_of(char, body)).collect();
+    let mut scripts = set.clone();
+    let solid = |at: usize| {
+        set[at] == Script::Normal && chars[at].text.chars().any(|piece| !piece.is_whitespace())
+    };
+    let touch = |left: &TextChar, right: &TextChar| {
+        let size = left.size.max(right.size);
+        (-BACKSTEP * size..=WORD_GAP * size).contains(&(right.x0 - left.x1))
+    };
+    let mut start = 0;
+    while start < chars.len() {
+        let shift = shift_of(&chars[start], body).filter(|_| solid(start));
+        let Some(shift) = shift else {
+            start += 1;
+            continue;
+        };
+        let mut end = start + 1;
+        while end < chars.len() && solid(end) && shift_of(&chars[end], body) == Some(shift) {
+            end += 1;
+        }
+        let after_body = start
+            .checked_sub(1)
+            .is_some_and(|before| solid(before) && shift_of(&chars[before], body).is_none())
+            && touch(&chars[start - 1], &chars[start]);
+        let before_body = end < chars.len()
+            && solid(end)
+            && shift_of(&chars[end], body).is_none()
+            && touch(&chars[end - 1], &chars[end]);
+        if after_body || before_body {
+            scripts[start..end].fill(shift);
+        }
+        start = end;
+    }
+    scripts
+}
+
+fn shift_of(char: &TextChar, body: &Body) -> Option<Script> {
+    let rise = char.origin_y - body.baseline;
+    if half_points(char.size) >= half_points(body.size) || rise.abs() < SCRIPT_RISE * body.size {
+        None
+    } else if rise > 0.0 {
+        Some(Script::Superscript)
+    } else {
+        Some(Script::Subscript)
+    }
 }
 
 fn script_of(char: &TextChar, body: &Body) -> Script {
@@ -1093,12 +1169,15 @@ pub(crate) fn build_with(
     let mut lines = Vec::new();
     let mut start = 0usize;
     let mut head = Head::default();
+    let mut anchor: Option<usize> = None;
     for at in 1..=chars.len() {
         if at < chars.len() {
             head.push(&chars[at - 1]);
         }
         let breaks = at == chars.len()
             || (!continues(&chars[at - 1], &chars[at])
+                && !anchor
+                    .is_some_and(|anchor| resumes(&chars[anchor], &chars[at - 1], &chars[at]))
                 && !(follows_marker(&chars[at - 1], &chars[at]) && siblings.joins(&head))
                 && !(is_far_text(&chars[at - 1], &chars[at])
                     && siblings.joins_far(
@@ -1117,9 +1196,21 @@ pub(crate) fn build_with(
             );
             start = at;
             head.clear();
+            anchor = None;
+        } else {
+            anchor = anchored(chars, at, anchor);
         }
     }
     lines
+}
+
+fn anchored(chars: &[TextChar], at: usize, anchor: Option<usize>) -> Option<usize> {
+    let (last, next) = (&chars[at - 1], &chars[at]);
+    if half_points(next.size) < half_points(last.size) && attached(last, next) {
+        Some(at - 1)
+    } else {
+        anchor.filter(|&anchor| half_points(next.size) < half_points(chars[anchor].size))
+    }
 }
 
 /// Joins lines into one text with a space between them, a word hyphenated across two lines
