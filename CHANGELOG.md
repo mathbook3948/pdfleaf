@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Fixed
+
+- Superscripts and subscripts in a page printed from a browser, such as `mc²`, `1st`, `H₂O`, or a Wikipedia reference mark like `[4]`, read inside their line as `<sup>` and `<sub>`, where a raised mark came out as a paragraph of its own above the text it belongs to and split the line in two. Browsers set them only a little smaller than the text, so a run set smaller than the glyph it touches, with its baseline inside that glyph's box and its own box reaching past it, is raised or lowered text, and the line goes on after it on the baseline it left.
+
 ## 0.1.23
 
 ### Added
