@@ -255,6 +255,15 @@ fn a_section_number_far_above_or_off_its_title_stays_apart() {
 }
 
 #[test]
+fn a_large_figure_over_a_small_label_stays_apart() {
+    let figure = block_of(vec![line("42", 36.0, true, 70.0, 300.0)]);
+    let label = block_of(vec![line("Participants", 14.0, true, 61.0, 275.0)]);
+    let mut pages = vec![page_of(vec![figure, label])];
+    model_of(&mut pages);
+    assert_eq!(pages[0].len(), 8);
+}
+
+#[test]
 fn a_roman_numeral_with_a_dot_is_a_section_number() {
     let number = block_of(vec![line("III.", 12.0, false, 50.0, 90.0)]);
     let title = block_of(vec![line(

@@ -18,7 +18,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A block is bold only when all its text is bold, so bold text followed by regular text in the same line is a run-in label and stays a paragraph, rendered with its bold words inline.
 - The depth of a leading section number, such as `2.1` or `B.1`, ranks headings of one style, and a heading with no number ranks with the shallowest depth.
 - A section number set on the same line as its title, apart from it, joins the title when the two read as a heading together.
-- A section number on a line of its own just above its title, within a line gap of it and lined up with it at the left edge or the centre, joins the title too, as a chapter opening that sets `III.` over its title does.
+- A section number on a line of its own just above its title, at about its size, within a line gap of its first line and lined up with that line at the left edge or the centre, joins the title too, as a chapter opening that sets `III.` over its title does.
 - A block that ends as a statement, with a full stop, a comma, or a semicolon, ASCII or fullwidth, or an ideographic stop or enumeration comma, is never a heading, except a single short sentence set clearly larger than the body, and a title may end in a question mark or a colon.
 - Whether text ends a sentence or a statement is decided by one function for Latin, Chinese, and Japanese stops, shared by every part of the crate that reads sentence ends.
 - A figure or table caption, a block of numbers, a block with hardly any letters, and a line that starts with a bullet are never headings.

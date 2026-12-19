@@ -823,9 +823,11 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
     let gap = first.rect.x0 - only.rect.x1;
     let beside = (only.baseline - first.baseline).abs() <= SAME_BASELINE * size
         && (-SAME_BASELINE * size..=NUMBER_GAP * size).contains(&gap);
-    let rise = title.rect.y0.max(only.rect.y0) - title.rect.y1.min(only.rect.y1);
+    let rise = first.rect.y0.max(only.rect.y0) - first.rect.y1.min(only.rect.y1);
+    let one_tier = only.size.max(first.size) <= HEADING_RATIO * only.size.min(first.size);
     let centre = |rect: Rect| (rect.x0 + rect.x1) / 2.0;
-    let above = first.baseline < only.baseline - SAME_BASELINE * size
+    let above = one_tier
+        && first.baseline < only.baseline - SAME_BASELINE * size
         && rise <= STACK_GAP * size
         && ((first.rect.x0 - only.rect.x0).abs() <= SAME_EDGE * size
             || (centre(first.rect) - centre(only.rect)).abs() <= SAME_EDGE * size);
