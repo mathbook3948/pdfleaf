@@ -30,6 +30,7 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
             font: Arc::new(FontStyle::default()),
             first_word: 0.0,
             bullet: 0,
+            splits_word: false,
             words: Vec::new(),
         }],
         rect,
@@ -181,6 +182,7 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
                 font: Arc::new(FontStyle::default()),
                 first_word: 20.0,
                 bullet: 0,
+                splits_word: false,
                 words: Vec::new(),
             }
         })

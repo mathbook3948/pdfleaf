@@ -76,6 +76,9 @@ pub(crate) struct Line {
     pub(crate) first_word: f64,
     pub(crate) bullet: usize,
     pub(crate) words: Vec<(f64, f64)>,
+    /// Whether the line was broken inside a word of a script that sets spaces, such as Korean,
+    /// so the line after it carries on that word with no space between them.
+    pub(crate) splits_word: bool,
     pub(crate) annotation: bool,
     pub(crate) tag: LineTag,
     pub(crate) mono: Option<Box<Mono>>,
@@ -272,6 +275,7 @@ impl Line {
                     _ => spans[first].2 - spans[first].1,
                 },
                 bullet: if first == 0 { self.bullet } else { 0 },
+                splits_word: false,
                 words: self.words[first..end].to_vec(),
                 annotation: self.annotation,
                 tag: self.tag,
@@ -305,6 +309,7 @@ impl Line {
         self.annotation = self.annotation && next.annotation;
         self.tag = self.tag.join(next.tag);
         self.mono = None;
+        self.splits_word = next.splits_word;
     }
 
     /// Whether the line closes with a page number, as an entry of a table of contents does: a
@@ -858,6 +863,7 @@ impl Builder<'_> {
             font,
             first_word: word_end.unwrap_or(rect.x1) - rect.x0,
             bullet,
+            splits_word: false,
             words,
             annotation: first.annotation,
             tag: tag_of(self.chars, self.cells),
@@ -1066,13 +1072,25 @@ pub(crate) fn build_with(
 /// Joins lines into one text with a space between them, a word hyphenated across two lines
 /// joined without the hyphen, a range that ends a line in a dash joined to its upper bound without
 /// a space, two lines of a script written without spaces joined without
-/// one, and keeps the style of every stretch. A space between two lines takes the style of
+/// one, a Korean word broken across two lines joined without one, and keeps the style of every
+/// stretch. A space between two lines takes the style of
 /// the line before it.
 pub(crate) fn join_inline<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Inline {
     let mut joined = Inline::default();
+    let mut split = false;
     for line in lines {
         work::add(line.runs.len() + 1);
-        join_onto(&mut joined, &line.text, &line.runs);
+        let carries = split
+            && line
+                .text
+                .chars()
+                .next()
+                .is_some_and(super::wrapped::is_hangul);
+        match carries {
+            true => joined.append(&line.text, &line.runs),
+            false => join_onto(&mut joined, &line.text, &line.runs),
+        }
+        split = line.splits_word;
     }
     joined
 }

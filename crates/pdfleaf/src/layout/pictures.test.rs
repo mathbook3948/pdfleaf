@@ -56,6 +56,7 @@ fn text(label: &str, x0: f64, x1: f64, top: f64) -> Item {
             font: Arc::new(FontStyle::default()),
             first_word: 0.0,
             bullet: 0,
+            splits_word: false,
             words: Vec::new(),
         }],
         rect,

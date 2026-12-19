@@ -40,6 +40,7 @@ mod tagged;
 mod tilted;
 mod toggles;
 mod weave;
+mod wrapped;
 
 pub(crate) use blocks::Block;
 pub(crate) use blocks::MAX_LINE_PITCH;
@@ -347,10 +348,13 @@ fn read_group(
         true => code::detect(lines),
         false => (Vec::new(), lines),
     };
-    let lines = match horizontal {
+    let mut lines = match horizontal {
         true => justified::join(dropcap::seat(lines)),
         false => lines,
     };
+    if horizontal {
+        wrapped::mark(&mut lines);
+    }
     let (text, read) = tagged::detect(blocks::build_with(lines, &leading), &held_cells, cells);
     let tables = tables.chain(read);
     let text = text.into_iter().chain(listings);

@@ -175,6 +175,7 @@ fn row(prose: &str, value: &str, baseline: f64, value_x: f64) -> Line {
         font: font("Serif", false),
         first_word: 0.0,
         bullet: 0,
+        splits_word: false,
         words,
         annotation: false,
         tag: crate::layout::LineTag::None,

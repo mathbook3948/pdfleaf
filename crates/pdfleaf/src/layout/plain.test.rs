@@ -52,6 +52,7 @@ fn typed(text: &str, baseline: f64) -> Line {
         font: Arc::new(FontStyle::default()),
         first_word: words.first().map_or(24.0, |word| word.1 - LEFT),
         bullet: 0,
+        splits_word: false,
         words,
     }
 }

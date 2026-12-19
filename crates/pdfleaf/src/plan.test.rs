@@ -110,6 +110,7 @@ fn text(word: &str) -> crate::layout::TextBlock {
             font: std::sync::Arc::new(crate::text::FontStyle::default()),
             first_word: 0.0,
             bullet: 0,
+            splits_word: false,
             words: Vec::new(),
         }],
         rect: Rect::default(),

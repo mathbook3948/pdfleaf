@@ -26,6 +26,7 @@ fn line(text: &str, x0: f64, baseline: f64, mono: Option<Mono>) -> Line {
         font: Arc::new(FontStyle::default()),
         first_word: 10.0,
         bullet: 0,
+        splits_word: false,
         words: Vec::new(),
     }
 }

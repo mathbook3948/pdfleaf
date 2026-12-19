@@ -268,6 +268,7 @@ fn line(text: &str, x0: f64, baseline: f64) -> Line {
         baseline,
         first_word: 0.0,
         bullet: 0,
+        splits_word: false,
         words: Vec::new(),
         size: 10.0,
         font: Arc::new(FontStyle::default()),

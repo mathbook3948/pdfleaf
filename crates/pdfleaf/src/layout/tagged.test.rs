@@ -260,6 +260,7 @@ fn block_at(cell: TableCell, x0: f64, baseline: f64) -> TextBlock {
         font: Arc::new(FontStyle::default()),
         first_word: 0.0,
         bullet: 0,
+        splits_word: false,
         words: Vec::new(),
         annotation: false,
         tag: LineTag::Cell {

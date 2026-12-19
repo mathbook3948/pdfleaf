@@ -619,6 +619,7 @@ fn label(x: f64, baseline: f64, size: f64, words: &str) -> Line {
         font: Arc::new(FontStyle::default()),
         first_word: 0.0,
         bullet: 0,
+        splits_word: false,
         words: Vec::new(),
     }
 }
