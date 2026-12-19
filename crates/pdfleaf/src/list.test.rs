@@ -144,6 +144,7 @@ fn spot(x: f64, structure: usize) -> Spot {
         margin: x,
         lines: 3,
         structure,
+        hangs: true,
     }
 }
 
@@ -1074,6 +1075,7 @@ fn a_one_line_block_or_an_indented_start_does_not_bridge_letters() {
             margin,
             lines,
             structure: 0,
+            hangs: true,
         };
         confirmed(&candidates, &[spot, spot])
     };
@@ -1270,4 +1272,16 @@ fn a_lone_letter_that_is_not_further_in_or_not_first_stays_text() {
     assert_eq!(across(&far), [true, true, false]);
     let alone = [(0, "a) Quiet", 90.0, 0)];
     assert_eq!(across(&alone), [false]);
+}
+
+#[test]
+fn an_indented_paragraph_after_an_item_that_starts_with_an_initial_stays_text() {
+    let candidates = [
+        (0, marker("1. One")),
+        (0, marker("2. Two")),
+        (1, marker("A. Smith")),
+    ];
+    let mut spots = vec![spot(72.0, 0), spot(72.0, 0), spot(90.0, 0)];
+    spots[2].hangs = false;
+    assert_eq!(confirmed(&candidates, &spots), [true, true, false]);
 }
