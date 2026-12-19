@@ -17,6 +17,7 @@ mod captions;
 mod clipped;
 mod code;
 mod columns;
+mod dropcap;
 mod figures;
 mod fixed;
 pub(crate) use figures::Drawn;
@@ -347,7 +348,7 @@ fn read_group(
         false => (Vec::new(), lines),
     };
     let lines = match horizontal {
-        true => justified::join(lines),
+        true => justified::join(dropcap::seat(lines)),
         false => lines,
     };
     let (text, read) = tagged::detect(blocks::build_with(lines, &leading), &held_cells, cells);

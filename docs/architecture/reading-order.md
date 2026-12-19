@@ -44,6 +44,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - Only stretches near a newly shown stretch are tried for a join with it, and once the checks that fail on a page have cost a multiple of its glyph count no more joins are tried on that page, so the cost stays near linear however the glyphs are drawn.
 - A gap wider than a sixth of the font size between two glyphs becomes one space.
 - Pieces of one size that a line was cut into at its stretched word gaps join again when all the gaps between their words are about as wide, as the gaps of a justified line are, and the line one pitch below crosses the gap in one piece and ends where the last piece ends, so a line set beside a drop cap reads as one line.
+- A drop cap, a word of at most two letters at least twice the size of the lines beside it, joins the start of the top line beside it when two or more lines of one size start just right of it the lowest of them shares its baseline, and its capitals reach the top of the top one, with a space only when that line starts with a drawn space, so the cap and the rest of its word read as one word.
 - Glyphs that redraw earlier ones are dropped before any glyph is grouped, so every later step reads the text once.
 - A glyph redraws another when it shows the same text in the same font, direction, and writing mode, at about the same size, and sits where the other does.
 - Two glyphs sit in the same place when their boxes mostly overlap or their origins are close compared with the size and with the box of the glyph itself.
