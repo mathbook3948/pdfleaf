@@ -2,13 +2,13 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
-## Unreleased
+## 0.1.22
 
 ### Fixed
 
 - A section number set on a line of its own above its title, such as `III.` over `Regulatory cholesterol` at a chapter opening, joins its title in one heading, where the two came out as two headings of different levels. The number joins when it sits within a line gap above the title's first line and lines up with that line at the left edge or the centre.
 - A justified line set beside a drop cap, whose word gaps stretch wider than a word space can be, reads as one line in its paragraph, where its words came out as separate short paragraphs or in the wrong order. Pieces of one baseline join when every gap between their words is about as wide and the line below fills the same measure across the gap, so a form question and its check boxes stay apart.
-- A drop cap set by LibreOffice or Word, such as a large `T` beside the first three lines of a paragraph, starts the first word of its paragraph, so `This report` reads as one word, where the cap came out as a paragraph of its own ahead of `his report`. The cap joins the top line beside it when two or more lines start just right of it the lowest shares its baseline, and the cap's capitals reach the top of the top line, with a space when that line starts with a drawn space, as after a cap that is a word of its own like `A`.
+- A drop cap set by LibreOffice or Word, such as a large `T` beside the first three lines of a paragraph, starts the first word of its paragraph, so `This report` reads as one word, where the cap came out as a paragraph of its own ahead of `his report`. The cap joins the top line beside it when two or more lines start just right of it, the lowest shares its baseline, and the cap's capitals reach the top of the top line, with a space when that line starts with a drawn space, as after a cap that is a word of its own like `A`.
 
 ## 0.1.21
 
