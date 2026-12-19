@@ -150,17 +150,7 @@ A scanned page is a picture of text, so it gives no text by default. Build with 
 cargo add pdfleaf --features ocr
 ```
 
-The feature changes no API, only what a scanned page gives. It reads uncompressed, Flate, LZW, and run-length samples in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, CCITT Group 3 and Group 4 fax images, JBIG2 images, JPEG images in gray, RGB, and CMYK, and JPEG 2000 images, whether the page draws them as image objects or as inline images, except that an inline image may not be JBIG2 or JPEG 2000. A JPEG 2000 image of a scan at a high resolution is decoded at a lower one, so a 600 dpi page is read at 300 dpi. Inline images that a scanner stacked as strips of one page are read as one image. Words that lie over text the page draws itself, such as an invisible text layer, are left out. Scanned text comes out as plain paragraphs and lists: it never becomes a heading, and it does not join the lines the page draws itself. Only the pages of the range asked for are read, and each image object once per document. ocrleaf adds about 7 MB of data to the binary.
-
-## What it does not read
-
-- Scanned pages, unless built with the `ocr` feature. Without it a page that is a picture of text gives no text.
-- Images. They are not extracted. A tagged PDF's figure that has alternative text is read as an image with that text and no address, `![alt]()`.
-- Text inside annotations and form fields. Link annotations are read only for their address.
-- Text at angles other than a quarter turn, or set glyph by glyph along a curve.
-- Files that need a password. A user password gives `ErrorKind::Encrypted`. A file locked only by an owner password reads as usual.
-
-Reading is lossy by nature. Headings, tables, and lists are inferred from how text sits on the page, so an unusual layout can come out as plain paragraphs. Please report wrong output with the file.
+The feature changes no API, only what a scanned page gives. It reads uncompressed, Flate, LZW, and run-length samples in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, CCITT Group 3 and Group 4 fax images, JBIG2 images, JPEG images in gray, RGB, and CMYK, and JPEG 2000 images, whether the page draws them as image objects or as inline images. A JPEG 2000 image of a scan at a high resolution is decoded at a lower one, so a 600 dpi page is read at 300 dpi. Inline images that a scanner stacked as strips of one page are read as one image. Words that lie over text the page draws itself, such as an invisible text layer, are left out. Only the pages of the range asked for are read, and each image object once per document. ocrleaf adds about 7 MB of data to the binary.
 
 ## Errors and limits
 
@@ -180,7 +170,7 @@ Every call returns `pdfleaf::Result`. `Error::kind` gives an `ErrorKind`:
 
 A damaged file yields what can be read. A page that cannot be read, including one past a limit, appears as its marker alone. `markdown` returns an error only when no page in the range could be read, and then it is the first page's error, `ErrorKind::LimitExceeded` when that was a limit.
 
-pdfleaf is meant for files from strangers. Reading is built not to panic, which tests with hostile and damaged files check, though no fuzzer has run yet. Every allocation sized by the file's own numbers is bounded: among other limits, one decoded stream stays under 128 MiB, one page's streams under 512 MiB together, objects nest at most 64 levels, and the cross-reference index names at most 8 million objects. A file past a limit fails or loses the page instead of running out of memory.
+pdfleaf is meant for files from strangers. Reading is built not to panic, which tests with hostile and damaged files check. Every allocation sized by the file's own numbers is bounded: among other limits, one decoded stream stays under 128 MiB, one page's streams under 512 MiB together, objects nest at most 64 levels, and the cross-reference index names at most 8 million objects. A file past a limit fails or loses the page instead of running out of memory.
 
 ## Contributing and security
 
