@@ -296,8 +296,14 @@ fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
         };
         let opens =
             !bounded(&common) && bounded(&shared) && spans_gap(&run, &gaps, NARROW_GAP * size);
-        if shared.is_empty() || (bounded(&common) && !bounded(&shared)) || opens {
+        let closes = shared.is_empty() || (bounded(&common) && !bounded(&shared));
+        if closes || opens {
+            let tail = match closes {
+                true => one_sided_tail(&mut run, &common),
+                false => Vec::new(),
+            };
             flush(std::mem::take(&mut run), &common, rows, &mut out);
+            flush(tail, &[], rows, &mut out);
             common = gaps;
         } else {
             common = shared;
@@ -314,6 +320,25 @@ fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
             Slice::Columns(blocks, _) | Slice::Rest(blocks) => blocks,
         })
         .collect())
+}
+
+fn one_sided_tail(run: &mut Vec<Vec<Item>>, common: &[(f64, f64)]) -> Vec<Vec<Item>> {
+    let bounded: Vec<(f64, f64)> = common
+        .iter()
+        .copied()
+        .filter(|(lo, hi)| lo.is_finite() && hi.is_finite())
+        .collect();
+    let side = |rect: Rect| bounded.iter().filter(|(_, hi)| *hi <= rect.x0).count();
+    let short_of_last = |band: &[Item]| {
+        let mut sides = band.iter().map(|item| side(item.rect()));
+        sides
+            .next()
+            .is_some_and(|first| first < bounded.len() && sides.all(|other| other == first))
+    };
+    let Some(kept) = run.iter().rposition(|band| !short_of_last(band)) else {
+        return Vec::new();
+    };
+    run.split_off(kept + 1)
 }
 
 fn spans_gap(run: &[Vec<Item>], gaps: &[(f64, f64)], floor: f64) -> bool {

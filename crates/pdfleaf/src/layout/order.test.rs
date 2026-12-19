@@ -240,6 +240,29 @@ fn two_columns_above_a_full_width_figure_read_column_by_column() {
 }
 
 #[test]
+fn a_heading_in_the_left_column_right_under_the_columns_heads_what_spans_them() {
+    let mut blocks = staggered_columns(3);
+    blocks.push(block("Heading", 0.0, 60.0, 9_660.0));
+    blocks.push(figure(9_620.0));
+    assert_eq!(
+        labels(blocks),
+        vec!["L0", "L1", "L2", "R0", "R1", "R2", "Heading", "Figure"]
+    );
+}
+
+#[test]
+fn a_heading_in_the_left_column_above_more_of_both_columns_stays_in_its_column() {
+    let mut blocks = staggered_columns(3);
+    blocks.push(block("Heading", 0.0, 60.0, 9_660.0));
+    blocks.push(paragraph("L3", 0.0, 200.0, 9_640.0, 4));
+    blocks.push(paragraph("R3", 220.0, 420.0, 9_640.0, 4));
+    assert_eq!(
+        labels(blocks),
+        vec!["L0", "L1", "L2", "Heading", "L3", "R0", "R1", "R2", "R3"]
+    );
+}
+
+#[test]
 fn two_columns_below_a_full_width_figure_read_column_by_column() {
     let mut blocks = staggered_columns(3);
     blocks.push(figure(10_100.0));
