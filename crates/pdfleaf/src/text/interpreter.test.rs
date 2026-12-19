@@ -209,6 +209,23 @@ fn places_glyphs_with_td_and_font_extents() {
 }
 
 #[test]
+fn a_slanted_glyph_spans_its_advance_along_the_baseline() {
+    let chars = run("BT /F1 10 Tf 1 0 0.35 1 20 30 Tm (AB) Tj ET");
+    assert!(close(chars[0].x0, 20.0) && close(chars[0].x1, 25.0));
+    assert!(close(chars[1].x0, 25.0) && close(chars[1].x1, 30.0));
+    assert!(close(chars[0].y0, 28.0) && close(chars[0].y1, 38.0));
+}
+
+#[test]
+fn a_slanted_glyph_turned_a_quarter_spans_its_advance_along_the_baseline() {
+    let chars = run("BT /F1 10 Tf 0 1 -1 0.35 20 30 Tm (AB) Tj ET");
+    assert_eq!(chars[0].direction, Direction::Upward);
+    assert!(close(chars[0].y0, 30.0) && close(chars[0].y1, 35.0));
+    assert!(close(chars[1].y0, 35.0) && close(chars[1].y1, 40.0));
+    assert!(close(chars[0].x0, 12.0) && close(chars[0].x1, 22.0));
+}
+
+#[test]
 fn tj_numbers_kern_the_text() {
     let chars = run("BT /F1 10 Tf 0 0 Td [(A) -1000 (B) 500 (C)] TJ ET");
     assert!(close(chars[0].x0, 0.0));
