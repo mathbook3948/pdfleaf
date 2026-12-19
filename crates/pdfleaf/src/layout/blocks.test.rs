@@ -1366,3 +1366,56 @@ fn a_hyphen_at_the_end_of_the_foot_drops_when_the_lead_starts_in_lower_case() {
         Joint::Tight
     );
 }
+
+fn spaced_paragraphs(paragraphs: &[&[(&str, f64)]], size: f64) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut baseline = 700.0;
+    for paragraph in paragraphs {
+        for (text, x1) in *paragraph {
+            lines.push(line(text, 0.0, *x1, baseline, size));
+            baseline -= 2.0 * size;
+        }
+        baseline -= size;
+    }
+    lines
+}
+
+#[test]
+fn two_line_paragraphs_on_a_short_double_spaced_page_keep_their_lines() {
+    let blocks = build(spaced_paragraphs(
+        &[
+            &[(BODY[0], 300.0), ("and ends here.", 90.0)],
+            &[(BODY[1], 300.0), ("and ends there.", 95.0)],
+            &[("One more line.", 90.0)],
+        ],
+        12.0,
+    ));
+    assert_eq!(texts(&blocks).len(), 3, "{:?}", texts(&blocks));
+    assert_eq!(blocks[0].lines.len(), 2);
+    assert_eq!(blocks[1].lines.len(), 2);
+}
+
+#[test]
+fn a_short_label_over_a_longer_line_on_a_double_spaced_page_stays_apart() {
+    let blocks = build(spaced_paragraphs(
+        &[&[("Link", 20.0), ("mozilla", 60.0)], &[("Text", 20.0)]],
+        12.0,
+    ));
+    assert_eq!(texts(&blocks).len(), 3, "{:?}", texts(&blocks));
+}
+
+#[test]
+fn double_spaced_lines_stay_apart_where_lines_that_do_not_run_on_share_their_pitch() {
+    let blocks = build(spaced_paragraphs(
+        &[
+            &[
+                (BODY[0], 300.0),
+                ("and ends here.", 90.0),
+                ("Then a line.", 90.0),
+            ],
+            &[(BODY[1], 300.0), ("and ends there.", 95.0)],
+        ],
+        12.0,
+    ));
+    assert_eq!(texts(&blocks).len(), 5, "{:?}", texts(&blocks));
+}
