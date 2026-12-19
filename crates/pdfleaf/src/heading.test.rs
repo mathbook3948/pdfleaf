@@ -215,6 +215,46 @@ fn a_number_beside_text_that_is_no_heading_stays_apart() {
 }
 
 #[test]
+fn a_section_number_set_above_its_title_joins_it() {
+    let number = block_of(vec![line("III.", 36.0, false, 99.6, 716.0)]);
+    let title = block_of(vec![
+        line("Regulatory", 33.0, false, 99.0, 674.0),
+        line("cholesterol", 33.0, false, 99.0, 632.0),
+    ]);
+    let mut pages = vec![page_of(vec![number, title])];
+    model_of(&mut pages);
+    let blocks = &pages[0];
+    assert_eq!(blocks.len(), 7);
+    assert_eq!(
+        text_of(blocks[6].as_text().unwrap()),
+        "III. Regulatory cholesterol"
+    );
+}
+
+#[test]
+fn a_section_number_centred_over_its_title_joins_it() {
+    let number = block_of(vec![line("2", 20.0, true, 145.0, 300.0)]);
+    let title = block_of(vec![line("Methods", 20.0, true, 115.0, 270.0)]);
+    let mut pages = vec![page_of(vec![number, title])];
+    model_of(&mut pages);
+    assert_eq!(text_of(pages[0][6].as_text().unwrap()), "2 Methods");
+}
+
+#[test]
+fn a_section_number_far_above_or_off_its_title_stays_apart() {
+    let far = block_of(vec![line("III.", 36.0, false, 99.0, 716.0)]);
+    let low = block_of(vec![line("Regulatory", 33.0, false, 99.0, 600.0)]);
+    let mut pages = vec![page_of(vec![far, low])];
+    model_of(&mut pages);
+    assert_eq!(pages[0].len(), 8);
+    let off = block_of(vec![line("III.", 36.0, false, 300.0, 716.0)]);
+    let title = block_of(vec![line("Regulatory", 33.0, false, 99.0, 674.0)]);
+    let mut pages = vec![page_of(vec![off, title])];
+    model_of(&mut pages);
+    assert_eq!(pages[0].len(), 8);
+}
+
+#[test]
 fn a_roman_numeral_with_a_dot_is_a_section_number() {
     let number = block_of(vec![line("III.", 12.0, false, 50.0, 90.0)]);
     let title = block_of(vec![line(
