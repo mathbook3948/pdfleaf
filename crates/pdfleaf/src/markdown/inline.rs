@@ -22,6 +22,7 @@ enum Token {
         text: String,
         bold: bool,
         italic: bool,
+        struck: bool,
     },
     Code {
         text: String,
@@ -174,8 +175,8 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
         push_text(tokens, &piece[lead + core.len()..]);
         return;
     }
-    let (bold, italic) = (run.style.bold, run.style.italic);
-    if !(bold || italic) || !core.chars().any(char::is_alphanumeric) {
+    let (bold, italic, struck) = (run.style.bold, run.style.italic, run.style.struck);
+    if !(bold || italic || struck) || !core.chars().any(char::is_alphanumeric) {
         push_text(tokens, piece);
         return;
     }
@@ -185,6 +186,7 @@ fn push_piece(tokens: &mut Vec<Token>, text: &str, run: &Run, range: &Range<usiz
         text: core.to_string(),
         bold,
         italic,
+        struck,
     });
     push_text(tokens, &piece[lead + core.len()..]);
 }
@@ -223,11 +225,21 @@ fn write_tokens(tokens: Vec<Token>, flowing: bool) -> Rendered {
                 slots.push((pieces.len(), Slot::Note(label)));
                 pieces.push(("]".to_string(), true));
             }
-            Token::Emphasis { text, bold, italic } => {
+            Token::Emphasis {
+                text,
+                bold,
+                italic,
+                struck,
+            } => {
                 let (open, close) = delimiters(html, bold, italic);
-                pieces.push((open.to_string(), true));
+                let (open, close) = match (struck, html) {
+                    (false, _) => (open.to_string(), close.to_string()),
+                    (true, false) => (format!("~~{open}"), format!("{close}~~")),
+                    (true, true) => (format!("<del>{open}"), format!("{close}</del>")),
+                };
+                pieces.push((open, true));
                 pieces.push((text, false));
-                pieces.push((close.to_string(), true));
+                pieces.push((close, true));
             }
         }
     }
@@ -330,13 +342,24 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
                 _ => out.push(Token::Text(std::mem::take(&mut carry))),
             }
         }
-        let Token::Emphasis { text, bold, italic } = token else {
+        let Token::Emphasis {
+            text,
+            bold,
+            italic,
+            struck,
+        } = token
+        else {
             out.push(token);
             continue;
         };
         let touches = |neighbor: Option<&Token>| neighbor.is_some_and(is_emphasized);
         if touches(out.last()) || touches(tokens.peek()) {
-            out.push(Token::Emphasis { text, bold, italic });
+            out.push(Token::Emphasis {
+                text,
+                bold,
+                italic,
+                struck,
+            });
             continue;
         }
         let before = out.last().and_then(last_char);
@@ -385,6 +408,7 @@ fn move_edges(tokens: Vec<Token>) -> Vec<Token> {
             text: parts[head..tail].iter().collect(),
             bold,
             italic,
+            struck,
         });
         carry = parts[tail..].iter().collect();
     }

@@ -4,6 +4,10 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+### Added
+
+- Struck-out text, such as a price crossed out in a LibreOffice, Word, or browser-printed document, renders between `~~` as GitHub Flavored Markdown strikethrough, where it came out as plain text. A line drawn through the middle of the letters strikes them out when it starts at the left edge of the first and ends at the right edge of the last, so a grid line or a table border that runs past the text leaves it plain.
+
 ### Fixed
 
 - A digit or Latin word set against Korean or Chinese text by a word processor, such as `3월` or `2025년` in a LibreOffice or Word document, reads without a space, where a space came out between `3` and `월`. Word processors widen the gap between a wide script and another on their own, so such a gap is no space when it is narrower than the narrowest word space drawn on the page in the fonts of its two letters, and a page that draws no spaces keeps its gaps as spaces.

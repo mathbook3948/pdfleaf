@@ -562,6 +562,14 @@ fn many_empty_ruled_grids_over_much_text_are_survived() {
 }
 
 #[test]
+fn text_struck_out_under_a_hatch_of_lines_keeps_its_text() {
+    match survives(hostile::struck_and_hatched_text(20_000)) {
+        Outcome::Read(text) => assert!(text.contains("aaaa"), "text lost"),
+        Outcome::Refused(kind) => panic!("refused: {kind:?}"),
+    }
+}
+
+#[test]
 fn a_crowd_of_glyphs_under_nested_ruled_grids_keeps_its_text() {
     match survives(hostile::crowd_under_nested_grids(5_000)) {
         Outcome::Read(text) => assert!(text.contains('a'), "text lost"),

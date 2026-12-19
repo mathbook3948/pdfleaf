@@ -35,6 +35,7 @@ mod panels;
 mod pictures;
 mod plain;
 mod ruled;
+mod struck;
 mod tables;
 mod tagged;
 mod tilted;
@@ -130,6 +131,7 @@ pub(crate) fn lay_out_with(
     work::add(chars.len() + rulings.len() + shading.grids.len() + shading.bands.len());
     overprint::dedupe(chars, memo);
     fixed::mark(chars);
+    struck::mark(chars, rulings);
     clipped::clamp(chars);
     columns::mark(chars);
     tilted::settle(chars);

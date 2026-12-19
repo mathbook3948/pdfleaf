@@ -69,6 +69,7 @@ fn glyph(text: &str) -> TextChar {
         clipped: false,
         clip: None,
         fixed: false,
+        struck: false,
         tag: crate::text::Tag::default(),
     }
 }
