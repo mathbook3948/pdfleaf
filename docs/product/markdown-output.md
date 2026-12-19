@@ -60,6 +60,8 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A quote right after or before a list is measured against the running text on the far side of the list, so it stays a quote instead of joining the last item as one of its paragraphs.
 - A quote between two items of one list, set in from the text of the item before it as much as from the right edge of the running text, is a `>` quote inside that item, and the list goes on after it.
 - A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
+- A marker also reads the Hangul letters `가` to `하` in the order of the Korean alphabet, as Korean documents letter the items under a numbered item, as letters of a sequence of their own that never mixes with Latin letters.
+- A marker also reads the roman numeral characters `Ⅰ` to `Ⅻ` and `ⅰ` to `ⅻ` as the roman numerals they stand for.
 - A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
 - A circled number, a CJK numeral, and a bare fullwidth letter or digit is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, however large its number.
 - A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.

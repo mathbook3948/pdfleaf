@@ -28,6 +28,7 @@ const SOFT_BULLETS: [char; 9] = [
     '\u{30FB}', '\u{25C6}', '\u{25C7}', '\u{203B}', '\u{25CE}', '\u{25CF}', '\u{25CB}', '\u{25A0}',
     '\u{25A1}',
 ];
+const HANGUL_LETTERS: &str = "\u{AC00}\u{B098}\u{B2E4}\u{B77C}\u{B9C8}\u{BC14}\u{C0AC}\u{C544}\u{C790}\u{CC28}\u{CE74}\u{D0C0}\u{D30C}\u{D558}";
 const BULLETS: [char; 23] = [
     '\u{2022}', '\u{25E6}', '\u{25AA}', '\u{25AB}', '\u{25CF}', '\u{25CB}', '\u{25A0}', '\u{25A1}',
     '\u{2023}', '\u{2043}', '\u{2219}', '\u{00B7}', '\u{F0B7}', '\u{F0A7}', '\u{F0D8}', '\u{F0FC}',
@@ -50,6 +51,7 @@ enum Script {
     Ascii,
     Fullwidth,
     Circled,
+    Numeral,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -57,6 +59,7 @@ enum Face {
     Lower,
     Upper,
     Cjk,
+    Hangul,
 }
 
 /// What an ordered marker says: its number, or its letter or roman numeral.
@@ -344,6 +347,15 @@ fn circled(char: char) -> Option<(u32, Delimiter)> {
     }
 }
 
+fn numeral(char: char) -> Option<(u32, Face)> {
+    let (start, face) = match char {
+        '\u{2160}'..='\u{216B}' => ('\u{2160}', Face::Upper),
+        '\u{2170}'..='\u{217B}' => ('\u{2170}', Face::Lower),
+        _ => return None,
+    };
+    Some((u32::from(char) - u32::from(start) + 1, face))
+}
+
 fn cjk_digit(char: char) -> Option<u32> {
     "\u{4E00}\u{4E8C}\u{4E09}\u{56DB}\u{4E94}\u{516D}\u{4E03}\u{516B}\u{4E5D}"
         .chars()
@@ -402,6 +414,8 @@ fn ordinal(token: &str) -> Option<Ordinal> {
     };
     let script = if inner.chars().any(is_fullwidth_alphanumeric) {
         Script::Fullwidth
+    } else if inner.chars().any(|char| numeral(char).is_some()) {
+        Script::Numeral
     } else {
         Script::Ascii
     };
@@ -436,7 +450,23 @@ fn ordinal(token: &str) -> Option<Ordinal> {
         return Some(ordinal);
     }
     let mut chars = inner.chars();
-    if let (Some(only), None) = (chars.next(), chars.next())
+    let single = match (chars.next(), chars.next()) {
+        (Some(only), None) => Some(only),
+        _ => None,
+    };
+    if let Some((value, face)) = single.and_then(numeral) {
+        ordinal.roman = Some(value);
+        ordinal.face = face;
+        return Some(ordinal);
+    }
+    if let Some(at) =
+        single.and_then(|only| HANGUL_LETTERS.chars().position(|letter| letter == only))
+    {
+        ordinal.letter = u32::try_from(at + 1).ok();
+        ordinal.face = Face::Hangul;
+        return Some(ordinal);
+    }
+    if let Some(only) = single
         && only.is_ascii_alphabetic()
     {
         ordinal.letter = Some(u32::from(only.to_ascii_lowercase()) - u32::from('a') + 1);
