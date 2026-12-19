@@ -379,6 +379,7 @@ pub(crate) fn render_marked(
     let items: Vec<Markup> = parts.into_iter().flatten().collect();
     let items = settle_emphasis(items, &chains);
     let resumes = resumes_list(&items, &quotes);
+    let then = items_after_paragraphs(&items);
     let mut out = Rendered::default();
     let mut spans = Vec::with_capacity(items.len());
     let mut nesting = Nesting::default();
@@ -386,7 +387,9 @@ pub(crate) fn render_marked(
     let mut entry: Option<usize> = None;
     for (index, item) in items.iter().enumerate() {
         let inside = match item {
-            Markup::Paragraph(_, Some(flow)) if !quotes[index] => nesting.inside(*flow, body),
+            Markup::Paragraph(_, Some(flow)) if !quotes[index] => {
+                nesting.inside(*flow, body, then[index])
+            }
             Markup::Paragraph(_, Some(flow)) if resumes[index] => nesting.holds(*flow),
             _ => None,
         };
@@ -640,6 +643,21 @@ fn resumes_list(items: &[Markup], quotes: &[bool]) -> Vec<bool> {
         }
     }
     resumes
+}
+
+fn items_after_paragraphs(items: &[Markup]) -> Vec<Option<(Kind, f64)>> {
+    let mut then = vec![None; items.len()];
+    let mut next = None;
+    for (at, item) in items.iter().enumerate().rev() {
+        work::add(1);
+        then[at] = next;
+        next = match item {
+            Markup::Item(item) => Some((item.seat.kind, item.seat.x)),
+            Markup::Paragraph(..) => next,
+            _ => None,
+        };
+    }
+    then
 }
 
 fn render_table(rows: &[Vec<Inline>]) -> Rendered {

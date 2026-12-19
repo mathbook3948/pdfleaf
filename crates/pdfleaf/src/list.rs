@@ -785,17 +785,30 @@ impl Nesting {
     /// before any, right of the list's outermost marker, so the paragraphs after a list whose
     /// markers hang left of the body stay out of it. A paragraph of one line must also sit within
     /// a line pitch under the item, as a wrapped tail does, since a lone indented line set apart
-    /// is as likely a paragraph of its own. The levels nested under that item close, and the list
-    /// stays open for the items after the paragraph.
-    pub(crate) fn inside(&mut self, flow: Flow, body: Option<f64>) -> Option<usize> {
+    /// is as likely a paragraph of its own, unless `then`, the kind and marker position of the
+    /// item that comes next after paragraphs alone, carries on that item's list at its level. The
+    /// levels nested under that item close, and the list stays open for the items after the
+    /// paragraph.
+    pub(crate) fn inside(
+        &mut self,
+        flow: Flow,
+        body: Option<f64>,
+        then: Option<(Kind, f64)>,
+    ) -> Option<usize> {
         let margin = INDENT_STEP * flow.size;
         let floor = body.or_else(|| self.levels.first().map(Level::left))?;
         let at = self.levels.iter().rposition(|level| {
             work::add(1);
+            let resumed = then.is_some_and(|(kind, x)| {
+                let (shape, number) = shape_of(kind);
+                level.matches(x, margin) && level.continues_as(shape, number)
+            });
             level.text.is_some_and(|text| {
                 (text - flow.x).abs() <= margin
                     && text > floor + margin
-                    && (flow.lines > 1 || level.bottom - flow.top <= MAX_LINE_PITCH * flow.size)
+                    && (flow.lines > 1
+                        || resumed
+                        || level.bottom - flow.top <= MAX_LINE_PITCH * flow.size)
             })
         })?;
         self.levels.truncate(at + 1);
@@ -879,17 +892,8 @@ impl Nesting {
         let Some(level) = self.levels.last_mut() else {
             unreachable!("a placed item has a level");
         };
-        let number = match kind {
-            Kind::Ordered(ordinal) => ordinal.arabic(),
-            Kind::Bullet => None,
-        };
-        let shape = match (kind, number) {
-            (Kind::Ordered(ordinal), Some(_)) => Shape::Numbered(ordinal.family()),
-            (Kind::Ordered(ordinal), None) => Shape::Marked(ordinal.family()),
-            (Kind::Bullet, _) => Shape::Bullet,
-        };
-        let same_list = level.shape == Some(shape)
-            && number.is_none_or(|number| level.expected == Some(number));
+        let (shape, number) = shape_of(kind);
+        let same_list = level.continues_as(shape, number);
         if !same_list {
             level.parenthesis = matches!(
                 (level.shape, shape),
@@ -927,7 +931,24 @@ impl Nesting {
     }
 }
 
+fn shape_of(kind: Kind) -> (Shape, Option<u32>) {
+    let number = match kind {
+        Kind::Ordered(ordinal) => ordinal.arabic(),
+        Kind::Bullet => None,
+    };
+    let shape = match (kind, number) {
+        (Kind::Ordered(ordinal), Some(_)) => Shape::Numbered(ordinal.family()),
+        (Kind::Ordered(ordinal), None) => Shape::Marked(ordinal.family()),
+        (Kind::Bullet, _) => Shape::Bullet,
+    };
+    (shape, number)
+}
+
 impl Level {
+    fn continues_as(&self, shape: Shape, number: Option<u32>) -> bool {
+        self.shape == Some(shape) && number.is_none_or(|number| self.expected == Some(number))
+    }
+
     fn at(x: f64, indent: usize) -> Level {
         Level {
             xs: vec![x],

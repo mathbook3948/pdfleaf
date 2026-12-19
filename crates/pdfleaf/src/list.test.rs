@@ -1261,7 +1261,7 @@ fn flow(x: f64, top: f64, lines: usize) -> Flow {
 fn a_paragraph_at_the_text_of_an_item_goes_on_it() {
     let mut nesting = Nesting::default();
     let placed = item_with_text(&mut nesting, 72.0, 90.0, 500.0, 488.0);
-    let inside = nesting.inside(flow(90.0, 460.0, 3), Some(72.0));
+    let inside = nesting.inside(flow(90.0, 460.0, 3), Some(72.0), None);
     assert_eq!(inside, Some(placed.label.len()));
 }
 
@@ -1269,15 +1269,45 @@ fn a_paragraph_at_the_text_of_an_item_goes_on_it() {
 fn a_paragraph_at_the_text_of_an_item_whose_marker_hangs_left_of_the_body_stays_apart() {
     let mut nesting = Nesting::default();
     item_with_text(&mut nesting, 54.0, 72.0, 500.0, 488.0);
-    assert_eq!(nesting.inside(flow(72.0, 460.0, 3), Some(72.0)), None);
+    assert_eq!(nesting.inside(flow(72.0, 460.0, 3), Some(72.0), None), None);
 }
 
 #[test]
 fn a_lone_line_at_the_text_of_an_item_goes_on_it_only_one_line_pitch_under_it() {
     let mut nesting = Nesting::default();
     item_with_text(&mut nesting, 72.0, 90.0, 500.0, 488.0);
-    assert_eq!(nesting.inside(flow(90.0, 460.0, 1), Some(72.0)), None);
-    assert!(nesting.inside(flow(90.0, 476.0, 1), Some(72.0)).is_some());
+    assert_eq!(nesting.inside(flow(90.0, 460.0, 1), Some(72.0), None), None);
+    assert!(
+        nesting
+            .inside(flow(90.0, 476.0, 1), Some(72.0), None)
+            .is_some()
+    );
+}
+
+#[test]
+fn a_lone_line_set_apart_at_the_text_of_an_item_goes_on_it_when_the_next_item_carries_on() {
+    let first = Spread {
+        text: Some(90.0),
+        ..spread(72.0, 500.0, 10.0)
+    };
+    let next = |nesting: &mut Nesting, text: &str| {
+        nesting.place(marker("1. first").kind(), first);
+        nesting.inside(
+            flow(90.0, 460.0, 1),
+            Some(72.0),
+            Some((marker(text).kind(), 72.0)),
+        )
+    };
+    assert!(next(&mut Nesting::default(), "2. second").is_some());
+    assert_eq!(next(&mut Nesting::default(), "4. fourth"), None);
+    assert_eq!(next(&mut Nesting::default(), "- bullet"), None);
+    let mut nesting = Nesting::default();
+    nesting.place(marker("1. first").kind(), first);
+    let after = Some((marker("2. second").kind(), 120.0));
+    assert_eq!(
+        nesting.inside(flow(90.0, 460.0, 1), Some(72.0), after),
+        None
+    );
 }
 
 #[test]
