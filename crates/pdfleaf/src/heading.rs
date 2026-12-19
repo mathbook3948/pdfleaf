@@ -536,7 +536,7 @@ fn shape_at(blocks: &[Block], in_row: &[bool], index: usize, body: f64) -> Optio
     let text = text_of(block);
     let chars = text.chars().count();
     if chars > MAX_HEADING_CHARS
-        || text.chars().filter(|char| char.is_alphabetic()).count() < MIN_LETTERS
+        || has_hardly_any_letters(&text)
         || is_caption(&text)
         || block.lines.last().is_some_and(Line::ends_in_page_number)
         || block.closes_with_part_at_margin()
@@ -712,6 +712,15 @@ fn one_sentence(text: &str) -> bool {
         && !sentence::stops_inside_unspaced(text)
         && !is_unspaced_script(text)
         && !sentence::ends_ideographic(text)
+}
+
+fn has_hardly_any_letters(text: &str) -> bool {
+    let letters = text.chars().filter(|char| char.is_alphabetic());
+    letters.clone().count() < MIN_LETTERS && letters.filter(|char| is_syllable(*char)).count() < 2
+}
+
+fn is_syllable(char: char) -> bool {
+    char as u32 >= 0x2e80
 }
 
 fn is_unspaced_script(text: &str) -> bool {
