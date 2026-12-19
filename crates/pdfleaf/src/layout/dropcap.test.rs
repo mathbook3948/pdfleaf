@@ -24,6 +24,7 @@ fn line(text: &str, x0: f64, word: f64, baseline: f64, size: f64) -> Line {
         font: Arc::new(FontStyle::default()),
         first_word: size,
         bullet: 0,
+        splits_word: false,
         words: vec![(word, x1)],
     }
 }

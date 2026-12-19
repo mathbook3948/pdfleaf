@@ -30,6 +30,7 @@ fn line(words: &[(&str, f64, f64)], baseline: f64, size: f64) -> Line {
         font: Arc::new(FontStyle::default()),
         first_word: words.first().map_or(0.0, |word| word.2 - word.1),
         bullet: 0,
+        splits_word: false,
         words: words.iter().map(|word| (word.1, word.2)).collect(),
     }
 }

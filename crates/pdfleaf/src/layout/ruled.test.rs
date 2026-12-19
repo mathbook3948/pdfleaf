@@ -38,6 +38,7 @@ fn styled(text: &str, x: f64, baseline: f64, bold: bool) -> Line {
         }),
         first_word: 5.0 * text.split(' ').next().unwrap_or("").chars().count() as f64,
         bullet: 0,
+        splits_word: false,
         words: words_of(text, x),
     }
 }

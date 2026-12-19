@@ -31,6 +31,7 @@ pub(super) fn styled(text: &str, size: f64, bold: bool) -> Line {
         baseline: 0.0,
         first_word: 0.0,
         bullet: 0,
+        splits_word: false,
         words: Vec::new(),
         size,
         font: Arc::new(FontStyle {

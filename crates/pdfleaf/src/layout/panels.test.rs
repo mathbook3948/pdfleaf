@@ -26,6 +26,7 @@ fn line(text: &str, x: f64, baseline: f64, size: f64, bold: bool) -> Line {
         }),
         first_word: 0.5 * size * text.split(' ').next().unwrap_or("").chars().count() as f64,
         bullet: 0,
+        splits_word: false,
         words: Vec::new(),
     }
 }

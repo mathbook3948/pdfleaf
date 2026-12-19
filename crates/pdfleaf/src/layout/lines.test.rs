@@ -820,6 +820,7 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
         font: font(false),
         first_word: 20.0,
         bullet: 0,
+        splits_word: false,
         words: vec![(0.0, 20.0), (30.0, 50.0), (60.0, 80.0), (85.0, 100.0)],
     };
     let spans = line.word_spans().unwrap();
@@ -850,6 +851,7 @@ fn spaced(text: &str, words: &[(f64, f64)]) -> Line {
         font: Arc::new(FontStyle::default()),
         first_word: words[0].1 - words[0].0,
         bullet: 0,
+        splits_word: false,
         words: words.to_vec(),
     }
 }
