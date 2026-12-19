@@ -10,12 +10,12 @@ const EDGE_SLACK: f64 = 0.05;
 
 /// Sets `struck` on the upright glyphs a horizontal ruling of the page strikes out.
 ///
-/// A ruling strikes out the glyphs it crosses at their centre, through the middle third of their
-/// height, when it starts at the left edge of the first of them and ends at the right edge of the
-/// last. An underline runs below the baseline and an
-/// overline above the letters, outside that third, a grid line or a table border runs past the
-/// text it crosses, and a stroke of a letter drawn as a shape stays inside it, so none of them
-/// strikes it out.
+/// A ruling strikes out the glyphs it crosses at their centre, painted whole within the middle
+/// third of their height, when it starts at the left edge of the first of them and ends at the
+/// right edge of the last. An underline runs below the baseline and an overline above the
+/// letters, outside that third, a highlighter bar covers more than that third, a grid line or a
+/// table border runs past the text it crosses, and a stroke of a letter drawn as a shape stays
+/// inside it, so none of them strikes it out.
 pub(super) fn mark(chars: &mut [TextChar], rulings: &[Ruling]) {
     work::add(chars.len() + rulings.len());
     let mut lines: Vec<&Ruling> = rulings
@@ -56,10 +56,15 @@ pub(super) fn mark(chars: &mut [TextChar], rulings: &[Ruling]) {
             closed += 1;
         }
         let third = (char.y1 - char.y0) / 3.0;
-        let low = lines.partition_point(|line| line.at <= char.y0 + third);
-        let high = lines.partition_point(|line| line.at < char.y1 - third);
+        let (bottom, top) = (char.y0 + third, char.y1 - third);
+        let low = lines.partition_point(|line| line.at <= bottom);
+        let high = lines.partition_point(|line| line.at < top);
+        let inside = |&&line: &&usize| {
+            let half = lines[line].width / 2.0;
+            lines[line].at - half > bottom && lines[line].at + half < top
+        };
         let Some(&line) = (low < high)
-            .then(|| active.range(low..high).next())
+            .then(|| active.range(low..high).find(inside))
             .flatten()
         else {
             continue;

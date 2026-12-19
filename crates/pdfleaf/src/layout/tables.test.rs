@@ -47,6 +47,7 @@ fn hline(y: f64, from: f64, to: f64) -> Ruling {
         at: y,
         from,
         to,
+        width: 0.0,
     }
 }
 
@@ -56,6 +57,7 @@ fn vline(x: f64, from: f64, to: f64) -> Ruling {
         at: x,
         from,
         to,
+        width: 0.0,
     }
 }
 

@@ -316,6 +316,7 @@ fn row_rules(rows: usize, from: f64, to: f64) -> Vec<Ruling> {
             at: baseline(row) + PITCH / 2.0 - 2.0,
             from,
             to,
+            width: 0.0,
         })
         .collect()
 }

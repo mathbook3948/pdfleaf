@@ -12,6 +12,8 @@ use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
 use crate::syntax::object::Object;
 use crate::syntax::resolve::Resolve;
+use crate::syntax::resolve::dictionary_of;
+use crate::syntax::resolve::resolved;
 use crate::text::DrawingKind;
 use crate::text::Orientation;
 use crate::text::PageContent;
@@ -36,6 +38,7 @@ use crate::text::interpreter::xobjects::Source;
 use crate::text::optional::OptionalContent;
 use crate::text::path::Dots;
 use crate::text::path::Path;
+use crate::text::path::Pen;
 use crate::text::path::Rulings;
 use crate::work;
 
@@ -89,6 +92,7 @@ struct GraphicsState {
     rise: f64,
     fill: Ink,
     stroke: Ink,
+    line_width: f64,
     clip: Clip,
     clips_text: bool,
 }
@@ -106,6 +110,7 @@ impl GraphicsState {
             rise: 0.0,
             fill: Ink::BLACK,
             stroke: Ink::BLACK,
+            line_width: 1.0,
             clip: Clip::Open,
             clips_text: false,
         }
@@ -119,6 +124,8 @@ struct Scope {
     properties: Option<Option<Dictionary>>,
     marks: Marks,
     xobjects: Option<Option<Dictionary>>,
+    graphics_states: Option<Option<Dictionary>>,
+    line_widths: HashMap<Vec<u8>, Option<f64>>,
     #[cfg(feature = "ocr")]
     color_spaces: Option<Option<Dictionary>>,
     images: HashMap<Vec<u8>, Image>,
@@ -230,6 +237,35 @@ impl<'a> Interpreter<'a> {
         }
     }
 
+    fn line_width_of(
+        &mut self,
+        operands: &[Object],
+        resources: &Dictionary,
+        scope: &mut Scope,
+    ) -> Option<f64> {
+        let [Object::Name(name)] = operands else {
+            return None;
+        };
+        if let Some(&known) = scope.line_widths.get(name.as_bytes()) {
+            return known;
+        }
+        let table = scope
+            .graphics_states
+            .get_or_insert_with(|| dictionary_of(self.resolver, resources, "ExtGState"));
+        let key = String::from_utf8_lossy(name.as_bytes()).into_owned();
+        let width = table
+            .as_ref()
+            .and_then(|table| table.get(&key))
+            .map(|entry| resolved(self.resolver, entry))
+            .and_then(|state| {
+                let width = resolved(self.resolver, state.as_dictionary()?.get("LW")?);
+                width.as_number().filter(|width| width.is_finite())
+            })
+            .map(f64::abs);
+        scope.line_widths.insert(name.as_bytes().to_vec(), width);
+        width
+    }
+
     fn stop(&mut self, error: Error) {
         self.stopped.get_or_insert(error);
     }
@@ -321,6 +357,18 @@ impl<'a> Interpreter<'a> {
                 }
             }
             b"Tf" => self.select_font(operands, resources, scope),
+            b"w" => {
+                if let [width] = values.as_slice()
+                    && width.is_finite()
+                {
+                    self.state.line_width = width.abs();
+                }
+            }
+            b"gs" => {
+                if let Some(width) = self.line_width_of(operands, resources, scope) {
+                    self.state.line_width = width;
+                }
+            }
             b"Tc" => set_number(&mut self.state.char_space, &values),
             b"Tw" => set_number(&mut self.state.word_space, &values),
             b"Tz" => {
@@ -462,6 +510,10 @@ impl<'a> Interpreter<'a> {
         }
         let ctm = self.state.ctm;
         let inks = (self.state.fill, self.state.stroke);
+        let pen = Some(Pen {
+            horizontal: self.state.line_width * ctm.d.hypot(ctm.b),
+            vertical: self.state.line_width * ctm.c.hypot(ctm.a),
+        });
         match (operator, values) {
             (b"m", [x, y]) => self.path.move_to(ctm.apply(*x, *y)),
             (b"l", [x, y]) => self.path.line_to(ctm.apply(*x, *y)),
@@ -484,24 +536,24 @@ impl<'a> Interpreter<'a> {
             ]),
             (b"S", _) => self
                 .path
-                .paint(true, false, &mut self.rulings, &mut self.dots, inks),
+                .paint(pen, false, &mut self.rulings, &mut self.dots, inks),
             (b"s", _) => {
                 self.path.close();
                 self.path
-                    .paint(true, false, &mut self.rulings, &mut self.dots, inks);
+                    .paint(pen, false, &mut self.rulings, &mut self.dots, inks);
             }
             (b"f" | b"F" | b"f*", _) => {
                 self.path
-                    .paint(false, true, &mut self.rulings, &mut self.dots, inks)
+                    .paint(None, true, &mut self.rulings, &mut self.dots, inks)
             }
             (b"B" | b"B*", _) => {
                 self.path
-                    .paint(true, true, &mut self.rulings, &mut self.dots, inks)
+                    .paint(pen, true, &mut self.rulings, &mut self.dots, inks)
             }
             (b"b" | b"b*", _) => {
                 self.path.close();
                 self.path
-                    .paint(true, true, &mut self.rulings, &mut self.dots, inks);
+                    .paint(pen, true, &mut self.rulings, &mut self.dots, inks);
             }
             (b"n", _) => self.path.discard(),
             _ => {}

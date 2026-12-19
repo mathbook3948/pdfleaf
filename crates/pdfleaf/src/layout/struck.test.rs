@@ -43,6 +43,7 @@ fn line(at: f64, from: f64, to: f64) -> Ruling {
         at,
         from,
         to,
+        width: 0.0,
     }
 }
 
@@ -81,6 +82,30 @@ fn an_underline_and_an_overline_strike_nothing_out() {
     );
 
     assert_eq!(struck(&chars), "..........");
+}
+
+#[test]
+fn a_highlighter_bar_over_a_word_strikes_nothing_out_but_a_thin_line_there_does() {
+    let mut highlighted = typed("an old one");
+    let mut struck_out = typed("an old one");
+
+    mark(
+        &mut highlighted,
+        &[Ruling {
+            width: 8.0,
+            ..line(103.0, 18.0, 36.0)
+        }],
+    );
+    mark(
+        &mut struck_out,
+        &[Ruling {
+            width: 1.0,
+            ..line(103.0, 18.0, 36.0)
+        }],
+    );
+
+    assert_eq!(struck(&highlighted), "..........");
+    assert_eq!(struck(&struck_out), "...~~~....");
 }
 
 #[test]

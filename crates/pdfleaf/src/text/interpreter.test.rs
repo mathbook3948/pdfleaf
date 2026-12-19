@@ -475,6 +475,7 @@ fn horizontal(at: f64, from: f64, to: f64) -> Ruling {
         at,
         from,
         to,
+        width: 1.0,
     }
 }
 
@@ -484,6 +485,7 @@ fn vertical(at: f64, from: f64, to: f64) -> Ruling {
         at,
         from,
         to,
+        width: 1.0,
     }
 }
 
@@ -495,8 +497,50 @@ fn a_thin_filled_rectangle_is_one_ruling_along_its_long_axis() {
     );
     assert_eq!(
         rulings_of("10 20 2 60 re f"),
-        vec![vertical(11.0, 20.0, 80.0)]
+        vec![Ruling {
+            width: 2.0,
+            ..vertical(11.0, 20.0, 80.0)
+        }]
     );
+}
+
+#[test]
+fn a_stroke_is_as_wide_on_the_page_as_its_line_width_across_each_axis() {
+    let widths: Vec<(Orientation, f64)> =
+        rulings_of("2 0 0 3 0 0 cm 4 w 5 10 m 40 10 l S 5 5 m 5 30 l S 0 w 5 20 m 40 20 l S")
+            .iter()
+            .map(|ruling| (ruling.orientation, ruling.width))
+            .collect();
+
+    assert_eq!(
+        widths,
+        vec![
+            (Orientation::Horizontal, 12.0),
+            (Orientation::Vertical, 8.0),
+            (Orientation::Horizontal, 0.0),
+        ]
+    );
+}
+
+#[test]
+fn a_graphics_state_sets_the_line_width_until_the_state_is_restored() {
+    let mut resources = resources(&[]);
+    resources.insert(
+        Name(b"ExtGState".to_vec()),
+        Object::Dictionary(dict(&[(
+            "Wide",
+            Object::Dictionary(dict(&[("LW", Object::Real(6.0))])),
+        )])),
+    );
+    let content = "q /Wide gs 10 50 m 90 50 l S Q 10 60 m 90 60 l S /Missing gs 10 70 m 90 70 l S";
+
+    let widths: Vec<f64> = page_with(HashMap::new(), content, &resources, &page(200.0, 100.0))
+        .rulings
+        .iter()
+        .map(|ruling| ruling.width)
+        .collect();
+
+    assert_eq!(widths, vec![6.0, 1.0, 1.0]);
 }
 
 #[test]

@@ -257,13 +257,15 @@ pub(crate) enum Orientation {
 /// A straight horizontal or vertical line the page draws, such as a table border.
 ///
 /// `at` is the y of a horizontal ruling or the x of a vertical one, and `from` and `to` bound
-/// it along its length, with `from` at most `to`.
+/// it along its length, with `from` at most `to`. `width` is how thick it is painted across
+/// its length, zero for the thinnest line a device can show.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ruling {
     pub(crate) orientation: Orientation,
     pub(crate) at: f64,
     pub(crate) from: f64,
     pub(crate) to: f64,
+    pub(crate) width: f64,
 }
 
 /// A small shape of one closed outline that the page paints, such as the dot in front of a list

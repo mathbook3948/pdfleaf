@@ -53,6 +53,7 @@ fn rule(y: f64, from: f64, to: f64) -> Ruling {
         at: y,
         from,
         to,
+        width: 0.0,
     }
 }
 

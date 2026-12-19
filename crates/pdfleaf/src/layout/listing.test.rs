@@ -280,6 +280,7 @@ fn a_ruled_fixed_font_table_keeps_its_numbered_column() {
             at: baseline(4 + row) + PITCH * 0.7,
             from: LEFT - 4.0,
             to: 400.0,
+            width: 0.0,
         })
         .collect();
     let lines = read_ruled(after_prose(listing(1, &CODE, 4, false)), &rulings);
