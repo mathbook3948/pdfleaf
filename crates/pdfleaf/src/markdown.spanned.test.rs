@@ -67,6 +67,74 @@ fn a_table_with_spans_renders_as_html_with_each_span_once() {
     );
 }
 
+fn bold(text: &str) -> Vec<Line> {
+    vec![styled(text, 10.0, true)]
+}
+
+fn two_level(body: fn(&str) -> Vec<Line>) -> Block {
+    two_level_under(bold("Area"), body)
+}
+
+fn two_level_under(corner: Vec<Line>, body: fn(&str) -> Vec<Line>) -> Block {
+    grid(
+        3,
+        3,
+        vec![
+            cell(0, 0, (2, 1), corner),
+            cell(0, 1, (1, 2), bold("Half")),
+            cell(1, 1, (1, 1), bold("Count")),
+            cell(1, 2, (1, 1), bold("Amount")),
+            cell(2, 0, (1, 1), body("North")),
+            cell(2, 1, (1, 1), body("12")),
+            cell(2, 2, (1, 1), body("3,400")),
+        ],
+    )
+}
+
+#[test]
+fn bold_rows_a_header_cell_spans_down_over_head_the_table() {
+    assert_eq!(
+        page(vec![two_level(text)]),
+        "<table>\n<tr><th rowspan=\"2\">Area</th><th colspan=\"2\">Half</th></tr>\n\
+         <tr><th>Count</th><th>Amount</th></tr>\n\
+         <tr><td>North</td><td>12</td><td>3,400</td></tr>\n</table>\n"
+    );
+}
+
+#[test]
+fn rows_a_header_cell_spans_down_over_stay_body_rows_when_the_body_is_as_bold() {
+    assert_eq!(
+        page(vec![two_level(bold)]),
+        "<table>\n<tr><th rowspan=\"2\">Area</th><th colspan=\"2\">Half</th></tr>\n\
+         <tr><td>Count</td><td>Amount</td></tr>\n\
+         <tr><td>North</td><td>12</td><td>3,400</td></tr>\n</table>\n"
+    );
+}
+
+#[test]
+fn an_empty_corner_over_a_two_level_header_leaves_the_header_rows_headed() {
+    assert_eq!(
+        page(vec![two_level_under(Vec::new(), text)]),
+        "<table>\n<tr><th rowspan=\"2\"></th><th colspan=\"2\">Half</th></tr>\n\
+         <tr><th>Count</th><th>Amount</th></tr>\n\
+         <tr><td>North</td><td>12</td><td>3,400</td></tr>\n</table>\n"
+    );
+}
+
+#[test]
+fn an_empty_body_cell_is_no_evidence_for_a_two_level_header() {
+    let mut table = two_level(bold);
+    if let Block::Table(table) = &mut table {
+        table.cells[4].lines.clear();
+    }
+    assert_eq!(
+        page(vec![table]),
+        "<table>\n<tr><th rowspan=\"2\">Area</th><th colspan=\"2\">Half</th></tr>\n\
+         <tr><td>Count</td><td>Amount</td></tr>\n\
+         <tr><td></td><td>12</td><td>3,400</td></tr>\n</table>\n"
+    );
+}
+
 #[test]
 fn a_table_whose_cells_span_nothing_stays_a_github_table() {
     let cells = vec![

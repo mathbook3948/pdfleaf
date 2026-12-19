@@ -38,7 +38,8 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A cell's lines join with a space, a word hyphenated across them joined without the hyphen.
 - A table with no spanning cell renders as a GitHub table whose first row is the header.
 - A table with a cell that spans rows or columns renders as an HTML table, with `rowspan` and `colspan` on each spanning cell and no element for the grid cells it covers.
-- The first row of an HTML table is its header, as `th` cells in a plain `tr`, and every other cell is a `td`.
+- The first row of an HTML table is its header, as `th` cells in a plain `tr`, and every other cell is a `td`, unless a cell of the first row spans down over more rows.
+- The rows a cell of the first row spans down over join the header when every cell with text starting in them and in the first row is set in bold and some cell with text below them is not.
 - A grid cell that no cell holds in an HTML table is an empty cell.
 - A cell span that runs past the grid stops at the grid's edge, and a cell that starts outside the grid is left out, in a GitHub table as in an HTML table.
 - A cell that meets a grid slot another cell holds adds its lines to that cell, in a GitHub table as in an HTML table.
