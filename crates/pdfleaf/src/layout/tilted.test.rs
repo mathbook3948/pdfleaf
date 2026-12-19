@@ -110,7 +110,7 @@ fn angles_that_differ_by_rounding_alone_are_one_direction() {
 }
 
 #[test]
-fn glyphs_that_each_turn_their_own_way_are_all_left_out() {
+fn scattered_glyphs_that_each_turn_their_own_way_are_all_left_out() {
     let chars: Vec<TextChar> = "curved"
         .chars()
         .enumerate()
@@ -118,12 +118,100 @@ fn glyphs_that_each_turn_their_own_way_are_all_left_out() {
             tilted_glyph(
                 &letter.to_string(),
                 20.0 + 5.0 * at as f64,
-                at as f64 * 6.0,
+                at as f64 * 30.0,
                 0.0,
             )
         })
         .collect();
     assert!(lay_out(chars).is_empty());
+}
+
+fn along_curve(word: &str, turn: f64) -> Vec<TextChar> {
+    let (mut x, mut y) = (200.0, 300.0);
+    let mut chars = Vec::new();
+    for (at, letter) in word.chars().enumerate() {
+        let degrees = 30.0 - turn * at as f64;
+        let mut char = tilted_glyph(&letter.to_string(), degrees, 0.0, 0.0);
+        let (dx, dy) = (x - char.origin_x, y - char.origin_y);
+        char.origin_x += dx;
+        char.origin_y += dy;
+        char.x0 += dx;
+        char.y0 += dy;
+        char.x1 += dx;
+        char.y1 += dy;
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        x += 6.0 * cos;
+        y += 6.0 * sin;
+        chars.push(char);
+    }
+    chars
+}
+
+#[test]
+fn glyphs_set_one_after_another_along_a_curve_read_as_one_line() {
+    assert_eq!(lay_out(along_curve("curvedseal", 7.0)), vec!["curvedseal"]);
+}
+
+#[test]
+fn a_curve_that_passes_through_a_quarter_turn_still_reads_as_one_line() {
+    assert_eq!(
+        lay_out(along_curve("archedtitle", 6.0)),
+        vec!["archedtitle"]
+    );
+}
+
+#[test]
+fn a_curve_reads_after_the_upright_text_beside_it_and_leaves_it_alone() {
+    let mut chars = along_curve("seal", 10.0);
+    chars.extend(
+        "flat words here"
+            .chars()
+            .enumerate()
+            .map(|(at, letter)| flat_glyph(&letter.to_string(), 20.0 + 6.0 * at as f64, 100.0)),
+    );
+    assert_eq!(lay_out(chars), vec!["flat words here", "seal"]);
+}
+
+#[test]
+fn upright_text_that_runs_into_a_curve_stays_on_its_own_line() {
+    upright_text_runs_into_a_curve(false);
+}
+
+#[test]
+fn upright_text_shown_glyph_by_glyph_that_runs_into_a_curve_stays_on_its_own_line() {
+    upright_text_runs_into_a_curve(true);
+}
+
+fn upright_text_runs_into_a_curve(glyph_by_glyph: bool) {
+    let mut chars: Vec<TextChar> = "Name:"
+        .chars()
+        .enumerate()
+        .map(|(at, letter)| flat_glyph(&letter.to_string(), 170.0 + 6.0 * at as f64, 300.0))
+        .collect();
+    if glyph_by_glyph {
+        for (at, char) in chars.iter_mut().enumerate() {
+            char.run = 100 + at;
+        }
+    }
+    let flat: Vec<(f64, f64)> = chars.iter().map(|char| (char.x0, char.y0)).collect();
+    chars.extend(
+        along_curve("curvedseal", 3.0)
+            .into_iter()
+            .enumerate()
+            .map(|(at, mut char)| {
+                if glyph_by_glyph {
+                    char.run = 200 + at;
+                }
+                char
+            }),
+    );
+    let mut settled = chars.clone();
+    settle(&mut settled);
+    let kept: Vec<(f64, f64)> = settled[..5].iter().map(|char| (char.x0, char.y0)).collect();
+    assert_eq!(kept, flat);
+    let mut texts = lay_out(chars);
+    texts.sort();
+    assert_eq!(texts, vec!["Name:", "curvedseal"]);
 }
 
 #[test]
