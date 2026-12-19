@@ -1229,3 +1229,45 @@ fn a_lone_line_at_the_text_of_an_item_goes_on_it_only_one_line_pitch_under_it() 
     assert_eq!(nesting.inside(flow(90.0, 460.0, 1), Some(72.0)), None);
     assert!(nesting.inside(flow(90.0, 476.0, 1), Some(72.0)).is_some());
 }
+
+#[test]
+fn the_only_item_of_a_nested_list_is_an_item() {
+    let placed = [
+        (0, "3. River", 72.0, 0),
+        (0, "4. Grew", 72.0, 0),
+        (0, "a) Quiet", 90.0, 0),
+        (1, "5. Town", 72.0, 0),
+    ];
+    assert_eq!(across(&placed), [true, true, true, true]);
+    let deeper = [
+        (0, "1. One", 72.0, 0),
+        (0, "2. Two", 72.0, 0),
+        (1, "a) Flood", 90.0, 0),
+        (2, "i. Read", 108.0, 0),
+    ];
+    assert_eq!(across(&deeper), [true, true, true, true]);
+}
+
+#[test]
+fn a_lone_letter_that_is_not_further_in_or_not_first_stays_text() {
+    let flush = [
+        (0, "1. One", 72.0, 0),
+        (0, "2. Two", 72.0, 0),
+        (0, "a) Quiet", 72.0, 0),
+    ];
+    assert_eq!(across(&flush), [true, true, false]);
+    let later = [
+        (0, "1. One", 72.0, 0),
+        (0, "2. Two", 72.0, 0),
+        (0, "c) Quiet", 90.0, 0),
+    ];
+    assert_eq!(across(&later), [true, true, false]);
+    let far = [
+        (0, "1. One", 72.0, 0),
+        (0, "2. Two", 72.0, 0),
+        (3, "a) Quiet", 90.0, 0),
+    ];
+    assert_eq!(across(&far), [true, true, false]);
+    let alone = [(0, "a) Quiet", 90.0, 0)];
+    assert_eq!(across(&alone), [false]);
+}

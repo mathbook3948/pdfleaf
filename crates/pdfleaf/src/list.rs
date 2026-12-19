@@ -537,8 +537,10 @@ impl Spot {
 /// or table between them, the first of the two stands alone, and both open a block of more than
 /// one line and sit at its left edge, so an item whose body runs over several paragraphs still
 /// has its sequence found while a one line subsection title and a paragraph that starts with an
-/// indent do not. A marker looks up only the last marker of its style, and `spots` has one entry
-/// for each candidate.
+/// indent do not. A marker that opens its sequence, such as `a)` or `i.`, also counts when it sits
+/// further in than the marker kept just before it, in the same or the next block, as the only
+/// item of a nested list does. A marker looks up only the last marker of its style and the
+/// marker before it, and `spots` has one entry for each candidate.
 pub(crate) fn confirmed(candidates: &[(usize, Marker)], spots: &[Spot]) -> Vec<bool> {
     let mut keep = confirm(candidates).0;
     let apart = keep.clone();
@@ -573,7 +575,25 @@ pub(crate) fn confirmed(candidates: &[(usize, Marker)], spots: &[Spot]) -> Vec<b
             last.insert(key, (at, value));
         }
     }
-    work::add(candidates.len() * 2);
+    for at in 1..candidates.len() {
+        let (block, marker) = &candidates[at];
+        let Kind::Ordered(ordinal) = marker.kind else {
+            continue;
+        };
+        let (before, here) = (spots[at - 1], spots[at]);
+        let first = ordinal.keys().any(|(_, value)| value == 1);
+        let nested = here.x - before.x > INDENT_STEP * here.size;
+        if !keep[at]
+            && keep[at - 1]
+            && first
+            && nested
+            && block - candidates[at - 1].0 <= 1
+            && before.structure == here.structure
+        {
+            keep[at] = true;
+        }
+    }
+    work::add(candidates.len() * 3);
     keep
 }
 
