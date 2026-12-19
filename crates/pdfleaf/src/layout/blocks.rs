@@ -627,9 +627,13 @@ impl Trail {
 
 fn goes_on(last: &Face, edge: f64, measure: f64, lead: &Lead) -> bool {
     let first = &lead.first;
+    let in_column = Face {
+        x0: first.x0 - lead.left + edge - measure,
+        ..*first
+    };
     last.style == first.style
         && same_size(last.size, first.size)
-        && last.runs_on(first, edge)
+        && last.runs_on(&in_column, edge)
         && !last.ends_sentence
         && lead.runs_full(measure)
         && last.rightward

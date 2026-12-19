@@ -1144,6 +1144,68 @@ fn a_first_line_indented_past_the_line_under_it_opens_a_new_paragraph() {
     assert!(foot.goes_into(&lead_of("and ten eleven", 0.5, 10.0)));
 }
 
+fn shifted(mut block: TextBlock, by: f64) -> TextBlock {
+    block.rect.x0 += by;
+    block.rect.x1 += by;
+    for line in &mut block.lines {
+        line.rect.x0 += by;
+        line.rect.x1 += by;
+        for word in &mut line.words {
+            word.0 += by;
+            word.1 += by;
+        }
+    }
+    block
+}
+
+#[test]
+fn a_last_line_of_a_right_column_goes_on_in_a_left_column() {
+    let foot = shifted(
+        paragraph(
+            &[
+                ("one two three", 0.0),
+                ("four five six", 0.0),
+                ("seven eight nine", 0.0),
+            ],
+            10.0,
+        ),
+        300.0,
+    )
+    .foot()
+    .unwrap();
+    assert!(foot.goes_into(&lead_of("and ten eleven", 0.0, 10.0)));
+    assert!(!foot.goes_into(&lead_of("and ten eleven", 15.0, 10.0)));
+}
+
+#[test]
+fn a_last_line_is_measured_from_the_left_edge_of_its_own_column() {
+    let block = shifted(
+        paragraph(
+            &[
+                ("one two three", 0.0),
+                ("four five six", 0.0),
+                ("seven eight nine", 30.0),
+            ],
+            10.0,
+        ),
+        300.0,
+    );
+    let lead = shifted(
+        paragraph(
+            &[
+                ("and ten eleven", 0.0),
+                ("ten eleven twelve", 0.0),
+                ("last one", 0.0),
+            ],
+            10.0,
+        ),
+        320.0,
+    )
+    .lead()
+    .unwrap();
+    assert!(!block.foot().unwrap().goes_into(&lead));
+}
+
 #[test]
 fn a_last_line_that_ends_a_sentence_is_not_gone_on_from() {
     assert!(!foot_of("seven eight nine.").goes_into(&lead_of("and ten eleven", 0.0, 10.0)));
