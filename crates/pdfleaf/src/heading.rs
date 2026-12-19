@@ -715,12 +715,16 @@ fn one_sentence(text: &str) -> bool {
 }
 
 fn has_hardly_any_letters(text: &str) -> bool {
-    let letters = text.chars().filter(|char| char.is_alphabetic());
-    letters.clone().count() < MIN_LETTERS && letters.filter(|char| is_syllable(*char)).count() < 2
+    let letters = text.chars().filter(|char| char.is_alphabetic()).count();
+    let mut pairs = text.chars().zip(text.chars().skip(1));
+    letters < MIN_LETTERS && !pairs.any(|(a, b)| is_syllable(a) && is_syllable(b))
 }
 
 fn is_syllable(char: char) -> bool {
-    char as u32 >= 0x2e80
+    matches!(
+        char,
+        '\u{AC00}'..='\u{D7A3}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}'
+    )
 }
 
 fn is_unspaced_script(text: &str) -> bool {

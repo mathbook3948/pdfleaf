@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A heading of one short Korean, Chinese, or Japanese word, such as `1. 개요` or `概要` set large at the top of a section, reads as a heading, where it came out as a numbered list item or a plain paragraph. A heading needed three letters, and a Hangul syllable or a Han character now counts as a syllable of its own, so two of them are enough.
+- A heading of one short Korean, Chinese, or Japanese word, such as `1. 개요` or `概要` set large at the top of a section, reads as a heading, where it came out as a numbered list item or a plain paragraph. A heading needed three letters, and now a word of two Hangul syllables or Han characters side by side is enough.
 - Items lettered with Hangul, such as `가.` and `나.` under item `1.` of a Korean statute or report, read as a list nested under their item, where they came out as plain paragraphs that cut the numbered list in two. A marker reads `가` to `하` as letters in Korean alphabet order.
 - Items marked with the roman numeral characters `Ⅰ` to `Ⅻ` or `ⅰ` to `ⅻ`, as Korean and Japanese documents number them, read as list items like items marked `I.` or `i.`, where those characters were not read as markers at all.
 - A Korean word that a word processor broke across two lines by syllable, such as `서비스` that LibreOffice broke after `서비`, reads as one word, where it came out as `서비 스`. Where lines of one font and size end in a drawn space, a line of them that ends in a Hangul syllable with no space after it joins the next line without one.
