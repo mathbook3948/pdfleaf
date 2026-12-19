@@ -65,3 +65,38 @@ fn a_latin_line_end_is_never_a_broken_word() {
     ];
     assert_eq!(joined(&mut lines), "the report goes on and ends");
 }
+
+#[test]
+fn a_space_drawn_at_the_end_of_a_line_in_another_font_keeps_word_breaks() {
+    let mut cell = line("표 칸 글자", 700.0, 300.0, 310.0);
+    cell.font = Arc::new(FontStyle {
+        name: "Cell".to_string(),
+        ..FontStyle::default()
+    });
+    let mut lines = [
+        cell,
+        line("담당자는 보안", 666.0, 518.2, 518.2),
+        line("강화 계획을", 651.0, 300.0, 300.0),
+    ];
+    mark(&mut lines);
+    assert_eq!(
+        join_inline(lines[1..].iter()).text,
+        "담당자는 보안 강화 계획을"
+    );
+}
+
+#[test]
+fn a_space_drawn_at_the_end_of_a_line_at_another_size_keeps_word_breaks() {
+    let mut heading = line("머리글 줄", 700.0, 300.0, 310.0);
+    heading.size = 16.0;
+    let mut lines = [
+        heading,
+        line("담당자는 보안", 666.0, 518.2, 518.2),
+        line("강화 계획을", 651.0, 300.0, 300.0),
+    ];
+    mark(&mut lines);
+    assert_eq!(
+        join_inline(lines[1..].iter()).text,
+        "담당자는 보안 강화 계획을"
+    );
+}
