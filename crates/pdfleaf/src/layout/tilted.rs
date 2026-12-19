@@ -17,10 +17,16 @@ const JOIN_GAP: f64 = 0.15;
 /// that each turn their own way has none.
 ///
 /// Before that, glyphs that follow one another in the content at one size, out of vertical
-/// writing, each starting within a word gap of where the one before it ends, are one run, and a
-/// run whose glyphs do not all run one way is text along a curve. Such a run is laid along the
-/// straight line from the start of its first glyph to the end of its last, each glyph as far
-/// along as it lay from the start of the one before it, so it reads as one line in its order.
+/// writing, each starting within 0.15 em of where the one before it ends, are one run. A glyph
+/// set along a path starts on the path while the one before it ends on its tangent, which leaves
+/// a gap of about the square of the glyph width times the curvature over two, near 0.06 em for
+/// a 6 pt glyph on a seal of 30 pt radius, and the limit stays narrower than a word space, so
+/// each word along a curve is a run of its own. Glyphs at either end of a run that run the same
+/// way as their neighbour, shown by the same text operator and so placed by one matrix, are
+/// already a line and are left as they are, and the glyphs between
+/// them, each turned another way, are text along a curve. Those are laid along the straight line
+/// from the start of the first to the end of the last, each as far along as it lay from the
+/// start of the one before it, so they read as one line in their order.
 pub(crate) fn settle(chars: &mut Vec<TextChar>) {
     unroll(chars);
     if !chars.iter().any(|char| char.direction.is_tilted()) {
@@ -56,11 +62,29 @@ fn unroll(chars: &mut [TextChar]) {
         while end < chars.len() && follows_round(&chars[end - 1], &chars[end]) {
             end += 1;
         }
-        let turns = chars[start + 1..end]
-            .iter()
-            .any(|char| char.direction != chars[start].direction);
+        let same = |a: usize, b: usize| {
+            chars[a].direction == chars[b].direction && chars[a].run == chars[b].run
+        };
+        let mut low = start;
+        while low + 1 < end && same(low, low + 1) {
+            low += 1;
+        }
+        if low > start {
+            low += 1;
+        }
+        let mut high = end - 1;
+        while high > low && same(high, high - 1) {
+            high -= 1;
+        }
+        if high + 1 < end {
+            high = high.saturating_sub(1);
+        }
+        let turns = (low < high)
+            && chars[low + 1..=high]
+                .iter()
+                .any(|char| char.direction != chars[low].direction);
         if turns {
-            lay_straight(&mut chars[start..end]);
+            lay_straight(&mut chars[low..=high]);
         }
         start = end;
     }

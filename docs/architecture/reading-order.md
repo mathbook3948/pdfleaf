@@ -26,7 +26,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A baseline within 10 degrees of a quarter turn reads as that quarter turn, and any other baseline is tilted and keeps its own angle.
 - Tilted glyphs that share an angle to within the rounding of the numbers that placed them are one group, laid out in the frame where that angle reads left to right, with its own lines and blocks and with no tables or aligned text, as a group of vertical glyphs is.
 - Two glyphs that run the same way are the evidence that they lie on a line, so a tilted glyph whose angle no other glyph shares is dropped.
-- Glyphs that follow one another in the content at one size, each starting within a word gap of where the one before it ends, are one run, and a run whose glyphs turn different ways is text along a curve, laid out along the straight line from its first glyph to its last.
+- Glyphs that follow one another in the content at one size, each starting within 0.15 em of where the one before it ends, narrower than a word space, are one run, and the glyphs of a run that each turn another way than their neighbours are text along a curve, laid out along the straight line from the first of them to the last, while glyphs at its ends that a neighbour shares one text operator and direction with stay where they are, since one operator sets its glyphs on one straight baseline.
 - An angle is never rounded to a coarser grid to make glyphs share it, so lines set at slightly different angles are separate groups.
 - The grain that angles are compared at sits between the error of matrix arithmetic and the precision producers print, so it acts as exact equality.
 - A tilted glyph in vertical writing mode is dropped.

@@ -173,6 +173,24 @@ fn a_curve_reads_after_the_upright_text_beside_it_and_leaves_it_alone() {
 }
 
 #[test]
+fn upright_text_that_runs_into_a_curve_stays_on_its_own_line() {
+    let mut chars: Vec<TextChar> = "Name:"
+        .chars()
+        .enumerate()
+        .map(|(at, letter)| flat_glyph(&letter.to_string(), 170.0 + 6.0 * at as f64, 300.0))
+        .collect();
+    let flat: Vec<(f64, f64)> = chars.iter().map(|char| (char.x0, char.y0)).collect();
+    chars.extend(along_curve("curvedseal", 3.0));
+    let mut settled = chars.clone();
+    settle(&mut settled);
+    let kept: Vec<(f64, f64)> = settled[..5].iter().map(|char| (char.x0, char.y0)).collect();
+    assert_eq!(kept, flat);
+    let mut texts = lay_out(chars);
+    texts.sort();
+    assert_eq!(texts, vec!["Name:", "curvedseal"]);
+}
+
+#[test]
 fn a_tilted_line_leaves_the_upright_text_beside_it_alone() {
     let mut chars = line_at("tilt", 40.0, 0.0);
     chars.extend(
