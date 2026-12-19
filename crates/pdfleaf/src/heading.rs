@@ -6,6 +6,7 @@ use crate::furniture;
 use crate::layout::Block;
 use crate::layout::Line;
 use crate::layout::LineTag;
+use crate::layout::Rect;
 use crate::layout::Script;
 use crate::layout::TextBlock;
 use crate::list::Kind;
@@ -820,9 +821,15 @@ fn joined_pair(number: &Block, title: &Block) -> Option<TextBlock> {
     let first = title.lines.first()?;
     let size = only.size.max(first.size);
     let gap = first.rect.x0 - only.rect.x1;
-    let aligned = (only.baseline - first.baseline).abs() <= SAME_BASELINE * size
+    let beside = (only.baseline - first.baseline).abs() <= SAME_BASELINE * size
         && (-SAME_BASELINE * size..=NUMBER_GAP * size).contains(&gap);
-    if !is_section_number(&only.text) || !aligned {
+    let rise = first.rect.y0.max(only.rect.y0) - first.rect.y1.min(only.rect.y1);
+    let centre = |rect: Rect| (rect.x0 + rect.x1) / 2.0;
+    let above = first.baseline < only.baseline - SAME_BASELINE * size
+        && rise <= STACK_GAP * size
+        && ((first.rect.x0 - only.rect.x0).abs() <= SAME_EDGE * size
+            || (centre(first.rect) - centre(only.rect)).abs() <= SAME_EDGE * size);
+    if !is_section_number(&only.text) || !(beside || above) {
         return None;
     }
     let mut lines = number.lines.clone();
