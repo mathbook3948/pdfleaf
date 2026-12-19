@@ -1201,6 +1201,33 @@ fn a_space_drawn_in_another_font_does_not_measure_a_seam() {
     assert_eq!(texts(&build(chars)), vec!["\u{c740} 3 \u{c6d4}"]);
 }
 
+fn two_font_seam(gap: f64) -> Vec<TextChar> {
+    let wide = glyph("\u{c740}", 0.0, 100.0, 10.0);
+    let mut wide_space = next_to(&wide, " ", 0.0);
+    wide_space.x1 = wide_space.x0 + 5.0;
+    let before = next_to(&wide_space, "\u{ac00}", 0.0);
+    let mut digit = next_to(&before, "3", gap);
+    digit.font = font(true);
+    let mut latin_space = next_to(&digit, " ", 0.0);
+    latin_space.x1 = latin_space.x0 + 2.5;
+    latin_space.font = font(true);
+    let mut after = next_to(&latin_space, "x", 0.0);
+    after.font = font(true);
+    vec![wide, wide_space, before, digit, latin_space, after]
+}
+
+#[test]
+fn a_seam_between_two_fonts_is_measured_by_the_narrower_of_their_spaces() {
+    assert_eq!(
+        texts(&build(two_font_seam(3.0))),
+        vec!["\u{c740} \u{ac00} 3 x"]
+    );
+    assert_eq!(
+        texts(&build(two_font_seam(2.0))),
+        vec!["\u{c740} \u{ac00}3 x"]
+    );
+}
+
 #[test]
 fn a_circled_number_before_wide_script_keeps_its_space() {
     let mut chars = seam_line(2.0, true);

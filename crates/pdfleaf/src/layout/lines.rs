@@ -828,7 +828,9 @@ impl Builder<'_> {
                     && [previous, char]
                         .iter()
                         .filter_map(|glyph| self.spaces.0.get(&glyph.font))
-                        .any(|space| gap < space * char.size);
+                        .copied()
+                        .reduce(f64::min)
+                        .is_some_and(|space| gap < space * char.size);
                 if gap > threshold && !spaced && !seam {
                     text.push_space();
                 }
