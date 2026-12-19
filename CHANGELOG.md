@@ -6,7 +6,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ### Fixed
 
-- A heading set at the left edge right under two columns, such as a section title after a CSS two-column passage printed from a browser, reads after both columns and before the full-width text it heads, where it was read with the left column, ahead of the right one. Bands at the foot of a run of columns whose text sits in one column left of the last now go with the full-width band that ends the run.
+- A heading set at the left edge right under two columns, such as a section title after a CSS two-column passage printed from a browser, reads after both columns and before the full-width text it heads, where it was read with the left column, ahead of the right one. A single line at the foot of a column left of the last, nearer to the full-width text below it than to the text above it, now goes with that text.
 - A heading of one short Korean, Chinese, or Japanese word, such as `1. 개요` or `概要` set large at the top of a section, reads as a heading, where it came out as a numbered list item or a plain paragraph. A heading needed three letters, and now a word of two Hangul syllables or Han characters side by side is enough.
 - Items lettered with Hangul, such as `가.` and `나.` under item `1.` of a Korean statute or report, read as a list nested under their item, where they came out as plain paragraphs that cut the numbered list in two. A marker reads `가` to `하` as letters in Korean alphabet order.
 - Items marked with the roman numeral characters `Ⅰ` to `Ⅻ` or `ⅰ` to `ⅻ`, as Korean and Japanese documents number them, read as list items like items marked `I.` or `i.`, where those characters were not read as markers at all.

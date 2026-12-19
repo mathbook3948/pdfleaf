@@ -263,6 +263,30 @@ fn a_heading_in_the_left_column_above_more_of_both_columns_stays_in_its_column()
 }
 
 #[test]
+fn a_left_column_that_ends_below_the_right_one_stays_in_its_column() {
+    let mut blocks = staggered_columns(3);
+    blocks.push(paragraph("L3", 0.0, 200.0, 9_700.0, 4));
+    blocks.push(block("L4", 0.0, 60.0, 9_640.0));
+    blocks.push(figure(9_560.0));
+    assert_eq!(
+        labels(blocks),
+        vec!["L0", "L1", "L2", "L3", "L4", "R0", "R1", "R2", "Figure"]
+    );
+}
+
+#[test]
+fn paragraphs_at_the_foot_of_a_longer_left_column_stay_in_their_column() {
+    let mut blocks = staggered_columns(3);
+    blocks.push(paragraph("L3", 0.0, 200.0, 9_700.0, 4));
+    blocks.push(paragraph("L4", 0.0, 200.0, 9_640.0, 4));
+    blocks.push(figure(9_560.0));
+    assert_eq!(
+        labels(blocks),
+        vec!["L0", "L1", "L2", "L3", "L4", "R0", "R1", "R2", "Figure"]
+    );
+}
+
+#[test]
 fn two_columns_below_a_full_width_figure_read_column_by_column() {
     let mut blocks = staggered_columns(3);
     blocks.push(figure(10_100.0));
