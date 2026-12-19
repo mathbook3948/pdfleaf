@@ -100,6 +100,41 @@ fn letters_read_in_both_cases_and_all_delimiters() {
 }
 
 #[test]
+fn hangul_letters_read_in_their_own_order() {
+    assert_eq!(ordered("\u{AC00}. x").letter, Some(1));
+    assert_eq!(ordered("\u{B098}) x").letter, Some(2));
+    assert_eq!(ordered("(\u{D558}) x").letter, Some(14));
+    assert_eq!(ordered("\u{B2E4}. x").face, Face::Hangul);
+    assert_eq!(kind("\u{AC01}. x"), None);
+    assert_eq!(kind("\u{AC00}\u{B098}. x"), None);
+}
+
+#[test]
+fn roman_numeral_characters_read_as_roman_numerals() {
+    assert_eq!(ordered("\u{2160}. x").roman, Some(1));
+    assert_eq!(ordered("\u{2163}. x").face, Face::Upper);
+    assert_eq!(ordered("(\u{217B}) x").roman, Some(12));
+    assert_eq!(ordered("\u{2171}. x").face, Face::Lower);
+    assert_eq!(
+        flags(&[(0, "\u{2170}. one"), (1, "\u{2171}. two")]),
+        [true, true]
+    );
+}
+
+#[test]
+fn consecutive_hangul_letters_are_items_and_a_lone_one_is_not() {
+    assert_eq!(
+        flags(&[(0, "\u{AC00}. one"), (1, "\u{B098}. two")]),
+        [true, true]
+    );
+    assert_eq!(flags(&[(0, "\u{AC00}. one")]), [false]);
+    assert_eq!(
+        flags(&[(0, "a. one"), (1, "\u{B098}. two")]),
+        [false, false]
+    );
+}
+
+#[test]
 fn roman_numerals_read_in_both_cases() {
     assert_eq!(ordered("ii. x").roman, Some(2));
     assert_eq!(ordered("(iv) x").roman, Some(4));
