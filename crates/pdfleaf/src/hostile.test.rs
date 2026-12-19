@@ -229,6 +229,25 @@ pub fn crowd_under_nested_grids(glyphs: usize) -> Vec<u8> {
     })
 }
 
+pub fn struck_and_hatched_text(glyphs: usize) -> Vec<u8> {
+    let end = 20 + 6 * glyphs;
+    let row = "a".repeat(glyphs);
+    let mut content =
+        format!("BT /F1 10 Tf 1 0 0 1 20 140 Tm ({row}) Tj 1 0 0 1 20 100 Tm ({row}) Tj ET\n");
+    content.push_str("0.5 w\n");
+    for index in 0..glyphs {
+        let x = 20 + 6 * index;
+        let at = 141.0 + 3.0 * (index as f64 / glyphs as f64);
+        content.push_str(&format!("10 {at} m {} {at} l S\n", end + 10));
+        content.push_str(&format!("{x} 102 m {} 102 l S\n", x + 6));
+    }
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>", end + 40).into_bytes();
+        objects[3] = stream_object("", &content);
+        objects[4] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>".to_vec();
+    })
+}
+
 pub fn deep_forms(depth: usize) -> Vec<u8> {
     let first_form = 6;
     with_objects(|objects| {

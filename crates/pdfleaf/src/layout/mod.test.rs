@@ -25,6 +25,7 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
         clipped: false,
         clip: None,
         fixed: false,
+        struck: false,
     }
 }
 

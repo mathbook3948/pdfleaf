@@ -856,7 +856,7 @@ impl Builder<'_> {
             }
             text.push_as(
                 &char.text,
-                (char.font.bold, char.font.italic, char.fixed),
+                (char.font.bold, char.font.italic, char.fixed, char.struck),
                 script_of(char, &body),
                 char.link.as_ref(),
             );

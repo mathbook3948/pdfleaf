@@ -210,7 +210,9 @@ pub(crate) struct TableCell {
 /// `clip` holds the edges of the clipping path in force on a glyph whose box reaches past them,
 /// and the layout pulls such a glyph back onto them. `fixed` is set by the layout on an upright
 /// glyph whose font is monospace and keeps one advance on every glyph of the page, so a stretch
-/// of such glyphs is inline code. `tag` is what the logical structure of a tagged document makes
+/// of such glyphs is inline code. `struck` is set by the layout on an upright glyph that a
+/// horizontal line drawn on the page crosses through its middle, so the glyph is struck out.
+/// `tag` is what the logical structure of a tagged document makes
 /// of the marked content the glyph is drawn in.
 ///
 /// A glyph whose baseline is tilted has in `cell` the box it fills in the frame of its baseline,
@@ -241,6 +243,7 @@ pub(crate) struct TextChar {
     pub(crate) clipped: bool,
     pub(crate) clip: Option<[f64; 4]>,
     pub(crate) fixed: bool,
+    pub(crate) struck: bool,
     pub(crate) tag: Tag,
 }
 

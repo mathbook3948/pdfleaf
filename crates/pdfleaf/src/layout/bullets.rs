@@ -474,6 +474,7 @@ pub(crate) fn insert(
                 clipped: false,
                 clip: None,
                 fixed: false,
+                struck: false,
             });
         }
         out.push(char);

@@ -55,6 +55,7 @@ fn glyph(text: &str, x: f64, baseline: f64, width: f64, style: Arc<FontStyle>) -
         clipped: false,
         clip: None,
         fixed: false,
+        struck: false,
     }
 }
 

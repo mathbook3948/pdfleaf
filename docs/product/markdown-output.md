@@ -141,6 +141,8 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A heading that ends in `#` characters keeps them.
 - A paragraph that is bold or italic from end to end renders plain, unless it is stacked right under or over, in the same style and size, a paragraph that is not wholly in that style, so the lines of a bold quotation that broke into several paragraphs keep their bold.
 - Bold text renders between double asterisks, italic between single ones, and both between triple ones.
+- Struck-out text renders between double tildes, outside any bold or italic markers, as GitHub Flavored Markdown writes strikethrough.
+- A horizontal ruling strikes out the upright glyphs it crosses through the middle third of their height when it starts at the left edge of the first of them and ends at the right edge of the last.
 - Emphasis markers never touch white space, so spaces at the edge of an emphasized stretch move outside them.
 - A stretch gets `*` markers only where the opening run is left-flanking and the closing run is right-flanking in the final text, as CommonMark defines them with Unicode white space and Unicode punctuation and symbols, so full-width and curly punctuation and no-break spaces count as the spec says.
 - The Unicode punctuation and white space tables are generated from `UnicodeData.txt` of Unicode 15.1.0 by `mise run unicode-tables <path or URL>` (categories P and S, and Zs plus tab, line feed, form feed, and carriage return), and the file is not vendored, so a new Unicode version is one run of that task.

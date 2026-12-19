@@ -36,6 +36,7 @@ fn glyph(text: &str, x: f64, width: f64, font: &Arc<FontStyle>) -> TextChar {
         clipped: false,
         clip: None,
         fixed: false,
+        struck: false,
     }
 }
 
@@ -251,6 +252,7 @@ fn glyphs_of_a_fixed_font_come_out_of_a_line_as_code() {
             let width = if fixed { 6.0 } else { 4.0 };
             chars.push(TextChar {
                 fixed,
+                struck: false,
                 ..glyph(&char.to_string(), x, width, face)
             });
             x += width;

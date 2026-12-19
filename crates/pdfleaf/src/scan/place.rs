@@ -241,6 +241,7 @@ impl Placer<'_> {
                 clipped: false,
                 clip: None,
                 fixed: false,
+                struck: false,
                 tag: Tag::default(),
             });
         }

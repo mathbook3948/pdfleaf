@@ -1282,6 +1282,67 @@ fn raised_text_takes_no_emphasis() {
 }
 
 #[test]
+fn struck_out_text_reads_between_tildes() {
+    let mut inline = Inline::default();
+    inline.push("was ", &Style::default());
+    inline.push(
+        "twenty dollars",
+        &Style {
+            struck: true,
+            ..Style::default()
+        },
+    );
+    inline.push(", now ten", &Style::default());
+    let line = Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    };
+    assert_eq!(
+        page(vec![block_of(vec![line])]),
+        "was ~~twenty dollars~~, now ten\n"
+    );
+}
+
+#[test]
+fn struck_out_bold_text_keeps_its_bold_inside_the_tildes() {
+    let mut inline = Inline::default();
+    inline.push("a ", &Style::default());
+    inline.push(
+        "word",
+        &Style {
+            bold: true,
+            struck: true,
+            ..Style::default()
+        },
+    );
+    inline.push(" here", &Style::default());
+    let line = Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    };
+    assert_eq!(page(vec![block_of(vec![line])]), "a ~~**word**~~ here\n");
+}
+
+#[test]
+fn struck_out_text_inside_a_word_reads_between_tildes() {
+    let mut inline = Inline::default();
+    inline.push("1", &Style::default());
+    inline.push(
+        "4",
+        &Style {
+            struck: true,
+            ..Style::default()
+        },
+    );
+    inline.push("2%", &Style::default());
+    let line = Line {
+        runs: inline.runs,
+        ..styled(&inline.text, 10.0, false)
+    };
+    assert_eq!(page(vec![block_of(vec![line])]), "1~~4~~2%\n");
+}
+
+#[test]
 fn emphasis_next_to_a_raised_stretch_still_reads_as_emphasis() {
     let mut inline = Inline::default();
     inline.push("a ", &Style::default());

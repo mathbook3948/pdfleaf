@@ -125,6 +125,9 @@ pub(super) fn settled(inline: &Inline, emphasis: bool) -> Vec<Run> {
         if before.italic == after.italic {
             style.italic = before.italic;
         }
+        if before.struck == after.struck {
+            style.struck = before.struck;
+        }
         style.code = before.code && after.code;
         if before.script == after.script
             && matches!(before.script, Script::Superscript | Script::Subscript)

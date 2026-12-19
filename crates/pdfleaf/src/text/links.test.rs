@@ -96,6 +96,7 @@ fn glyph(x0: f64, y0: f64, x1: f64, y1: f64) -> TextChar {
         clipped: false,
         clip: None,
         fixed: false,
+        struck: false,
     }
 }
 
