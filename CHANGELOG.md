@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- The only item of a nested list, such as a lone `a)` under `4.` in a LibreOffice or Word numbered list, reads as an item nested under its parent, where it came out as text joined to the parent item or as a paragraph of its own. A letter or roman numeral that opens its sequence counts as a marker when it sits further in than the item right before it, in the same or the next block.
+
 ## 0.1.22
 
 ### Fixed

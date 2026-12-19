@@ -763,6 +763,9 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
                     margin: text.rect.x0,
                     lines: text.lines.len(),
                     structure,
+                    hangs: text.lines.get(line_at + 1).is_none_or(|next| {
+                        next.rect.x0 >= line.rect.x0 - crate::list::INDENT_STEP * line.size
+                    }),
                 });
             }
         }
