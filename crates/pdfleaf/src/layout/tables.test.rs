@@ -122,6 +122,57 @@ fn a_two_by_three_grid_with_text_is_a_table_with_those_cells() {
     assert_eq!(table.cells.len(), 6);
 }
 
+fn boxed(x0: f64, y0: f64, x1: f64, y1: f64) -> [Ruling; 4] {
+    let half = 0.375;
+    [
+        hline(y0, x0 - half, x1 + half),
+        hline(y1, x0 - half, x1 + half),
+        vline(x0, y0 - half, y1 + half),
+        vline(x1, y0 - half, y1 + half),
+    ]
+}
+
+#[test]
+fn a_table_whose_cells_each_have_their_own_border_reads_as_one_table() {
+    let mut rulings = boxed(-2.25, 97.75, 302.25, 202.25).to_vec();
+    for (x0, x1) in [(0.0, 98.5), (100.75, 199.25), (201.5, 300.0)] {
+        for (y0, y1) in [(100.0, 148.875), (151.125, 200.0)] {
+            rulings.extend(boxed(x0, y0, x1, y1));
+        }
+    }
+    let (tables, rest) = detect(&rulings, two_by_three_chars());
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+    assert_eq!(
+        texts(&tables[0]),
+        vec![
+            vec!["Alpha", "Beta", "Gamma"],
+            vec!["Delta", "Epsilon", "Zeta"]
+        ]
+    );
+}
+
+#[test]
+fn a_short_line_beside_a_long_one_or_a_line_with_text_between_stays_apart() {
+    let segment = |at: f64, from: f64, to: f64| Segment { at, from, to };
+    let centres = Centres::of(&word("ab", 120.0, 98.0));
+    let lines = doubled_as_one(
+        vec![
+            segment(0.0, 0.0, 300.0),
+            segment(4.0, 20.0, 40.0),
+            segment(50.0, 0.0, 300.0),
+            segment(54.0, 0.0, 300.0),
+            segment(100.0, 0.0, 300.0),
+            segment(106.0, 0.0, 300.0),
+        ],
+        Orientation::Horizontal,
+        &|| &centres,
+        || 10.0,
+    );
+    let ats: Vec<f64> = lines.iter().map(|line| line.at).collect();
+    assert_eq!(ats, vec![0.0, 4.0, 50.0, 100.0, 106.0]);
+}
+
 #[test]
 fn rulings_drawn_in_pieces_and_slightly_off_still_make_one_grid() {
     let mut rulings = vec![

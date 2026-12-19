@@ -13,6 +13,7 @@ A PDF has no table object, only glyphs and the lines drawn around them, so a tab
 - A filled outline of straight sides whose box is thin is a ruling, so a rule drawn as a bevelled shape counts, and a filled outline with a hole, as a frame drawn in one piece is, gives its long straight edges as rulings.
 - A page that draws more segments than pdfleaf collects is read as if it drew none, so a chart or a map never costs table detection time, and its text is still read.
 - Collinear rulings that touch or overlap are joined, and rulings that cross or meet within two points of each other form one grid.
+- Two parallel rulings that run side by side over at least half the longer one are one ruling when they lie closer than the narrowest glyph on the page and no glyph center lies between them, so the doubled borders of a table whose cells each draw their own box form one grid line.
 - A grid's column edges are the distinct positions of its vertical rulings and its row edges those of its horizontal rulings, and a missing ruling between two cells merges them into one spanning cell.
 - A grid becomes a table only when it has at least two rows and two columns, at least two of its cells hold text, and no cell holds more lines than a table cell plausibly does, so a page border or a boxed layout stays text.
 - A cell with more lines than a table cell usually holds is accepted when the grid has at least three rows, at least six cells with text, and no more than a third of its text cells that long, and no cell is ever accepted past five times that length.
