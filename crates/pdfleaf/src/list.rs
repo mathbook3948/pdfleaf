@@ -60,6 +60,7 @@ enum Face {
     Upper,
     Cjk,
     Hangul,
+    Outline(u8),
 }
 
 /// What an ordered marker says: its number, or its letter or roman numeral.
@@ -85,7 +86,7 @@ impl Ordinal {
 
     fn arabic(&self) -> Option<u32> {
         self.number.filter(|_| {
-            self.face != Face::Cjk
+            !matches!(self.face, Face::Cjk | Face::Outline(_))
                 && self.script != Script::Circled
                 && self.delimiter != Delimiter::Squared
         })
@@ -196,6 +197,11 @@ impl Marker {
 
     pub(crate) fn kind(&self) -> Kind {
         self.kind
+    }
+
+    /// Whether the marker opens a numbered sequence, as `1.`, `a)`, or `1.1.` do.
+    pub(crate) fn opens(&self) -> bool {
+        matches!(self.kind, Kind::Ordered(ordinal) if ordinal.keys().any(|(_, value)| value == 1))
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -376,6 +382,27 @@ fn cjk_value(text: &str) -> Option<u32> {
     }
 }
 
+fn outline(inner: &str) -> Option<Ordinal> {
+    let parts: Vec<&str> = inner.split('.').collect();
+    let numbered = |part: &&str| {
+        !part.is_empty()
+            && part.len() <= MAX_NUMBER_DIGITS
+            && part.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    if parts.len() < 2 || !parts.iter().all(numbered) {
+        return None;
+    }
+    Some(Ordinal {
+        delimiter: Delimiter::Dot,
+        face: Face::Outline(u8::try_from(parts.len()).ok()?),
+        script: Script::Ascii,
+        guarded: true,
+        number: parts.last()?.parse().ok(),
+        letter: None,
+        roman: None,
+    })
+}
+
 fn ordinal(token: &str) -> Option<Ordinal> {
     let mut chars = token.chars();
     if let (Some(only), None) = (chars.next(), chars.next())
@@ -412,6 +439,11 @@ fn ordinal(token: &str) -> Option<Ordinal> {
     } else {
         return None;
     };
+    if delimiter == Delimiter::Dot
+        && let Some(ordinal) = outline(inner)
+    {
+        return Some(ordinal);
+    }
     let script = if inner.chars().any(is_fullwidth_alphanumeric) {
         Script::Fullwidth
     } else if inner.chars().any(|char| numeral(char).is_some()) {

@@ -760,19 +760,27 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
         work::add(text.lines.len());
         let edge = |line: &Line| text.rect.x1.max(line.rect.x1);
         let mut open: Option<(Marker, f64)> = None;
+        let mut opened: Option<usize> = None;
         for (line_at, line) in text.lines.iter().enumerate() {
             if let Some(marker) = Marker::parse(&line.text) {
                 let sibling = open.is_some_and(|(open, x)| {
                     crate::list::follows(&open, x, &marker, line.rect.x0, line.size)
                 });
+                let nested = open.is_some_and(|(_, x)| {
+                    opened == Some(line_at - 1)
+                        && marker.opens()
+                        && line.rect.x0 - x > crate::list::INDENT_STEP * line.size
+                });
                 let mid_sentence = marker.kind() != Kind::Bullet
                     && !sibling
+                    && !nested
                     && line_at > 0
                     && crate::list::continues_sentence(&text.lines[line_at - 1], line, edge(line));
                 if mid_sentence {
                     continue;
                 }
                 open = Some((marker, line.rect.x0));
+                opened = Some(line_at);
                 places.push((at, line_at));
                 candidates.push((at, marker));
                 spots.push(crate::list::Spot {
