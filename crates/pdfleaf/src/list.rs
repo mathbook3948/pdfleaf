@@ -407,7 +407,7 @@ fn ordinal(token: &str) -> Option<Ordinal> {
         (inner, Delimiter::Comma)
     } else if let Some(inner) = token.strip_suffix(PARENS) {
         (inner, Delimiter::Paren)
-    } else if token.chars().all(is_fullwidth_alphanumeric) {
+    } else if token.chars().all(is_fullwidth_alphanumeric) || is_numeral_char(token) {
         (token, Delimiter::Bare)
     } else {
         return None;
@@ -475,6 +475,11 @@ fn ordinal(token: &str) -> Option<Ordinal> {
         ordinal.roman = roman_value(&inner);
     }
     (ordinal.letter.is_some() || ordinal.roman.is_some()).then_some(ordinal)
+}
+
+fn is_numeral_char(token: &str) -> bool {
+    let mut chars = token.chars();
+    chars.next().and_then(numeral).is_some() && chars.next().is_none()
 }
 
 /// The value of `text` as a roman numeral, in one case, up to the largest a list counts.

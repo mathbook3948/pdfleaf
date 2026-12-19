@@ -122,6 +122,18 @@ fn roman_numeral_characters_read_as_roman_numerals() {
 }
 
 #[test]
+fn a_roman_numeral_character_with_no_delimiter_is_a_marker_only_beside_its_sibling() {
+    assert_eq!(
+        flags(&[
+            (0, "\u{2160} \u{C11C}\u{B860}"),
+            (1, "\u{2161} \u{BCF8}\u{B860}")
+        ]),
+        [true, true]
+    );
+    assert_eq!(flags(&[(0, "\u{2160} \u{C11C}\u{B860}")]), [false]);
+}
+
+#[test]
 fn consecutive_hangul_letters_are_items_and_a_lone_one_is_not() {
     assert_eq!(
         flags(&[(0, "\u{AC00}. one"), (1, "\u{B098}. two")]),
