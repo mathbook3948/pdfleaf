@@ -364,7 +364,7 @@ impl Font {
             subtype: &subtype,
             program: program.as_deref(),
         };
-        let glyphs = simple_glyphs(&source, scale);
+        let mut glyphs = simple_glyphs(&source, scale);
         let measured = entry(resolver, dict, "Widths")
             .and_then(|object| object.as_array().map(|items| !items.is_empty()))
             .unwrap_or(false);
@@ -380,6 +380,9 @@ impl Font {
                 type3_bbox_height(resolver, dict, scale_y),
             )
         });
+        if let Some(type3) = &type3 {
+            type3.read_alternates(resolver, &mut glyphs);
+        }
         Font {
             kind: Kind::Simple(glyphs),
             style: Arc::new(read_style(
