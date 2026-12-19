@@ -67,10 +67,11 @@ impl Spanned {
             }
             grid[cell.row * self.cols + cell.col] = Slotted::Starts(index);
         }
+        let head = self.head_rows();
         let mut out = Rendered::default();
         out.push_str("<table>");
         for (row, slots) in grid.chunks(self.cols.max(1)).enumerate() {
-            let tag = if row == 0 { "th" } else { "td" };
+            let tag = if row < head { "th" } else { "td" };
             out.push_str("\n<tr>");
             for slot in slots {
                 match slot {
@@ -86,7 +87,42 @@ impl Spanned {
     }
 }
 
+impl Spanned {
+    fn head_rows(&self) -> usize {
+        let reach = self
+            .cells
+            .iter()
+            .filter(|cell| cell.row == 0)
+            .map(|cell| cell.row_span)
+            .max()
+            .unwrap_or(1)
+            .min(self.rows);
+        let bold = |head: bool| {
+            self.cells
+                .iter()
+                .filter(move |cell| (cell.row < reach) == head)
+                .map(|cell| cell.is_bold())
+        };
+        let mut heads = bold(true);
+        if reach > 1 && heads.all(|bold| bold) && bold(false).any(|bold| !bold) {
+            reach
+        } else {
+            1
+        }
+    }
+}
+
 impl Placed {
+    fn is_bold(&self) -> bool {
+        let text = &self.text;
+        let mut inked = text
+            .runs
+            .iter()
+            .filter(|run| !text.text[run.range.clone()].trim().is_empty())
+            .peekable();
+        inked.peek().is_some() && inked.all(|run| run.style.bold)
+    }
+
     fn render(&self, tag: &str, out: &mut Rendered) {
         out.push_str(&format!("<{tag}"));
         for (name, span) in [("rowspan", self.row_span), ("colspan", self.col_span)] {
