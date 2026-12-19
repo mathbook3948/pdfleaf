@@ -407,6 +407,16 @@ impl Line {
 struct Builder<'a> {
     chars: &'a [TextChar],
     cells: &'a [TableCell],
+    spaces: &'a Spaces,
+}
+
+#[derive(Debug)]
+struct Spaces(HashMap<Arc<FontStyle>, f64, Seeded>);
+
+impl Default for Spaces {
+    fn default() -> Self {
+        Spaces(HashMap::with_hasher(Seeded::new()))
+    }
 }
 
 pub(super) fn continues(last: &TextChar, next: &TextChar) -> bool {
@@ -548,6 +558,7 @@ pub(crate) struct Siblings {
     counted: Vec<(Lane, u32, u32, u32)>,
     marker_columns: Columns,
     text_columns: Columns,
+    spaces: Spaces,
 }
 
 #[derive(Debug)]
@@ -684,6 +695,7 @@ impl Siblings {
             counted,
             marker_columns,
             text_columns,
+            spaces: narrowest_spaces(chars),
         }
     }
 
@@ -812,7 +824,14 @@ impl Builder<'_> {
                 let gap = char.x0 - previous.x1;
                 let threshold = WORD_GAP * previous.size.max(char.size);
                 let spaced = text.text.ends_with(' ') || char.text.starts_with(' ');
-                if gap > threshold && !spaced {
+                let seam = changes_script(previous, char)
+                    && [previous, char]
+                        .iter()
+                        .filter_map(|glyph| self.spaces.0.get(&glyph.font))
+                        .copied()
+                        .reduce(f64::min)
+                        .is_some_and(|space| gap < space * char.size);
+                if gap > threshold && !spaced && !seam {
                     text.push_space();
                 }
             }
@@ -974,6 +993,39 @@ fn script_of(char: &TextChar, body: &Body) -> Script {
     }
 }
 
+fn narrowest_spaces(chars: &[TextChar]) -> Spaces {
+    let mut spaces = Spaces::default();
+    let drawn = chars
+        .iter()
+        .filter(|char| matches!(&*char.text, " " | "\u{a0}"))
+        .filter(|char| char.x1 > char.x0 && char.size > 0.0);
+    for char in drawn {
+        let width = (char.x1 - char.x0) / char.size;
+        spaces
+            .0
+            .entry(char.font.clone())
+            .and_modify(|narrowest: &mut f64| *narrowest = narrowest.min(width))
+            .or_insert(width);
+    }
+    spaces
+}
+
+fn is_wide(char: char) -> bool {
+    is_unspaced(char)
+        || matches!(char, '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7af}')
+}
+
+fn changes_script(last: &TextChar, next: &TextChar) -> bool {
+    let (Some(end), Some(start)) = (last.text.chars().next_back(), next.text.chars().next()) else {
+        return false;
+    };
+    is_word_char(end) && is_word_char(start) && is_wide(end) != is_wide(start)
+}
+
+fn is_word_char(char: char) -> bool {
+    char.is_alphabetic() || char.is_ascii_digit()
+}
+
 fn is_unspaced(char: char) -> bool {
     matches!(
         char,
@@ -1059,6 +1111,7 @@ pub(crate) fn build_with(
                 Builder {
                     chars: &chars[start..at],
                     cells,
+                    spaces: &siblings.spaces,
                 }
                 .finish(),
             );

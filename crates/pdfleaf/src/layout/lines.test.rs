@@ -1104,3 +1104,134 @@ fn a_word_of_letters_or_digits_opening_a_line_is_no_sibling_of_a_marker_alone() 
     let chars = marker_rows_apart([("[1]", 25.0), ("A", 8.0)]);
     assert_eq!(texts(&build(chars)), vec!["[1]", "Tx", "A Tx"]);
 }
+
+fn seam_line(gap: f64, drawn_space: bool) -> Vec<TextChar> {
+    let mut chars = vec![glyph("\u{c740}", 0.0, 100.0, 10.0)];
+    let mut space = next_to(&chars[0], " ", 0.0);
+    space.x1 = space.x0 + 3.0;
+    let mut digit = next_to(&space, "3", 0.0);
+    if !drawn_space {
+        digit = next_to(&chars[0], "3", 3.0);
+    } else {
+        chars.push(space);
+    }
+    let month = next_to(&digit, "\u{c6d4}", gap);
+    chars.extend([digit, month]);
+    chars
+}
+
+#[test]
+fn a_gap_narrower_than_a_drawn_space_at_a_script_seam_is_no_space() {
+    assert_eq!(
+        texts(&build(seam_line(2.0, true))),
+        vec!["\u{c740} 3\u{c6d4}"]
+    );
+}
+
+#[test]
+fn a_gap_as_wide_as_a_drawn_space_at_a_script_seam_is_a_space() {
+    assert_eq!(
+        texts(&build(seam_line(3.5, true))),
+        vec!["\u{c740} 3 \u{c6d4}"]
+    );
+}
+
+#[test]
+fn a_script_seam_on_a_page_without_drawn_spaces_keeps_its_space() {
+    assert_eq!(
+        texts(&build(seam_line(2.0, false))),
+        vec!["\u{c740} 3 \u{c6d4}"]
+    );
+}
+
+#[test]
+fn a_narrow_gap_between_words_of_one_script_stays_a_space() {
+    let mut chars = seam_line(2.0, true);
+    chars[2].text = "a".into();
+    chars[3].text = "b".into();
+    assert_eq!(texts(&build(chars)), vec!["\u{c740} a b"]);
+}
+
+#[test]
+fn the_narrowest_space_on_the_page_measures_seams_in_other_lines() {
+    let mut chars = seam_line(2.0, true);
+    for char in &mut chars[2..] {
+        char.origin_y = 80.0;
+        char.y0 -= 20.0;
+        char.y1 -= 20.0;
+    }
+    let below = chars[2].x0;
+    for char in &mut chars[2..] {
+        char.x0 -= below;
+        char.x1 -= below;
+        char.origin_x -= below;
+    }
+    assert_eq!(texts(&build(chars)), vec!["\u{c740}", "3\u{c6d4}"]);
+}
+
+#[test]
+fn a_seam_a_hair_narrower_than_a_drawn_space_is_no_space_and_a_hair_wider_is_one() {
+    assert_eq!(
+        texts(&build(seam_line(2.9, true))),
+        vec!["\u{c740} 3\u{c6d4}"]
+    );
+    assert_eq!(
+        texts(&build(seam_line(3.1, true))),
+        vec!["\u{c740} 3 \u{c6d4}"]
+    );
+}
+
+#[test]
+fn ideographic_and_thin_spaces_do_not_measure_a_seam() {
+    for blank in ["\u{3000}", "\u{2009}"] {
+        let mut chars = seam_line(2.0, true);
+        chars[1].text = blank.into();
+        assert_eq!(
+            texts(&build(chars)),
+            vec!["\u{c740} 3 \u{c6d4}"],
+            "{blank:?}"
+        );
+    }
+}
+
+#[test]
+fn a_space_drawn_in_another_font_does_not_measure_a_seam() {
+    let mut chars = seam_line(2.0, true);
+    chars[1].font = font(true);
+    assert_eq!(texts(&build(chars)), vec!["\u{c740} 3 \u{c6d4}"]);
+}
+
+fn two_font_seam(gap: f64) -> Vec<TextChar> {
+    let wide = glyph("\u{c740}", 0.0, 100.0, 10.0);
+    let mut wide_space = next_to(&wide, " ", 0.0);
+    wide_space.x1 = wide_space.x0 + 5.0;
+    let before = next_to(&wide_space, "\u{ac00}", 0.0);
+    let mut digit = next_to(&before, "3", gap);
+    digit.font = font(true);
+    let mut latin_space = next_to(&digit, " ", 0.0);
+    latin_space.x1 = latin_space.x0 + 2.5;
+    latin_space.font = font(true);
+    let mut after = next_to(&latin_space, "x", 0.0);
+    after.font = font(true);
+    vec![wide, wide_space, before, digit, latin_space, after]
+}
+
+#[test]
+fn a_seam_between_two_fonts_is_measured_by_the_narrower_of_their_spaces() {
+    assert_eq!(
+        texts(&build(two_font_seam(3.0))),
+        vec!["\u{c740} \u{ac00} 3 x"]
+    );
+    assert_eq!(
+        texts(&build(two_font_seam(2.0))),
+        vec!["\u{c740} \u{ac00}3 x"]
+    );
+}
+
+#[test]
+fn a_circled_number_before_wide_script_keeps_its_space() {
+    let mut chars = seam_line(2.0, true);
+    chars[2].text = "\u{2460}".into();
+    chars[3].text = "\u{4e00}".into();
+    assert_eq!(texts(&build(chars)), vec!["\u{c740} \u{2460} \u{4e00}"]);
+}
