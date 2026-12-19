@@ -3,16 +3,26 @@ use std::collections::HashMap;
 use crate::text::Direction;
 use crate::text::TextChar;
 use crate::text::Tilt;
+use crate::text::interpreter::QUARTER_TURN_TOLERANCE_DEGREES;
+use crate::work;
 
 const ANGLE_GRAIN: f64 = 1.0e9;
+const JOIN_GAP: f64 = 0.15;
 
 /// Settles which glyphs on a tilted baseline are text.
 ///
 /// Glyphs whose baselines agree to within the rounding of the numbers that placed them share one
 /// direction, which is the first of them, and a glyph whose direction no other glyph shares is
 /// left out. Two glyphs that run the same way are evidence of a line, and a scatter of glyphs
-/// that each turn their own way, as text along a curve does, has none.
+/// that each turn their own way has none.
+///
+/// Before that, glyphs that follow one another in the content at one size, out of vertical
+/// writing, each starting within a word gap of where the one before it ends, are one run, and a
+/// run whose glyphs do not all run one way is text along a curve. Such a run is laid along the
+/// straight line from the start of its first glyph to the end of its last, each glyph as far
+/// along as it lay from the start of the one before it, so it reads as one line in its order.
 pub(crate) fn settle(chars: &mut Vec<TextChar>) {
+    unroll(chars);
     if !chars.iter().any(|char| char.direction.is_tilted()) {
         return;
     }
@@ -36,6 +46,119 @@ pub(crate) fn settle(chars: &mut Vec<TextChar>) {
             _ => false,
         }
     });
+}
+
+fn unroll(chars: &mut [TextChar]) {
+    work::add(chars.len());
+    let mut start = 0;
+    while start < chars.len() {
+        let mut end = start + 1;
+        while end < chars.len() && follows_round(&chars[end - 1], &chars[end]) {
+            end += 1;
+        }
+        let turns = chars[start + 1..end]
+            .iter()
+            .any(|char| char.direction != chars[start].direction);
+        if turns {
+            lay_straight(&mut chars[start..end]);
+        }
+        start = end;
+    }
+}
+
+fn frame(char: &TextChar) -> [f64; 4] {
+    if let Some(cell) = char.cell {
+        return cell;
+    }
+    let (ox, oy) = char.direction.upright(char.origin_x, char.origin_y);
+    let corners = [
+        (char.x0, char.y0),
+        (char.x1, char.y0),
+        (char.x0, char.y1),
+        (char.x1, char.y1),
+    ]
+    .map(|(x, y)| char.direction.upright(x, y));
+    let low = |pick: fn(&(f64, f64)) -> f64| corners.iter().map(pick).fold(f64::INFINITY, f64::min);
+    let high =
+        |pick: fn(&(f64, f64)) -> f64| corners.iter().map(pick).fold(f64::NEG_INFINITY, f64::max);
+    [
+        low(|point| point.0) - ox,
+        low(|point| point.1) - oy,
+        high(|point| point.0) - ox,
+        high(|point| point.1) - oy,
+    ]
+}
+
+fn along(char: &TextChar, offset: f64) -> (f64, f64) {
+    let (dx, dy) = char.direction.onto_page(offset, 0.0);
+    (char.origin_x + dx, char.origin_y + dy)
+}
+
+fn follows_round(last: &TextChar, next: &TextChar) -> bool {
+    let size = last.size.max(next.size);
+    let ends = along(last, frame(last)[2]);
+    let starts = along(next, frame(next)[0]);
+    !last.vertical
+        && !next.vertical
+        && !last.mirrored
+        && !next.mirrored
+        && (last.size * 2.0).round() == (next.size * 2.0).round()
+        && size.is_finite()
+        && (starts.0 - ends.0).hypot(starts.1 - ends.1) <= JOIN_GAP * size
+}
+
+fn lay_straight(run: &mut [TextChar]) {
+    let (Some(first), Some(last)) = (run.first(), run.last()) else {
+        return;
+    };
+    let from = along(first, frame(first)[0]);
+    let to = along(last, frame(last)[2]);
+    let angle = (to.1 - from.1).atan2(to.0 - from.0);
+    if !angle.is_finite() {
+        return;
+    }
+    let direction = Direction::nearest(angle.to_degrees(), QUARTER_TURN_TOLERANCE_DEGREES)
+        .unwrap_or(Direction::Tilted(Tilt::of(angle)));
+    let mut distance = 0.0;
+    let mut previous = from;
+    for char in run.iter_mut() {
+        let cell = frame(char);
+        let starts = along(char, cell[0]);
+        distance += (starts.0 - previous.0).hypot(starts.1 - previous.1);
+        previous = starts;
+        let (dx, dy) = direction.onto_page(distance - cell[0], 0.0);
+        let origin = (from.0 + dx, from.1 + dy);
+        let corners = [
+            (cell[0], cell[1]),
+            (cell[2], cell[1]),
+            (cell[0], cell[3]),
+            (cell[2], cell[3]),
+        ]
+        .map(|(x, y)| {
+            let (dx, dy) = direction.onto_page(x, y);
+            (origin.0 + dx, origin.1 + dy)
+        });
+        char.origin_x = origin.0;
+        char.origin_y = origin.1;
+        char.x0 = corners
+            .iter()
+            .map(|point| point.0)
+            .fold(f64::INFINITY, f64::min);
+        char.y0 = corners
+            .iter()
+            .map(|point| point.1)
+            .fold(f64::INFINITY, f64::min);
+        char.x1 = corners
+            .iter()
+            .map(|point| point.0)
+            .fold(f64::NEG_INFINITY, f64::max);
+        char.y1 = corners
+            .iter()
+            .map(|point| point.1)
+            .fold(f64::NEG_INFINITY, f64::max);
+        char.cell = direction.is_tilted().then_some(cell);
+        char.direction = direction;
+    }
 }
 
 fn grain(tilt: Tilt) -> i64 {
