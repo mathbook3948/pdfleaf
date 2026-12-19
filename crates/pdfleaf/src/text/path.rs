@@ -25,6 +25,20 @@ const MIN_FRAME_SIZE: f64 = 4.0 * MAX_THIN_SIDE;
 
 pub(super) type Point = (f64, f64);
 
+/// How wide a stroke paints a horizontal and a vertical line on the page, across the line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Pen {
+    pub(super) horizontal: f64,
+    pub(super) vertical: f64,
+}
+
+impl Pen {
+    pub(super) const HAIRLINE: Pen = Pen {
+        horizontal: 0.0,
+        vertical: 0.0,
+    };
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Rulings {
     found: Vec<Ruling>,
@@ -69,7 +83,7 @@ impl Rulings {
         !self.overflowed
     }
 
-    fn add_stroked(&mut self, from: Point, to: Point) {
+    fn add_stroked(&mut self, from: Point, to: Point, pen: Pen) {
         if !self.count(1) {
             return;
         }
@@ -83,6 +97,7 @@ impl Rulings {
                 at: (from.1 + to.1) / 2.0,
                 from: from.0.min(to.0),
                 to: from.0.max(to.0),
+                width: pen.horizontal,
             });
         } else if dx <= AXIS_TOLERANCE && dy >= MIN_LENGTH {
             self.found.push(Ruling {
@@ -90,6 +105,7 @@ impl Rulings {
                 at: (from.0 + to.0) / 2.0,
                 from: from.1.min(to.1),
                 to: from.1.max(to.1),
+                width: pen.vertical,
             });
         }
     }
@@ -149,6 +165,7 @@ impl Rulings {
                 at: (bottom + top) / 2.0,
                 from: left,
                 to: right,
+                width: height,
             });
         } else {
             self.found.push(Ruling {
@@ -156,6 +173,7 @@ impl Rulings {
                 at: (left + right) / 2.0,
                 from: bottom,
                 to: top,
+                width,
             });
         }
     }
@@ -472,29 +490,30 @@ impl Path {
 
     pub(super) fn paint(
         &mut self,
-        stroke: bool,
+        stroke: Option<Pen>,
         fill: bool,
         out: &mut Rulings,
         dots: &mut Dots,
         inks: (Ink, Ink),
     ) {
         self.end_subpath();
-        if let Some(dot) = self.dot(stroke, fill, if fill { inks.0 } else { inks.1 }) {
+        let stroked = stroke.is_some();
+        if let Some(dot) = self.dot(stroked, fill, if fill { inks.0 } else { inks.1 }) {
             dots.add(dot);
         }
-        for drawing in self.drawings(fill, stroke, inks) {
+        for drawing in self.drawings(fill, stroked, inks) {
             dots.add_drawing(drawing);
         }
         if self.full {
             out.overflow();
         }
-        if stroke && !out.is_overflowed() {
+        if let Some(pen) = stroke.filter(|_| !out.is_overflowed()) {
             for (from, to) in &self.lines {
-                out.add_stroked(*from, *to);
+                out.add_stroked(*from, *to, pen);
             }
             for corners in &self.rects {
                 for index in 0..4 {
-                    out.add_stroked(corners[index], corners[(index + 1) % 4]);
+                    out.add_stroked(corners[index], corners[(index + 1) % 4], pen);
                 }
             }
         }
@@ -506,7 +525,7 @@ impl Path {
                 out.add_polygon(*bounds);
             }
             for (from, to) in &self.frames {
-                out.add_stroked(*from, *to);
+                out.add_stroked(*from, *to, Pen::HAIRLINE);
             }
         }
         self.discard();

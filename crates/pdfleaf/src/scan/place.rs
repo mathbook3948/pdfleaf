@@ -175,6 +175,7 @@ impl Placer<'_> {
                 at: (y0 + y1) / 2.0,
                 from: x0.min(x1),
                 to: x0.max(x1),
+                width: 0.0,
             });
         } else if reach.abs() <= AXIS_SLOPE * length {
             content.rulings.push(Ruling {
@@ -182,6 +183,7 @@ impl Placer<'_> {
                 at: (x0 + x1) / 2.0,
                 from: y0.min(y1),
                 to: y0.max(y1),
+                width: 0.0,
             });
         }
     }

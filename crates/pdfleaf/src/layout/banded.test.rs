@@ -36,6 +36,7 @@ fn band(top: f64, bottom: f64) -> [Ruling; 2] {
         at,
         from: 50.0,
         to: 400.0,
+        width: 0.0,
     })
 }
 

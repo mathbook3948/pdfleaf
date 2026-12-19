@@ -710,6 +710,7 @@ fn a_ruled_cell_wall_between_the_image_and_the_text_keeps_the_image_a_cell_pictu
         at: 28.0,
         from: 40.0,
         to: 120.0,
+        width: 0.0,
     };
     assert_eq!(insert(chars.clone(), &marks, &[], &pics, &[wall]), chars);
     let far = Ruling { at: 10.0, ..wall };
@@ -773,6 +774,7 @@ fn picture_work(rows: usize, rulings: usize) -> u64 {
             at: 10.0 + (at % 3) as f64,
             from: 0.0,
             to: 1.0,
+            width: 0.0,
         })
         .collect();
     work::measure(|| insert(chars, &marks, &[], &pics, &walls)).1

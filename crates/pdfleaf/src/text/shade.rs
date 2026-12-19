@@ -63,6 +63,7 @@ pub(super) fn shading(shades: &[Shade]) -> Shading {
                     at: y,
                     from: left,
                     to: right,
+                    width: 0.0,
                 });
             }
         }
@@ -120,12 +121,14 @@ fn edges_of(cell: &Cell) -> [Ruling; 4] {
         at,
         from: left,
         to: right,
+        width: 0.0,
     };
     let vertical = |at: f64| Ruling {
         orientation: Orientation::Vertical,
         at,
         from: bottom,
         to: top,
+        width: 0.0,
     };
     [
         horizontal(bottom),

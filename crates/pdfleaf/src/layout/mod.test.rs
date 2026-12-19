@@ -102,6 +102,7 @@ fn rule_lines(xs: &[f64], ys: &[f64]) -> Vec<Ruling> {
             at: *y,
             from: xs[0],
             to: xs[xs.len() - 1],
+            width: 0.0,
         });
     }
     for x in xs {
@@ -110,6 +111,7 @@ fn rule_lines(xs: &[f64], ys: &[f64]) -> Vec<Ruling> {
             at: *x,
             from: ys[0],
             to: ys[ys.len() - 1],
+            width: 0.0,
         });
     }
     rulings

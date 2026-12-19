@@ -109,13 +109,17 @@ fn a_crowd_of_glyphs_under_nested_ruled_grids_costs_in_step_with_its_size() {
 }
 
 #[test]
-fn hatched_and_struck_out_text_costs_in_step_with_its_size() {
-    assert_scales("struck and hatched", 400, hostile::struck_and_hatched_text);
+fn hatched_highlighted_and_struck_out_text_costs_in_step_with_its_size() {
+    assert_scales(
+        "struck, hatched, highlighted",
+        400,
+        hostile::struck_hatched_and_highlighted_text,
+    );
 }
 
 #[test]
-fn text_under_a_hatch_stays_plain_and_text_struck_out_word_by_word_reads_as_struck_out() {
-    let markdown = Document::from_bytes(hostile::struck_and_hatched_text(20))
+fn hatched_or_highlighted_text_stays_plain_and_text_struck_word_by_word_reads_struck() {
+    let markdown = Document::from_bytes(hostile::struck_hatched_and_highlighted_text(20))
         .and_then(|document| document.markdown(..))
         .unwrap_or_default();
     let rows: Vec<&str> = markdown
@@ -124,7 +128,11 @@ fn text_under_a_hatch_stays_plain_and_text_struck_out_word_by_word_reads_as_stru
         .collect();
     assert_eq!(
         rows,
-        [&"a".repeat(20), &format!("~~{}~~", "a".repeat(20))],
+        [
+            &"a".repeat(20),
+            &format!("~~{}~~", "a".repeat(20)),
+            &"a".repeat(20)
+        ],
         "{markdown}"
     );
 }
