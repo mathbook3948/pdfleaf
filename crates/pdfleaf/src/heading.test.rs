@@ -300,6 +300,35 @@ fn a_number_or_a_single_letter_is_not_a_heading() {
 }
 
 #[test]
+fn a_word_of_two_hangul_or_han_syllables_is_a_heading() {
+    for text in ["1. \u{ac1c}\u{c694}", "\u{6982}\u{8981}"] {
+        let level = level_of_last(vec![page_of(vec![at(text, 20.0, true, 80.0)])]);
+        assert_eq!(level, Some(1), "{text}");
+    }
+}
+
+#[test]
+fn a_single_hangul_or_han_syllable_is_not_a_heading() {
+    for text in ["\u{c548}", "1. \u{5b98}"] {
+        let level = level_of_last(vec![page_of(vec![at(text, 20.0, true, 80.0)])]);
+        assert_eq!(level, None, "{text}");
+    }
+}
+
+#[test]
+fn separate_han_characters_or_kana_or_fullwidth_letters_are_not_a_heading() {
+    for text in [
+        "\u{953a} \u{7ffb}",
+        "2018 \u{5e74} 04 \u{6708}",
+        "\u{3042}\u{301c}\u{3042}",
+        "\u{ff29}\u{ff24}",
+    ] {
+        let level = level_of_last(vec![page_of(vec![at(text, 20.0, true, 80.0)])]);
+        assert_eq!(level, None, "{text}");
+    }
+}
+
+#[test]
 fn a_line_that_starts_with_a_bullet_is_not_a_heading() {
     let level = level_of_last(vec![page_of(vec![at(
         "- Compare the sizes",
