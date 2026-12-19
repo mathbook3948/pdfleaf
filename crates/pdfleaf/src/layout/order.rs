@@ -296,8 +296,19 @@ fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
         };
         let opens =
             !bounded(&common) && bounded(&shared) && spans_gap(&run, &gaps, NARROW_GAP * size);
-        if shared.is_empty() || (bounded(&common) && !bounded(&shared)) || opens {
+        let closes = shared.is_empty() || (bounded(&common) && !bounded(&shared));
+        if closes || opens {
+            let top = band
+                .iter()
+                .map(|item| item.rect().y1)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let tail = if closes {
+                one_sided_tail(&mut run, &common, top)
+            } else {
+                Vec::new()
+            };
             flush(std::mem::take(&mut run), &common, rows, &mut out);
+            flush(tail, &[], rows, &mut out);
             common = gaps;
         } else {
             common = shared;
@@ -314,6 +325,34 @@ fn slices(mut blocks: Vec<Item>, rows: bool) -> Result<Vec<Slice>, Vec<Item>> {
             Slice::Columns(blocks, _) | Slice::Rest(blocks) => blocks,
         })
         .collect())
+}
+
+fn one_sided_tail(run: &mut Vec<Vec<Item>>, common: &[(f64, f64)], below: f64) -> Vec<Vec<Item>> {
+    let bounded: Vec<(f64, f64)> = common
+        .iter()
+        .copied()
+        .filter(|(lo, hi)| lo.is_finite() && hi.is_finite())
+        .collect();
+    let [.., above, last] = run.as_slice() else {
+        return Vec::new();
+    };
+    let [item] = last.as_slice() else {
+        return Vec::new();
+    };
+    let rect = item.rect();
+    let column = bounded.iter().filter(|(_, hi)| *hi <= rect.x0).count();
+    let one_line = item.as_text().is_some_and(|text| text.lines.len() == 1);
+    let over = above
+        .iter()
+        .map(Item::rect)
+        .filter(|other| other.x0 < rect.x1 && rect.x0 < other.x1)
+        .map(|other| other.y0 - rect.y1)
+        .reduce(f64::min);
+    let nearer_below = over.is_some_and(|gap| rect.y0 - below < gap);
+    if column >= bounded.len() || !one_line || !nearer_below {
+        return Vec::new();
+    }
+    run.split_off(run.len() - 1)
 }
 
 fn spans_gap(run: &[Vec<Item>], gaps: &[(f64, f64)], floor: f64) -> bool {
