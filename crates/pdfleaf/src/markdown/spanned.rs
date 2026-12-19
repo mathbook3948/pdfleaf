@@ -101,10 +101,11 @@ impl Spanned {
             self.cells
                 .iter()
                 .filter(move |cell| (cell.row < reach) == head)
-                .map(|cell| cell.is_bold())
+                .filter_map(|cell| cell.is_bold())
         };
-        let mut heads = bold(true);
-        if reach > 1 && heads.all(|bold| bold) && bold(false).any(|bold| !bold) {
+        let mut heads = bold(true).peekable();
+        let headed = heads.peek().is_some() && heads.all(|bold| bold);
+        if reach > 1 && headed && bold(false).any(|bold| !bold) {
             reach
         } else {
             1
@@ -113,14 +114,15 @@ impl Spanned {
 }
 
 impl Placed {
-    fn is_bold(&self) -> bool {
+    fn is_bold(&self) -> Option<bool> {
         let text = &self.text;
         let mut inked = text
             .runs
             .iter()
             .filter(|run| !text.text[run.range.clone()].trim().is_empty())
             .peekable();
-        inked.peek().is_some() && inked.all(|run| run.style.bold)
+        inked.peek()?;
+        Some(inked.all(|run| run.style.bold))
     }
 
     fn render(&self, tag: &str, out: &mut Rendered) {
