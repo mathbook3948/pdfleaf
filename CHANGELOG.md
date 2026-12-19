@@ -7,6 +7,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 ### Fixed
 
 - The only item of a nested list, such as a lone `a)` under `4.` in a LibreOffice or Word numbered list, reads as an item nested under its parent, where it came out as text joined to the parent item or as a paragraph of its own. A letter or roman numeral that opens its sequence counts as a marker when it sits further in than the item right before it, in the same or the next block.
+- Text a word processor slants to stand in for an italic font it lacks, such as an italic Korean phrase in a LibreOffice document, reads in its paragraph with its word spaces, where `서비스 확대` came out as `서비스확대` and the rest of the line broke off into a paragraph of its own. A slanted glyph now spans only its advance along the line, as its upright form does, so its slanted top no longer runs over the glyph after it.
 
 ## 0.1.22
 

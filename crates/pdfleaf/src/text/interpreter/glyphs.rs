@@ -76,6 +76,19 @@ impl Placed {
                 (high - origin.1) * up,
             ]
         });
+        let along = [matrix.apply(left, origin.1), matrix.apply(right, origin.1)];
+        let xs = match (vertical, quarter) {
+            (false, Some(Direction::Rightward | Direction::Leftward)) => {
+                [along[0].0, along[1].0, along[0].0, along[1].0]
+            }
+            _ => xs,
+        };
+        let ys = match (vertical, quarter) {
+            (false, Some(Direction::Upward | Direction::Downward)) => {
+                [along[0].1, along[1].1, along[0].1, along[1].1]
+            }
+            _ => ys,
+        };
         Placed {
             x0: xs.iter().copied().fold(f64::INFINITY, f64::min),
             y0: ys.iter().copied().fold(f64::INFINITY, f64::min),
