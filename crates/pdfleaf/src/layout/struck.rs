@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use crate::text::Direction;
 use crate::text::Orientation;
 use crate::text::Ruling;
@@ -25,12 +23,13 @@ pub(super) fn mark(chars: &mut [TextChar], rulings: &[Ruling]) {
                 && ruling.at.is_finite()
                 && ruling.from.is_finite()
                 && ruling.to.is_finite()
+                && band(ruling).1.is_finite()
         })
         .collect();
     if lines.is_empty() {
         return;
     }
-    lines.sort_by(|a, b| a.at.total_cmp(&b.at));
+    lines.sort_by(|a, b| band(a).0.total_cmp(&band(b).0));
     let mut opening: Vec<usize> = (0..lines.len()).collect();
     opening.sort_by(|&a, &b| lines[a].from.total_cmp(&lines[b].from));
     let mut closing = opening.clone();
@@ -39,7 +38,7 @@ pub(super) fn mark(chars: &mut [TextChar], rulings: &[Ruling]) {
         .filter(|&index| upright(&chars[index]))
         .collect();
     glyphs.sort_by(|&a, &b| centre(&chars[a]).total_cmp(&centre(&chars[b])));
-    let mut active: BTreeSet<usize> = BTreeSet::new();
+    let mut active = Tops::new(lines.len());
     let (mut opened, mut closed) = (0, 0);
     let mut crossed: Vec<(usize, usize)> = Vec::new();
     let mut reach: Vec<Option<(f64, f64, f64)>> = vec![None; lines.len()];
@@ -48,24 +47,19 @@ pub(super) fn mark(chars: &mut [TextChar], rulings: &[Ruling]) {
         let char = &chars[index];
         let x = centre(char);
         while opened < opening.len() && lines[opening[opened]].from <= x {
-            active.insert(opening[opened]);
+            active.set(opening[opened], band(lines[opening[opened]]).1);
             opened += 1;
         }
         while closed < closing.len() && lines[closing[closed]].to < x {
-            active.remove(&closing[closed]);
+            active.set(closing[closed], f64::INFINITY);
             closed += 1;
         }
         let third = (char.y1 - char.y0) / 3.0;
         let (bottom, top) = (char.y0 + third, char.y1 - third);
-        let low = lines.partition_point(|line| line.at <= bottom);
-        let high = lines.partition_point(|line| line.at < top);
-        let inside = |&&line: &&usize| {
-            let half = lines[line].width / 2.0;
-            lines[line].at - half > bottom && lines[line].at + half < top
-        };
-        let Some(&line) = (low < high)
-            .then(|| active.range(low..high).find(inside))
-            .flatten()
+        let low = lines.partition_point(|line| band(line).0 <= bottom);
+        let Some(line) = active
+            .lowest_from(low)
+            .filter(|&line| band(lines[line]).1 < top)
         else {
             continue;
         };
@@ -80,6 +74,63 @@ pub(super) fn mark(chars: &mut [TextChar], rulings: &[Ruling]) {
                 && (ruling.to - x1).abs() <= EDGE_SLACK * size
         });
         chars[index].struck |= strikes;
+    }
+}
+
+fn band(ruling: &Ruling) -> (f64, f64) {
+    let half = ruling.width / 2.0;
+    (ruling.at - half, ruling.at + half)
+}
+
+struct Tops {
+    leaves: usize,
+    nodes: Vec<(f64, usize)>,
+}
+
+impl Tops {
+    fn new(count: usize) -> Tops {
+        let leaves = count.next_power_of_two();
+        let nodes = (0..2 * leaves)
+            .map(|node| (f64::INFINITY, node.saturating_sub(leaves)))
+            .collect();
+        Tops { leaves, nodes }
+    }
+
+    fn set(&mut self, line: usize, top: f64) {
+        let mut node = self.leaves + line;
+        self.nodes[node].0 = top;
+        while node > 1 {
+            work::add(1);
+            node /= 2;
+            self.nodes[node] = lower(self.nodes[2 * node], self.nodes[2 * node + 1]);
+        }
+    }
+
+    fn lowest_from(&self, first: usize) -> Option<usize> {
+        let (mut left, mut right) = (self.leaves + first, 2 * self.leaves);
+        let mut best = (f64::INFINITY, usize::MAX);
+        while left < right {
+            work::add(1);
+            if left % 2 == 1 {
+                best = lower(best, self.nodes[left]);
+                left += 1;
+            }
+            if right % 2 == 1 {
+                right -= 1;
+                best = lower(best, self.nodes[right]);
+            }
+            left /= 2;
+            right /= 2;
+        }
+        best.0.is_finite().then_some(best.1)
+    }
+}
+
+fn lower(a: (f64, usize), b: (f64, usize)) -> (f64, usize) {
+    if b.0 < a.0 || (b.0 == a.0 && b.1 < a.1) {
+        b
+    } else {
+        a
     }
 }
 

@@ -253,14 +253,14 @@ impl<'a> Interpreter<'a> {
             .graphics_states
             .get_or_insert_with(|| dictionary_of(self.resolver, resources, "ExtGState"));
         let key = String::from_utf8_lossy(name.as_bytes()).into_owned();
-        let width = table
-            .as_ref()
-            .and_then(|table| table.get(&key))
-            .map(|entry| resolved(self.resolver, entry))
-            .and_then(|state| {
-                let width = resolved(self.resolver, state.as_dictionary()?.get("LW")?);
-                width.as_number().filter(|width| width.is_finite())
-            })
+        let entry = table.as_ref()?.get(&key)?;
+        let state = resolved(self.resolver, entry);
+        let width = state
+            .as_dictionary()
+            .and_then(|state| state.get("LW"))
+            .map(|width| resolved(self.resolver, width))
+            .and_then(|width| width.as_number())
+            .filter(|width| width.is_finite())
             .map(f64::abs);
         scope.line_widths.insert(name.as_bytes().to_vec(), width);
         width
