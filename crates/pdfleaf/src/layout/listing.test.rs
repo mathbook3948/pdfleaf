@@ -432,3 +432,16 @@ fn an_r_data_frame_with_one_space_between_columns_keeps_its_index() {
     let lines = read(frame(&rows, "  name age", true));
     assert_eq!(numbered(&lines), 4, "{lines:?}");
 }
+
+#[test]
+fn a_run_of_digits_far_longer_than_a_line_number_reads_as_text() {
+    let long = "9".repeat(40);
+    let rows: Vec<String> = CODE.iter().map(|code| format!("{long} {code}")).collect();
+    let chars = rows
+        .iter()
+        .enumerate()
+        .flat_map(|(row, text)| mono(text, 0.0, row))
+        .collect();
+    let lines = read(chars);
+    assert!(lines.iter().any(|line| line.contains(&long)), "{lines:?}");
+}

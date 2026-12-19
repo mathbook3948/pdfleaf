@@ -71,12 +71,15 @@ fn leading_number(chars: &[TextChar], run: &Run) -> Option<(Run, usize)> {
             break;
         };
         count += char.text.len();
+        if count > MAX_DIGITS {
+            return None;
+        }
         value = value * 10_i64.pow(char.text.len() as u32) + digit;
         number.x1 = number.x1.max(char.x1);
         at += 1;
     }
     let padded = count > 1 && chars[start].text.starts_with('0');
-    if at == start || count > MAX_DIGITS || padded {
+    if at == start || padded {
         return None;
     }
     number.end = at;
