@@ -1514,3 +1514,94 @@ fn a_descriptor_font_weight_wins_over_the_os2_weight_class() {
     assert!(!truetype_with_weight_class(700, Some(400)).style.bold);
     assert!(truetype_with_weight_class(400, Some(700)).style.bold);
 }
+
+fn alternates_font(raised: &str, width: i64) -> Font {
+    let colon = "590 0 160 -1066 430 13 d1 295 13 m 430 -122 l 160 -122 l h \
+                 295 -796 m 430 -931 l 160 -931 l h f";
+    let objects = Objects(HashMap::from([
+        (
+            9,
+            Object::Dictionary(dict(&[("colon", reference(10)), ("alt", reference(11))])),
+        ),
+        (10, stream(colon)),
+        (11, stream(raised)),
+    ]));
+    load_with(
+        &objects,
+        &[
+            ("Subtype", name("Type3")),
+            ("FontBBox", ints(&[0, 0, 0, 0])),
+            ("CharProcs", reference(9)),
+            ("Encoding", differences(&[(97, "colon"), (98, "alt")])),
+            ("FirstChar", Object::Integer(97)),
+            ("Widths", ints(&[590, width])),
+            (
+                "ToUnicode",
+                stream("2 beginbfchar <61> <003A> <62> <E092> endbfchar"),
+            ),
+        ],
+    )
+}
+
+#[test]
+fn a_private_use_glyph_drawn_like_another_glyph_reads_as_that_glyph() {
+    let raised = "590 0 160 -1284 430 -205 d1 295 -205 m 430 -340 l 160 -340 l h \
+                  295 -1014 m 430 -1149 l 160 -1149 l h f";
+    assert_eq!(texts(&alternates_font(raised, 590), b"ab"), vec![":", ":"]);
+    assert_eq!(
+        texts(&alternates_font(raised, 600), b"ab"),
+        vec![":", "\u{E092}"]
+    );
+    let other = "590 0 160 -1284 430 -205 d1 295 -205 m 430 -340 l 150 -340 l h \
+                 295 -1014 m 430 -1149 l 160 -1149 l h f";
+    assert_eq!(
+        texts(&alternates_font(other, 590), b"ab"),
+        vec![":", "\u{E092}"]
+    );
+}
+
+#[test]
+fn a_private_use_glyph_drawn_with_rectangles_like_another_glyph_reads_as_that_glyph() {
+    let colon = "590 0 160 -1066 430 13 d1 160 -257 270 270 re 160 -1066 270 270 re f";
+    let raised = "590 0 160 -1284 430 -205 d1 160 -475 270 270 re 160 -1284 270 270 re f";
+    let objects = Objects(HashMap::from([
+        (
+            9,
+            Object::Dictionary(dict(&[("colon", reference(10)), ("alt", reference(11))])),
+        ),
+        (10, stream(colon)),
+        (11, stream(raised)),
+    ]));
+    let font = load_with(
+        &objects,
+        &[
+            ("Subtype", name("Type3")),
+            ("FontBBox", ints(&[0, 0, 0, 0])),
+            ("CharProcs", reference(9)),
+            ("Encoding", differences(&[(97, "colon"), (98, "alt")])),
+            ("FirstChar", Object::Integer(97)),
+            ("Widths", ints(&[590, 590])),
+            (
+                "ToUnicode",
+                stream("2 beginbfchar <61> <003A> <62> <E092> endbfchar"),
+            ),
+        ],
+    );
+    assert_eq!(texts(&font, b"ab"), vec![":", ":"]);
+}
+
+#[test]
+fn a_private_use_glyph_drawn_like_another_glyph_moved_clear_of_it_keeps_its_text() {
+    let lifted = "590 0 160 -2600 430 -1300 d1 295 -1300 m 430 -1435 l 160 -1435 l h \
+                  295 -2109 m 430 -2244 l 160 -2244 l h f";
+    assert_eq!(
+        texts(&alternates_font(lifted, 590), b"ab"),
+        vec![":", "\u{E092}"]
+    );
+    let beside = "590 0 600 -1066 870 13 d1 735 13 m 870 -122 l 600 -122 l h \
+                  735 -796 m 870 -931 l 600 -931 l h f";
+    assert_eq!(
+        texts(&alternates_font(beside, 590), b"ab"),
+        vec![":", "\u{E092}"]
+    );
+}

@@ -46,6 +46,8 @@ procedure that pads its head with kilobytes of white space loses its box.
 - A code takes its width from `/Widths`, then the Core 14 AFM width, then `/MissingWidth`, then half an em.
 - A Type3 glyph whose procedure opens with `d1` takes its vertical extent from the box it declares, scaled by the font matrix, and the font bounding box gives the extent of every other glyph.
 - A Type3 glyph procedure is read only up to the end of its first operator, from a prefix of its decoded stream that is bounded whatever the length of the stream.
+- A Type3 glyph whose text is nothing but private use characters reads as the text of a glyph of the same font and advance whose procedure, of at most 4 KiB decoded, draws the same path moved to another place, as a font maps its alternate of a character, such as a colon raised between figures, to its own private use code point.
+- The path of such an alternate is moved by less than its own width across and its own height up or down, so a period raised to a middle dot or a comma raised to an apostrophe, moved clear of where it stood, keeps its private use text.
 - A Type3 glyph procedure is read once per stream and font, and the glyphs of a font that name one stream share that read.
 - A Type3 glyph procedure whose read ended in an exhausted page decoding budget is not kept, and a later page reads it again.
 - A Type3 font whose tallest declared box stands more than two ems high, or that declares none and has a font bounding box that tall, makes the font size of all its text that many times larger.

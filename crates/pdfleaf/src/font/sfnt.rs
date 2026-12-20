@@ -62,7 +62,7 @@ fn single_char(text: &str) -> Option<char> {
     chars.next().is_none().then_some(first)
 }
 
-fn is_private_use(c: char) -> bool {
+pub(super) fn is_private_use(c: char) -> bool {
     matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{10FFFF}')
 }
 

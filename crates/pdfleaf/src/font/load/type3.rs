@@ -1,9 +1,12 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::OnceLock;
 
 use super::DEFAULT_ASCENT;
 use super::DEFAULT_DESCENT;
 use super::FIRST_OPERATOR_BYTES;
+use super::Glyph;
 use super::dictionary_entry;
 use super::entry;
 use super::numbers;
@@ -11,6 +14,7 @@ use super::simple::SimpleSource;
 use super::simple::glyph_names;
 use crate::error::ErrorKind;
 use crate::error::Result;
+use crate::font::sfnt::is_private_use;
 use crate::syntax::content::ContentParser;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::ObjRef;
@@ -19,6 +23,7 @@ use crate::syntax::resolve::Resolve;
 use crate::work;
 
 const TYPE3_MAX_NORMALIZED_EMS: f64 = 2.0;
+const OUTLINE_BYTES: usize = 4096;
 
 #[derive(Debug)]
 struct Proc {
@@ -77,6 +82,59 @@ impl Type3 {
         }
     }
 
+    /// Gives each glyph whose text is nothing but private use characters the text of a glyph
+    /// of the same advance whose procedure draws the same outline moved by less than the
+    /// outline's own width and height, as a font draws its alternate of a character, such as a
+    /// colon raised between figures, and maps it to the private use area of its own. An outline
+    /// moved clear of where it stood, such as a period raised to a middle dot or a comma raised to
+    /// an apostrophe, is another character and keeps its text.
+    pub(super) fn read_alternates(&self, resolver: &dyn Resolve, glyphs: &mut [Glyph]) {
+        let private = |text: &str| !text.is_empty() && text.chars().all(is_private_use);
+        let advances: HashSet<u64> = glyphs
+            .iter()
+            .filter(|glyph| private(&glyph.text))
+            .map(|glyph| glyph.width.to_bits())
+            .collect();
+        if advances.is_empty() {
+            return;
+        }
+        let outline_of = |glyph: &Glyph| {
+            let proc = self
+                .glyphs
+                .get(usize::try_from(glyph.code).ok()?)
+                .copied()??;
+            outline(resolver, &self.procs.get(proc)?.object)
+        };
+        let mut known: HashMap<(u64, String), (Outline, Arc<str>)> = HashMap::new();
+        for glyph in glyphs.iter() {
+            work::add(1);
+            if glyph.text.is_empty()
+                || private(&glyph.text)
+                || !advances.contains(&glyph.width.to_bits())
+            {
+                continue;
+            }
+            if let Some(outline) = outline_of(glyph) {
+                known
+                    .entry((glyph.width.to_bits(), outline.shape.clone()))
+                    .or_insert_with(|| (outline, glyph.text.clone()));
+            }
+        }
+        for glyph in glyphs.iter_mut() {
+            work::add(1);
+            if !private(&glyph.text) {
+                continue;
+            }
+            let text = outline_of(glyph).and_then(|outline| {
+                let (base, text) = known.get(&(glyph.width.to_bits(), outline.shape.clone()))?;
+                outline.overlaps(base).then(|| text.clone())
+            });
+            if let Some(text) = text {
+                glyph.text = text;
+            }
+        }
+    }
+
     pub(super) fn glyph_box(&self, resolver: &dyn Resolve, code: u8) -> Option<(f64, f64)> {
         let proc = self.procs.get((*self.glyphs.get(usize::from(code))?)?)?;
         proc.declared(resolver, self.scale_y).ok().flatten()
@@ -111,6 +169,78 @@ impl Type3 {
             em
         }
     }
+}
+
+struct Outline {
+    shape: String,
+    origin: (f64, f64),
+    reach: (f64, f64),
+}
+
+impl Outline {
+    fn overlaps(&self, base: &Outline) -> bool {
+        let within = |moved: f64, reach: f64| moved == 0.0 || moved < reach;
+        within((self.origin.0 - base.origin.0).abs(), base.reach.0)
+            && within((self.origin.1 - base.origin.1).abs(), base.reach.1)
+    }
+}
+
+fn outline(resolver: &dyn Resolve, proc: &Object) -> Option<Outline> {
+    let Object::Stream(stream) = resolver.resolve(proc).ok()? else {
+        return None;
+    };
+    let data = resolver.decode_prefix(&stream, OUTLINE_BYTES + 1).ok()?;
+    if data.len() > OUTLINE_BYTES {
+        return None;
+    }
+    let mut origin: Option<(f64, f64)> = None;
+    let mut shape = String::new();
+    let mut low = (f64::INFINITY, f64::INFINITY);
+    let mut high = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for operation in ContentParser::resuming(&data, Vec::new()) {
+        work::add(operation.operands.len() + 1);
+        let numbers: Option<Vec<f64>> = operation.operands.iter().map(Object::as_number).collect();
+        let numbers = numbers?;
+        let pairs = match operation.operator {
+            b"d0" | b"d1" => continue,
+            b"m" | b"l" | b"c" | b"v" | b"y" => numbers.len() / 2,
+            b"re" => 1,
+            b"BI" | b"Do" | b"sh" => return None,
+            _ => 0,
+        };
+        if pairs > 0 && origin.is_none() {
+            origin = Some((numbers[0], numbers[1]));
+        }
+        let (x, y) = origin.unwrap_or_default();
+        shape.push_str(&String::from_utf8_lossy(operation.operator));
+        for (at, number) in numbers.iter().enumerate() {
+            let shift = match at {
+                at if at >= 2 * pairs => 0.0,
+                at if at % 2 == 0 => {
+                    low.0 = low.0.min(*number);
+                    high.0 = high.0.max(*number);
+                    x
+                }
+                _ => {
+                    low.1 = low.1.min(*number);
+                    high.1 = high.1.max(*number);
+                    y
+                }
+            };
+            let moved = ((number - shift) * 1000.0).round() / 1000.0 + 0.0;
+            shape.push_str(&format!(" {moved:.3}"));
+        }
+        if let (b"re", [x, y, width, height]) = (operation.operator, numbers.as_slice()) {
+            low = (low.0.min(x + width), low.1.min(y + height));
+            high = (high.0.max(x + width), high.1.max(y + height));
+        }
+        shape.push('\n');
+    }
+    origin.map(|origin| Outline {
+        shape,
+        origin,
+        reach: (high.0 - low.0, high.1 - low.1),
+    })
 }
 
 fn declared_box(resolver: &dyn Resolve, proc: &Object, scale_y: f64) -> Result<Option<(f64, f64)>> {
