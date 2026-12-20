@@ -3,7 +3,10 @@
 - Paths are `docs/<domain>/<detailed-title>.md`. File and folder names use only lowercase English letters and hyphens.
 - Every doc follows the template below.
 - Docs record decisions only. Background is 1 to 3 sentences, and each line under Decisions holds one decision.
+- A decision is a choice the code cannot tell a reader: scope, a policy every layer follows, an output format a host relies on, or a trade-off and the side taken.
+- Leave out how an algorithm works, its thresholds, its per-case rules, and its known misreads. The code and its tests hold those, and a misread is a bug to fix, not a decision.
 - Leave out measurements, version numbers, the research process, and anything already in code or config. Put the reasoning behind a decision in the commit message.
+- A doc stays short enough to read in a minute. A change that would add a line of behavior belongs in a test instead.
 - Delete a doc once it no longer holds. Past content stays in git history.
 - After adding or deleting a doc, or changing a title or summary, run `mise run docs` to regenerate the list in `docs/README.md`.
 

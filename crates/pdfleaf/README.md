@@ -150,7 +150,7 @@ A scanned page is a picture of text, so it gives no text by default. Build with 
 cargo add pdfleaf --features ocr
 ```
 
-The feature changes no API, only what a scanned page gives. It reads uncompressed, Flate, LZW, and run-length samples in gray, RGB, CMYK, ICC based, and indexed color spaces, stencil masks, CCITT Group 3 and Group 4 fax images, JBIG2 images, JPEG images in gray, RGB, and CMYK, and JPEG 2000 images, whether the page draws them as image objects or as inline images. A JPEG 2000 image of a scan at a high resolution is decoded at a lower one, so a 600 dpi page is read at 300 dpi. Inline images that a scanner stacked as strips of one page are read as one image. Words that lie over text the page draws itself, such as an invisible text layer, are left out. Only the pages of the range asked for are read, and each image object once per document. ocrleaf adds about 7 MB of data to the binary.
+The feature changes no API, only what a scanned page gives. It reads the image formats that scanners and PDF producers write, CCITT fax, JBIG2, JPEG, and JPEG 2000 among them, and leaves out words that lie over a text layer the page already has, so a searchable scan is not read twice. The feature adds about 8 MB to the binary.
 
 ## Errors and limits
 
@@ -184,18 +184,18 @@ Time to convert each file in one process after a warm-up, and peak memory of a s
 
 | Input | pdfleaf | pdf.js | pdfminer.six | pdfplumber | markitdown | pymupdf4llm | opendataloader-pdf |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 14-page paper | 38.5 ms, 13 MiB | 3 x slower, 138 MiB | 22 x slower, 42 MiB | 46 x slower, 202 MiB | 42 x slower, 125 MiB | 101 x slower, 402 MiB | 9 x slower, 298 MiB |
-| 50-page form | 131 ms, 11 MiB | 2 x slower, 160 MiB | 18 x slower, 44 MiB | 48 x slower, 616 MiB | 36 x slower, 112 MiB | 191 x slower, 547 MiB | 8 x slower, 884 MiB |
-| 352-page book | 242 ms, 21 MiB | 3 x slower, 170 MiB | 19 x slower, 46 MiB | 65 x slower, 1428 MiB | 51 x slower, 113 MiB | 169 x slower, 598 MiB | 9 x slower, 1167 MiB |
-| 526-page generated text | 907 ms, 40 MiB | 4 x slower, 165 MiB | 64 x slower, 94 MiB | 95 x slower, 4494 MiB | failed | 85 x slower, 397 MiB | 25 x slower, 3058 MiB |
+| 14-page paper | 79.6 ms, 15 MiB | 2 x slower, 138 MiB | 12 x slower, 42 MiB | 30 x slower, 202 MiB | 24 x slower, 125 MiB | 56 x slower, 398 MiB | 5 x slower, 310 MiB |
+| 50-page form | 334 ms, 15 MiB | about as fast, 159 MiB | 8 x slower, 44 MiB | 23 x slower, 616 MiB | 18 x slower, 112 MiB | 82 x slower, 539 MiB | 4 x slower, 830 MiB |
+| 352-page book | 467 ms, 23 MiB | 2 x slower, 172 MiB | 14 x slower, 46 MiB | 46 x slower, 1428 MiB | 31 x slower, 113 MiB | 116 x slower, 598 MiB | 5 x slower, 1142 MiB |
+| 526-page generated text | 1622 ms, 43 MiB | 2 x slower, 166 MiB | 42 x slower, 94 MiB | 62 x slower, 4494 MiB | failed | 50 x slower, 392 MiB | 15 x slower, 2828 MiB |
 
-Across all 18 files (17 for markitdown, which failed on the 526-page file), the others are slower by a geometric mean of 4.1 x (pdf.js), 9.2 x (opendataloader-pdf), 25 x (pdfminer.six), 43 x (pdfplumber), 45 x (markitdown), and 169 x (pymupdf4llm). A fresh process on a one-page file takes 2 to 8 ms in pdfleaf and 86 ms to 3.2 s in the others, which start a runtime and load a library first. pdfleaf has the lowest peak memory on every file.
+Across all 18 files (17 for markitdown, which failed on the 526-page file), the others are slower by a geometric mean of 2.2 x (pdf.js), 5.2 x (opendataloader-pdf), 12 x (pdfminer.six), 22 x (pdfplumber), 23 x (markitdown), and 86 x (pymupdf4llm). A fresh process on a one-page file takes 2 to 16 ms in pdfleaf and 95 ms to 3.7 s in the others, which start a runtime and load a library first. pdfleaf has the lowest peak memory on every file.
 
 Quality on the 200 documents of opendataloader-bench, scored with metrics rebuilt from its description:
 
 | Tool | Overall | NID | TEDS | MHS | Heading F1 | List F1 | Table cell F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| pdfleaf | 0.866 | 0.929 | 0.827 | 0.841 | 0.874 | 0.561 | 0.688 |
+| pdfleaf | 0.896 | 0.950 | 0.849 | 0.890 | 0.909 | 0.667 | 0.723 |
 | pymupdf4llm | 0.859 | 0.944 | 0.779 | 0.854 | 0.888 | 0.608 | 0.697 |
 | opendataloader-pdf | 0.713 | 0.943 | 0.444 | 0.754 | 0.791 | 0.642 | 0.423 |
 | markitdown | 0.334 | 0.874 | 0.127 | 0.000 | 0.000 | 0.323 | 0.026 |
@@ -203,7 +203,7 @@ Quality on the 200 documents of opendataloader-bench, scored with metrics rebuil
 | pdfminer.six | 0.302 | 0.906 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 | pdfplumber | 0.292 | 0.876 | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
 
-pdfleaf has the best overall and table structure (TEDS) scores, and trails pymupdf4llm or opendataloader-pdf on text order (NID), headings, lists, and table cells. The plain text tools score 0 on structure by design. [bench/results.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/results.md) also scores 18 generated documents of known structure, per document.
+pdfleaf has the best score in every column, from text order (NID) to headings, lists, and tables. The plain text tools score 0 on structure by design. [bench/results.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/results.md) also scores 18 generated documents of known structure, per document.
 
 Each tool runs through its documented entry point at a pinned version, and every number comes from one run on one machine, so treat the ratios as indicative. The versions, method, and limits are in [bench/README.md](https://github.com/mathbook3948/pdfleaf/blob/main/bench/README.md), and `python3 bench/run.py` reruns everything. Tools differ in what they produce, so read speed together with quality.
 

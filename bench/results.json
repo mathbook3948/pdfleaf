@@ -1,19 +1,19 @@
 {
  "machine": {
-  "date": "2026-12-09",
+  "date": "2026-12-20",
   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
   "cores": 4,
   "memory_gib": 15.7,
-  "os": "Linux 6.18.44-fc-v1422 (x86_64)",
+  "os": "Linux 6.18.44-fc-v3140 (x86_64)",
   "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
   "node": "v22.23.5",
   "python": "3.13.18",
   "java": "openjdk version \"21.0.13.1\" 2026-11-17",
   "chrome": "Google Chrome for Testing 158.0.8127.88",
-  "load_average": "1.04 0.29 0.10"
+  "load_average": "1.10 0.35 0.12"
  },
  "versions": {
-  "pdfleaf": "0.0.1 (16fd91b)",
+  "pdfleaf": "0.1.23 (0e71a9b)",
   "pdf.js": "6.5.438",
   "pdfminer.six": "20260107",
   "pdfplumber": "0.11.11",
@@ -30,15 +30,15 @@
     "size_kib": 83,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 1.488,
-     "min_ms": 1.337,
-     "first_ms": 2.152,
-     "runs": 1992,
-     "output_bytes": 830
+     "median_ms": 6.82,
+     "min_ms": 6.481,
+     "first_ms": 11.603,
+     "runs": 421,
+     "output_bytes": 644
     },
     "cold": {
-     "wall_ms": 3.7322360000047183,
-     "peak_rss_mib": 5.109375,
+     "wall_ms": 10.672396999993339,
+     "peak_rss_mib": 7.90625,
      "samples": 3
     }
    },
@@ -49,15 +49,15 @@
     "size_kib": 83,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 7.773,
-     "min_ms": 6.969,
-     "first_ms": 247.563,
-     "runs": 344,
+     "median_ms": 9.089,
+     "min_ms": 6.792,
+     "first_ms": 121.351,
+     "runs": 313,
      "output_bytes": 665
     },
     "cold": {
-     "wall_ms": 196.08877699999994,
-     "peak_rss_mib": 113.91015625,
+     "wall_ms": 195.19721300000015,
+     "peak_rss_mib": 113.046875,
      "samples": 3
     }
    },
@@ -68,15 +68,15 @@
     "size_kib": 83,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 54.002,
-     "min_ms": 50.424,
-     "first_ms": 68.201,
-     "runs": 54,
+     "median_ms": 58.859,
+     "min_ms": 54.608,
+     "first_ms": 61.871,
+     "runs": 51,
      "output_bytes": 832
     },
     "cold": {
-     "wall_ms": 159.3099220000056,
-     "peak_rss_mib": 34.62890625,
+     "wall_ms": 151.44155200000853,
+     "peak_rss_mib": 34.61328125,
      "samples": 3
     }
    },
@@ -87,15 +87,15 @@
     "size_kib": 83,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 57.059,
-     "min_ms": 54.811,
-     "first_ms": 64.732,
-     "runs": 52,
+     "median_ms": 60.127,
+     "min_ms": 57.194,
+     "first_ms": 64.837,
+     "runs": 49,
      "output_bytes": 665
     },
     "cold": {
-     "wall_ms": 181.36577100000295,
-     "peak_rss_mib": 37.0390625,
+     "wall_ms": 167.89393700000232,
+     "peak_rss_mib": 36.82421875,
      "samples": 3
     }
    },
@@ -106,15 +106,15 @@
     "size_kib": 83,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 59.972,
-     "min_ms": 57.691,
-     "first_ms": 68.87,
-     "runs": 49,
+     "median_ms": 62.709,
+     "min_ms": 60.577,
+     "first_ms": 120.977,
+     "runs": 48,
      "output_bytes": 1483
     },
     "cold": {
-     "wall_ms": 371.61739299999397,
-     "peak_rss_mib": 97.6640625,
+     "wall_ms": 494.7043520000136,
+     "peak_rss_mib": 97.6875,
      "samples": 3
     }
    },
@@ -125,15 +125,15 @@
     "size_kib": 83,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 111.78,
-     "min_ms": 99.047,
-     "first_ms": 2267.113,
-     "runs": 27,
+     "median_ms": 137.959,
+     "min_ms": 127.343,
+     "first_ms": 512.208,
+     "runs": 22,
      "output_bytes": 796
     },
     "cold": {
-     "wall_ms": 528.6054879999966,
-     "peak_rss_mib": 250.57421875,
+     "wall_ms": 650.0161699999865,
+     "peak_rss_mib": 250.98828125,
      "samples": 3
     }
    },
@@ -144,15 +144,15 @@
     "size_kib": 83,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 6.541,
-     "min_ms": 4.97,
-     "first_ms": 961.452,
-     "runs": 409,
+     "median_ms": 9.867,
+     "min_ms": 6.529,
+     "first_ms": 405.415,
+     "runs": 274,
      "output_bytes": 728
     },
     "cold": {
-     "wall_ms": 359.87849699999686,
-     "peak_rss_mib": 84.6640625,
+     "wall_ms": 560.1769700000148,
+     "peak_rss_mib": 84.01953125,
      "samples": 3
     }
    },
@@ -163,15 +163,15 @@
     "size_kib": 59,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 2.614,
-     "min_ms": 2.452,
-     "first_ms": 3.495,
-     "runs": 1118,
-     "output_bytes": 4718
+     "median_ms": 4.555,
+     "min_ms": 4.302,
+     "first_ms": 6.06,
+     "runs": 637,
+     "output_bytes": 4734
     },
     "cold": {
-     "wall_ms": 4.952809999991814,
-     "peak_rss_mib": 6.1484375,
+     "wall_ms": 10.846185999980662,
+     "peak_rss_mib": 8.65625,
      "samples": 3
     }
    },
@@ -182,15 +182,15 @@
     "size_kib": 59,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 8.721,
-     "min_ms": 7.356,
-     "first_ms": 94.505,
-     "runs": 319,
+     "median_ms": 10.595,
+     "min_ms": 8.416,
+     "first_ms": 135.648,
+     "runs": 254,
      "output_bytes": 4223
     },
     "cold": {
-     "wall_ms": 177.1638820000021,
-     "peak_rss_mib": 115.21875,
+     "wall_ms": 223.60849200001098,
+     "peak_rss_mib": 115.16796875,
      "samples": 3
     }
    },
@@ -201,15 +201,15 @@
     "size_kib": 59,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 52.148,
-     "min_ms": 49.626,
-     "first_ms": 52.377,
-     "runs": 56,
+     "median_ms": 57.572,
+     "min_ms": 55.479,
+     "first_ms": 57.031,
+     "runs": 52,
      "output_bytes": 4251
     },
     "cold": {
-     "wall_ms": 137.7133129999919,
-     "peak_rss_mib": 34.83203125,
+     "wall_ms": 181.07978300000127,
+     "peak_rss_mib": 34.45703125,
      "samples": 3
     }
    },
@@ -220,15 +220,15 @@
     "size_kib": 59,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 86.271,
-     "min_ms": 80.802,
-     "first_ms": 88.281,
-     "runs": 33,
+     "median_ms": 97.141,
+     "min_ms": 89.826,
+     "first_ms": 102.47,
+     "runs": 27,
      "output_bytes": 4227
     },
     "cold": {
-     "wall_ms": 180.73684299997694,
-     "peak_rss_mib": 42.859375,
+     "wall_ms": 245.40172799999027,
+     "peak_rss_mib": 42.55859375,
      "samples": 3
     }
    },
@@ -239,15 +239,15 @@
     "size_kib": 59,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 97.773,
-     "min_ms": 93.172,
-     "first_ms": 108.643,
-     "runs": 30,
+     "median_ms": 105.574,
+     "min_ms": 100.062,
+     "first_ms": 114.488,
+     "runs": 28,
      "output_bytes": 5411
     },
     "cold": {
-     "wall_ms": 436.4455600000099,
-     "peak_rss_mib": 100.5234375,
+     "wall_ms": 498.5314460000154,
+     "peak_rss_mib": 100.0390625,
      "samples": 3
     }
    },
@@ -258,15 +258,15 @@
     "size_kib": 59,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 439.057,
-     "min_ms": 413.976,
-     "first_ms": 714.209,
-     "runs": 7,
+     "median_ms": 507.86,
+     "min_ms": 486.074,
+     "first_ms": 789.029,
+     "runs": 6,
      "output_bytes": 4500
     },
     "cold": {
-     "wall_ms": 911.966413000016,
-     "peak_rss_mib": 372.84765625,
+     "wall_ms": 932.3702149999917,
+     "peak_rss_mib": 372.59765625,
      "samples": 3
     }
    },
@@ -277,15 +277,15 @@
     "size_kib": 59,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 17.722,
-     "min_ms": 14.376,
-     "first_ms": 382.869,
-     "runs": 148,
+     "median_ms": 27.316,
+     "min_ms": 17.004,
+     "first_ms": 427.374,
+     "runs": 100,
      "output_bytes": 4973
     },
     "cold": {
-     "wall_ms": 427.79659400000014,
-     "peak_rss_mib": 91.1640625,
+     "wall_ms": 561.4659629999892,
+     "peak_rss_mib": 91.97265625,
      "samples": 3
     }
    },
@@ -296,15 +296,15 @@
     "size_kib": 17,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 0.16,
-     "min_ms": 0.147,
-     "first_ms": 0.446,
-     "runs": 17508,
+     "median_ms": 0.296,
+     "min_ms": 0.26,
+     "first_ms": 0.841,
+     "runs": 9584,
      "output_bytes": 181
     },
     "cold": {
-     "wall_ms": 2.2967010000058963,
-     "peak_rss_mib": 4.60546875,
+     "wall_ms": 2.3505429999772787,
+     "peak_rss_mib": 6.37890625,
      "samples": 3
     }
    },
@@ -315,15 +315,15 @@
     "size_kib": 17,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 1.856,
-     "min_ms": 1.491,
-     "first_ms": 72.915,
-     "runs": 1471,
+     "median_ms": 2.079,
+     "min_ms": 1.762,
+     "first_ms": 76.237,
+     "runs": 1205,
      "output_bytes": 129
     },
     "cold": {
-     "wall_ms": 150.34479100000908,
-     "peak_rss_mib": 104.4140625,
+     "wall_ms": 163.59034399999928,
+     "peak_rss_mib": 104.66796875,
      "samples": 3
     }
    },
@@ -334,15 +334,15 @@
     "size_kib": 17,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 2.679,
-     "min_ms": 2.493,
-     "first_ms": 3.193,
-     "runs": 1054,
+     "median_ms": 2.72,
+     "min_ms": 2.546,
+     "first_ms": 3.347,
+     "runs": 1062,
      "output_bytes": 135
     },
     "cold": {
-     "wall_ms": 85.57415600000695,
-     "peak_rss_mib": 32.8046875,
+     "wall_ms": 94.49310599998739,
+     "peak_rss_mib": 32.67578125,
      "samples": 3
     }
    },
@@ -353,15 +353,15 @@
     "size_kib": 17,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 3.99,
-     "min_ms": 3.659,
-     "first_ms": 4.963,
-     "runs": 717,
+     "median_ms": 4.28,
+     "min_ms": 3.849,
+     "first_ms": 5.332,
+     "runs": 671,
      "output_bytes": 129
     },
     "cold": {
-     "wall_ms": 99.11177300000418,
-     "peak_rss_mib": 34.98828125,
+     "wall_ms": 144.95253700002309,
+     "peak_rss_mib": 34.8203125,
      "samples": 3
     }
    },
@@ -372,15 +372,15 @@
     "size_kib": 17,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 10.143,
-     "min_ms": 9.781,
-     "first_ms": 13.641,
-     "runs": 285,
+     "median_ms": 27.122,
+     "min_ms": 12.77,
+     "first_ms": 37.845,
+     "runs": 112,
      "output_bytes": 132
     },
     "cold": {
-     "wall_ms": 327.7139969999894,
-     "peak_rss_mib": 96.56640625,
+     "wall_ms": 503.84896099998855,
+     "peak_rss_mib": 96.42578125,
      "samples": 3
     }
    },
@@ -391,15 +391,15 @@
     "size_kib": 17,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 91.247,
-     "min_ms": 85.969,
-     "first_ms": 387.256,
-     "runs": 33,
+     "median_ms": 109.162,
+     "min_ms": 94.295,
+     "first_ms": 403.668,
+     "runs": 28,
      "output_bytes": 101
     },
     "cold": {
-     "wall_ms": 574.7150719999752,
-     "peak_rss_mib": 250.64453125,
+     "wall_ms": 615.0521640000193,
+     "peak_rss_mib": 248.90625,
      "samples": 3
     }
    },
@@ -410,15 +410,15 @@
     "size_kib": 17,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 2.458,
-     "min_ms": 1.704,
-     "first_ms": 276.548,
-     "runs": 1031,
+     "median_ms": 3.191,
+     "min_ms": 2.007,
+     "first_ms": 300.216,
+     "runs": 799,
      "output_bytes": 132
     },
     "cold": {
-     "wall_ms": 320.0730630000237,
-     "peak_rss_mib": 79.78515625,
+     "wall_ms": 451.96760300001415,
+     "peak_rss_mib": 79.01953125,
      "samples": 3
     }
    },
@@ -429,15 +429,15 @@
     "size_kib": 992,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 38.519,
-     "min_ms": 36.845,
-     "first_ms": 43.348,
-     "runs": 78,
-     "output_bytes": 85565
+     "median_ms": 79.626,
+     "min_ms": 73.516,
+     "first_ms": 111.126,
+     "runs": 35,
+     "output_bytes": 85553
     },
     "cold": {
-     "wall_ms": 45.79255299998408,
-     "peak_rss_mib": 12.546875,
+     "wall_ms": 95.57053000000337,
+     "peak_rss_mib": 14.95703125,
      "samples": 3
     }
    },
@@ -448,15 +448,15 @@
     "size_kib": 992,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 115.304,
-     "min_ms": 105.013,
-     "first_ms": 269.454,
-     "runs": 26,
+     "median_ms": 138.129,
+     "min_ms": 129.808,
+     "first_ms": 317.678,
+     "runs": 22,
      "output_bytes": 83007
     },
     "cold": {
-     "wall_ms": 346.36700900000505,
-     "peak_rss_mib": 137.984375,
+     "wall_ms": 493.7081110000179,
+     "peak_rss_mib": 138.30078125,
      "samples": 3
     }
    },
@@ -467,15 +467,15 @@
     "size_kib": 992,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 863.865,
-     "min_ms": 852.481,
-     "first_ms": 877.394,
+     "median_ms": 960.524,
+     "min_ms": 912.672,
+     "first_ms": 1165.505,
      "runs": 4,
      "output_bytes": 83349
     },
     "cold": {
-     "wall_ms": 965.2947849999975,
-     "peak_rss_mib": 42.16015625,
+     "wall_ms": 1225.0800850000019,
+     "peak_rss_mib": 41.82421875,
      "samples": 3
     }
    },
@@ -486,15 +486,15 @@
     "size_kib": 992,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 1777.578,
-     "min_ms": 1773.269,
-     "first_ms": 1697.277,
+     "median_ms": 2393.347,
+     "min_ms": 2257.965,
+     "first_ms": 1881.018,
      "runs": 3,
      "output_bytes": 75457
     },
     "cold": {
-     "wall_ms": 1908.2794470000124,
-     "peak_rss_mib": 201.93359375,
+     "wall_ms": 2499.7704160000185,
+     "peak_rss_mib": 201.58984375,
      "samples": 3
     }
    },
@@ -505,15 +505,15 @@
     "size_kib": 992,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 1636.341,
-     "min_ms": 1635.005,
-     "first_ms": 1673.569,
+     "median_ms": 1946.991,
+     "min_ms": 1906.652,
+     "first_ms": 2059.894,
      "runs": 3,
      "output_bytes": 125975
     },
     "cold": {
-     "wall_ms": 2020.856374999994,
-     "peak_rss_mib": 125.04296875,
+     "wall_ms": 2643.698062999988,
+     "peak_rss_mib": 124.625,
      "samples": 3
     }
    },
@@ -524,15 +524,15 @@
     "size_kib": 992,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 3900.854,
-     "min_ms": 3820.394,
-     "first_ms": 4194.214,
+     "median_ms": 4470.188,
+     "min_ms": 4258.076,
+     "first_ms": 4819.059,
      "runs": 3,
      "output_bytes": 86251
     },
     "cold": {
-     "wall_ms": 4479.390588000001,
-     "peak_rss_mib": 401.83203125,
+     "wall_ms": 5276.964250999981,
+     "peak_rss_mib": 398.16796875,
      "samples": 3
     }
    },
@@ -543,15 +543,15 @@
     "size_kib": 992,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 339.233,
-     "min_ms": 287.137,
-     "first_ms": 1038.567,
-     "runs": 9,
+     "median_ms": 433.263,
+     "min_ms": 381.429,
+     "first_ms": 1419.465,
+     "runs": 7,
      "output_bytes": 83886
     },
     "cold": {
-     "wall_ms": 1150.6612240000038,
-     "peak_rss_mib": 297.578125,
+     "wall_ms": 1536.0032019999608,
+     "peak_rss_mib": 309.734375,
      "samples": 3
     }
    },
@@ -562,15 +562,15 @@
     "size_kib": 697,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 21.482,
-     "min_ms": 20.219,
-     "first_ms": 24.745,
-     "runs": 138,
-     "output_bytes": 61370
+     "median_ms": 90.012,
+     "min_ms": 70.283,
+     "first_ms": 103.297,
+     "runs": 36,
+     "output_bytes": 59137
     },
     "cold": {
-     "wall_ms": 26.804728000001887,
-     "peak_rss_mib": 11.0703125,
+     "wall_ms": 85.33206999999265,
+     "peak_rss_mib": 15.62890625,
      "samples": 3
     }
    },
@@ -581,15 +581,15 @@
     "size_kib": 697,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 51.189,
-     "min_ms": 46.366,
-     "first_ms": 193.115,
-     "runs": 57,
+     "median_ms": 58.803,
+     "min_ms": 53.238,
+     "first_ms": 227.936,
+     "runs": 47,
      "output_bytes": 59396
     },
     "cold": {
-     "wall_ms": 290.9981680000442,
-     "peak_rss_mib": 134.50390625,
+     "wall_ms": 311.35271400000875,
+     "peak_rss_mib": 135.47265625,
      "samples": 3
     }
    },
@@ -600,15 +600,15 @@
     "size_kib": 697,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 325.299,
-     "min_ms": 312.244,
-     "first_ms": 325.532,
-     "runs": 10,
+     "median_ms": 383.698,
+     "min_ms": 351.297,
+     "first_ms": 339.97,
+     "runs": 8,
      "output_bytes": 62258
     },
     "cold": {
-     "wall_ms": 431.652229000008,
-     "peak_rss_mib": 41.81640625,
+     "wall_ms": 482.7983959999642,
+     "peak_rss_mib": 41.59375,
      "samples": 3
     }
    },
@@ -619,15 +619,15 @@
     "size_kib": 697,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 952.407,
-     "min_ms": 920.193,
-     "first_ms": 897.236,
-     "runs": 4,
+     "median_ms": 1145.672,
+     "min_ms": 1105.364,
+     "first_ms": 1385.168,
+     "runs": 3,
      "output_bytes": 59293
     },
     "cold": {
-     "wall_ms": 1159.1967240000258,
-     "peak_rss_mib": 153.8671875,
+     "wall_ms": 1271.1318149999897,
+     "peak_rss_mib": 153.66015625,
      "samples": 3
     }
    },
@@ -638,15 +638,15 @@
     "size_kib": 697,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 967.113,
-     "min_ms": 942.982,
-     "first_ms": 966.52,
-     "runs": 4,
+     "median_ms": 1105.567,
+     "min_ms": 1019.287,
+     "first_ms": 1063.851,
+     "runs": 3,
      "output_bytes": 65423
     },
     "cold": {
-     "wall_ms": 1240.3298460000087,
-     "peak_rss_mib": 113.80078125,
+     "wall_ms": 1466.1450759999752,
+     "peak_rss_mib": 113.47265625,
      "samples": 3
     }
    },
@@ -657,15 +657,15 @@
     "size_kib": 697,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 4347.531,
-     "min_ms": 4338.682,
-     "first_ms": 4501.315,
+     "median_ms": 4669.749,
+     "min_ms": 4649.649,
+     "first_ms": 4878.991,
      "runs": 3,
      "output_bytes": 58399
     },
     "cold": {
-     "wall_ms": 4848.103261999995,
-     "peak_rss_mib": 382.07421875,
+     "wall_ms": 5056.347395999978,
+     "peak_rss_mib": 381.296875,
      "samples": 3
     }
    },
@@ -676,15 +676,15 @@
     "size_kib": 697,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 143.614,
-     "min_ms": 111.046,
-     "first_ms": 692.47,
+     "median_ms": 153.115,
+     "min_ms": 137.436,
+     "first_ms": 847.802,
      "runs": 19,
      "output_bytes": 57226
     },
     "cold": {
-     "wall_ms": 883.1746399999929,
-     "peak_rss_mib": 225.33203125,
+     "wall_ms": 894.4073410000328,
+     "peak_rss_mib": 223.00390625,
      "samples": 3
     }
    },
@@ -695,15 +695,15 @@
     "size_kib": 529,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 38.531,
-     "min_ms": 37.509,
-     "first_ms": 43.014,
-     "runs": 77,
-     "output_bytes": 45386
+     "median_ms": 73.111,
+     "min_ms": 67.398,
+     "first_ms": 79.223,
+     "runs": 38,
+     "output_bytes": 46254
     },
     "cold": {
-     "wall_ms": 43.81525200000169,
-     "peak_rss_mib": 9.9921875,
+     "wall_ms": 74.10780200001454,
+     "peak_rss_mib": 13.21875,
      "samples": 3
     }
    },
@@ -714,15 +714,15 @@
     "size_kib": 529,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 92.441,
-     "min_ms": 83.878,
-     "first_ms": 275.817,
-     "runs": 31,
+     "median_ms": 147.076,
+     "min_ms": 100.114,
+     "first_ms": 343.793,
+     "runs": 22,
      "output_bytes": 43164
     },
     "cold": {
-     "wall_ms": 361.8166520000159,
-     "peak_rss_mib": 133.58984375,
+     "wall_ms": 494.3392670000435,
+     "peak_rss_mib": 131.2578125,
      "samples": 3
     }
    },
@@ -733,15 +733,15 @@
     "size_kib": 529,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 865.704,
-     "min_ms": 859.601,
-     "first_ms": 852.409,
+     "median_ms": 932.904,
+     "min_ms": 917.717,
+     "first_ms": 906.011,
      "runs": 4,
      "output_bytes": 44894
     },
     "cold": {
-     "wall_ms": 945.8466660000227,
-     "peak_rss_mib": 37.765625,
+     "wall_ms": 1163.69032099999,
+     "peak_rss_mib": 37.75,
      "samples": 3
     }
    },
@@ -752,15 +752,15 @@
     "size_kib": 529,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 1426.971,
-     "min_ms": 1420.213,
-     "first_ms": 1465.394,
+     "median_ms": 1727.022,
+     "min_ms": 1646.352,
+     "first_ms": 1632.492,
      "runs": 3,
      "output_bytes": 43197
     },
     "cold": {
-     "wall_ms": 1526.083471999982,
-     "peak_rss_mib": 141.95703125,
+     "wall_ms": 1901.2360739999963,
+     "peak_rss_mib": 141.7890625,
      "samples": 3
     }
    },
@@ -771,15 +771,15 @@
     "size_kib": 529,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 1371.205,
-     "min_ms": 1369.135,
-     "first_ms": 1321.944,
+     "median_ms": 1639.599,
+     "min_ms": 1610.561,
+     "first_ms": 1734.828,
      "runs": 3,
      "output_bytes": 51042
     },
     "cold": {
-     "wall_ms": 1763.1476399999997,
-     "peak_rss_mib": 101.97265625,
+     "wall_ms": 1916.8982529999994,
+     "peak_rss_mib": 101.83203125,
      "samples": 3
     }
    },
@@ -790,15 +790,15 @@
     "size_kib": 529,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 2817.34,
-     "min_ms": 2802.585,
-     "first_ms": 3152.845,
+     "median_ms": 3672.826,
+     "min_ms": 3383.106,
+     "first_ms": 3521.417,
      "runs": 3,
      "output_bytes": 46250
     },
     "cold": {
-     "wall_ms": 3416.9766950000167,
-     "peak_rss_mib": 348.18359375,
+     "wall_ms": 4192.49268599998,
+     "peak_rss_mib": 355.203125,
      "samples": 3
     }
    },
@@ -809,15 +809,15 @@
     "size_kib": 529,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 209.531,
-     "min_ms": 179.67,
-     "first_ms": 987.409,
-     "runs": 14,
+     "median_ms": 294.904,
+     "min_ms": 203.627,
+     "first_ms": 891.956,
+     "runs": 11,
      "output_bytes": 42290
     },
     "cold": {
-     "wall_ms": 1044.5186680000234,
-     "peak_rss_mib": 263.109375,
+     "wall_ms": 1503.7361270000247,
+     "peak_rss_mib": 260.53125,
      "samples": 3
     }
    },
@@ -828,15 +828,15 @@
     "size_kib": 71,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 11.781,
-     "min_ms": 11.558,
-     "first_ms": 18.77,
-     "runs": 249,
-     "output_bytes": 44534
+     "median_ms": 36.976,
+     "min_ms": 27.161,
+     "first_ms": 31.998,
+     "runs": 84,
+     "output_bytes": 44388
     },
     "cold": {
-     "wall_ms": 15.642006999996738,
-     "peak_rss_mib": 6.2890625,
+     "wall_ms": 37.9935180000075,
+     "peak_rss_mib": 8.62890625,
      "samples": 3
     }
    },
@@ -847,15 +847,15 @@
     "size_kib": 71,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 36.747,
-     "min_ms": 33.28,
-     "first_ms": 161.755,
-     "runs": 80,
+     "median_ms": 33.844,
+     "min_ms": 31.167,
+     "first_ms": 246.199,
+     "runs": 79,
      "output_bytes": 43861
     },
     "cold": {
-     "wall_ms": 262.8717540000025,
-     "peak_rss_mib": 125.6796875,
+     "wall_ms": 280.8336080000231,
+     "peak_rss_mib": 124.3046875,
      "samples": 3
     }
    },
@@ -866,15 +866,15 @@
     "size_kib": 71,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 266.065,
-     "min_ms": 261.546,
-     "first_ms": 269.871,
-     "runs": 12,
+     "median_ms": 284.633,
+     "min_ms": 272.597,
+     "first_ms": 282.401,
+     "runs": 11,
      "output_bytes": 45445
     },
     "cold": {
-     "wall_ms": 367.9653229999644,
-     "peak_rss_mib": 35.6015625,
+     "wall_ms": 382.2079400000007,
+     "peak_rss_mib": 35.3125,
      "samples": 3
     }
    },
@@ -885,15 +885,15 @@
     "size_kib": 71,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 729.989,
-     "min_ms": 713.131,
-     "first_ms": 681.931,
-     "runs": 5,
+     "median_ms": 1018.641,
+     "min_ms": 767.541,
+     "first_ms": 727.563,
+     "runs": 4,
      "output_bytes": 43861
     },
     "cold": {
-     "wall_ms": 871.8498819999922,
-     "peak_rss_mib": 119.8046875,
+     "wall_ms": 973.2903329999658,
+     "peak_rss_mib": 119.6484375,
      "samples": 3
     }
    },
@@ -904,14 +904,14 @@
     "size_kib": 71,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 721.812,
-     "min_ms": 718.976,
-     "first_ms": 719.503,
-     "runs": 5,
+     "median_ms": 1169.615,
+     "min_ms": 848.847,
+     "first_ms": 1097.968,
+     "runs": 3,
      "output_bytes": 43924
     },
     "cold": {
-     "wall_ms": 1066.3697740000089,
+     "wall_ms": 1661.8633809999892,
      "peak_rss_mib": 100.859375,
      "samples": 3
     }
@@ -923,15 +923,15 @@
     "size_kib": 71,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 2036.932,
-     "min_ms": 2000.715,
-     "first_ms": 2317.753,
+     "median_ms": 2489.052,
+     "min_ms": 2375.903,
+     "first_ms": 2794.312,
      "runs": 3,
      "output_bytes": 45003
     },
     "cold": {
-     "wall_ms": 2534.6920139999725,
-     "peak_rss_mib": 367.6015625,
+     "wall_ms": 3369.4487870000103,
+     "peak_rss_mib": 369.0546875,
      "samples": 3
     }
    },
@@ -942,15 +942,15 @@
     "size_kib": 71,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 70.832,
-     "min_ms": 60.733,
-     "first_ms": 562.369,
-     "runs": 37,
+     "median_ms": 105.502,
+     "min_ms": 76.472,
+     "first_ms": 769.524,
+     "runs": 25,
      "output_bytes": 42425
     },
     "cold": {
-     "wall_ms": 677.3854110000457,
-     "peak_rss_mib": 195.37890625,
+     "wall_ms": 813.9126169999713,
+     "peak_rss_mib": 196.3828125,
      "samples": 3
     }
    },
@@ -961,15 +961,15 @@
     "size_kib": 2876,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 65.072,
-     "min_ms": 64.41,
-     "first_ms": 95.722,
-     "runs": 47,
-     "output_bytes": 92743
+     "median_ms": 148.4,
+     "min_ms": 125.952,
+     "first_ms": 152.62,
+     "runs": 21,
+     "output_bytes": 94047
     },
     "cold": {
-     "wall_ms": 73.1047069999704,
-     "peak_rss_mib": 19.9765625,
+     "wall_ms": 129.94293200000584,
+     "peak_rss_mib": 21.609375,
      "samples": 3
     }
    },
@@ -980,15 +980,15 @@
     "size_kib": 2876,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 194.27,
-     "min_ms": 167.249,
-     "first_ms": 392.099,
-     "runs": 16,
+     "median_ms": 242.521,
+     "min_ms": 217.01,
+     "first_ms": 563.93,
+     "runs": 13,
      "output_bytes": 87044
     },
     "cold": {
-     "wall_ms": 472.6592279999977,
-     "peak_rss_mib": 148.20703125,
+     "wall_ms": 568.0801670000051,
+     "peak_rss_mib": 150.04296875,
      "samples": 3
     }
    },
@@ -999,15 +999,15 @@
     "size_kib": 2876,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 1352.099,
-     "min_ms": 1340.51,
-     "first_ms": 1361.425,
+     "median_ms": 1841.041,
+     "min_ms": 1522.845,
+     "first_ms": 2036.542,
      "runs": 3,
      "output_bytes": 92867
     },
     "cold": {
-     "wall_ms": 1467.2906910000165,
-     "peak_rss_mib": 44.0625,
+     "wall_ms": 1825.1776799999107,
+     "peak_rss_mib": 43.90234375,
      "samples": 3
     }
    },
@@ -1018,15 +1018,15 @@
     "size_kib": 2876,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 2689.319,
-     "min_ms": 2659.919,
-     "first_ms": 2458.824,
+     "median_ms": 3097.113,
+     "min_ms": 3021.153,
+     "first_ms": 2891.428,
      "runs": 3,
      "output_bytes": 86823
     },
     "cold": {
-     "wall_ms": 2769.6584009999583,
-     "peak_rss_mib": 239.76953125,
+     "wall_ms": 3277.8485729999147,
+     "peak_rss_mib": 239.51953125,
      "samples": 3
     }
    },
@@ -1037,15 +1037,15 @@
     "size_kib": 2876,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 2446.132,
-     "min_ms": 2400.784,
-     "first_ms": 2449.343,
+     "median_ms": 2627.97,
+     "min_ms": 2600.81,
+     "first_ms": 4044.393,
      "runs": 3,
      "output_bytes": 95075
     },
     "cold": {
-     "wall_ms": 2690.3303549999578,
-     "peak_rss_mib": 110.7265625,
+     "wall_ms": 2916.175681000027,
+     "peak_rss_mib": 110.51171875,
      "samples": 3
     }
    },
@@ -1056,16 +1056,16 @@
     "size_kib": 2876,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 9123.528,
-     "min_ms": 8953.862,
-     "first_ms": 9317.351,
+     "median_ms": 11776.585,
+     "min_ms": 10710.255,
+     "first_ms": 10995.252,
      "runs": 3,
      "output_bytes": 93727
     },
     "cold": {
-     "wall_ms": 9632.59718500001,
-     "peak_rss_mib": 392.37109375,
-     "samples": 3
+     "wall_ms": 12956.682325999964,
+     "peak_rss_mib": 389.87109375,
+     "samples": 1
     }
    },
    {
@@ -1075,15 +1075,15 @@
     "size_kib": 2876,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 353.074,
-     "min_ms": 321.259,
-     "first_ms": 1176.563,
-     "runs": 8,
+     "median_ms": 457.533,
+     "min_ms": 360.381,
+     "first_ms": 1396.832,
+     "runs": 7,
      "output_bytes": 88270
     },
     "cold": {
-     "wall_ms": 1232.0795959999487,
-     "peak_rss_mib": 354.859375,
+     "wall_ms": 1473.6268100000416,
+     "peak_rss_mib": 361.3984375,
      "samples": 3
     }
    },
@@ -1094,15 +1094,15 @@
     "size_kib": 2538,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 242.087,
-     "min_ms": 235.665,
-     "first_ms": 247.94,
-     "runs": 13,
-     "output_bytes": 744032
+     "median_ms": 467.461,
+     "min_ms": 462.257,
+     "first_ms": 482.034,
+     "runs": 7,
+     "output_bytes": 685441
     },
     "cold": {
-     "wall_ms": 252.25944999999683,
-     "peak_rss_mib": 20.69140625,
+     "wall_ms": 493.67669399998704,
+     "peak_rss_mib": 23.3515625,
      "samples": 3
     }
    },
@@ -1113,15 +1113,15 @@
     "size_kib": 2538,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 754.429,
-     "min_ms": 652.337,
-     "first_ms": 948.645,
-     "runs": 5,
+     "median_ms": 1110.345,
+     "min_ms": 1020.753,
+     "first_ms": 1035.768,
+     "runs": 3,
      "output_bytes": 661591
     },
     "cold": {
-     "wall_ms": 1042.2099300000127,
-     "peak_rss_mib": 170.39453125,
+     "wall_ms": 1112.804471000004,
+     "peak_rss_mib": 171.640625,
      "samples": 3
     }
    },
@@ -1132,15 +1132,15 @@
     "size_kib": 2538,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 4688.401,
-     "min_ms": 4619.493,
-     "first_ms": 4823.368,
+     "median_ms": 6309.003,
+     "min_ms": 6289.753,
+     "first_ms": 5175.142,
      "runs": 3,
      "output_bytes": 737864
     },
     "cold": {
-     "wall_ms": 4834.6445629999835,
-     "peak_rss_mib": 46.12109375,
+     "wall_ms": 5622.811178999996,
+     "peak_rss_mib": 45.96484375,
      "samples": 3
     }
    },
@@ -1151,15 +1151,15 @@
     "size_kib": 2538,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 15713.469,
-     "min_ms": 15120.266,
-     "first_ms": 13793.202,
+     "median_ms": 21618.392,
+     "min_ms": 20902.556,
+     "first_ms": 16166.303,
      "runs": 3,
      "output_bytes": 709266
     },
     "cold": {
-     "wall_ms": 15240.94077199993,
-     "peak_rss_mib": 1428.37890625,
+     "wall_ms": 20391.990615000053,
+     "peak_rss_mib": 1428.30859375,
      "samples": 1
     }
    },
@@ -1170,15 +1170,15 @@
     "size_kib": 2538,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 12465.787,
-     "min_ms": 12159.677,
-     "first_ms": 12358.62,
+     "median_ms": 14735.349,
+     "min_ms": 14605.057,
+     "first_ms": 13268.605,
      "runs": 3,
      "output_bytes": 742714
     },
     "cold": {
-     "wall_ms": 12844.758275000004,
-     "peak_rss_mib": 112.76171875,
+     "wall_ms": 14185.42567899999,
+     "peak_rss_mib": 112.68359375,
      "samples": 1
     }
    },
@@ -1189,15 +1189,15 @@
     "size_kib": 2538,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 41003.353,
-     "min_ms": 41003.353,
-     "first_ms": 41003.353,
+     "median_ms": 54306.331,
+     "min_ms": 54306.331,
+     "first_ms": 54306.331,
      "runs": 1,
      "output_bytes": 673080
     },
     "cold": {
-     "wall_ms": 41114.484178,
-     "peak_rss_mib": 597.859375,
+     "wall_ms": 50676.00140599995,
+     "peak_rss_mib": 597.68359375,
      "samples": 1
     }
    },
@@ -1208,15 +1208,15 @@
     "size_kib": 2538,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 2170.661,
-     "min_ms": 2030.244,
-     "first_ms": 3168.941,
+     "median_ms": 2529.04,
+     "min_ms": 2495.849,
+     "first_ms": 3484.625,
      "runs": 3,
      "output_bytes": 653390
     },
     "cold": {
-     "wall_ms": 3327.6401860000533,
-     "peak_rss_mib": 1166.703125,
+     "wall_ms": 4241.935040000044,
+     "peak_rss_mib": 1141.53125,
      "samples": 3
     }
    },
@@ -1227,15 +1227,15 @@
     "size_kib": 88,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 5.564,
-     "min_ms": 5.395,
-     "first_ms": 9.076,
-     "runs": 536,
-     "output_bytes": 8809
+     "median_ms": 10.635,
+     "min_ms": 9.87,
+     "first_ms": 14.576,
+     "runs": 280,
+     "output_bytes": 8798
     },
     "cold": {
-     "wall_ms": 8.402580999927522,
-     "peak_rss_mib": 7.6328125,
+     "wall_ms": 16.18499900007464,
+     "peak_rss_mib": 10.48046875,
      "samples": 3
     }
    },
@@ -1246,15 +1246,15 @@
     "size_kib": 88,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 14.588,
-     "min_ms": 12.335,
-     "first_ms": 103.02,
-     "runs": 200,
+     "median_ms": 26.643,
+     "min_ms": 16.491,
+     "first_ms": 123.019,
+     "runs": 117,
      "output_bytes": 5650
     },
     "cold": {
-     "wall_ms": 191.79623800005174,
-     "peak_rss_mib": 118.2265625,
+     "wall_ms": 245.35317400000167,
+     "peak_rss_mib": 118.6875,
      "samples": 3
     }
    },
@@ -1265,15 +1265,15 @@
     "size_kib": 88,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 132.662,
-     "min_ms": 128.614,
-     "first_ms": 133.323,
-     "runs": 23,
+     "median_ms": 156.961,
+     "min_ms": 142.454,
+     "first_ms": 172.468,
+     "runs": 18,
      "output_bytes": 5713
     },
     "cold": {
-     "wall_ms": 218.25486600005206,
-     "peak_rss_mib": 37.37890625,
+     "wall_ms": 263.6241830000472,
+     "peak_rss_mib": 37.5,
      "samples": 3
     }
    },
@@ -1284,15 +1284,15 @@
     "size_kib": 88,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 158.586,
-     "min_ms": 153.109,
-     "first_ms": 165.248,
-     "runs": 19,
+     "median_ms": 173.286,
+     "min_ms": 163.348,
+     "first_ms": 232.373,
+     "runs": 16,
      "output_bytes": 5645
     },
     "cold": {
-     "wall_ms": 254.76996299994425,
-     "peak_rss_mib": 46.20703125,
+     "wall_ms": 336.0402080000995,
+     "peak_rss_mib": 46.2109375,
      "samples": 3
     }
    },
@@ -1303,15 +1303,15 @@
     "size_kib": 88,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 308.046,
-     "min_ms": 297.949,
-     "first_ms": 309.571,
-     "runs": 10,
+     "median_ms": 344.819,
+     "min_ms": 340.687,
+     "first_ms": 340.514,
+     "runs": 9,
      "output_bytes": 5711
     },
     "cold": {
-     "wall_ms": 608.6137100000997,
-     "peak_rss_mib": 104.30078125,
+     "wall_ms": 780.457378000051,
+     "peak_rss_mib": 104.703125,
      "samples": 3
     }
    },
@@ -1322,15 +1322,15 @@
     "size_kib": 88,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 1484.741,
-     "min_ms": 1422.028,
-     "first_ms": 1724.964,
+     "median_ms": 2066.488,
+     "min_ms": 1737.885,
+     "first_ms": 2102.847,
      "runs": 3,
      "output_bytes": 8165
     },
     "cold": {
-     "wall_ms": 2087.056791000009,
-     "peak_rss_mib": 463.62890625,
+     "wall_ms": 2515.997526000092,
+     "peak_rss_mib": 463.73046875,
      "samples": 3
     }
    },
@@ -1341,15 +1341,15 @@
     "size_kib": 88,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 25.715,
-     "min_ms": 19.328,
-     "first_ms": 431.969,
-     "runs": 105,
+     "median_ms": 38.328,
+     "min_ms": 27.99,
+     "first_ms": 610.353,
+     "runs": 69,
      "output_bytes": 5667
     },
     "cold": {
-     "wall_ms": 557.1614539999246,
-     "peak_rss_mib": 114.953125,
+     "wall_ms": 712.6750859999902,
+     "peak_rss_mib": 115.17578125,
      "samples": 3
     }
    },
@@ -1360,15 +1360,15 @@
     "size_kib": 640,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 17.668,
-     "min_ms": 16.768,
-     "first_ms": 21.445,
-     "runs": 167,
-     "output_bytes": 17166
+     "median_ms": 45.618,
+     "min_ms": 39.303,
+     "first_ms": 61.392,
+     "runs": 62,
+     "output_bytes": 17613
     },
     "cold": {
-     "wall_ms": 22.262833000013416,
-     "peak_rss_mib": 10.1796875,
+     "wall_ms": 46.17899300001227,
+     "peak_rss_mib": 13.76953125,
      "samples": 3
     }
    },
@@ -1379,15 +1379,15 @@
     "size_kib": 640,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 39.857,
-     "min_ms": 34.262,
-     "first_ms": 186.642,
-     "runs": 73,
+     "median_ms": 60.694,
+     "min_ms": 41.233,
+     "first_ms": 255.433,
+     "runs": 51,
      "output_bytes": 15632
     },
     "cold": {
-     "wall_ms": 262.5673210000059,
-     "peak_rss_mib": 130.89453125,
+     "wall_ms": 346.52538399996047,
+     "peak_rss_mib": 131.31640625,
      "samples": 3
     }
    },
@@ -1398,15 +1398,15 @@
     "size_kib": 640,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 246.581,
-     "min_ms": 242.395,
-     "first_ms": 246.058,
-     "runs": 13,
+     "median_ms": 301.685,
+     "min_ms": 288.876,
+     "first_ms": 279.363,
+     "runs": 10,
      "output_bytes": 17958
     },
     "cold": {
-     "wall_ms": 357.4938609999663,
-     "peak_rss_mib": 39.5703125,
+     "wall_ms": 428.6830870000813,
+     "peak_rss_mib": 39.42578125,
      "samples": 3
     }
    },
@@ -1417,15 +1417,15 @@
     "size_kib": 640,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 376.548,
-     "min_ms": 308.857,
-     "first_ms": 322.948,
-     "runs": 9,
+     "median_ms": 535.903,
+     "min_ms": 473.477,
+     "first_ms": 398.613,
+     "runs": 6,
      "output_bytes": 16399
     },
     "cold": {
-     "wall_ms": 451.64287199997943,
-     "peak_rss_mib": 69.4140625,
+     "wall_ms": 526.2166750001143,
+     "peak_rss_mib": 69.375,
      "samples": 3
     }
    },
@@ -1436,15 +1436,15 @@
     "size_kib": 640,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 324.701,
-     "min_ms": 314.073,
-     "first_ms": 352.891,
-     "runs": 10,
+     "median_ms": 400.075,
+     "min_ms": 354.607,
+     "first_ms": 363.4,
+     "runs": 7,
      "output_bytes": 44598
     },
     "cold": {
-     "wall_ms": 632.3216849999653,
-     "peak_rss_mib": 103.07421875,
+     "wall_ms": 863.6315939997985,
+     "peak_rss_mib": 102.97265625,
      "samples": 3
     }
    },
@@ -1455,15 +1455,15 @@
     "size_kib": 640,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 2216.848,
-     "min_ms": 2185.842,
-     "first_ms": 2522.086,
+     "median_ms": 3019.162,
+     "min_ms": 2933.294,
+     "first_ms": 3140.502,
      "runs": 3,
      "output_bytes": 20724
     },
     "cold": {
-     "wall_ms": 2750.0598619999437,
-     "peak_rss_mib": 379.41796875,
+     "wall_ms": 4031.395615000065,
+     "peak_rss_mib": 379.6328125,
      "samples": 3
     }
    },
@@ -1474,15 +1474,15 @@
     "size_kib": 640,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 84.606,
-     "min_ms": 64.137,
-     "first_ms": 598.462,
-     "runs": 35,
+     "median_ms": 161.553,
+     "min_ms": 130.445,
+     "first_ms": 1007.197,
+     "runs": 18,
      "output_bytes": 16421
     },
     "cold": {
-     "wall_ms": 661.0031689999687,
-     "peak_rss_mib": 190.71875,
+     "wall_ms": 923.7022460001754,
+     "peak_rss_mib": 201.15234375,
      "samples": 3
     }
    },
@@ -1493,15 +1493,15 @@
     "size_kib": 467,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 47.034,
-     "min_ms": 44.491,
-     "first_ms": 51.006,
-     "runs": 64,
-     "output_bytes": 68138
+     "median_ms": 97.846,
+     "min_ms": 95.74,
+     "first_ms": 111.624,
+     "runs": 30,
+     "output_bytes": 67447
     },
     "cold": {
-     "wall_ms": 52.38697499999034,
-     "peak_rss_mib": 10.21875,
+     "wall_ms": 103.95178000021588,
+     "peak_rss_mib": 15.6796875,
      "samples": 3
     }
    },
@@ -1512,15 +1512,15 @@
     "size_kib": 467,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 108.39,
-     "min_ms": 103.764,
-     "first_ms": 259.173,
-     "runs": 27,
+     "median_ms": 125.777,
+     "min_ms": 116.04,
+     "first_ms": 297.717,
+     "runs": 23,
      "output_bytes": 56677
     },
     "cold": {
-     "wall_ms": 342.30987600005847,
-     "peak_rss_mib": 136.40625,
+     "wall_ms": 465.3760769999735,
+     "peak_rss_mib": 135.82421875,
      "samples": 3
     }
    },
@@ -1531,15 +1531,15 @@
     "size_kib": 467,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 1210.589,
-     "min_ms": 1206.116,
-     "first_ms": 1252.922,
+     "median_ms": 1359.497,
+     "min_ms": 1356.654,
+     "first_ms": 1332.27,
      "runs": 3,
      "output_bytes": 82216
     },
     "cold": {
-     "wall_ms": 1298.5538609999594,
-     "peak_rss_mib": 38.75,
+     "wall_ms": 1550.3682410001147,
+     "peak_rss_mib": 38.59765625,
      "samples": 3
     }
    },
@@ -1550,15 +1550,15 @@
     "size_kib": 467,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 2111.437,
-     "min_ms": 2059.328,
-     "first_ms": 2087.539,
+     "median_ms": 2943.833,
+     "min_ms": 2891.652,
+     "first_ms": 2317.104,
      "runs": 3,
      "output_bytes": 66817
     },
     "cold": {
-     "wall_ms": 2203.5356659999934,
-     "peak_rss_mib": 197.80859375,
+     "wall_ms": 2837.7779969998755,
+     "peak_rss_mib": 197.67578125,
      "samples": 3
     }
    },
@@ -1569,15 +1569,15 @@
     "size_kib": 467,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 1979.259,
-     "min_ms": 1965.079,
-     "first_ms": 2047.999,
+     "median_ms": 2372.095,
+     "min_ms": 2283.544,
+     "first_ms": 2336.491,
      "runs": 3,
      "output_bytes": 67225
     },
     "cold": {
-     "wall_ms": 2281.597460999933,
-     "peak_rss_mib": 106.52734375,
+     "wall_ms": 2743.7602530001186,
+     "peak_rss_mib": 106.3828125,
      "samples": 3
     }
    },
@@ -1588,15 +1588,15 @@
     "size_kib": 467,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 4980.512,
-     "min_ms": 4969.261,
-     "first_ms": 5286.717,
+     "median_ms": 5176.998,
+     "min_ms": 5176.428,
+     "first_ms": 5737.743,
      "runs": 3,
      "output_bytes": 61007
     },
     "cold": {
-     "wall_ms": 5455.881384000008,
-     "peak_rss_mib": 401.09765625,
+     "wall_ms": 6439.111965999928,
+     "peak_rss_mib": 397.79296875,
      "samples": 3
     }
    },
@@ -1607,15 +1607,15 @@
     "size_kib": 467,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 157.805,
-     "min_ms": 132.02,
-     "first_ms": 744.163,
-     "runs": 17,
+     "median_ms": 211.453,
+     "min_ms": 175.966,
+     "first_ms": 919.53,
+     "runs": 13,
      "output_bytes": 58670
     },
     "cold": {
-     "wall_ms": 928.9198410001518,
-     "peak_rss_mib": 226.9296875,
+     "wall_ms": 1205.4722349998883,
+     "peak_rss_mib": 233.42578125,
      "samples": 3
     }
    },
@@ -1626,15 +1626,15 @@
     "size_kib": 540,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 130.559,
-     "min_ms": 129.852,
-     "first_ms": 133.56,
-     "runs": 23,
-     "output_bytes": 321487
+     "median_ms": 333.982,
+     "min_ms": 326.28,
+     "first_ms": 339.961,
+     "runs": 9,
+     "output_bytes": 310912
     },
     "cold": {
-     "wall_ms": 132.80810099990958,
-     "peak_rss_mib": 10.75390625,
+     "wall_ms": 341.1110730000928,
+     "peak_rss_mib": 15.42578125,
      "samples": 3
     }
    },
@@ -1645,15 +1645,15 @@
     "size_kib": 540,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 290.556,
-     "min_ms": 283.044,
-     "first_ms": 461.589,
-     "runs": 11,
+     "median_ms": 320.421,
+     "min_ms": 305.675,
+     "first_ms": 512.506,
+     "runs": 10,
      "output_bytes": 298396
     },
     "cold": {
-     "wall_ms": 544.2995729999893,
-     "peak_rss_mib": 159.609375,
+     "wall_ms": 729.7448770000301,
+     "peak_rss_mib": 159.26171875,
      "samples": 3
     }
    },
@@ -1664,15 +1664,15 @@
     "size_kib": 540,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 2340.335,
-     "min_ms": 2325.23,
-     "first_ms": 2330.625,
+     "median_ms": 2507.111,
+     "min_ms": 2500.926,
+     "first_ms": 2526.159,
      "runs": 3,
      "output_bytes": 312689
     },
     "cold": {
-     "wall_ms": 2443.0128579999746,
-     "peak_rss_mib": 43.671875,
+     "wall_ms": 2688.434425999958,
+     "peak_rss_mib": 43.515625,
      "samples": 3
     }
    },
@@ -1683,15 +1683,15 @@
     "size_kib": 540,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 6258.54,
-     "min_ms": 6134.157,
-     "first_ms": 5496.182,
+     "median_ms": 7703.647,
+     "min_ms": 7255.773,
+     "first_ms": 6624.236,
      "runs": 3,
      "output_bytes": 306550
     },
     "cold": {
-     "wall_ms": 5979.399422000142,
-     "peak_rss_mib": 615.69921875,
+     "wall_ms": 6966.8847530001585,
+     "peak_rss_mib": 615.59375,
      "samples": 3
     }
    },
@@ -1702,14 +1702,14 @@
     "size_kib": 540,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 4757.517,
-     "min_ms": 4721.867,
-     "first_ms": 4872.697,
+     "median_ms": 5855.015,
+     "min_ms": 5541.993,
+     "first_ms": 6550.178,
      "runs": 3,
      "output_bytes": 401860
     },
     "cold": {
-     "wall_ms": 5192.208417000074,
+     "wall_ms": 7160.897190000014,
      "peak_rss_mib": 111.8828125,
      "samples": 3
     }
@@ -1721,15 +1721,15 @@
     "size_kib": 540,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 24994.512,
-     "min_ms": 24960.726,
-     "first_ms": 25297.89,
+     "median_ms": 27415.231,
+     "min_ms": 27171.033,
+     "first_ms": 28565.502,
      "runs": 3,
      "output_bytes": 340881
     },
     "cold": {
-     "wall_ms": 25035.11896400005,
-     "peak_rss_mib": 546.75390625,
+     "wall_ms": 28563.708030000045,
+     "peak_rss_mib": 538.68359375,
      "samples": 1
     }
    },
@@ -1740,15 +1740,15 @@
     "size_kib": 540,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 1010.294,
-     "min_ms": 986.494,
-     "first_ms": 2040.183,
+     "median_ms": 1190.291,
+     "min_ms": 1098.007,
+     "first_ms": 2313.293,
      "runs": 3,
      "output_bytes": 291062
     },
     "cold": {
-     "wall_ms": 2228.167253000038,
-     "peak_rss_mib": 884.10546875,
+     "wall_ms": 2563.399870000012,
+     "peak_rss_mib": 830.36328125,
      "samples": 3
     }
    },
@@ -1759,15 +1759,15 @@
     "size_kib": 28,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 2.23,
-     "min_ms": 2.124,
-     "first_ms": 5.869,
-     "runs": 1338,
+     "median_ms": 6.629,
+     "min_ms": 5.167,
+     "first_ms": 11.327,
+     "runs": 456,
      "output_bytes": 8097
     },
     "cold": {
-     "wall_ms": 5.193060999999943,
-     "peak_rss_mib": 7.31640625,
+     "wall_ms": 9.85511600015343,
+     "peak_rss_mib": 10.20703125,
      "samples": 3
     }
    },
@@ -1778,15 +1778,15 @@
     "size_kib": 28,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 31.499,
-     "min_ms": 26.771,
-     "first_ms": 138.351,
-     "runs": 90,
+     "median_ms": 48.524,
+     "min_ms": 35.496,
+     "first_ms": 172.848,
+     "runs": 63,
      "output_bytes": 10505
     },
     "cold": {
-     "wall_ms": 224.80904400003965,
-     "peak_rss_mib": 136.19921875,
+     "wall_ms": 323.3386739998423,
+     "peak_rss_mib": 135.13671875,
      "samples": 3
     }
    },
@@ -1797,15 +1797,15 @@
     "size_kib": 28,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 136.606,
-     "min_ms": 132.896,
-     "first_ms": 165.84,
-     "runs": 22,
+     "median_ms": 147.355,
+     "min_ms": 143.941,
+     "first_ms": 170.237,
+     "runs": 21,
      "output_bytes": 10654
     },
     "cold": {
-     "wall_ms": 244.37972099985927,
-     "peak_rss_mib": 44.328125,
+     "wall_ms": 250.60331100007716,
+     "peak_rss_mib": 44.27734375,
      "samples": 3
     }
    },
@@ -1816,15 +1816,15 @@
     "size_kib": 28,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 102.544,
-     "min_ms": 98.855,
-     "first_ms": 112.793,
-     "runs": 29,
+     "median_ms": 105.713,
+     "min_ms": 104.098,
+     "first_ms": 121.3,
+     "runs": 28,
      "output_bytes": 8998
     },
     "cold": {
-     "wall_ms": 231.0359759999301,
-     "peak_rss_mib": 45.2890625,
+     "wall_ms": 233.70786800001042,
+     "peak_rss_mib": 45.1875,
      "samples": 3
     }
    },
@@ -1835,15 +1835,15 @@
     "size_kib": 28,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 108.064,
-     "min_ms": 104.964,
-     "first_ms": 139.36,
-     "runs": 28,
+     "median_ms": 116.325,
+     "min_ms": 111.965,
+     "first_ms": 131.116,
+     "runs": 26,
      "output_bytes": 21166
     },
     "cold": {
-     "wall_ms": 450.79701899999236,
-     "peak_rss_mib": 103.62109375,
+     "wall_ms": 499.88923399996565,
+     "peak_rss_mib": 103.53125,
      "samples": 3
     }
    },
@@ -1854,15 +1854,15 @@
     "size_kib": 28,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 2558.803,
-     "min_ms": 2529.214,
-     "first_ms": 3090.48,
+     "median_ms": 2912.982,
+     "min_ms": 2754.108,
+     "first_ms": 3173.955,
      "runs": 3,
      "output_bytes": 19350
     },
     "cold": {
-     "wall_ms": 3193.2964430000084,
-     "peak_rss_mib": 762.546875,
+     "wall_ms": 3708.6494989998755,
+     "peak_rss_mib": 762.5546875,
      "samples": 3
     }
    },
@@ -1873,15 +1873,15 @@
     "size_kib": 28,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 72.336,
-     "min_ms": 55.336,
-     "first_ms": 627.708,
-     "runs": 38,
+     "median_ms": 87.499,
+     "min_ms": 71.237,
+     "first_ms": 709.299,
+     "runs": 30,
      "output_bytes": 10604
     },
     "cold": {
-     "wall_ms": 712.0866239999941,
-     "peak_rss_mib": 161.703125,
+     "wall_ms": 809.9864870000602,
+     "peak_rss_mib": 163.81640625,
      "samples": 3
     }
    },
@@ -1892,15 +1892,15 @@
     "size_kib": 233,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 15.821,
-     "min_ms": 15.379,
-     "first_ms": 17.372,
-     "runs": 188,
-     "output_bytes": 32698
+     "median_ms": 29.122,
+     "min_ms": 28.401,
+     "first_ms": 31.545,
+     "runs": 101,
+     "output_bytes": 33784
     },
     "cold": {
-     "wall_ms": 20.269762999987506,
-     "peak_rss_mib": 8.33203125,
+     "wall_ms": 36.13245300016388,
+     "peak_rss_mib": 10.7578125,
      "samples": 3
     }
    },
@@ -1911,15 +1911,15 @@
     "size_kib": 233,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 87.189,
-     "min_ms": 73.223,
-     "first_ms": 229.532,
-     "runs": 34,
+     "median_ms": 93.565,
+     "min_ms": 81.707,
+     "first_ms": 242.475,
+     "runs": 32,
      "output_bytes": 29301
     },
     "cold": {
-     "wall_ms": 320.1989980000235,
-     "peak_rss_mib": 134.0234375,
+     "wall_ms": 364.1132820000621,
+     "peak_rss_mib": 135.03515625,
      "samples": 3
     }
    },
@@ -1930,15 +1930,15 @@
     "size_kib": 233,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 722.075,
-     "min_ms": 693.218,
-     "first_ms": 712.091,
-     "runs": 5,
+     "median_ms": 801.163,
+     "min_ms": 734.544,
+     "first_ms": 753.343,
+     "runs": 4,
      "output_bytes": 30430
     },
     "cold": {
-     "wall_ms": 830.6391420001091,
-     "peak_rss_mib": 36.546875,
+     "wall_ms": 838.3578549999129,
+     "peak_rss_mib": 36.55859375,
      "samples": 3
     }
    },
@@ -1949,15 +1949,15 @@
     "size_kib": 233,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 887.297,
-     "min_ms": 811.347,
-     "first_ms": 810.806,
+     "median_ms": 916.764,
+     "min_ms": 838.276,
+     "first_ms": 861.873,
      "runs": 4,
      "output_bytes": 29150
     },
     "cold": {
-     "wall_ms": 947.3313710000184,
-     "peak_rss_mib": 72.0234375,
+     "wall_ms": 1023.1832709998798,
+     "peak_rss_mib": 71.97265625,
      "samples": 3
     }
    },
@@ -1968,14 +1968,14 @@
     "size_kib": 233,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 812.482,
-     "min_ms": 808.645,
-     "first_ms": 888.736,
+     "median_ms": 899.269,
+     "min_ms": 887.131,
+     "first_ms": 893.673,
      "runs": 4,
      "output_bytes": 38027
     },
     "cold": {
-     "wall_ms": 1142.91921500012,
+     "wall_ms": 1226.3683749999927,
      "peak_rss_mib": 99.2578125,
      "samples": 3
     }
@@ -1987,15 +1987,15 @@
     "size_kib": 233,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 3139.234,
-     "min_ms": 3107.63,
-     "first_ms": 3319.076,
+     "median_ms": 3833.577,
+     "min_ms": 3744.041,
+     "first_ms": 3902.645,
      "runs": 3,
      "output_bytes": 32102
     },
     "cold": {
-     "wall_ms": 3883.2111550000263,
-     "peak_rss_mib": 349.703125,
+     "wall_ms": 4609.413615999983,
+     "peak_rss_mib": 353.8203125,
      "samples": 3
     }
    },
@@ -2006,15 +2006,15 @@
     "size_kib": 233,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 115.811,
-     "min_ms": 102.846,
-     "first_ms": 761.017,
-     "runs": 24,
+     "median_ms": 148.507,
+     "min_ms": 116.73,
+     "first_ms": 817.291,
+     "runs": 20,
      "output_bytes": 30298
     },
     "cold": {
-     "wall_ms": 793.6889970001175,
-     "peak_rss_mib": 228.9765625,
+     "wall_ms": 975.8527690000847,
+     "peak_rss_mib": 229.60546875,
      "samples": 3
     }
    },
@@ -2025,15 +2025,15 @@
     "size_kib": 794,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 26.875,
-     "min_ms": 25.743,
-     "first_ms": 29.859,
-     "runs": 109,
-     "output_bytes": 9236
+     "median_ms": 45.223,
+     "min_ms": 43.903,
+     "first_ms": 53.0,
+     "runs": 65,
+     "output_bytes": 9202
     },
     "cold": {
-     "wall_ms": 32.95599000011862,
-     "peak_rss_mib": 11.27734375,
+     "wall_ms": 52.41122600000381,
+     "peak_rss_mib": 14.2578125,
      "samples": 3
     }
    },
@@ -2044,15 +2044,15 @@
     "size_kib": 794,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 100.756,
-     "min_ms": 90.488,
-     "first_ms": 276.028,
-     "runs": 29,
+     "median_ms": 124.06,
+     "min_ms": 115.395,
+     "first_ms": 315.959,
+     "runs": 24,
      "output_bytes": 7692
     },
     "cold": {
-     "wall_ms": 369.61485699998775,
-     "peak_rss_mib": 152.4609375,
+     "wall_ms": 431.64591799995833,
+     "peak_rss_mib": 144.58984375,
      "samples": 3
     }
    },
@@ -2063,15 +2063,15 @@
     "size_kib": 794,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 1075.382,
-     "min_ms": 1070.843,
-     "first_ms": 1106.737,
+     "median_ms": 1150.95,
+     "min_ms": 1128.463,
+     "first_ms": 1153.394,
      "runs": 3,
      "output_bytes": 7853
     },
     "cold": {
-     "wall_ms": 1213.0363289998058,
-     "peak_rss_mib": 39.76953125,
+     "wall_ms": 1291.3653410000734,
+     "peak_rss_mib": 39.74609375,
      "samples": 3
     }
    },
@@ -2082,15 +2082,15 @@
     "size_kib": 794,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 1827.245,
-     "min_ms": 1819.777,
-     "first_ms": 1784.159,
+     "median_ms": 2007.28,
+     "min_ms": 1981.959,
+     "first_ms": 1946.354,
      "runs": 3,
      "output_bytes": 7733
     },
     "cold": {
-     "wall_ms": 1958.480935000125,
-     "peak_rss_mib": 113.66015625,
+     "wall_ms": 2129.122198999994,
+     "peak_rss_mib": 113.58203125,
      "samples": 3
     }
    },
@@ -2101,15 +2101,15 @@
     "size_kib": 794,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 1738.539,
-     "min_ms": 1672.397,
-     "first_ms": 1775.794,
+     "median_ms": 1828.283,
+     "min_ms": 1821.331,
+     "first_ms": 1831.79,
      "runs": 3,
      "output_bytes": 12115
     },
     "cold": {
-     "wall_ms": 2039.6933829999853,
-     "peak_rss_mib": 109.01953125,
+     "wall_ms": 2185.6445390001227,
+     "peak_rss_mib": 108.91015625,
      "samples": 3
     }
    },
@@ -2120,15 +2120,15 @@
     "size_kib": 794,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 4303.58,
-     "min_ms": 4040.217,
-     "first_ms": 4490.615,
+     "median_ms": 4706.394,
+     "min_ms": 4417.169,
+     "first_ms": 4785.425,
      "runs": 3,
      "output_bytes": 9758
     },
     "cold": {
-     "wall_ms": 4731.355114000053,
-     "peak_rss_mib": 368.23828125,
+     "wall_ms": 5350.01275400009,
+     "peak_rss_mib": 368.21484375,
      "samples": 3
     }
    },
@@ -2139,15 +2139,15 @@
     "size_kib": 794,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 416.043,
-     "min_ms": 404.345,
-     "first_ms": 1147.374,
-     "runs": 7,
+     "median_ms": 600.042,
+     "min_ms": 458.121,
+     "first_ms": 1535.35,
+     "runs": 5,
      "output_bytes": 8059
     },
     "cold": {
-     "wall_ms": 1345.801849000054,
-     "peak_rss_mib": 307.84375,
+     "wall_ms": 1930.299426999909,
+     "peak_rss_mib": 318.55859375,
      "samples": 3
     }
    },
@@ -2158,15 +2158,15 @@
     "size_kib": 7,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 1.173,
-     "min_ms": 1.1,
-     "first_ms": 3.666,
-     "runs": 2529,
+     "median_ms": 3.435,
+     "min_ms": 2.198,
+     "first_ms": 5.343,
+     "runs": 925,
      "output_bytes": 8311
     },
     "cold": {
-     "wall_ms": 4.592364000018279,
-     "peak_rss_mib": 7.05078125,
+     "wall_ms": 7.4617059999582125,
+     "peak_rss_mib": 9.25390625,
      "samples": 3
     }
    },
@@ -2177,15 +2177,15 @@
     "size_kib": 7,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 31.889,
-     "min_ms": 29.089,
-     "first_ms": 114.692,
-     "runs": 89,
+     "median_ms": 41.119,
+     "min_ms": 35.873,
+     "first_ms": 153.006,
+     "runs": 67,
      "output_bytes": 8339
     },
     "cold": {
-     "wall_ms": 218.1760559999475,
-     "peak_rss_mib": 127.0,
+     "wall_ms": 277.03074600003674,
+     "peak_rss_mib": 126.69921875,
      "samples": 3
     }
    },
@@ -2196,15 +2196,15 @@
     "size_kib": 7,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 20.179,
-     "min_ms": 19.427,
-     "first_ms": 211.059,
-     "runs": 147,
+     "median_ms": 21.951,
+     "min_ms": 19.72,
+     "first_ms": 71.662,
+     "runs": 125,
      "output_bytes": 7286
     },
     "cold": {
-     "wall_ms": 175.7715849998931,
-     "peak_rss_mib": 51.53515625,
+     "wall_ms": 192.686133000052,
+     "peak_rss_mib": 51.484375,
      "samples": 3
     }
    },
@@ -2215,15 +2215,15 @@
     "size_kib": 7,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 41.108,
-     "min_ms": 38.773,
-     "first_ms": 78.82,
-     "runs": 67,
+     "median_ms": 46.597,
+     "min_ms": 42.421,
+     "first_ms": 88.586,
+     "runs": 57,
      "output_bytes": 7283
     },
     "cold": {
-     "wall_ms": 219.10978799996883,
-     "peak_rss_mib": 55.421875,
+     "wall_ms": 227.19596199999614,
+     "peak_rss_mib": 55.37890625,
      "samples": 3
     }
    },
@@ -2234,15 +2234,15 @@
     "size_kib": 7,
     "tool": "markitdown",
     "in_process": {
-     "median_ms": 69.046,
-     "min_ms": 65.497,
-     "first_ms": 121.399,
-     "runs": 42,
+     "median_ms": 79.856,
+     "min_ms": 73.009,
+     "first_ms": 134.742,
+     "runs": 38,
      "output_bytes": 7285
     },
     "cold": {
-     "wall_ms": 419.9465499998496,
-     "peak_rss_mib": 113.01953125,
+     "wall_ms": 517.9299100000208,
+     "peak_rss_mib": 112.90625,
      "samples": 3
     }
    },
@@ -2253,15 +2253,15 @@
     "size_kib": 7,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 161.182,
-     "min_ms": 149.819,
-     "first_ms": 361.687,
-     "runs": 19,
+     "median_ms": 187.948,
+     "min_ms": 160.83,
+     "first_ms": 464.906,
+     "runs": 17,
      "output_bytes": 7286
     },
     "cold": {
-     "wall_ms": 614.3417139999201,
-     "peak_rss_mib": 256.19140625,
+     "wall_ms": 960.8869709998089,
+     "peak_rss_mib": 254.3125,
      "samples": 3
     }
    },
@@ -2272,15 +2272,15 @@
     "size_kib": 7,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 103.942,
-     "min_ms": 91.341,
-     "first_ms": 382.761,
+     "median_ms": 102.592,
+     "min_ms": 90.906,
+     "first_ms": 370.633,
      "runs": 28,
      "output_bytes": 7661
     },
     "cold": {
-     "wall_ms": 466.94377500011797,
-     "peak_rss_mib": 85.796875,
+     "wall_ms": 592.1357769998394,
+     "peak_rss_mib": 91.27734375,
      "samples": 3
     }
    },
@@ -2291,15 +2291,15 @@
     "size_kib": 3496,
     "tool": "pdfleaf",
     "in_process": {
-     "median_ms": 906.722,
-     "min_ms": 889.619,
-     "first_ms": 909.821,
-     "runs": 4,
-     "output_bytes": 2062903
+     "median_ms": 1621.948,
+     "min_ms": 1619.291,
+     "first_ms": 1497.227,
+     "runs": 3,
+     "output_bytes": 2062760
     },
     "cold": {
-     "wall_ms": 887.2185069999432,
-     "peak_rss_mib": 39.92578125,
+     "wall_ms": 1739.5689079999102,
+     "peak_rss_mib": 42.78515625,
      "samples": 3
     }
    },
@@ -2310,15 +2310,15 @@
     "size_kib": 3496,
     "tool": "pdf.js",
     "in_process": {
-     "median_ms": 3251.668,
-     "min_ms": 3238.19,
-     "first_ms": 3498.899,
+     "median_ms": 3746.164,
+     "min_ms": 3730.975,
+     "first_ms": 4716.059,
      "runs": 3,
      "output_bytes": 2025130
     },
     "cold": {
-     "wall_ms": 3562.7055429999928,
-     "peak_rss_mib": 165.47265625,
+     "wall_ms": 4229.208092999897,
+     "peak_rss_mib": 165.8125,
      "samples": 3
     }
    },
@@ -2329,15 +2329,15 @@
     "size_kib": 3496,
     "tool": "pdfminer.six",
     "in_process": {
-     "median_ms": 57816.775,
-     "min_ms": 57816.775,
-     "first_ms": 57816.775,
+     "median_ms": 68259.913,
+     "min_ms": 68259.913,
+     "first_ms": 68259.913,
      "runs": 1,
      "output_bytes": 2029626
     },
     "cold": {
-     "wall_ms": 57289.72141300005,
-     "peak_rss_mib": 94.01953125,
+     "wall_ms": 69154.65635500004,
+     "peak_rss_mib": 93.86328125,
      "samples": 1
     }
    },
@@ -2348,15 +2348,15 @@
     "size_kib": 3496,
     "tool": "pdfplumber",
     "in_process": {
-     "median_ms": 86487.132,
-     "min_ms": 86487.132,
-     "first_ms": 86487.132,
+     "median_ms": 100444.487,
+     "min_ms": 100444.487,
+     "first_ms": 100444.487,
      "runs": 1,
      "output_bytes": 2025130
     },
     "cold": {
-     "wall_ms": 91318.9751550001,
-     "peak_rss_mib": 4494.36328125,
+     "wall_ms": 101173.92233800024,
+     "peak_rss_mib": 4494.296875,
      "samples": 1
     }
    },
@@ -2375,15 +2375,15 @@
     "size_kib": 3496,
     "tool": "pymupdf4llm",
     "in_process": {
-     "median_ms": 76792.222,
-     "min_ms": 76792.222,
-     "first_ms": 76792.222,
+     "median_ms": 81759.954,
+     "min_ms": 81759.954,
+     "first_ms": 81759.954,
      "runs": 1,
      "output_bytes": 2059932
     },
     "cold": {
-     "wall_ms": 78065.56865099992,
-     "peak_rss_mib": 397.25390625,
+     "wall_ms": 85100.03262600003,
+     "peak_rss_mib": 392.27734375,
      "samples": 1
     }
    },
@@ -2394,27 +2394,27 @@
     "size_kib": 3496,
     "tool": "opendataloader-pdf",
     "in_process": {
-     "median_ms": 22960.824,
-     "min_ms": 22813.93,
-     "first_ms": 24027.948,
+     "median_ms": 24720.295,
+     "min_ms": 24522.685,
+     "first_ms": 27063.188,
      "runs": 3,
      "output_bytes": 2032227
     },
     "cold": {
-     "wall_ms": 23892.600321999907,
-     "peak_rss_mib": 3057.96875,
+     "wall_ms": 27114.2234670001,
+     "peak_rss_mib": 2828.5,
      "samples": 1
     }
    }
   ],
   "startup_peak_mib": {
-   "pdfleaf": 2.84765625,
-   "pdf.js": 81.921875,
-   "pdfminer.six": 32.31640625,
+   "pdfleaf": 3.1328125,
+   "pdf.js": 82.04296875,
+   "pdfminer.six": 32.140625,
    "pdfplumber": 34.40625,
-   "markitdown": 94.625,
-   "pymupdf4llm": 64.5859375,
-   "opendataloader-pdf": 44.140625
+   "markitdown": 94.5703125,
+   "pymupdf4llm": 64.40234375,
+   "opendataloader-pdf": 44.4375
   }
  },
  "opendataloader_bench": {
@@ -2424,36 +2424,36 @@
    "pdfleaf": {
     "documents": {
      "01030000000001": {
-      "nid": 0.9907524932003626,
-      "nid_s": 0.9907524932003626,
-      "nid_tight": 0.9898685061435655,
+      "nid": 0.9916515426497278,
+      "nid_s": 0.9916515426497278,
+      "nid_tight": 0.990722761596548,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
       "error": null
      },
      "01030000000002": {
-      "nid": 0.985822132204014,
-      "nid_s": 0.985822132204014,
-      "nid_tight": 0.9842035980693287,
+      "nid": 0.9867305565794323,
+      "nid_s": 0.9867305565794323,
+      "nid_tight": 0.9850680720245938,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
       "error": null
      },
      "01030000000003": {
-      "nid": 0.9733106189664963,
-      "nid_s": 0.9733106189664963,
-      "nid_tight": 0.9696014411168655,
+      "nid": 0.9742326638878362,
+      "nid_s": 0.9742326638878362,
+      "nid_tight": 0.9704755465404553,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
       "error": null
      },
      "01030000000004": {
-      "nid": 0.9860068951531129,
-      "nid_s": 0.9860068951531129,
-      "nid_tight": 0.9851104707012488,
+      "nid": 0.9870077141697118,
+      "nid_s": 0.9870077141697118,
+      "nid_tight": 0.9860576923076924,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
@@ -2487,9 +2487,9 @@
       "error": null
      },
      "01030000000009": {
-      "nid": 0.7326955543050084,
-      "nid_s": 0.7326955543050084,
-      "nid_tight": 0.7333556373369019,
+      "nid": 0.7749015194147439,
+      "nid_s": 0.7749015194147439,
+      "nid_tight": 0.773502843760455,
       "error": null
      },
      "01030000000010": {
@@ -2520,9 +2520,9 @@
       "error": null
      },
      "01030000000014": {
-      "nid": 0.9573863636363636,
-      "nid_s": 0.9573863636363636,
-      "nid_tight": 0.9573136027319294,
+      "nid": 0.9607007575757576,
+      "nid_s": 0.9607007575757576,
+      "nid_tight": 0.9595902105862265,
       "error": null
      },
      "01030000000015": {
@@ -2532,14 +2532,14 @@
       "error": null
      },
      "01030000000016": {
-      "nid": 0.9612002069322297,
-      "nid_s": 0.040000000000000036,
-      "nid_tight": 0.9659020458772474,
+      "nid": 1.0,
+      "nid_s": 1.0,
+      "nid_tight": 1.0,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "list_f1": 0.0,
-      "list_kind_f1": 0.0,
+      "list_f1": 0.75,
+      "list_kind_f1": 0.75,
       "error": null
      },
      "01030000000017": {
@@ -2618,44 +2618,44 @@
       "error": null
      },
      "01030000000027": {
-      "nid": 0.23630045442395087,
-      "nid_s": 0.23630045442395087,
-      "nid_tight": 0.2183871979918418,
+      "nid": 0.6302325581395349,
+      "nid_s": 0.6302325581395349,
+      "nid_tight": 0.6507713884992987,
       "error": null
      },
      "01030000000028": {
-      "nid": 0.6421978965443228,
-      "nid_s": 0.6421978965443228,
-      "nid_tight": 0.6454131424853611,
-      "heading_f1": 0.5,
-      "heading_level_f1": 0.5,
-      "mhs": 0.33333333333333337,
+      "nid": 0.9904005296259517,
+      "nid_s": 0.9904005296259517,
+      "nid_tight": 0.9908110267678786,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
       "error": null
      },
      "01030000000029": {
-      "nid": 0.6668054977092879,
-      "nid_s": 0.6668054977092879,
-      "nid_tight": 0.6649810366624527,
-      "heading_f1": 0.8,
-      "heading_level_f1": 0.8,
-      "mhs": 0.6666666666666667,
+      "nid": 0.9720704310868246,
+      "nid_s": 0.9720704310868246,
+      "nid_tight": 0.9710171681742662,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
       "error": null
      },
      "01030000000030": {
-      "nid": 0.7094243857423002,
-      "nid_s": 0.7094243857423002,
-      "nid_tight": 0.7121869315796838,
+      "nid": 0.9738717339667459,
+      "nid_s": 0.9738717339667459,
+      "nid_tight": 0.9739762724837352,
       "list_f1": 1.0,
       "list_kind_f1": 1.0,
       "error": null
      },
      "01030000000031": {
-      "nid": 0.6064948572749336,
-      "nid_s": 0.6064948572749336,
-      "nid_tight": 0.5999153857001833,
-      "heading_f1": 0.6666666666666666,
-      "heading_level_f1": 0.6666666666666666,
-      "mhs": 0.5,
+      "nid": 0.9559771596979186,
+      "nid_s": 0.9559771596979186,
+      "nid_tight": 0.9565999550258601,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
       "error": null
      },
      "01030000000032": {
@@ -2683,8 +2683,8 @@
       "error": null
      },
      "01030000000035": {
-      "nid": 0.9406919275123559,
-      "nid_s": 0.9406919275123559,
+      "nid": 0.9409502883823125,
+      "nid_s": 0.9409502883823125,
       "nid_tight": 0.9326797385620915,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
@@ -2692,29 +2692,29 @@
       "error": null
      },
      "01030000000036": {
-      "nid": 0.6916299559471366,
-      "nid_s": 0.6916299559471366,
-      "nid_tight": 0.682917082917083,
-      "heading_f1": 0.6666666666666666,
-      "heading_level_f1": 0.6666666666666666,
-      "mhs": 0.5,
+      "nid": 0.9976149914821124,
+      "nid_s": 0.9976149914821124,
+      "nid_tight": 0.9981916817359855,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
       "list_f1": 1.0,
       "list_kind_f1": 1.0,
       "error": null
      },
      "01030000000037": {
-      "nid": 0.6770499312872194,
-      "nid_s": 0.6770499312872194,
-      "nid_tight": 0.6765676567656767,
+      "nid": 0.9940448923499771,
+      "nid_s": 0.9940448923499771,
+      "nid_tight": 0.9944994499449945,
       "heading_f1": 1.0,
       "heading_level_f1": 0.5,
       "mhs": 1.0,
       "error": null
      },
      "01030000000038": {
-      "nid": 0.7715269804822044,
-      "nid_s": 0.7715269804822044,
-      "nid_tight": 0.7719049308265342,
+      "nid": 0.9890929965556832,
+      "nid_s": 0.9890929965556832,
+      "nid_tight": 0.9911316069528201,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
@@ -2723,9 +2723,9 @@
       "error": null
      },
      "01030000000039": {
-      "nid": 0.8477393617021276,
-      "nid_s": 0.8477393617021276,
-      "nid_tight": 0.8467386954781913,
+      "nid": 0.9554521276595744,
+      "nid_s": 0.9554521276595744,
+      "nid_tight": 0.9587835134053622,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
@@ -2734,27 +2734,27 @@
       "error": null
      },
      "01030000000040": {
-      "nid": 0.9932539682539683,
-      "nid_s": 0.9932539682539683,
-      "nid_tight": 0.993879472693032,
+      "nid": 0.9944444444444445,
+      "nid_s": 0.9944444444444445,
+      "nid_tight": 0.9948210922787194,
       "error": null
      },
      "01030000000041": {
-      "nid": 0.8031212484993997,
-      "nid_s": 0.8031212484993997,
-      "nid_tight": 0.8090261282660333,
+      "nid": 0.9575830332132853,
+      "nid_s": 0.9575830332132853,
+      "nid_tight": 0.9643705463182898,
       "error": null
      },
      "01030000000042": {
-      "nid": 0.8822055137844611,
-      "nid_s": 0.8822055137844611,
-      "nid_tight": 0.8822161133432015,
+      "nid": 0.9867478510028653,
+      "nid_s": 0.9867478510028653,
+      "nid_tight": 0.9860406091370558,
       "error": null
      },
      "01030000000043": {
-      "nid": 0.7794273594909862,
-      "nid_s": 0.7794273594909862,
-      "nid_tight": 0.7785359801488834,
+      "nid": 0.986744432661718,
+      "nid_s": 0.986744432661718,
+      "nid_tight": 0.9863523573200993,
       "error": null
      },
      "01030000000044": {
@@ -2775,19 +2775,19 @@
       "error": null
      },
      "01030000000046": {
-      "nid": 0.9359104781281791,
-      "nid_s": 0.7402799377916018,
-      "nid_tight": 0.928743961352657,
-      "teds": 0.9013029542920847,
-      "cell_f1": 0.0,
+      "nid": 0.9501525940996948,
+      "nid_s": 0.8171206225680934,
+      "nid_tight": 0.9432367149758454,
+      "teds": 0.9991290412486065,
+      "cell_f1": 0.9746835443037974,
       "error": null
      },
      "01030000000047": {
-      "nid": 0.9603053435114504,
+      "nid": 1.0,
       "nid_s": 1.0,
-      "nid_tight": 0.9594843462246777,
-      "teds": 0.8765432098765432,
-      "cell_f1": 0.9185185185185185,
+      "nid_tight": 1.0,
+      "teds": 1.0,
+      "cell_f1": 1.0,
       "error": null
      },
      "01030000000048": {
@@ -2899,17 +2899,17 @@
       "error": null
      },
      "01030000000061": {
-      "nid": 0.9693877551020408,
-      "nid_s": 0.9693877551020408,
-      "nid_tight": 0.9720194647201946,
+      "nid": 0.975659229208925,
+      "nid_s": 0.975659229208925,
+      "nid_tight": 0.9776164549304295,
       "list_f1": 0.0,
       "list_kind_f1": 0.0,
       "error": null
      },
      "01030000000062": {
-      "nid": 0.98421372191864,
-      "nid_s": 0.98421372191864,
-      "nid_tight": 0.9840116279069767,
+      "nid": 0.9987849331713244,
+      "nid_s": 0.9987849331713244,
+      "nid_tight": 0.9989094874591058,
       "heading_f1": 0.0,
       "heading_level_f1": 0.0,
       "mhs": 0.0,
@@ -2922,10 +2922,10 @@
       "error": null
      },
      "01030000000064": {
-      "nid": 1.0,
-      "nid_s": 0.9953314659197012,
-      "nid_tight": 1.0,
-      "teds": 0.7377049180327868,
+      "nid": 0.9994496422674739,
+      "nid_s": 0.9947056991591404,
+      "nid_tight": 0.999670510708402,
+      "teds": 0.9183673469387755,
       "cell_f1": 0.0,
       "error": null
      },
@@ -2947,54 +2947,54 @@
       "error": null
      },
      "01030000000067": {
-      "nid": 0.992749581706637,
-      "nid_s": 0.992749581706637,
-      "nid_tight": 0.9939718687206965,
+      "nid": 0.9905345211581291,
+      "nid_s": 0.9905345211581291,
+      "nid_tight": 0.9919732441471572,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
       "list_f1": 1.0,
-      "list_kind_f1": 0.0,
+      "list_kind_f1": 1.0,
       "error": null
      },
      "01030000000068": {
       "nid": 0.9922333775336238,
       "nid_s": 0.9922333775336238,
       "nid_tight": 0.9923869234214062,
-      "list_f1": 0.0,
-      "list_kind_f1": 0.0,
+      "list_f1": 0.5,
+      "list_kind_f1": 0.5,
       "error": null
      },
      "01030000000069": {
-      "nid": 0.957382347000606,
-      "nid_s": 0.957382347000606,
-      "nid_tight": 0.9524260355029586,
-      "heading_f1": 0.6666666666666666,
-      "heading_level_f1": 0.6666666666666666,
-      "mhs": 0.5,
+      "nid": 0.9586443413354852,
+      "nid_s": 0.9586443413354852,
+      "nid_tight": 0.9534168834239773,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
       "list_f1": 0.0,
       "list_kind_f1": 0.0,
       "error": null
      },
      "01030000000070": {
-      "nid": 0.8415366146458584,
-      "nid_s": 0.8415366146458584,
-      "nid_tight": 0.8555078683834049,
+      "nid": 0.8163265306122449,
+      "nid_s": 0.8163265306122449,
+      "nid_tight": 0.8311874105865522,
       "error": null
      },
      "01030000000071": {
-      "nid": 0.9640109208240258,
-      "nid_s": 0.9640109208240258,
-      "nid_tight": 0.965925925925926,
+      "nid": 0.9828741623231572,
+      "nid_s": 0.9828741623231572,
+      "nid_tight": 0.9831111111111112,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
       "error": null
      },
      "01030000000072": {
-      "nid": 0.7393939393939394,
-      "nid_s": 0.7393939393939394,
-      "nid_tight": 0.7419550698239223,
+      "nid": 0.7448206164729662,
+      "nid_s": 0.7448206164729662,
+      "nid_tight": 0.7455980570734669,
       "error": null
      },
      "01030000000073": {
@@ -3004,56 +3004,56 @@
       "error": null
      },
      "01030000000074": {
-      "nid": 0.9499640890591333,
-      "nid_s": 0.9499640890591333,
-      "nid_tight": 0.9482517482517483,
+      "nid": 0.9585827148671295,
+      "nid_s": 0.9585827148671295,
+      "nid_tight": 0.9577622377622378,
       "error": null
      },
      "01030000000075": {
-      "nid": 0.9781956391278256,
-      "nid_s": 0.9781956391278256,
-      "nid_tight": 0.9765902104516434,
+      "nid": 0.9825965193038608,
+      "nid_s": 0.9825965193038608,
+      "nid_tight": 0.9813194608654529,
       "error": null
      },
      "01030000000076": {
-      "nid": 0.811529933481153,
-      "nid_s": 0.811529933481153,
-      "nid_tight": 0.8067444876783398,
+      "nid": 0.8314855875831486,
+      "nid_s": 0.8314855875831486,
+      "nid_tight": 0.8274967574578469,
       "error": null
      },
      "01030000000077": {
-      "nid": 0.9725602481507993,
-      "nid_s": 0.9725602481507993,
-      "nid_tight": 0.9741573033707865,
+      "nid": 0.9797184442853735,
+      "nid_s": 0.9797184442853735,
+      "nid_tight": 0.9803370786516854,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
       "error": null
      },
      "01030000000078": {
-      "nid": 0.9514497639919083,
-      "nid_s": 0.960552268244576,
-      "nid_tight": 0.9514563106796117,
-      "teds": 0.8888888888888888,
-      "cell_f1": 0.9104477611940298,
+      "nid": 0.9838165879973028,
+      "nid_s": 0.980276134122288,
+      "nid_tight": 0.9854368932038835,
+      "teds": 0.9736842105263158,
+      "cell_f1": 0.9767441860465116,
       "error": null
      },
      "01030000000079": {
-      "nid": 0.9794520547945206,
-      "nid_s": 0.9794520547945206,
-      "nid_tight": 0.9797752808988764,
+      "nid": 0.9878234398782344,
+      "nid_s": 0.9878234398782344,
+      "nid_tight": 0.9878651685393258,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
       "error": null
      },
      "01030000000080": {
-      "nid": 0.9696536951088897,
-      "nid_s": 0.9696536951088897,
-      "nid_tight": 0.9684741488020177,
-      "heading_f1": 0.6666666666666666,
-      "heading_level_f1": 0.0,
-      "mhs": 0.5,
+      "nid": 0.982506247768654,
+      "nid_s": 0.982506247768654,
+      "nid_tight": 0.9819251786464901,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
       "error": null
      },
      "01030000000081": {
@@ -3141,9 +3141,9 @@
       "error": null
      },
      "01030000000091": {
-      "nid": 0.9914577790225458,
-      "nid_s": 0.9914577790225458,
-      "nid_tight": 0.9905675988747311,
+      "nid": 0.9921546651723172,
+      "nid_s": 0.9921546651723172,
+      "nid_tight": 0.9908985603177229,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
@@ -3152,8 +3152,8 @@
       "error": null
      },
      "01030000000092": {
-      "nid": 0.9979301107999513,
-      "nid_s": 0.9979301107999513,
+      "nid": 0.9980516317584024,
+      "nid_s": 0.9980516317584024,
       "nid_tight": 0.9977077363896848,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
@@ -3163,8 +3163,8 @@
       "error": null
      },
      "01030000000093": {
-      "nid": 0.9975330140763314,
-      "nid_s": 0.9975330140763314,
+      "nid": 0.997677793904209,
+      "nid_s": 0.997677793904209,
       "nid_tight": 0.9972489683631361,
       "list_f1": 1.0,
       "list_kind_f1": 1.0,
@@ -3179,8 +3179,8 @@
       "error": null
      },
      "01030000000095": {
-      "nid": 0.9667644183773216,
-      "nid_s": 0.9667644183773216,
+      "nid": 0.9670007333170374,
+      "nid_s": 0.9670007333170374,
       "nid_tight": 0.9705535924617197,
       "list_f1": 1.0,
       "list_kind_f1": 1.0,
@@ -3195,8 +3195,8 @@
       "error": null
      },
      "01030000000097": {
-      "nid": 0.9532525352461044,
-      "nid_s": 0.9532525352461044,
+      "nid": 0.9529935675408214,
+      "nid_s": 0.9529935675408214,
       "nid_tight": 0.9568345323741008,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
@@ -3214,8 +3214,8 @@
       "error": null
      },
      "01030000000099": {
-      "nid": 0.9375591296121097,
-      "nid_s": 0.9375591296121097,
+      "nid": 0.9380028395646001,
+      "nid_s": 0.9380028395646001,
       "nid_tight": 0.9432071269487751,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
@@ -3231,8 +3231,8 @@
       "error": null
      },
      "01030000000101": {
-      "nid": 0.9944940658265019,
-      "nid_s": 0.9944940658265019,
+      "nid": 0.9946157611355849,
+      "nid_s": 0.9946157611355849,
       "nid_tight": 0.9939376443418014,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
@@ -3242,8 +3242,8 @@
       "error": null
      },
      "01030000000102": {
-      "nid": 0.9422776911076443,
-      "nid_s": 0.9422776911076443,
+      "nid": 0.9424410540915396,
+      "nid_s": 0.9424410540915396,
       "nid_tight": 0.9443059019118869,
       "list_f1": 1.0,
       "list_kind_f1": 1.0,
@@ -3297,7 +3297,7 @@
      },
      "01030000000108": {
       "nid": 1.0,
-      "nid_s": 0.06749555950266428,
+      "nid_s": 1.0,
       "nid_tight": 1.0,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
@@ -3342,9 +3342,9 @@
       "nid": 0.99737962659679,
       "nid_s": 0.99737962659679,
       "nid_tight": 1.0,
-      "heading_f1": 0.6666666666666666,
-      "heading_level_f1": 0.0,
-      "mhs": 0.5,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
       "error": null
      },
      "01030000000114": {
@@ -3356,14 +3356,14 @@
       "error": null
      },
      "01030000000115": {
-      "nid": 0.9939992940345923,
-      "nid_s": 0.9939992940345923,
-      "nid_tight": 0.9948630136986302,
-      "heading_f1": 0.8,
-      "heading_level_f1": 0.0,
-      "mhs": 0.6666666666666667,
-      "list_f1": 0.8275862068965517,
-      "list_kind_f1": 0.8275862068965517,
+      "nid": 0.9982425307557118,
+      "nid_s": 0.9982425307557118,
+      "nid_tight": 0.9982935153583617,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
+      "list_f1": 0.8000000000000002,
+      "list_kind_f1": 0.8000000000000002,
       "error": null
      },
      "01030000000116": {
@@ -3377,14 +3377,14 @@
       "error": null
      },
      "01030000000117": {
-      "nid": 0.9473968168330186,
-      "nid_s": 0.9439816144785981,
-      "nid_tight": 0.9382239382239382,
-      "heading_f1": 0.8,
-      "heading_level_f1": 0.0,
-      "mhs": 0.6666666666666667,
-      "list_f1": 0.7272727272727273,
-      "list_kind_f1": 0.7272727272727273,
+      "nid": 1.0,
+      "nid_s": 1.0,
+      "nid_tight": 1.0,
+      "heading_f1": 1.0,
+      "heading_level_f1": 1.0,
+      "mhs": 1.0,
+      "list_f1": 1.0,
+      "list_kind_f1": 1.0,
       "teds": 1.0,
       "cell_f1": 1.0,
       "error": null
@@ -3422,9 +3422,9 @@
       "nid": 0.9892601431980907,
       "nid_s": 0.9896091044037605,
       "nid_tight": 0.9871060171919771,
-      "heading_f1": 0.5,
-      "heading_level_f1": 0.0,
-      "mhs": 0.33333333333333337,
+      "heading_f1": 0.6666666666666666,
+      "heading_level_f1": 0.6666666666666666,
+      "mhs": 0.5,
       "list_f1": 1.0,
       "list_kind_f1": 1.0,
       "teds": 0.9965437788018433,
@@ -3435,9 +3435,9 @@
       "nid": 0.9142082061715836,
       "nid_s": 0.9796511627906976,
       "nid_tight": 0.9181016379672406,
-      "heading_f1": 0.8,
-      "heading_level_f1": 0.0,
-      "mhs": 0.6666666666666667,
+      "heading_f1": 1.0,
+      "heading_level_f1": 0.5,
+      "mhs": 1.0,
       "list_f1": 0.47058823529411764,
       "list_kind_f1": 0.47058823529411764,
       "teds": 0.0,
@@ -3445,44 +3445,44 @@
       "error": null
      },
      "01030000000123": {
-      "nid": 0.8878787878787879,
-      "nid_s": 0.8878787878787879,
-      "nid_tight": 0.8920353982300885,
+      "nid": 0.8893380495199595,
+      "nid_s": 0.8893380495199595,
+      "nid_tight": 0.8932153392330383,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "list_f1": 0.0,
-      "list_kind_f1": 0.0,
+      "list_f1": 0.22222222222222224,
+      "list_kind_f1": 0.22222222222222224,
       "error": null
      },
      "01030000000124": {
-      "nid": 0.9348519362186788,
-      "nid_s": 0.9348519362186788,
-      "nid_tight": 0.942565754159957,
+      "nid": 0.9371011850501367,
+      "nid_s": 0.9371011850501367,
+      "nid_tight": 0.9447128287707998,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "list_f1": 0.5,
-      "list_kind_f1": 0.5,
+      "list_f1": 1.0,
+      "list_kind_f1": 1.0,
       "error": null
      },
      "01030000000125": {
-      "nid": 0.997968855788761,
-      "nid_s": 0.997968855788761,
-      "nid_tight": 0.9984251968503937,
-      "list_f1": 0.0,
-      "list_kind_f1": 0.0,
+      "nid": 1.0,
+      "nid_s": 1.0,
+      "nid_tight": 1.0,
+      "list_f1": 1.0,
+      "list_kind_f1": 1.0,
       "error": null
      },
      "01030000000126": {
-      "nid": 0.9082774049217002,
-      "nid_s": 0.9082774049217002,
-      "nid_tight": 0.9068241469816273,
+      "nid": 0.9099048684946838,
+      "nid_s": 0.9099048684946838,
+      "nid_tight": 0.9081364829396326,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "list_f1": 0.0,
-      "list_kind_f1": 0.0,
+      "list_f1": 1.0,
+      "list_kind_f1": 1.0,
       "error": null
      },
      "01030000000127": {
@@ -3502,9 +3502,9 @@
       "error": null
      },
      "01030000000129": {
-      "nid": 0.9275571600481348,
-      "nid_s": 0.9275571600481348,
-      "nid_tight": 0.915606936416185,
+      "nid": 0.913598074608905,
+      "nid_s": 0.913598074608905,
+      "nid_tight": 0.9011560693641618,
       "error": null
      },
      "01030000000130": {
@@ -3522,17 +3522,17 @@
       "error": null
      },
      "01030000000132": {
-      "nid": 0.9465895953757225,
-      "nid_s": 0.9348314606741573,
-      "nid_tight": 0.9462248777838131,
+      "nid": 0.9747860282211427,
+      "nid_s": 0.9652760429677741,
+      "nid_tight": 0.9758217875577289,
       "teds": 0.8666666666666667,
       "cell_f1": 0.0,
       "error": null
      },
      "01030000000133": {
-      "nid": 0.9573132454488387,
-      "nid_s": 0.9573132454488387,
-      "nid_tight": 0.9564408041697692,
+      "nid": 0.9956030150753769,
+      "nid_s": 0.9956030150753769,
+      "nid_tight": 0.9951582867783985,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
@@ -3545,9 +3545,9 @@
       "error": null
      },
      "01030000000135": {
-      "nid": 0.9956343792633015,
-      "nid_s": 0.9956343792633015,
-      "nid_tight": 0.9951969260326609,
+      "nid": 0.996043116386956,
+      "nid_s": 0.996043116386956,
+      "nid_tight": 0.9955171309638169,
       "list_f1": 1.0,
       "list_kind_f1": 1.0,
       "error": null
@@ -3579,9 +3579,9 @@
       "error": null
      },
      "01030000000140": {
-      "nid": 0.9424904150691782,
-      "nid_s": 0.9424904150691782,
-      "nid_tight": 0.9426277658116311,
+      "nid": 0.9581457395364349,
+      "nid_s": 0.9581457395364349,
+      "nid_tight": 0.9584802193497846,
       "error": null
      },
      "01030000000141": {
@@ -3625,9 +3625,9 @@
       "error": null
      },
      "01030000000145": {
-      "nid": 0.9068996685748719,
-      "nid_s": 0.9068996685748719,
-      "nid_tight": 0.900072939460248,
+      "nid": 0.9107358262967431,
+      "nid_s": 0.9107358262967431,
+      "nid_tight": 0.9037199124726477,
       "heading_f1": 1.0,
       "heading_level_f1": 0.20000000000000004,
       "mhs": 1.0,
@@ -3640,8 +3640,8 @@
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "teds": 0.6523809523809523,
-      "cell_f1": 0.7096774193548387,
+      "teds": 0.9130434782608696,
+      "cell_f1": 0.8799999999999999,
       "error": null
      },
      "01030000000147": {
@@ -3679,8 +3679,8 @@
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "teds": 0.8907814774098849,
-      "cell_f1": 0.6086956521739131,
+      "teds": 0.9958248928215452,
+      "cell_f1": 0.6363636363636364,
       "error": null
      },
      "01030000000151": {
@@ -3699,8 +3699,8 @@
       "error": null
      },
      "01030000000153": {
-      "nid": 0.997771725674672,
-      "nid_s": 0.997771725674672,
+      "nid": 0.9980188211986132,
+      "nid_s": 0.9980188211986132,
       "nid_tight": 0.9976717112922002,
       "heading_f1": 0.8,
       "heading_level_f1": 0.8,
@@ -3717,31 +3717,31 @@
       "error": null
      },
      "01030000000155": {
-      "nid": 0.952212389380531,
-      "nid_s": 0.21262458471760792,
-      "nid_tight": 0.9621848739495799,
+      "nid": 1.0,
+      "nid_s": 1.0,
+      "nid_tight": 1.0,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "list_f1": 0.0,
-      "list_kind_f1": 0.0,
+      "list_f1": 0.8888888888888888,
+      "list_kind_f1": 0.8888888888888888,
       "error": null
      },
      "01030000000156": {
-      "nid": 0.9400151860288535,
-      "nid_s": 0.9400151860288535,
-      "nid_tight": 0.9415992812219227,
+      "nid": 0.9969604863221885,
+      "nid_s": 0.9969604863221885,
+      "nid_tight": 0.9968539325842697,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "list_f1": 0.0,
-      "list_kind_f1": 0.0,
+      "list_f1": 1.0,
+      "list_kind_f1": 1.0,
       "error": null
      },
      "01030000000157": {
-      "nid": 0.7443946188340806,
-      "nid_s": 0.24393442622950823,
-      "nid_tight": 0.7459605026929982,
+      "nid": 0.9962630792227205,
+      "nid_s": 0.9962630792227205,
+      "nid_tight": 0.9955116696588869,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
@@ -3790,8 +3790,8 @@
       "error": null
      },
      "01030000000163": {
-      "nid": 0.969315499606609,
-      "nid_s": 0.969315499606609,
+      "nid": 0.9731437598736177,
+      "nid_s": 0.9731437598736177,
       "nid_tight": 0.9779031499764927,
       "heading_f1": 0.9411764705882353,
       "heading_level_f1": 0.0,
@@ -3813,8 +3813,8 @@
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "list_f1": 0.6666666666666666,
-      "list_kind_f1": 0.6666666666666666,
+      "list_f1": 1.0,
+      "list_kind_f1": 1.0,
       "teds": 1.0,
       "cell_f1": 1.0,
       "error": null
@@ -3831,9 +3831,9 @@
       "error": null
      },
      "01030000000167": {
-      "nid": 0.9836276083467095,
-      "nid_s": 0.9836276083467095,
-      "nid_tight": 0.9816978193146417,
+      "nid": 0.9829746225505943,
+      "nid_s": 0.9829746225505943,
+      "nid_tight": 0.9813011297234125,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
@@ -3871,7 +3871,7 @@
      },
      "01030000000171": {
       "nid": 1.0,
-      "nid_s": 0.3451032644903398,
+      "nid_s": 0.7182662538699691,
       "nid_tight": 1.0,
       "heading_f1": 0.33333333333333337,
       "heading_level_f1": 0.33333333333333337,
@@ -3880,7 +3880,7 @@
      },
      "01030000000172": {
       "nid": 0.998110661268556,
-      "nid_s": 0.2946593001841621,
+      "nid_s": 0.998110661268556,
       "nid_tight": 0.998108448928121,
       "error": null
      },
@@ -3983,9 +3983,9 @@
       "error": null
      },
      "01030000000183": {
-      "nid": 0.8818181818181818,
-      "nid_s": 0.8818181818181818,
-      "nid_tight": 0.886337543053961,
+      "nid": 0.9565656565656566,
+      "nid_s": 0.9565656565656566,
+      "nid_tight": 0.9563719862227325,
       "heading_f1": 0.888888888888889,
       "heading_level_f1": 0.22222222222222224,
       "mhs": 0.8,
@@ -4001,12 +4001,12 @@
       "error": null
      },
      "01030000000185": {
-      "nid": 0.9655658714302503,
-      "nid_s": 0.9655658714302503,
-      "nid_tight": 0.9649751792608936,
-      "heading_f1": 0.8571428571428571,
-      "heading_level_f1": 0.0,
-      "mhs": 0.75,
+      "nid": 0.9719120930779175,
+      "nid_s": 0.9719120930779175,
+      "nid_tight": 0.9718698290126861,
+      "heading_f1": 1.0,
+      "heading_level_f1": 0.3333333333333333,
+      "mhs": 1.0,
       "error": null
      },
      "01030000000186": {
@@ -4020,15 +4020,15 @@
      },
      "01030000000187": {
       "nid": 0.9907881269191402,
-      "nid_s": 0.9872104247104247,
+      "nid_s": 0.9911568746214415,
       "nid_tight": 0.9911456935873356,
       "heading_f1": 1.0,
       "heading_level_f1": 0.6666666666666666,
       "mhs": 1.0,
       "list_f1": 0.0,
       "list_kind_f1": 0.0,
-      "teds": 0.7631578947368421,
-      "cell_f1": 0.0,
+      "teds": 0.8421052631578947,
+      "cell_f1": 0.13114754098360656,
       "error": null
      },
      "01030000000188": {
@@ -4134,42 +4134,42 @@
       "error": null
      },
      "01030000000199": {
-      "nid": 0.8740623766285037,
-      "nid_s": 0.8829654310703874,
-      "nid_tight": 0.8741721854304636,
-      "heading_f1": 0.18181818181818182,
-      "heading_level_f1": 0.18181818181818182,
-      "mhs": 0.125,
+      "nid": 0.9672325305961311,
+      "nid_s": 0.9672325305961311,
+      "nid_tight": 0.9687795648060549,
+      "heading_f1": 0.6666666666666666,
+      "heading_level_f1": 0.2222222222222222,
+      "mhs": 0.5,
       "error": null
      },
      "01030000000200": {
-      "nid": 0.6171027440970006,
+      "nid": 0.6860242501595406,
       "nid_s": 0.057107386716325315,
-      "nid_tight": 0.6116162553349416,
-      "heading_f1": 0.07999999999999999,
-      "heading_level_f1": 0.07999999999999999,
-      "mhs": 0.04166666666666663,
+      "nid_tight": 0.6813880126182965,
+      "heading_f1": 0.125,
+      "heading_level_f1": 0.125,
+      "mhs": 0.06666666666666665,
       "teds": 0.0,
       "cell_f1": 0.0,
       "error": null
      }
     },
     "failed": 0,
-    "total_ms": 527.5409999999999,
+    "total_ms": 716.0210000000001,
     "summary": {
-     "nid": 0.9294969112247597,
-     "nid_tight": 0.930410219880294,
-     "nid_s": 0.896534590844067,
-     "teds": 0.826712150200119,
-     "cell_f1": 0.688401228970323,
-     "mhs": 0.8406084656084656,
-     "heading_f1": 0.8740640571604624,
-     "heading_level_f1": 0.7334911950189728,
-     "list_f1": 0.5612535231129984,
-     "list_kind_f1": 0.5448600804900475,
-     "overall": 0.8656058423444482
+     "nid": 0.949861950637307,
+     "nid_tight": 0.950965685128559,
+     "nid_s": 0.9374613191642693,
+     "teds": 0.8488881963271672,
+     "cell_f1": 0.7229631231716623,
+     "mhs": 0.889836860670194,
+     "heading_f1": 0.9093051586515639,
+     "heading_level_f1": 0.8009486398375287,
+     "list_f1": 0.6668204986912798,
+     "list_kind_f1": 0.6668204986912798,
+     "overall": 0.896195669211556
     },
-    "seconds_per_page": 0.0026377049999999997
+    "seconds_per_page": 0.003580105
    },
    "pdf.js": {
     "documents": {
@@ -5905,7 +5905,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 2040.8689999999992,
+    "total_ms": 2360.9069999999992,
     "summary": {
      "nid": 0.9132337015341464,
      "nid_tight": 0.9138473122696688,
@@ -5919,7 +5919,7 @@
      "list_kind_f1": 0.0,
      "overall": 0.30441123384471547
     },
-    "seconds_per_page": 0.010204344999999997
+    "seconds_per_page": 0.011804534999999996
    },
    "pdfminer.six": {
     "documents": {
@@ -6879,7 +6879,7 @@
      "01030000000117": {
       "nid": 0.9336898395721925,
       "nid_s": 0.905982905982906,
-      "nid_tight": 0.9265175718849841,
+      "nid_tight": 0.9271565495207668,
       "heading_f1": 0.0,
       "heading_level_f1": 0.0,
       "mhs": 0.0,
@@ -7655,10 +7655,10 @@
      }
     },
     "failed": 0,
-    "total_ms": 8395.629999999996,
+    "total_ms": 9790.290999999992,
     "summary": {
      "nid": 0.9060876051295823,
-     "nid_tight": 0.907967266722765,
+     "nid_tight": 0.9079704616109439,
      "nid_s": 0.8615636333801814,
      "teds": 0.0,
      "cell_f1": 0.0,
@@ -7669,7 +7669,7 @@
      "list_kind_f1": 0.0,
      "overall": 0.30202920170986075
     },
-    "seconds_per_page": 0.04197814999999998
+    "seconds_per_page": 0.04895145499999996
    },
    "pdfplumber": {
     "documents": {
@@ -9405,7 +9405,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 12876.965,
+    "total_ms": 16043.468999999992,
     "summary": {
      "nid": 0.8761912419715155,
      "nid_tight": 0.8803273254079569,
@@ -9419,7 +9419,7 @@
      "list_kind_f1": 0.0,
      "overall": 0.2920637473238385
     },
-    "seconds_per_page": 0.064384825
+    "seconds_per_page": 0.08021734499999995
    },
    "markitdown": {
     "documents": {
@@ -11155,7 +11155,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 20527.965999999986,
+    "total_ms": 28753.511000000006,
     "summary": {
      "nid": 0.8740155858707153,
      "nid_tight": 0.8777294815204647,
@@ -11169,7 +11169,7 @@
      "list_kind_f1": 0.322772218673858,
      "overall": 0.33375997023976484
     },
-    "seconds_per_page": 0.10263982999999993
+    "seconds_per_page": 0.14376755500000005
    },
    "pymupdf4llm": {
     "documents": {
@@ -12905,7 +12905,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 30929.745000000006,
+    "total_ms": 40017.93900000003,
     "summary": {
      "nid": 0.9438052834781574,
      "nid_tight": 0.9456712801966208,
@@ -12919,7 +12919,7 @@
      "list_kind_f1": 0.60814517513229,
      "overall": 0.8587863464747766
     },
-    "seconds_per_page": 0.15464872500000004
+    "seconds_per_page": 0.20008969500000012
    },
    "opendataloader-pdf": {
     "documents": {
@@ -14655,7 +14655,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 3490.4179999999997,
+    "total_ms": 4541.9850000000015,
     "summary": {
      "nid": 0.9427080561592132,
      "nid_tight": 0.9442103757068769,
@@ -14669,7 +14669,7 @@
      "list_kind_f1": 0.6422043331698976,
      "overall": 0.7133443471274157
     },
-    "seconds_per_page": 0.017452089999999996
+    "seconds_per_page": 0.022709925000000006
    }
   }
  },
@@ -14771,16 +14771,16 @@
       "error": null
      },
      "cjk-korean.lo": {
-      "nid": 0.993485342019544,
-      "nid_s": 0.9925093632958801,
-      "nid_tight": 0.9957537154989384,
+      "nid": 0.9975349219391948,
+      "nid_s": 0.9971617786187322,
+      "nid_tight": 1.0,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "list_f1": 0.0,
-      "list_kind_f1": 0.0,
-      "teds": 0.7174603174603175,
-      "cell_f1": 0.3333333333333333,
+      "list_f1": 1.0,
+      "list_kind_f1": 1.0,
+      "teds": 0.6433862433862434,
+      "cell_f1": 0.08,
       "error": null
      },
      "endnotes.chrome": {
@@ -14841,25 +14841,25 @@
       "error": null
      },
      "tables.chrome": {
-      "nid": 0.9879759519038076,
+      "nid": 1.0,
       "nid_s": 1.0,
-      "nid_tight": 0.9886319090552724,
+      "nid_tight": 1.0,
       "heading_f1": 1.0,
       "heading_level_f1": 1.0,
       "mhs": 1.0,
-      "teds": 0.7802455357142857,
-      "cell_f1": 0.687137330754352,
+      "teds": 1.0,
+      "cell_f1": 1.0,
       "error": null
      },
      "tables.lo": {
-      "nid": 0.9946200403496974,
+      "nid": 1.0,
       "nid_s": 0.9192471159684275,
-      "nid_tight": 0.9948717948717949,
+      "nid_tight": 1.0,
       "heading_f1": 0.9090909090909091,
       "heading_level_f1": 0.9090909090909091,
       "mhs": 0.8333333333333334,
-      "teds": 0.4791992412349555,
-      "cell_f1": 0.2519305019305019,
+      "teds": 0.1198502894758054,
+      "cell_f1": 0.0,
       "error": null
      },
      "three-column.chrome": {
@@ -14882,19 +14882,19 @@
      }
     },
     "failed": 0,
-    "total_ms": 63.011,
+    "total_ms": 106.99799999999999,
     "summary": {
-     "nid": 0.9985192490894043,
-     "nid_tight": 0.9988320109260811,
-     "nid_s": 0.9922717343176716,
-     "teds": 0.8034891609896571,
-     "cell_f1": 0.5724890184464653,
+     "nid": 0.9997111150708567,
+     "nid_tight": 0.9999843765135252,
+     "nid_s": 0.9925302018356078,
+     "teds": 0.7797482097066004,
+     "cell_f1": 0.5511111111111111,
      "mhs": 0.9907407407407407,
      "heading_f1": 0.9949494949494949,
      "heading_level_f1": 0.9949494949494949,
-     "list_f1": 0.9090909090909091,
-     "list_kind_f1": 0.8995215311004785,
-     "overall": 0.9309163836066007
+     "list_f1": 1.0,
+     "list_kind_f1": 0.9904306220095693,
+     "overall": 0.9234000218393993
     }
    },
    "pdf.js": {
@@ -15103,7 +15103,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 435.9000000000001,
+    "total_ms": 669.7049999999999,
     "summary": {
      "nid": 0.9793339321536907,
      "nid_tight": 0.9851783959244653,
@@ -15324,7 +15324,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 2436.4699999999993,
+    "total_ms": 2617.8119999999994,
     "summary": {
      "nid": 0.969984199368714,
      "nid_tight": 0.9763889511252619,
@@ -15545,7 +15545,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 3304.7780000000002,
+    "total_ms": 3731.0020000000004,
     "summary": {
      "nid": 0.9429313822347526,
      "nid_tight": 0.9444597842604769,
@@ -15766,7 +15766,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 5701.019000000001,
+    "total_ms": 6541.065999999999,
     "summary": {
      "nid": 0.9871326290601533,
      "nid_tight": 0.9894087741509078,
@@ -15987,7 +15987,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 6329.736999999999,
+    "total_ms": 7370.254000000001,
     "summary": {
      "nid": 0.9803823775236075,
      "nid_tight": 0.993815935959259,
@@ -16208,7 +16208,7 @@
      }
     },
     "failed": 0,
-    "total_ms": 1633.5389999999998,
+    "total_ms": 2401.4649999999992,
     "summary": {
      "nid": 0.9983210214265743,
      "nid_tight": 0.9993684393919596,
@@ -16266,30 +16266,30 @@
      "overall": null
     },
     "tables": {
-     "nid": 0.9912979961267525,
-     "nid_tight": 0.9917518519635337,
+     "nid": 1.0,
+     "nid_tight": 1.0,
      "nid_s": 0.9596235579842137,
-     "teds": 0.6297223884746206,
-     "cell_f1": 0.46953391634242697,
+     "teds": 0.5599251447379027,
+     "cell_f1": 0.5,
      "mhs": 0.9166666666666667,
      "heading_f1": 0.9545454545454546,
      "heading_level_f1": 0.9545454545454546,
      "list_f1": null,
      "list_kind_f1": null,
-     "overall": 0.8458956837560133
+     "overall": 0.8255306038015231
     },
     "CJK": {
-     "nid": 0.998505392925852,
-     "nid_tight": 0.9992922859164898,
-     "nid_s": 0.990320994658167,
-     "teds": 0.8286596119929454,
-     "cell_f1": 0.5355555555555556,
+     "nid": 0.9991803229124605,
+     "nid_tight": 1.0,
+     "nid_s": 0.9910963972119757,
+     "teds": 0.8163139329805996,
+     "cell_f1": 0.49333333333333335,
      "mhs": 1.0,
      "heading_f1": 1.0,
      "heading_level_f1": 1.0,
-     "list_f1": 0.8333333333333334,
-     "list_kind_f1": 0.8333333333333334,
-     "overall": 0.9423883349729325
+     "list_f1": 1.0,
+     "list_kind_f1": 1.0,
+     "overall": 0.9384980852976867
     },
     "running header and footer": {
      "nid": 0.9997181338006593,

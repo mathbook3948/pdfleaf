@@ -74,7 +74,7 @@ The ground truth and each tool's output are both turned into a list of blocks: h
 - The tools do different work. pdf.js, pdfminer.six, and pdfplumber extract text, and the others also build Markdown structure, and pymupdf4llm and opendataloader-pdf run layout analysis, so speed compares cost for what each tool does at its documented entry point, not the same algorithm. pymupdf4llm 2.x lists `pymupdf_layout` as a dependency, and the call is measured as installed, with no option set.
 - pdf.js runs on the main thread in Node and without its worker, which is how a Node script normally calls it. A browser setting would differ.
 - The Java figures include a JIT warm-up in the warm-up run and a full write and read of the Markdown file in every run.
-- The generated documents are clean, born-digital PDFs from two producers. They test layout features one at a time, not scans, forms, or the variety of real files. Scanned pages need OCR, which pdfleaf does not do and which no tool here runs by default.
+- The generated documents are clean, born-digital PDFs from two producers. They test layout features one at a time, not scans, forms, or the variety of real files. Scanned pages need OCR, which pdfleaf does only with its optional `ocr` feature and which no tool here runs by default.
 - opendataloader-bench PDFs are mostly one page, so its speed per page is dominated by per document overhead for tools with a heavy start.
 - The synthetic ground truth has no reading order for float or sidebar content other than document order, and one reading order was chosen for each layout.
 - markitdown 0.1.10 stops with a resource limit error on the generated large file, and the table shows it as failed.

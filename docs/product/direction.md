@@ -22,9 +22,9 @@ Programs that read PDFs for their content, such as search indexers and language 
 - Data tables that the specification or a font vendor publishes, such as glyph lists, are generated from that source.
 - The notice of each such source is in `crates/pdfleaf/THIRD-PARTY-NOTICES.md`, which the package includes.
 - A damaged or hostile file fails with an error or yields what can be read, and never panics, hangs, or uses memory without bound.
-- Rendering, images, OCR, forms, and annotations are out of scope.
+- Rendering is out of scope, and so is reading images, except that the optional `ocr` feature reads the text of a scanned page.
+- The text a filled form or an annotation shows on the page is part of the page, as `form-fields.md` decides.
 
 ## Open
 
-- Whether to read text inside annotations and form fields.
-- The exact page marker format.
+None
