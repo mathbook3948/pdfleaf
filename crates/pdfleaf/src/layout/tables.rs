@@ -263,9 +263,9 @@ fn doubled_as_one<'a>(
     for (place, &index) in by_start.iter().enumerate() {
         slot[index] = place;
     }
-    let mut out = segments.clone();
     let mut reach = Farthest::new(by_start.len());
     let mut live = vec![false; segments.len()];
+    let mut sets = Sets::new(segments.len());
     let (mut entered, mut left, mut held) = (0, 0, 0);
     for &index in &order {
         let here = segments[index];
@@ -294,52 +294,117 @@ fn doubled_as_one<'a>(
         let Some((_, place)) = reach.farthest_before(starts) else {
             continue;
         };
-        let before = segments[by_start[place]];
+        let partner = by_start[place];
+        let before = segments[partner];
         let along = (before.from.max(here.from), before.to.min(here.to));
         let longer = (before.to - before.from).max(here.to - here.from);
         if along.1 - along.0 >= PRESENT_SHARE * longer
             && !centres().holds(orientation, (before.at, here.at), along)
         {
-            out[index].at = out[by_start[place]].at;
+            sets.union(index, partner);
+        }
+    }
+    let mut spread = vec![(f64::INFINITY, f64::NEG_INFINITY); segments.len()];
+    for (index, segment) in segments.iter().enumerate() {
+        let root = sets.find(index);
+        spread[root] = (
+            spread[root].0.min(segment.at),
+            spread[root].1.max(segment.at),
+        );
+    }
+    let mut out = segments.clone();
+    for (index, line) in out.iter_mut().enumerate() {
+        let (low, high) = spread[sets.find(index)];
+        if high - low < gap {
+            line.at = low;
         }
     }
     merge_collinear(out)
 }
 
 struct Centres {
-    by_y: Vec<(f64, f64)>,
-    by_x: Vec<(f64, f64)>,
+    by_y: Spread,
+    by_x: Spread,
 }
 
 impl Centres {
     fn of(chars: &[TextChar]) -> Centres {
-        let mut by_y: Vec<(f64, f64)> = chars
+        let points: Vec<(f64, f64)> = chars
             .iter()
             .map(|char| ((char.y0 + char.y1) / 2.0, (char.x0 + char.x1) / 2.0))
             .filter(|(y, x)| y.is_finite() && x.is_finite())
             .collect();
-        let mut by_x: Vec<(f64, f64)> = by_y.iter().map(|&(y, x)| (x, y)).collect();
-        by_y.sort_by(|a, b| a.0.total_cmp(&b.0));
-        by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Centres { by_y, by_x }
+        let turned: Vec<(f64, f64)> = points.iter().map(|&(y, x)| (x, y)).collect();
+        Centres {
+            by_y: Spread::of(points),
+            by_x: Spread::of(turned),
+        }
     }
 
-    fn holds(
-        &self,
-        orientation: Orientation,
-        (low, high): (f64, f64),
-        (from, to): (f64, f64),
-    ) -> bool {
-        let sorted = match orientation {
-            Orientation::Horizontal => &self.by_y,
-            Orientation::Vertical => &self.by_x,
+    fn holds(&self, orientation: Orientation, across: (f64, f64), along: (f64, f64)) -> bool {
+        match orientation {
+            Orientation::Horizontal => self.by_y.holds(across, along),
+            Orientation::Vertical => self.by_x.holds(across, along),
+        }
+    }
+}
+
+struct Spread {
+    across: Vec<f64>,
+    leaves: usize,
+    nodes: Vec<Vec<f64>>,
+}
+
+impl Spread {
+    fn of(mut points: Vec<(f64, f64)>) -> Spread {
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let leaves = points.len().next_power_of_two();
+        let mut nodes: Vec<Vec<f64>> = vec![Vec::new(); 2 * leaves];
+        for (place, point) in points.iter().enumerate() {
+            nodes[leaves + place].push(point.1);
+        }
+        for node in (1..leaves).rev() {
+            let mut merged: Vec<f64> = nodes[2 * node]
+                .iter()
+                .chain(&nodes[2 * node + 1])
+                .copied()
+                .collect();
+            work::add(merged.len());
+            merged.sort_by(f64::total_cmp);
+            nodes[node] = merged;
+        }
+        Spread {
+            across: points.iter().map(|point| point.0).collect(),
+            leaves,
+            nodes,
+        }
+    }
+
+    fn holds(&self, (low, high): (f64, f64), (from, to): (f64, f64)) -> bool {
+        let mut start = self.leaves + self.across.partition_point(|&at| at < low);
+        let mut end = self.leaves + self.across.partition_point(|&at| at <= high);
+        let inside = |node: &Vec<f64>| {
+            work::add(1);
+            let first = node.partition_point(|&along| along <= from);
+            node.get(first).is_some_and(|&along| along < to)
         };
-        let start = sorted.partition_point(|&(across, _)| across < low);
-        sorted[start..]
-            .iter()
-            .take_while(|&&(across, _)| across <= high)
-            .inspect(|_| work::add(1))
-            .any(|&(_, along)| along > from && along < to)
+        while start < end {
+            if start % 2 == 1 {
+                if inside(&self.nodes[start]) {
+                    return true;
+                }
+                start += 1;
+            }
+            if end % 2 == 1 {
+                end -= 1;
+                if inside(&self.nodes[end]) {
+                    return true;
+                }
+            }
+            start /= 2;
+            end /= 2;
+        }
+        false
     }
 }
 

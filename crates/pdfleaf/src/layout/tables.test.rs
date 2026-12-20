@@ -174,6 +174,51 @@ fn a_short_line_beside_a_long_one_or_a_line_with_text_between_stays_apart() {
 }
 
 #[test]
+fn a_run_of_close_parallel_lines_such_as_hatching_stays_apart() {
+    let centres = Centres::of(&[]);
+    let segments: Vec<Segment> = (0..20)
+        .map(|step| Segment {
+            at: 3.0 * f64::from(step),
+            from: 0.0,
+            to: 300.0,
+        })
+        .collect();
+    let lines = doubled_as_one(segments, Orientation::Horizontal, &|| &centres, || 10.0);
+    assert_eq!(lines.len(), 20);
+}
+
+fn doubled_under_a_row(count: usize) -> u64 {
+    let mut chars = Vec::new();
+    let mut segments = Vec::new();
+    for step in 0..count {
+        let x = 12.0 * step as f64;
+        chars.extend(word("a", x, -3.0));
+        segments.push(Segment {
+            at: 0.0,
+            from: x + 4.0,
+            to: x + 10.0,
+        });
+        segments.push(Segment {
+            at: 4.0,
+            from: x + 4.0,
+            to: x + 10.0,
+        });
+    }
+    let centres = Centres::of(&chars);
+    crate::work::measure(|| {
+        doubled_as_one(segments, Orientation::Horizontal, &|| &centres, || 10.0)
+    })
+    .1
+}
+
+#[test]
+fn doubled_lines_under_a_long_row_of_text_cost_in_step_with_their_number() {
+    let small = doubled_under_a_row(400);
+    let large = doubled_under_a_row(1_600);
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
+}
+
+#[test]
 fn rulings_drawn_in_pieces_and_slightly_off_still_make_one_grid() {
     let mut rulings = vec![
         hline(200.0, 0.0, 150.0),
