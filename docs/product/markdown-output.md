@@ -8,240 +8,52 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 
 ## Decisions
 
-- A page renders as Markdown blocks separated by a blank line, and the text ends with one newline.
-- The size that covers the most characters of a page is its body size, and so is a slightly larger size that covers nearly as many.
-- A page with little text takes the body size that most full pages of the document share.
-- A block larger than the body size by a tenth is a heading.
-- Heading levels follow the distinct heading sizes of all pages of the document, largest first, with sizes close to each other sharing a level, so one style has one level on every page.
-- Levels stay contiguous from `#`, so the sizes of the document decide its levels.
-- A bold block of at most two lines at body size that does not end a statement is a heading one level below every size-based heading.
-- A block is bold only when all its text is bold, so bold text followed by regular text in the same line is a run-in label and stays a paragraph, rendered with its bold words inline.
-- The depth of a leading section number, such as `2.1` or `B.1`, ranks headings of one style, and a heading with no number ranks with the shallowest depth.
-- A section number set on the same line as its title, apart from it, joins the title when the two read as a heading together.
-- A section number on a line of its own just above its title, within a line gap of its first line and lined up with that line at the left edge or the centre, joins the title too, as a chapter opening that sets `III.` over its title does.
-- A block that ends as a statement, with a full stop, a comma, or a semicolon, ASCII or fullwidth, or an ideographic stop or enumeration comma, is never a heading, except a single short sentence set clearly larger than the body, and a title may end in a question mark or a colon.
-- Whether text ends a sentence or a statement is decided by one function for Latin, Chinese, and Japanese stops, shared by every part of the crate that reads sentence ends.
-- A figure or table caption, a block of numbers, a block with hardly any letters, and a line that starts with a bullet are never headings.
-- A block has hardly any letters when it holds fewer than three letters and no two Hangul syllables or Han characters side by side, so `1. 개요` and `概要` can be headings while a lone `官`, the separate characters of `2018 年 04 月`, kana, and fullwidth Latin letters cannot.
-- A block at body size or larger that the logical structure of a tagged document tags wholly as a heading is a heading even when it stands directly under a block of its size or ends as a single short sentence, a tagged block that ends as a longer statement is a paragraph, and a block with a line the tags do not mark as a heading is never one by the tags.
-- A paragraph tag never vetoes a heading that size or boldness sets apart.
-- A block whose last line closes with a part set apart from the words before it by a gap of twice the widest other gap, and ends at or past the leftmost end of the lines of its column that are full, those whose next word would not have fit, as the course code at the far end of a running header does, is never a heading, and with no full line known the rule does not apply.
-- Lines of one size and one boldness set directly under one another, larger than the body or bold, are a paragraph and not headings.
-- Bold lines set directly under one another are a paragraph, and so are bold blocks that share a line with several other blocks, as the cells of a row do, unless the block is set far apart from them, with a gap more than four times the widest gap between them, as a column heading beside a table in the next column is.
-- A bold one-line block that is the leftmost on its baseline, with a block not set in bold starting on that baseline to its right, is a term beside its description and not a heading when the block under it in its own column, starting at the same left edge, is another such term whose description starts at the same edge, so the terms of a glossary stay paragraphs while a lone heading beside the next column stays a heading.
-- A font is bold when its descriptor or its name says so, and the name check includes the demi weight and `Medi`, the bold face of the URW Nimbus fonts, such as `NimbusRomNo9L-Medi`, which carry no weight in their descriptor and stand for Times Bold.
-- A medium weight under any other name is not bold.
-- A font is also bold when its embedded program names a bold weight for itself, in the `/Weight` entry of a Type 1 font's clear text or the `Weight` of a CFF top dictionary, so a TeX bold face such as `CMBX10`, whose name and descriptor say nothing of weight, reads as bold, and so does `NimbusRomNo9L-MediItal`.
-- A TrueType or OpenType font whose descriptor states no `/FontWeight` is bold when the weight class of its embedded `OS/2` table is 600 or more, the semibold weight, as a descriptor's `/FontWeight` is judged, so a subset with a bare or unnamed base font still reads as bold.
-- The first call of `Document::markdown` lays out the pages one at a time to rank the headings of the whole document, keeping only the body size of each page and the heading styles it holds, and every later call reads only its own range, so a page has the same heading levels whatever range it is read in.
-- Each page is rendered to Markdown as soon as it is laid out, with its heading levels, footnote labels, and link labels left open, so a whole read lays out each page once and the first read of a range lays out each page of the document once.
-- A page keeps its text for each way that the blocks the pages seen so far did not settle can be left out, as the whole text of one way and the stretches to cut from it for the others.
-- A page that cannot be settled this way keeps its blocks, stripped of what only laying them out needed, until its text is written or its statistics are taken, and it is read from them and never laid out again.
-- A page that cannot be settled is one with more blocks open than the variants cover, which is three, or one with too little text to tell its own body size.
-- A read holds the text of the pages it will return and a small summary of every page, and a page kept as blocks adds a few times its text on top of them.
-- A page kept as blocks that lies outside the range is let go as soon as the heading survey has taken its statistics.
-- The worst case is a document whose running headers and footers stay undecided to the end with more than three open blocks on every page, or whose pages are all sparse, and a whole read of it holds the slim blocks of every page at once.
-- Those slim blocks come to about three times the text the read returns, and about six times for sparse pages, which is still less than holding every laid-out page.
-- A first read of a partial range holds the slim blocks of every page outside the range that is in that case, until the survey has taken their statistics.
-- A page is laid out a second time only when the first read of a range that is not the whole document decides some block of the page differently from the whole document, and the difference changes the body size of the page or leaves a heading style that the whole document never ranked.
-- The page text is written into the returned string one page at a time, and not joined from a list of pages afterwards.
-- A document keeps the buffers that laying out a page fills most, the glyph list of the page and the tables that find glyphs drawn twice, from one page to the next, and cuts them back to a fixed size after a page that grew them past it, so reading a page does not allocate and free them again and a page with many glyphs does not keep its memory.
-- The caches of the file's objects and decoded streams are capped in bytes and give way to the least recently used, so reading more pages does not grow them.
-- That first pass decides page numbers and running headers over the whole document and leaves them out before any heading is decided, and a page that cannot be read adds nothing to it, as it adds only its marker to a range.
-- Page numbers, running headers, footnote labels, and link labels still follow the range that is read, and only heading levels do not.
-- A line that starts with a bullet character becomes a `-` item, and the bullet characters include the round, square, and arrow glyphs, the hyphen, the asterisk, the en dash, and the private-use bullets of Symbol and Wingdings.
-- A line that starts with a number, a letter, or a roman numeral followed by a dot, a bracket, or both brackets becomes a numbered item.
-- A number in square brackets, as `[12]` opens an entry of a reference list, marks a bullet item that keeps the number in its text, so a reference list reads as a list and never as a table with a column of numbers.
-- A numbered item whose marker is written in digits renders as `N.` and counts within its list level, starting at the first item's own number.
-- An item whose marker is a letter, a roman numeral, a CJK numeral, or a circled number renders as a `-` item that keeps its marker in its text, such as `- (c) Audio`.
-- A list that follows a list of another shape, such as a bullet list and then a lettered list, or an `a.` list and then an `i.` list, writes its items with `*` where the one before wrote `-`, so the two stay separate lists in Markdown, as ordered lists alternate `.` and `)`.
-- A flush-left paragraph of three lines or more set in equally on both sides is a `>` block quote.
-- A ragged-right quote is found, since its right measure is judged as a range.
-- The nearest block against a picture, nearer to it than to the text beyond, is never a quote.
-- A quote right after or before a list is measured against the running text on the far side of the list, so it stays a quote instead of joining the last item as one of its paragraphs.
-- A quote between two items of one list, set in from the text of the item before it as much as from the right edge of the running text, is a `>` quote inside that item, and the list goes on after it.
-- A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
-- A marker also reads the Hangul letters `가` to `하` in the order of the Korean alphabet, as Korean documents letter the items under a numbered item, as letters of a sequence of their own that never mixes with Latin letters.
-- A marker also reads a dotted outline number such as `1.1.` or `2.3.1.`, ending in a dot, as an item that keeps its marker in its text and counts by its last number among markers with as many parts, and it is an item only when a neighbouring item carries on that count.
-- A marker also reads the roman numeral characters `Ⅰ` to `Ⅻ` and `ⅰ` to `ⅻ` as the roman numerals they stand for.
-- A roman numeral character followed by a space and no delimiter is a marker only when a neighbouring item carries on its sequence, as a fullwidth marker with no closer is.
-- A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
-- A circled number, a CJK numeral, and a bare fullwidth letter or digit is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, however large its number.
-- A bullet that is the katakana middle dot, `◆`, `◇`, `※`, or `◎`, and a `●`, `○`, `■`, or `□` with no space after it, is an item only when another bullet of the same glyph sits in the same stretch of blocks.
-- A long number, such as a year, is never a marker.
-- A letter, a roman numeral, or a single digit with a bracket is an item only when the marker of the same style right before it is one step lower or the marker right after it is one step higher, so a sentence that starts with an initial stays a paragraph and a descending run never backs itself.
-- A letter, a roman numeral, or a single digit with a bracket that has no neighbour also counts when the marker of the same style one step higher opens a block a few blocks after it, at the same indent, an upper bound that keeps unrelated markers from pairing, with no heading or table between them, and each of the two opens a block of more than one line at the block's left edge, so a lettered item with several paragraphs keeps its sequence and a one line subsection title or an indented paragraph start does not.
-- Such a marker that opens its sequence, such as `a)` or `i.`, is also an item when it sits further in than the item right before it, in the same block or the next, and the line after it does not come back left of it, so the only item of a nested list nests under its parent while an indented paragraph that starts with an initial stays text.
-- A marker that already has a neighbour does not reach across body text to the next one.
-- A bullet or a number that stands alone on its line joins the text after it on the same baseline across a hanging indent, except the hyphen, the asterisk, and the en dash, which a cell or a line also holds.
-- A numbered marker joins far text when the markers next to its number have text in that column, unless its row has a third part set far from that text, which makes it a table row.
-- A small round shape, or a small filled square, that a page paints just left of the first glyph of a line is a bullet.
-- A painted shape is a bullet only when it is painted in the color of the glyph it leads and has nothing close to its left on the line, so chart legends and inline separators stay text.
-- A painted shape is a bullet only when another shape of its kind sits in its column on the page.
-- A painted shape in front of text larger than the body is no bullet.
-- A painted shape in front of a glyph that is a list marker already, such as a hyphen or an asterisk, adds no bullet.
-- A painted shape that holds a smaller one, or sits inside a larger one, is a check box or a radio button and no bullet, and the line after it stays plain text with no checked state kept.
-- A check box or a radio button of an interactive form reads as `☒` when checked and `☐` when not, in front of the text beside it, or after it when the text lies to its left.
-- A filled shape, not outlined, that holds a smaller filled shape painted in white, the color of the paper, is a hollow bullet and counts as one bullet of the outer shape.
-- An outlined frame, or an inner shape of any other color than white, keeps a nested pair a check box or a radio button.
-- A page records only a limited number of small shapes, so bullets beyond that limit are not recognized.
-- A small image that a page places, whether an image object or an inline image, is a bullet when it lies just left of the first glyph of a line with nothing close to its left, on the height of the letters, and no higher than the leading of its line, the distance to the neighbouring baselines in the same column, or, with no neighbouring line, a single line spacing of the line's own size, and no smaller than a vector bullet of that line.
-- An image is a bullet only when the same image, an image object by its number or an inline image by a hash of its dictionary and data, is placed at the same size, equal up to float rounding, in its column on the page, so images that only look alike are no bullets, and a lone icon before a heading or a line is no bullet.
-- An image is no bullet when a vertical ruling lies between it and the text, so an icon in the cell of a table stays in its cell, and a stencil mask is a bullet only when it is painted in the color of the glyph it leads.
-- Image pixels are never read, and a page records only a limited number of images of no more than 40 points, a bound on what is stored and not on what is a bullet, so bullets beyond that limit are not recognized.
-- A bullet or a number that stands alone on its line joins its text across the hanging indent only when another marker of its kind starts in the same column on the page, standing alone too or opening its line with its text a word space after it, and holding a mark that is neither a letter nor a digit, so a tab that sets one marker just past the line gap still joins it.
-- A list item that sits higher on the page than the item before it by more than half its font size starts a new column, and it returns to the first level.
-- An item whose marker sits right of the item before it on the same baseline, within half its font size, is that item's sibling and shares its level, so a row of choices such as `1. k  2. 2k  3. 3k` is one flat list and not a staircase.
-- A sibling's marker position joins the marker positions of its level, so a later item at any of them is a sibling too, as in a second column that starts beside the last item of the first.
-- An item that matches no marker position of its level nests when it sits more than half its font size right of the first one and pops when it sits left of the leftmost, so a sub-note at x 120 under a row of items at x 100 and 170 still nests.
-- A level keeps at most 16 marker positions and records no more past that, so the scan per item stays constant.
-- A line indented past a list item's marker joins that item.
-- A line that starts at the item's marker, with no hanging indent, joins that item only when the first word of the line would not have fitted after the line above.
-- A line that starts where the text of the first line of its block starts, after the marker, joins the block up to one slack above the learned leading of its style, when the learned right margin of the page says the line above was full.
-- A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
-- A line that starts at the item's marker after a line it would have fitted on ends the list, and so does a line clearly left of the marker.
-- A line is never a marker when it carries on the line above, meaning the line above was full and does not end a sentence, so initials and numbers inside wrapped prose stay text.
-- A marker that opens its sequence, such as `1.1.` or `a.`, right under a line that opens an item and set clearly right of that item's marker starts a nested item even when the line above looks full, since a block of two short lines gives no margin to judge a line full by, but only when a sibling item carries on its count, so a name initial opening the wrapped line of an item stays in its text.
-- A numbered marker that sits at the open item's marker, has its style, and carries the next number starts the next item even after a full line, so items that are each one full line stay a list.
-- A marker is backed by looking up its two neighbours in an index of its stretch of blocks, so the cost grows with the number of markers.
-- An item whose marker sits clearly right of the item before it opens a deeper level, and an item whose marker sits left of it returns to the level it matches, or the nearest shallower one.
-- A deeper item is indented by the width of its parent's marker and the space after it, and numbered and bulleted lists nest in each other.
-- Nesting is bounded, and an item past the bound stays at the deepest level.
-- A nested numbered list that starts above 1 follows a blank line, since CommonMark lets only a list that starts at 1 interrupt a paragraph.
-- A list that spans several blocks of a page is one list, and a paragraph or a heading ends it, except a paragraph whose lines all start where the text of an open item starts, after its marker and right of the left edge of the last paragraph outside a list, or of the list's outermost marker before any, which is another paragraph of that item, as long as a paragraph of one line sits within a line pitch under the item, as a wrapped tail does, or the next item after it carries on that item's list at its level: it is indented under the item's text, the levels nested under that item close, and the list goes on after it, so a nested list under that paragraph nests in the item.
-- Consecutive items of the same kind at one level are one list, and a different kind starts a new one.
-- The kind of an ordered item is its closer or wrapping, its case, and its script (ASCII, fullwidth, or circled), and a change of any of them, or from a digit marker to another one, at one level starts a new list.
-- An ordered list that directly follows another ordered list at the same level closes its numbers with the other of `.` and `)`, so CommonMark reads two lists and not one loose list.
-- A list that opens with a digit counts from that number.
-- A circled number, a CJK numeral, a letter, or a roman numeral that repeats the value of the marker before it of its style starts a new run, so a lone item before a list that restarts at the same value stays prose.
-- Within one kind, an item continues the open list only when its number is the one after the item before it, and any other number starts a new list at its own value, so a restart, a skip, and a descending run keep the numbers of the source.
-- The fixture `mixed-list-marker-kinds.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
-- The fixture `checked-boxes-before-lines.pdf` is written by hand, a stroked square with a filled square in it before each of four lines.
-- The fixture `image-bullet-lists.pdf` is a Chrome print of the HTML beside it, with a list whose bullets are images, a lone icon before a line, and icons in the cells of a table.
-- The fixture `list-item-paragraphs.pdf` is the LibreOffice conversion of the HTML beside it, with `soffice --headless --convert-to pdf`.
-- The fixture `choice-grids.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
-- The fixture `circled-choice-grids.pdf` is the LibreOffice conversion of the HTML beside it, set in WenQuanYi Zen Hei with `soffice --headless --convert-to pdf`.
-- The fixture `mixed-choice-lanes.pdf` is a Chrome print of the HTML beside it, made with `google-chrome --headless --print-to-pdf`, and `mixed-choice-lanes-writer.pdf` is the LibreOffice conversion of the `.fodt` beside it.
-- The fixture `typed-heading-marks-beside-prose.pdf` is written by hand, one page of Courier at 10 pt whose lines hold a column of `## Intro`, `## Method`, and `## Results` at the left and a paragraph of prose wrapped at 40 characters beside it, as a single text object of `Tj` and `T*` operators.
-- The fixtures `vector-bullet-lists.pdf`, `hanging-markers-far-from-text.pdf`, and `bullet-list-in-two-columns.pdf` are Chrome prints of the HTML beside them, made with `google-chrome --headless --print-to-pdf`.
-- A word hyphenated across a line break is joined without the hyphen.
-- A paragraph that runs on past a column break is one paragraph: the block it starts in wraps at least twice, so its right edge is a margin, its last line is full against that edge and ends no sentence, and the next block starts higher and right of it, at the same size and style, with a full first line, and no other block lies under the first in its column or over the next in its own.
-- A paragraph that crosses a column break is joined only in text that reads left to right, and a word hyphenated across the break is joined as across a line break.
-- Across a column break or a page break, the first line of the next part is measured from the left edge of its own block and the last line of the part before from the left edge of its own, so a paragraph that runs from the foot of a right column into the top of a left one, as on the next page of a two column document, goes on as it does within one column.
-- A number range that ends a line in a hyphen or an en dash joins the number that starts the next line without a space, unless that line opens with a list marker whose number is below the number that ends the line above.
-- A line that ends in a Hangul syllable joins the next line without a space when it ends with no drawn space and another line of the same font and size on its page ends with one.
-- A character of running text is escaped only where CommonMark could read it as syntax at that position, in a paragraph, heading, list item, table cell, link text, and emphasis alike, so a page renders as what it says and is not littered with backslashes.
-- Whatever starts a paragraph or list item, such as a list marker, a thematic break, a tilde fence, or a lone number with its dot, is escaped so it stays text, and a thematic break is escaped at its first mark only.
-- A `=` or a `|` at the start of a line is left alone, since a setext underline and a table need a line above that a block never has.
-- A run of `*` or `_` is escaped when the spec's flanking rules let it open and a run of the same character after it close, or let it close and one before it open, so intraword underscores in identifiers, a lone `*`, and a blank of underscores that nothing can pair with stay plain, and a run that touches an emphasis marker of ours is always escaped.
-- A `*` or `_` after a closed pair of our own emphasis markers has nothing of ours left to pair with, so it stays plain.
-- A bracket pair is escaped when it could make a link or reference, meaning it is followed by `(`, holds a number that one of our own `[n]` link definitions could match, opens with `^` as a footnote reference does, or starts the line as a definition or a task box, while a lone `]`, a pair followed by another bracket, and a pair that cannot link stay plain and a bracket inside the text of one of our links is always escaped.
-- A run of `~` is escaped when another run before or after it could pair with it as strikethrough under the flanking rules, or when it touches an emphasis marker and another run exists, so a lone `~5` or an approximate range stays plain.
-- A `<` is escaped when the text from it on is an open tag, a closing tag, a comment, a processing instruction, a declaration, a CDATA section, a URI autolink, or an email autolink as the spec writes them, or when it starts a line with the head of an HTML block, so `a < b`, `x<=y`, and `<1 2>` stay plain.
-- The scan that decides a `<` has a budget of a few steps for each character of its line, and a line that runs it out escapes its remaining `<`, so the cost stays linear.
-- A backtick run is escaped when a later run of the same length, counting each escaped backtick as a run of one, could close it, and a run of three or more at the line start is always escaped.
-- A backslash is escaped before ASCII punctuation and at the end of a paragraph, list item, or footnote body, where a line after it would make a hard break, and an ampersand only where a named or numeric entity could start, with the digit counts the spec allows.
-- A heading that ends in `#` characters keeps them.
-- A paragraph that is bold or italic from end to end renders plain, unless it is stacked right under or over, in the same style and size, a paragraph that is not wholly in that style, so the lines of a bold quotation that broke into several paragraphs keep their bold.
-- Bold text renders between double asterisks, italic between single ones, and both between triple ones.
-- Struck-out text renders between double tildes, outside any bold or italic markers, as GitHub Flavored Markdown writes strikethrough.
-- A horizontal ruling strikes out the upright glyphs it crosses when its painted width lies within the middle third of their height and it starts at the left edge of the first of them and ends at the right edge of the last.
-- Emphasis markers never touch white space, so spaces at the edge of an emphasized stretch move outside them.
-- A stretch gets `*` markers only where the opening run is left-flanking and the closing run is right-flanking in the final text, as CommonMark defines them with Unicode white space and Unicode punctuation and symbols, so full-width and curly punctuation and no-break spaces count as the spec says.
-- The Unicode punctuation and white space tables are generated from `UnicodeData.txt` of Unicode 15.1.0 by `mise run unicode-tables <path or URL>` (categories P and S, and Zs plus tab, line feed, form feed, and carriage return), and the file is not vendored, so a new Unicode version is one run of that task.
-- A stretch whose markers would not flank moves its edge punctuation outside them, and renders as `<strong>` or `<em>` tags only if the markers still would not flank.
-- Two emphasized stretches that touch each other both render as tags, so two delimiter runs never meet.
-- A neighbor whose character class is not known for certain, such as an invisible format character, counts as not flanking.
-- A stretch of only white space or punctuation gets no emphasis markers.
-- A white space only stretch between two stretches of the same style takes that style, so a space set in another font does not split a phrase.
-- A fill-in blank of four or more underscores that ends a paragraph or a list item, after a space and some text, is left out with that space, so a form field reads as its label, and text that is only a blank keeps it.
-- Emphasis that covers a whole paragraph or list item is left out, since it says nothing about any one word.
-- A glyph that sits clearly above or below the baseline of the body glyphs of its line, and is set clearly smaller, is raised or lowered text of that line, and it never starts a line or a block of its own.
-- A run of glyphs set smaller than the glyph it touches, with its baseline inside that glyph's box and its own box reaching past it above or below, is raised or lowered text of that line too, as browsers set `sup` and `sub` only a little smaller, and the line goes on after it on the baseline it left.
-- A line takes its baseline and size from its body glyphs, so raised and lowered glyphs do not move them.
-- A space between words never counts as raised or lowered text.
-- Raised text renders as `<sup>text</sup>` and lowered text as `<sub>text</sub>`, and neither carries emphasis.
-- A raised run that is a short number, or one of the footnote symbols asterisk, dagger, double dagger, and section sign, that follows text without a space is a footnote reference when its page holds a footnote body for it.
-- A footnote body is a text block in the lower part of the page, set smaller than the page's body size, whose first line starts with the same mark, raised or as plain text followed by text, so a ruling or a gap above it is not needed.
-- When several raised runs on a page carry the same mark, the reference is the one set after a word of more than one letter, or after closing punctuation, so an exponent after a single letter, a digit, or a closing parenthesis comes last in line.
-- Among such candidates, one that reads after the reference of the previous note number wins first, and the better scored one next.
-- A body whose reference is missing, and a reference whose body is missing, stay in the flow as ordinary text and `<sup>`.
-- A line inside a body block that starts with another matched mark begins another footnote, and a small block that sits right below a body and starts with no mark continues it.
-- A footnote reference renders as `[^n]` and its body as `[^n]: text` with its lines joined as a paragraph, and the body leaves the normal flow.
-- Footnote definitions go at the end of their page's section, one per paragraph, before the link definitions.
-- A footnote cited only inside an HTML table is written as the paragraph `<a id="note-n"></a><sup>n</sup> text` in the place of its definition.
-- A footnote cited inside an HTML table and in text keeps its `[^n]: text` definition, which starts with `<a id="note-n"></a>`.
-- Footnote names are renumbered in order of appearance, whatever mark the page printed.
-- Footnote labels count from 1 in the order the references read and keep counting across the pages of one `Document::markdown` call, so each label is unique in the output whatever mark the page printed.
-- A footnote body is never page furniture, so a note repeated on every page stays on each of them.
-- A link annotation that leads to an http, https, mailto, or ftp address renders as `[text][n]` around the glyphs inside its box, and every other annotation and action is ignored.
-- A page writes each distinct address once, as a `[n]: address` definition after its content and a blank line, numbered in order of first use, so the output grows with the input and not with how often a page repeats an address.
-- Labels keep counting across the pages of one `Document::markdown` call, so no two pages define the same label and each reference resolves to its own page's address.
-- An address with spaces or parentheses is wrapped in angle brackets, an entity lookalike in it has its ampersand escaped, and angle brackets, backslashes, and line breaks in it are percent-encoded.
-- A bang before a link is escaped, so the link never reads as an image.
-- A link that wraps across lines is one link.
+- The output is CommonMark with the GitHub Flavored Markdown extensions for tables, strikethrough, and footnotes, plus inline HTML only where Markdown has no form for the structure.
+- `Document::markdown` joins a range of pages, each after a `<!-- page N -->` marker that counts from 1, and a page whose text could not be read appears as its marker alone.
+- Page numbers, running headers, and running footers are left out, as `page-furniture.md` decides.
+
+### Headings
+
+- A heading is found from its size, its weight, its section number, the structure tree, or the outline, and size alone never makes a figure label, a caption, or a sentence a heading.
+- Heading levels are ranked over the whole document, largest style first, so one style has one level on every page whatever range is read.
+- The first read of a partial range surveys every page once to rank headings, and later reads cost only their range.
+
+### Text
+
+- Lines of a paragraph join with one space, except where a script written without spaces meets itself, and a word hyphenated across a line break is joined without the hyphen.
+- A paragraph that runs on past a column or page break is one paragraph.
+- Bold renders as `**`, italic as `*`, and struck-out text as `~~`, and emphasis that covers a whole paragraph is left out, since it says nothing about any one word.
+- Where `*` markers would not take effect under CommonMark's flanking rules, emphasis renders as `<strong>` or `<em>` instead.
+- Raised and lowered text renders as `<sup>` and `<sub>`.
+- Text is escaped only where CommonMark could read it as syntax at that position, so the Markdown stays readable as plain text.
+- A flush-left paragraph set in on both sides from the running text is a `>` block quote.
+
+### Lists
+
+- Bullet items render as `-`, and items numbered in digits render as `N.` counting from their first number.
+- Items marked with letters, roman numerals, CJK numerals, circled numbers, or outline numbers such as `1.2.` render as `-` items that keep their marker in the text, since CommonMark numbers only in digits.
+- A marker is an item only when a neighbouring marker of the same style backs it, so a line that happens to start with `a.` or a year stays text.
+- Nesting follows how far each marker is set in.
+- A check box or a radio button reads as `☒` when checked and `☐` when not.
+
+### Tables, figures, and code
+
+- A table with no spanning cell renders as a GitHub table whose first row is the header.
+- A table with a cell that spans rows or columns renders as an HTML table with `rowspan` and `colspan`, since a GitHub table cannot span.
+- The labels of a chart or a diagram come out as one block, one row to a paragraph, as `figure-text.md` decides.
+- A tagged figure with alternative text renders as `![alt]()`.
+- Lines set in one monospace font one under the other render as a fenced code block that keeps their indentation and is never escaped, and a stretch of monospace inside a line renders as a code span.
+
+### Notes and links
+
+- A footnote reference renders as `[^n]` and its body as `[^n]: text` at the end of its page, numbered in order of appearance across one `Document::markdown` call.
+- A link annotation to an http, https, mailto, or ftp address renders as a reference link `[text][n]` with its `[n]: address` definition at the end of its page, numbered across one call, so the text of a line stays short.
 - Headings and table cells carry links but no emphasis.
-- A table renders as a GitHub table, as table-detection decides, and its cells count toward neither the body size nor the headings.
-- A cell of figures or words that line up in three or more rows is cut into columns, unless the figures sit a space of their own font apart or a cell of the band wraps onto two lines.
-- A cell of figures that line up in two rows is cut too when a header row over them sets one word above each figure, lined up with them, as a header with a word for each column does over a short table of results.
-- `Document::markdown` joins a range of pages, each after a `<!-- page N -->` marker that counts from 1.
-- Markdown leaves out page numbers, running headers, and running footers, as page furniture decides.
-- A page whose text could not be read appears as its marker alone.
-- A run of lines whose glyphs that show ink are all in a monospace font at one advance, laid one under the other, is a code block, and renders in a fence of backticks with each line on its own line.
-- A font is monospace when its descriptor or its name says so, and a line is set in one only when its glyphs also share one advance, so a proportional font that claims fixed pitch makes no code.
-- A code block keeps the indentation of each line, and a gap inside a line, as spaces counted in the advance of its font from the left edge of the block.
-- The line pitch of a code block is the smallest step between two of its lines, so a listing set with space after each line reads one line to a step, and a block with a single step takes at most 1.4 times its size for the pitch.
-- A gap of a line pitch or more between two lines of a code block is a blank line, up to three.
-- A line joins the code block above it when it sits at most 2.6 times its size below, or at most two of the block's own smallest steps below, so a blank line in a listing set with space after each line leaves it one block.
-- A code block is never escaped, and its fence is longer than the longest run of backticks in it, and at least three.
-- A code block holds a letter and either a bracket, semicolon, equals sign, angle bracket, backslash, dollar sign, bar, or backtick in at least a third of its lines, or indentation, and is no larger than the body of the page.
-- Indentation is two lines that start two or more columns of the font right of the left edge of the block on its grid, or a line that ends in a colon followed by a line two or more columns right of it.
-- A code block of one line is neither bold nor the tail of the paragraph above it that sits within a line pitch and at the size of it.
-- A code block of one line starts at the left edge of the prose it lies across, within a column of its font, or holds a semicolon, a brace, a backtick, or a leading dollar sign and space.
-- A run of monospace lines that start with list markers in half of its lines is a list, not a code block.
-- A page whose other text is two lines and sixty characters or more tells code from prose by that contrast, and a page with less other text, down to none, keeps a code block only when most of its line breaks are the writer's.
-- A line break is the writer's when the first word of the next line would have fitted on the line before the longest line of the block, or the line ends in a semicolon, brace, or backtick, and no blank line follows it.
-- A page with no prose has the size of its text for the body size, and a block of one line on it is no code.
-- A face that stands beside prose on other pages makes no difference to a page.
-- A table found from rulings, shading, aligned text, or the blank cells of a page typed in a fixed font keeps its monospace cells, and a code block is looked for only in the lines no table took.
-- A code block is never a heading, a running header or footer, a footnote, or a list item, and it takes no part in the body size of a page.
-- A monospace line that has a link in it is no code.
-- A stretch of glyphs in a monospace font that keeps one advance on every glyph of the page that shows ink in it, and holds a letter, is an inline code span inside a paragraph, heading, list item, or table cell where the monospace words are no more than the proportional words, written in backticks longer than any backtick in it, padded with a space when it starts or ends with one, and never escaped inside.
-- A span that wraps across a line is one span joined with a space, a hyphen at the end of a wrapped span is kept, a span inside or around a link keeps the link, and a raised footnote mark is never part of a span.
-- A block set mostly in monospace, such as a typed page, a display line, or the cell of a form value, a stretch that ends its line after prose and starts in the column of one on the line under or over it, and a run-in lead of two or more capitalized plain words, stay plain.
-- A code span whose every run is bold or italic is written as bold or italic code, as in **`x`**.
-- A code block at the end of a page goes on in the first block of the next page, after furniture is
-  removed, when every line of that block is monospace and the first line is in the same font and
-  size as the last line of the code block, with no gate run again, and the two are one fence.
-- The marker of the next page stays, as a line inside the fence.
-- A code block goes on only when its closing fence ends the text of its page, so a footnote or a
-  link definition after it keeps the two apart.
-- The next page goes on only when its lines hold no run of backticks as long as the fence.
-- The lines of the next page keep their indentation from the left edge of the code block on the
-  page before when the two edges are a whole number of columns apart.
-- A page whose only block goes on with a code block lets the page after it go on too.
-- A range that starts on the next page reads that page alone, as if the page before did not exist, and a page of code reads as a fence of its own.
+
+### Memory
+
+- A read holds the text of the pages it returns and a small summary of every other page, so a long document reads in memory close to the size of its output.
 
 ## Open
 
-- A list whose markers hang left of the body text, at the top of a page or of a column with no paragraph of that column before it, can take a paragraph after it at the body margin as another paragraph of its last item, since only its marker, or the margin of another column, tells where the body starts.
-- A quote is not found when its neighbours merged with it into one block.
-- A real quote right under a picture with nothing between reads as its caption and is not a quote.
-- A quote is not found when its neighbours merged into one block of several paragraphs.
-- A quote over a page break is judged per page, so a part of two lines or fewer stays a paragraph.
-- A heading that differs from body text only by capitals or by the space around it is not found.
-- A list of letters or roman numerals whose items are each one full line without closing punctuation reads as one paragraph, because a sibling letter cannot be told from the initials of two names.
 - Whether to mark a heading that a tagged PDF names as one.
-- An inline image repeated at the start of lines inside a flowing paragraph can still read as a bullet list, because it is geometrically the same as a flush-wrapped list.
-- A bracketed number such as `[24]` is escaped even when the document has fewer links than that number, because the link count is known only when the pages are joined.
-- A short label set larger or bold inside a drawn diagram can still read as a heading, because the text layer does not say which text lies in a drawn shape.
-- A code span that wraps at a character inside a word, as a path breaks at a slash, reads with a space where the line broke.
-- A code block names no language, and a listing set in a proportional font is no code.
-- A code block with no bracket or operator in it, as a plain-text dump has none, is read as prose.
-- A page of code whose lines are as long as one another, with no semicolon, brace, or backtick at their ends, reads as prose when it has no other text.
-- Aligned assignments with no semicolon or brace, on a page with no prose, read as prose.
-- A poem in a fixed font whose lines end in semicolons, with no other text on its page, reads as a code block.
-- Two adjacent pre blocks, one shifted, merge into one fence with a blank line between.
-- A listing whose lines hold aligned gaps wide enough to pass for columns can read as a table, since tables are looked for first.
-- Name, street, town, and postcode on separate lines in a fixed font read as one paragraph, since a short line is taken for a wrapped one.
-- A block of shell commands with no `$ ` prompt, no code symbols, and no indentation, such as numbered `history` output, is read as prose.
