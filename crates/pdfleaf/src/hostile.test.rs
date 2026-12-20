@@ -116,6 +116,32 @@ pub fn empty_grids(count: usize) -> Vec<u8> {
     })
 }
 
+const SPACED_COLUMNS: usize = 50;
+
+pub fn spaced_boxes(count: usize) -> Vec<u8> {
+    let mut drawing = String::from(CONTENT);
+    drawing.push('\n');
+    let mut text = String::from("BT /F1 2 Tf\n");
+    for index in 0..count {
+        let (x, y) = (
+            10 + 12 * (index % SPACED_COLUMNS),
+            720 + 12 * (index / SPACED_COLUMNS),
+        );
+        drawing.push_str(&format!("{x} {y} 8 8 re S\n"));
+        text.push_str(&format!("1 0 0 1 {} {} Tm (a) Tj\n", x + 3, y + 3));
+        if index % 2 == 1 {
+            text.push_str(&format!("1 0 0 1 {} {} Tm (b) Tj\n", x + 9, y + 3));
+        }
+    }
+    text.push_str("ET\n");
+    let media_height = 760 + 12 * count / SPACED_COLUMNS;
+    let content = drawing + &text;
+    with_objects(|objects| {
+        objects[2] = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 640 {media_height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>").into_bytes();
+        objects[3] = stream_object("", &content);
+    })
+}
+
 const SHADE_COLUMNS: usize = 20;
 
 fn shaded_page(content: &str, words: usize) -> Vec<u8> {

@@ -29,7 +29,7 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
     }
 }
 
-fn detect(rulings: &[Ruling], mut chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
+pub(super) fn detect(rulings: &[Ruling], mut chars: Vec<TextChar>) -> (Vec<Table>, Vec<TextChar>) {
     let found = super::detect(rulings, &mut chars, &Siblings::default(), &[]);
     (found.tables, chars)
 }
@@ -69,14 +69,14 @@ fn grid_lines(xs: &[f64], ys: &[f64]) -> Vec<Ruling> {
     rulings
 }
 
-fn word(text: &str, x: f64, y: f64) -> Vec<TextChar> {
+pub(super) fn word(text: &str, x: f64, y: f64) -> Vec<TextChar> {
     text.chars()
         .enumerate()
         .map(|(index, char)| glyph(&char.to_string(), x + 8.0 * index as f64, y))
         .collect()
 }
 
-fn texts(table: &Table) -> Vec<Vec<String>> {
+pub(super) fn texts(table: &Table) -> Vec<Vec<String>> {
     table
         .rows()
         .into_iter()
@@ -122,7 +122,7 @@ fn a_two_by_three_grid_with_text_is_a_table_with_those_cells() {
     assert_eq!(table.cells.len(), 6);
 }
 
-fn boxed(x0: f64, y0: f64, x1: f64, y1: f64) -> [Ruling; 4] {
+pub(super) fn boxed(x0: f64, y0: f64, x1: f64, y1: f64) -> [Ruling; 4] {
     let half = 0.375;
     [
         hline(y0, x0 - half, x1 + half),

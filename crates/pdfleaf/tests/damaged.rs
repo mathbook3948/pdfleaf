@@ -534,6 +534,11 @@ fn a_page_drawing_a_hundred_thousand_tiny_rectangles_keeps_its_text() {
 }
 
 #[test]
+fn a_page_of_many_boxes_drawn_apart_keeps_its_text() {
+    recovers(hostile::spaced_boxes(20_000));
+}
+
+#[test]
 fn a_page_of_many_shaded_cells_keeps_its_text() {
     recovers(hostile::shaded_cells(20_000));
 }
