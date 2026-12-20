@@ -1096,7 +1096,7 @@ fn tracking(chars: &[TextChar]) -> Tracking<'_> {
         return tracking;
     }
     work::add(chars.len());
-    let mut spaced: HashMap<(&FontStyle, u64), (f64, bool), Seeded> =
+    let mut spaced: HashMap<(&FontStyle, u64), (Vec<f64>, bool), Seeded> =
         HashMap::with_hasher(Seeded::new());
     for pair in chars.windows(2) {
         let [before, after] = pair else {
@@ -1107,20 +1107,19 @@ fn tracking(chars: &[TextChar]) -> Tracking<'_> {
         }
         let gap = after.x0 - before.x1;
         let space = blank(before) || blank(after);
-        spaced
-            .entry(face(before))
-            .and_modify(|(narrowest, drawn)| {
-                *narrowest = narrowest.min(gap);
-                *drawn |= space;
-            })
-            .or_insert((gap, space));
+        let (gaps, drawn) = spaced.entry(face(before)).or_default();
+        gaps.push(gap);
+        *drawn |= space;
     }
-    tracking.0.extend(
-        spaced
-            .into_iter()
-            .filter(|(_, (_, drawn))| *drawn)
-            .map(|(face, (narrowest, _))| (face, narrowest)),
-    );
+    tracking
+        .0
+        .extend(spaced.into_iter().filter(|(_, (_, drawn))| *drawn).map(
+            |(face, (mut gaps, _))| {
+                let middle = gaps.len() / 2;
+                let (_, typical, _) = gaps.select_nth_unstable_by(middle, f64::total_cmp);
+                (face, *typical)
+            },
+        ));
     tracking
 }
 

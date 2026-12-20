@@ -157,6 +157,18 @@ fn letters_spaced_evenly_with_their_spaces_drawn_read_as_words() {
 }
 
 #[test]
+fn one_kerned_pair_in_a_letter_spaced_line_leaves_its_tracking_alone() {
+    let mut chars = tracked("ANNUAL REPORT", 3.0);
+    let shift = 2.5;
+    for char in &mut chars[1..] {
+        char.x0 -= shift;
+        char.x1 -= shift;
+        char.origin_x -= shift;
+    }
+    assert_eq!(texts(&build(chars)), vec!["ANNUAL REPORT"]);
+}
+
+#[test]
 fn single_letters_set_apart_where_no_space_is_drawn_beside_them_keep_their_spaces() {
     let a = glyph("A", 0.0, 100.0, 10.0);
     let space = next_to(&a, " ", 0.0);
