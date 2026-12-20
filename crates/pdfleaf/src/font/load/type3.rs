@@ -83,9 +83,11 @@ impl Type3 {
     }
 
     /// Gives each glyph whose text is nothing but private use characters the text of a glyph
-    /// of the same advance whose procedure draws the same outline at another place, as a font
-    /// draws its alternate of a character, such as a colon raised between figures, and maps it
-    /// to the private use area of its own.
+    /// of the same advance whose procedure draws the same outline moved by less than the
+    /// outline's own width and height, as a font draws its alternate of a character, such as a
+    /// colon raised between figures, and maps it to the private use area of its own. An outline
+    /// moved clear of where it stood, such as a period raised to a middle dot or a comma raised to
+    /// an apostrophe, is another character and keeps its text.
     pub(super) fn read_alternates(&self, resolver: &dyn Resolve, glyphs: &mut [Glyph]) {
         let private = |text: &str| !text.is_empty() && text.chars().all(is_private_use);
         let advances: HashSet<u64> = glyphs
@@ -103,7 +105,7 @@ impl Type3 {
                 .copied()??;
             outline(resolver, &self.procs.get(proc)?.object)
         };
-        let mut known: HashMap<(u64, String), Arc<str>> = HashMap::new();
+        let mut known: HashMap<(u64, String), (Outline, Arc<str>)> = HashMap::new();
         for glyph in glyphs.iter() {
             work::add(1);
             if glyph.text.is_empty()
@@ -112,10 +114,10 @@ impl Type3 {
             {
                 continue;
             }
-            if let Some(shape) = outline_of(glyph) {
+            if let Some(outline) = outline_of(glyph) {
                 known
-                    .entry((glyph.width.to_bits(), shape))
-                    .or_insert_with(|| glyph.text.clone());
+                    .entry((glyph.width.to_bits(), outline.shape.clone()))
+                    .or_insert_with(|| (outline, glyph.text.clone()));
             }
         }
         for glyph in glyphs.iter_mut() {
@@ -123,9 +125,10 @@ impl Type3 {
             if !private(&glyph.text) {
                 continue;
             }
-            let text = outline_of(glyph)
-                .and_then(|shape| known.get(&(glyph.width.to_bits(), shape)))
-                .cloned();
+            let text = outline_of(glyph).and_then(|outline| {
+                let (base, text) = known.get(&(glyph.width.to_bits(), outline.shape.clone()))?;
+                outline.overlaps(base).then(|| text.clone())
+            });
             if let Some(text) = text {
                 glyph.text = text;
             }
@@ -168,7 +171,21 @@ impl Type3 {
     }
 }
 
-fn outline(resolver: &dyn Resolve, proc: &Object) -> Option<String> {
+struct Outline {
+    shape: String,
+    origin: (f64, f64),
+    reach: (f64, f64),
+}
+
+impl Outline {
+    fn overlaps(&self, base: &Outline) -> bool {
+        let within = |moved: f64, reach: f64| moved == 0.0 || moved < reach;
+        within((self.origin.0 - base.origin.0).abs(), base.reach.0)
+            && within((self.origin.1 - base.origin.1).abs(), base.reach.1)
+    }
+}
+
+fn outline(resolver: &dyn Resolve, proc: &Object) -> Option<Outline> {
     let Object::Stream(stream) = resolver.resolve(proc).ok()? else {
         return None;
     };
@@ -178,6 +195,8 @@ fn outline(resolver: &dyn Resolve, proc: &Object) -> Option<String> {
     }
     let mut origin: Option<(f64, f64)> = None;
     let mut shape = String::new();
+    let mut low = (f64::INFINITY, f64::INFINITY);
+    let mut high = (f64::NEG_INFINITY, f64::NEG_INFINITY);
     for operation in ContentParser::resuming(&data, Vec::new()) {
         work::add(operation.operands.len() + 1);
         let numbers: Option<Vec<f64>> = operation.operands.iter().map(Object::as_number).collect();
@@ -197,14 +216,27 @@ fn outline(resolver: &dyn Resolve, proc: &Object) -> Option<String> {
         for (at, number) in numbers.iter().enumerate() {
             let shift = match at {
                 at if at >= 2 * pairs => 0.0,
-                at if at % 2 == 0 => x,
-                _ => y,
+                at if at % 2 == 0 => {
+                    low.0 = low.0.min(*number);
+                    high.0 = high.0.max(*number);
+                    x
+                }
+                _ => {
+                    low.1 = low.1.min(*number);
+                    high.1 = high.1.max(*number);
+                    y
+                }
             };
-            shape.push_str(&format!(" {:.3}", number - shift));
+            let moved = ((number - shift) * 1000.0).round() / 1000.0 + 0.0;
+            shape.push_str(&format!(" {moved:.3}"));
         }
         shape.push('\n');
     }
-    origin.map(|_| shape)
+    origin.map(|origin| Outline {
+        shape,
+        origin,
+        reach: (high.0 - low.0, high.1 - low.1),
+    })
 }
 
 fn declared_box(resolver: &dyn Resolve, proc: &Object, scale_y: f64) -> Result<Option<(f64, f64)>> {
