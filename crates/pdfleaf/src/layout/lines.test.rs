@@ -139,6 +139,60 @@ fn a_space_drawn_away_from_its_neighbours_does_not_break_the_line_between_them()
     assert_eq!(texts(&build(vec![a, b, space, c])), vec!["ab", "c"]);
 }
 
+fn tracked(text: &str, track: f64) -> Vec<TextChar> {
+    let mut chars: Vec<TextChar> = Vec::new();
+    for piece in text.chars() {
+        let x = chars.last().map_or(0.0, |last| last.x1 + track);
+        chars.push(glyph(&piece.to_string(), x, 100.0, 10.0));
+    }
+    chars
+}
+
+#[test]
+fn letters_spaced_evenly_with_their_spaces_drawn_read_as_words() {
+    assert_eq!(
+        texts(&build(tracked("ANNUAL REPORT", 3.0))),
+        vec!["ANNUAL REPORT"]
+    );
+}
+
+#[test]
+fn one_kerned_pair_in_a_letter_spaced_line_leaves_its_tracking_alone() {
+    let mut chars = tracked("ANNUAL REPORT", 3.0);
+    let shift = 2.5;
+    for char in &mut chars[1..] {
+        char.x0 -= shift;
+        char.x1 -= shift;
+        char.origin_x -= shift;
+    }
+    assert_eq!(texts(&build(chars)), vec!["ANNUAL REPORT"]);
+}
+
+#[test]
+fn figures_set_apart_after_one_drawn_space_keep_their_spaces() {
+    let mut chars = tracked("Total ", 0.0);
+    let mut last = chars.last().expect("drawn").clone();
+    for digit in ["1", "2", "3", "4", "5", "6", "7"] {
+        let gap = if digit == "1" { 0.0 } else { 3.0 };
+        last = next_to(&last, digit, gap);
+        chars.push(last.clone());
+    }
+    assert_eq!(texts(&build(chars)), vec!["Total 1 2 3 4 5 6 7"]);
+}
+
+#[test]
+fn single_letters_set_apart_where_no_space_is_drawn_beside_them_keep_their_spaces() {
+    let a = glyph("A", 0.0, 100.0, 10.0);
+    let space = next_to(&a, " ", 0.0);
+    let b = next_to(&space, "B", 0.0);
+    let c = next_to(&b, "C", 3.0);
+    assert_eq!(texts(&build(vec![a, space, b, c])), vec!["A B C"]);
+    assert_eq!(
+        texts(&build(tracked("A N N U A L", 3.0))),
+        vec!["A N N U A L"]
+    );
+}
+
 #[test]
 fn a_line_of_only_whitespace_is_dropped() {
     let a = glyph(" ", 0.0, 100.0, 10.0);

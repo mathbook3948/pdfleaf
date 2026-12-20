@@ -826,13 +826,14 @@ impl Builder<'_> {
             text: String::with_capacity(self.chars.iter().map(|char| char.text.len()).sum()),
             runs: Vec::new(),
         };
+        let tracking = tracking(self.chars);
         let mut previous: Option<&TextChar> = None;
         let mut word_end: Option<f64> = None;
         let mut words: Vec<(f64, f64)> = Vec::new();
         let mut open: Option<(f64, f64)> = None;
         for (char, &script) in self.chars.iter().zip(&scripts) {
             if let Some(previous) = previous {
-                let gap = char.x0 - previous.x1;
+                let gap = char.x0 - previous.x1 - tracking.of(previous, char);
                 let threshold = WORD_GAP * previous.size.max(char.size);
                 let spaced = text.text.ends_with(' ') || char.text.starts_with(' ');
                 let seam = changes_script(previous, char)
@@ -1067,6 +1068,64 @@ fn script_of(char: &TextChar, body: &Body) -> Script {
     } else {
         Script::Subscript
     }
+}
+
+struct Tracking<'a>(HashMap<(&'a FontStyle, u64), f64, Seeded>);
+
+impl Tracking<'_> {
+    fn of(&self, before: &TextChar, after: &TextChar) -> f64 {
+        if !same_face(before, after) {
+            return 0.0;
+        }
+        self.0.get(&face(before)).map_or(0.0, |gap| gap.max(0.0))
+    }
+}
+
+fn face(char: &TextChar) -> (&FontStyle, u64) {
+    (&char.font, char.size.to_bits())
+}
+
+fn same_face(a: &TextChar, b: &TextChar) -> bool {
+    a.font == b.font && a.size == b.size
+}
+
+fn tracking(chars: &[TextChar]) -> Tracking<'_> {
+    let mut tracking = Tracking(HashMap::with_hasher(Seeded::new()));
+    let blank = |char: &TextChar| char.text.chars().all(char::is_whitespace);
+    if !chars.iter().any(blank) {
+        return tracking;
+    }
+    work::add(chars.len());
+    let mut spaced: HashMap<(&FontStyle, u64), Vec<f64>, Seeded> =
+        HashMap::with_hasher(Seeded::new());
+    for (index, space) in chars.iter().enumerate() {
+        if !blank(space) {
+            continue;
+        }
+        let before = index
+            .checked_sub(1)
+            .map(|at| &chars[at])
+            .filter(|before| same_face(before, space) && !blank(before))
+            .map(|before| space.x0 - before.x1);
+        let after = chars
+            .get(index + 1)
+            .filter(|after| same_face(space, after) && !blank(after))
+            .map(|after| after.x0 - space.x1);
+        let gap = match (before, after) {
+            (Some(before), Some(after)) => before.min(after),
+            (Some(gap), None) | (None, Some(gap)) => gap,
+            (None, None) => continue,
+        };
+        spaced.entry(face(space)).or_default().push(gap);
+    }
+    tracking
+        .0
+        .extend(spaced.into_iter().map(|(face, mut gaps)| {
+            let middle = gaps.len() / 2;
+            let (_, typical, _) = gaps.select_nth_unstable_by(middle, f64::total_cmp);
+            (face, *typical)
+        }));
+    tracking
 }
 
 fn narrowest_spaces(chars: &[TextChar]) -> Spaces {
