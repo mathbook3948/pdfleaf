@@ -230,6 +230,10 @@ fn outline(resolver: &dyn Resolve, proc: &Object) -> Option<Outline> {
             let moved = ((number - shift) * 1000.0).round() / 1000.0 + 0.0;
             shape.push_str(&format!(" {moved:.3}"));
         }
+        if let (b"re", [x, y, width, height]) = (operation.operator, numbers.as_slice()) {
+            low = (low.0.min(x + width), low.1.min(y + height));
+            high = (high.0.max(x + width), high.1.max(y + height));
+        }
         shape.push('\n');
     }
     origin.map(|origin| Outline {

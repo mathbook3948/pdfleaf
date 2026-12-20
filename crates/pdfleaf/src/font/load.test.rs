@@ -1561,6 +1561,36 @@ fn a_private_use_glyph_drawn_like_another_glyph_reads_as_that_glyph() {
 }
 
 #[test]
+fn a_private_use_glyph_drawn_with_rectangles_like_another_glyph_reads_as_that_glyph() {
+    let colon = "590 0 160 -1066 430 13 d1 160 -257 270 270 re 160 -1066 270 270 re f";
+    let raised = "590 0 160 -1284 430 -205 d1 160 -475 270 270 re 160 -1284 270 270 re f";
+    let objects = Objects(HashMap::from([
+        (
+            9,
+            Object::Dictionary(dict(&[("colon", reference(10)), ("alt", reference(11))])),
+        ),
+        (10, stream(colon)),
+        (11, stream(raised)),
+    ]));
+    let font = load_with(
+        &objects,
+        &[
+            ("Subtype", name("Type3")),
+            ("FontBBox", ints(&[0, 0, 0, 0])),
+            ("CharProcs", reference(9)),
+            ("Encoding", differences(&[(97, "colon"), (98, "alt")])),
+            ("FirstChar", Object::Integer(97)),
+            ("Widths", ints(&[590, 590])),
+            (
+                "ToUnicode",
+                stream("2 beginbfchar <61> <003A> <62> <E092> endbfchar"),
+            ),
+        ],
+    );
+    assert_eq!(texts(&font, b"ab"), vec![":", ":"]);
+}
+
+#[test]
 fn a_private_use_glyph_drawn_like_another_glyph_moved_clear_of_it_keeps_its_text() {
     let lifted = "590 0 160 -2600 430 -1300 d1 295 -1300 m 430 -1435 l 160 -1435 l h \
                   295 -2109 m 430 -2244 l 160 -2244 l h f";
