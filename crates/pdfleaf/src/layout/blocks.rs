@@ -232,12 +232,15 @@ impl TextBlock {
         let pitch = last.baseline - line.baseline;
         let ratio = last.size.max(line.size) / last.size.min(line.size).max(0.01);
         let limit = leading.limit(last);
+        let spaced = leading.runs_on_spaced(last, line, pitch / size);
         pitch > 0.0
-            && (pitch <= limit * size || self.hangs_under_marker(last, line, leading, limit))
+            && (pitch <= limit * size
+                || spaced
+                || self.hangs_under_marker(last, line, leading, limit))
             && (pitch <= MAX_LINE_PITCH * size
                 || shaped
                 || self.hangs_under_marker(last, line, leading, limit)
-                || leading.runs_on_spaced(last, line)
+                || spaced
                 || (!self.is_set_in_under(line, size)
                     && !starts_item(line)
                     && (leading.is_regular(last)
@@ -713,7 +716,7 @@ struct Type {
     steps: Vec<(i64, u32)>,
     loose: Vec<(i64, u32)>,
     pairs: Vec<(i64, bool)>,
-    run_on_spaced: bool,
+    run_on: Option<f64>,
     limit: f64,
     regular: bool,
     spans: Vec<(f64, f64)>,
@@ -737,7 +740,7 @@ impl Type {
             steps: Vec::new(),
             loose: Vec::new(),
             pairs: Vec::new(),
-            run_on_spaced: false,
+            run_on: None,
             limit: MAX_LINE_PITCH,
             regular: false,
             spans: Vec::new(),
@@ -1006,12 +1009,12 @@ impl Leading {
             if has_letters(above)
                 && has_letters(line)
                 && above.baseline - line.baseline > MAX_LOOSE_PITCH * size
-                && let Some(kind) = leading.kinds.iter().position(|kind| kind.is(line))
+                && let Some(kind) = leading.kinds.iter().position(|kind| kind.is(above))
             {
                 let step = ((above.baseline - line.baseline) / size / LEADING_STEP).round() as i64;
                 leading.kinds[kind]
                     .pairs
-                    .push((step, runs_on_into(above, line)));
+                    .push((step, wraps_into(above, line)));
             }
             let wraps = leading
                 .margin(above)
@@ -1061,8 +1064,7 @@ impl Leading {
                 kind.limit = pitch.min(MAX_SPACED_PITCH);
             } else if let Some(step) = Type::spaced_apart(&kind.pairs) {
                 let pitch = step as f64 * LEADING_STEP + LEADING_SLACK;
-                kind.limit = pitch.min(MAX_SPACED_PITCH);
-                kind.run_on_spaced = true;
+                kind.run_on = Some(pitch.min(MAX_SPACED_PITCH));
             }
             work::add(kind.steps.len() + kind.loose.len() + kind.pairs.len());
         }
@@ -1090,13 +1092,14 @@ impl Leading {
             })
     }
 
-    fn runs_on_spaced(&self, above: &Line, line: &Line) -> bool {
+    fn runs_on_spaced(&self, above: &Line, line: &Line, pitch: f64) -> bool {
         wraps_into(above, line)
             && self
                 .kinds
                 .iter()
                 .find(|kind| kind.is(above))
-                .is_some_and(|kind| kind.run_on_spaced)
+                .and_then(|kind| kind.run_on)
+                .is_some_and(|run_on| pitch <= run_on)
     }
 
     fn is_regular(&self, line: &Line) -> bool {
