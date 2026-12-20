@@ -1096,30 +1096,35 @@ fn tracking(chars: &[TextChar]) -> Tracking<'_> {
         return tracking;
     }
     work::add(chars.len());
-    let mut spaced: HashMap<(&FontStyle, u64), (Vec<f64>, bool), Seeded> =
+    let mut spaced: HashMap<(&FontStyle, u64), Vec<f64>, Seeded> =
         HashMap::with_hasher(Seeded::new());
-    for pair in chars.windows(2) {
-        let [before, after] = pair else {
-            continue;
-        };
-        if !same_face(before, after) {
+    for (index, space) in chars.iter().enumerate() {
+        if !blank(space) {
             continue;
         }
-        let gap = after.x0 - before.x1;
-        let space = blank(before) || blank(after);
-        let (gaps, drawn) = spaced.entry(face(before)).or_default();
-        gaps.push(gap);
-        *drawn |= space;
+        let before = index
+            .checked_sub(1)
+            .map(|at| &chars[at])
+            .filter(|before| same_face(before, space) && !blank(before))
+            .map(|before| space.x0 - before.x1);
+        let after = chars
+            .get(index + 1)
+            .filter(|after| same_face(space, after) && !blank(after))
+            .map(|after| after.x0 - space.x1);
+        let gap = match (before, after) {
+            (Some(before), Some(after)) => before.min(after),
+            (Some(gap), None) | (None, Some(gap)) => gap,
+            (None, None) => continue,
+        };
+        spaced.entry(face(space)).or_default().push(gap);
     }
     tracking
         .0
-        .extend(spaced.into_iter().filter(|(_, (_, drawn))| *drawn).map(
-            |(face, (mut gaps, _))| {
-                let middle = gaps.len() / 2;
-                let (_, typical, _) = gaps.select_nth_unstable_by(middle, f64::total_cmp);
-                (face, *typical)
-            },
-        ));
+        .extend(spaced.into_iter().map(|(face, mut gaps)| {
+            let middle = gaps.len() / 2;
+            let (_, typical, _) = gaps.select_nth_unstable_by(middle, f64::total_cmp);
+            (face, *typical)
+        }));
     tracking
 }
 

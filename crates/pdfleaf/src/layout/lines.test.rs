@@ -169,6 +169,18 @@ fn one_kerned_pair_in_a_letter_spaced_line_leaves_its_tracking_alone() {
 }
 
 #[test]
+fn figures_set_apart_after_one_drawn_space_keep_their_spaces() {
+    let mut chars = tracked("Total ", 0.0);
+    let mut last = chars.last().expect("drawn").clone();
+    for digit in ["1", "2", "3", "4", "5", "6", "7"] {
+        let gap = if digit == "1" { 0.0 } else { 3.0 };
+        last = next_to(&last, digit, gap);
+        chars.push(last.clone());
+    }
+    assert_eq!(texts(&build(chars)), vec!["Total 1 2 3 4 5 6 7"]);
+}
+
+#[test]
 fn single_letters_set_apart_where_no_space_is_drawn_beside_them_keep_their_spaces() {
     let a = glyph("A", 0.0, 100.0, 10.0);
     let space = next_to(&a, " ", 0.0);
