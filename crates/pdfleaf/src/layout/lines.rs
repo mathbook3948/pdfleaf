@@ -1178,6 +1178,7 @@ pub(crate) fn build_with(
             || (!continues(&chars[at - 1], &chars[at])
                 && !anchor
                     .is_some_and(|anchor| resumes(&chars[anchor], &chars[at - 1], &chars[at]))
+                && !spans_space(&chars[start..], at - start)
                 && !(follows_marker(&chars[at - 1], &chars[at]) && siblings.joins(&head))
                 && !(is_far_text(&chars[at - 1], &chars[at])
                     && siblings.joins_far(
@@ -1211,6 +1212,17 @@ fn anchored(chars: &[TextChar], at: usize, anchor: Option<usize>) -> Option<usiz
     } else {
         anchor.filter(|&anchor| half_points(next.size) < half_points(chars[anchor].size))
     }
+}
+
+fn spans_space(chars: &[TextChar], at: usize) -> bool {
+    let blank = |char: &TextChar| char.text.chars().all(char::is_whitespace);
+    let across = |before: usize, after: usize| {
+        chars
+            .get(after)
+            .is_some_and(|next| continues(&chars[before], next))
+    };
+    (blank(&chars[at]) && across(at - 1, at + 1))
+        || (at >= 2 && blank(&chars[at - 1]) && across(at - 2, at))
 }
 
 /// Joins lines into one text with a space between them, a word hyphenated across two lines

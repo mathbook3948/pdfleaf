@@ -126,6 +126,20 @@ fn the_same_letter_twice_in_a_row_is_kept_when_they_are_apart() {
 }
 
 #[test]
+fn a_space_drawn_away_from_its_neighbours_does_not_break_the_line_between_them() {
+    let two = glyph("2", 0.0, 100.0, 10.0);
+    let dot = next_to(&two, ".", 0.0);
+    let space = glyph(" ", 400.0, 100.0, 10.0);
+    let word = glyph("Step", dot.x1 + 8.0, 100.0, 10.0);
+    assert_eq!(texts(&build(vec![two, dot, space, word])), vec!["2. Step"]);
+    let a = glyph("a", 0.0, 100.0, 10.0);
+    let b = next_to(&a, "b", 0.0);
+    let space = glyph(" ", 400.0, 100.0, 10.0);
+    let c = glyph("c", 0.0, 100.0, 10.0);
+    assert_eq!(texts(&build(vec![a, b, space, c])), vec!["ab", "c"]);
+}
+
+#[test]
 fn a_line_of_only_whitespace_is_dropped() {
     let a = glyph(" ", 0.0, 100.0, 10.0);
     let b = next_to(&a, " ", 0.0);

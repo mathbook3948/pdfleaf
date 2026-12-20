@@ -38,6 +38,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - On a page set on its side, where turned lines are the majority, its turned headings still count.
 - Text in vertical writing mode is not turned in this sense and keeps its headings.
 - Glyphs join a line while they stay on its baseline, do not step far back, and do not jump far ahead.
+- A space glyph says nothing about where the line goes, so glyphs on either side of one that stay on a line with each other stay on it, wherever the producer drew the space.
 - Two stretches of glyphs on one baseline, at about one size, whose glyphs fit between each other with no gap wider than a third of the size where one stops and the other starts, are one line, and their glyphs go in order from left to right, as when a producer shows every glyph of one font and then every glyph of a fallback font.
 - A stretch of only spaces that lies within such a line's ink and fits its word gaps, as when a producer shows the word spaces of a line in another font before or after its words, is dropped, since the gaps already part the words, and taking it out of the stream does not part the glyphs it stood between, so a marker shown before those spaces still starts the line of words it sits on.
 - A stretch of white space only is never put in order this way, and glyphs that overlap each other by more than a tenth of the size are not.
