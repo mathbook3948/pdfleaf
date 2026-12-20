@@ -2109,3 +2109,37 @@ fn a_column_that_ends_a_sentence_leaves_the_next_paragraph_apart() {
 fn a_word_hyphenated_across_a_column_break_is_joined() {
     assert!(two_columns("seven ei-", "ght and ten").contains("seven eight and ten"));
 }
+
+fn worded(text: &str, x: f64, baseline: f64) -> Line {
+    let mut line = set(text, x);
+    line.baseline = baseline;
+    let mut left = x;
+    line.words = text
+        .split(' ')
+        .map(|word| {
+            let width = 5.0 * word.chars().count() as f64;
+            let span = (left, left + width);
+            left += width + 5.0;
+            span
+        })
+        .collect();
+    line
+}
+
+#[test]
+fn a_lone_line_between_an_item_and_the_next_one_reads_as_part_of_the_item() {
+    let rendered = page(vec![
+        block_of(vec![worded("1. First item", 36.0, 500.0)]),
+        block_of(vec![worded("A note on the first item.", 51.0, 480.0)]),
+        block_of(vec![worded("2. Second item", 36.0, 460.0)]),
+    ]);
+    assert_eq!(
+        rendered,
+        "1. First item\n\n   A note on the first item.\n2. Second item\n"
+    );
+    let rendered = page(vec![
+        block_of(vec![worded("1. First item", 36.0, 500.0)]),
+        block_of(vec![worded("A note after the list.", 51.0, 480.0)]),
+    ]);
+    assert_eq!(rendered, "1. First item\n\nA note after the list.\n");
+}
