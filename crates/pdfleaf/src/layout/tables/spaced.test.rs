@@ -129,3 +129,50 @@ fn a_word_between_boxes_or_where_a_box_is_missing_keeps_them_apart() {
     let pair = [(0.0, 100.0, 90.0, 145.0), (102.0, 100.0, 192.0, 145.0)];
     assert_eq!(joined(&pair, &[("or", 92.0, 115.0)]).len(), 2);
 }
+
+#[test]
+fn two_boxes_far_apart_in_a_row_stay_apart() {
+    let far = [(0.0, 100.0, 90.0, 145.0), (400.0, 100.0, 490.0, 145.0)];
+    assert_eq!(joined(&far, &[]).len(), 2);
+}
+
+#[test]
+fn boxes_spaced_by_gaps_of_different_widths_stay_apart() {
+    let uneven = [
+        (0.0, 100.0, 90.0, 145.0),
+        (102.0, 100.0, 192.0, 145.0),
+        (240.0, 100.0, 330.0, 145.0),
+    ];
+    assert_eq!(joined(&uneven, &[]).len(), 3);
+}
+
+fn spread_pairs(spent: usize) -> Vec<Vec<f64>> {
+    let mut groups = Vec::new();
+    for row in 0..40 {
+        let y = 100.0 * f64::from(row);
+        groups.push(frame(0.0, y, 90.0, y + 45.0));
+        groups.push(frame(102.0, y, 192.0, y + 45.0));
+    }
+    let chars: Vec<_> = (0..40)
+        .flat_map(|row| word("ab", 10.0, 100.0 * f64::from(row) + 10.0))
+        .collect();
+    let mut glyphs = Glyphs {
+        chars: &chars,
+        index: None,
+        tests: crate::layout::tables::MAX_CLAIM_TESTS - spent,
+    };
+    frames_as_cells(groups, &mut glyphs)
+        .iter()
+        .map(|(horizontals, _)| horizontals.iter().map(|line| line.at).collect())
+        .collect()
+}
+
+#[test]
+fn a_budget_spent_part_way_leaves_the_same_groups_every_time() {
+    for spent in [30, 200, 800] {
+        let first = spread_pairs(spent);
+        for _ in 0..8 {
+            assert_eq!(spread_pairs(spent), first);
+        }
+    }
+}

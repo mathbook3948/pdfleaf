@@ -977,9 +977,8 @@ pub(crate) fn detect(
         tests: 0,
     };
     let groups = spaced::frames_as_cells(components(&horizontals, &verticals), &mut glyphs);
-    let Glyphs {
-        index, mut tests, ..
-    } = glyphs;
+    let Glyphs { index, .. } = glyphs;
+    let mut tests = 0;
     let mut grids: Vec<Grid> = groups
         .iter()
         .filter_map(|(hs, vs)| grid_of(hs, vs))

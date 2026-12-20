@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 
 use crate::layout::tables::Glyphs;
@@ -38,6 +39,14 @@ impl Frame {
         (closed && open).then_some(frame)
     }
 
+    fn width(&self) -> f64 {
+        self.x1 - self.x0
+    }
+
+    fn height(&self) -> f64 {
+        self.y1 - self.y0
+    }
+
     fn sides(&self) -> Group {
         let across = |at: f64, from: f64, to: f64| Segment { at, from, to };
         (
@@ -57,9 +66,12 @@ impl Frame {
 /// a table with spaced borders, into the rulings of one grid.
 ///
 /// Two closed boxes are neighbours when they share their top and bottom, or their left and
-/// right, and no glyph sits in the space between them. The two sides that face across that space
-/// become one ruling in its middle, so each box is a cell. Groups that are not such boxes, and
-/// boxes with no neighbour, come back as they were.
+/// right, the space between them is narrower than either box across it, and no glyph sits in
+/// it. The spaces between the columns of one grid are one width, and so are the spaces between
+/// its rows, so two boxes far apart in a row are no grid. The two sides that face across that
+/// space become one ruling in its middle, so each box is a cell. Groups that are not such boxes,
+/// and boxes with no neighbour, come back as they were. Groups are tested in a fixed order, so
+/// a budget spent part way leaves the same groups each time.
 pub(super) fn frames_as_cells(groups: Vec<Group>, glyphs: &mut Glyphs<'_>) -> Vec<Group> {
     work::add(groups.len());
     let found: Vec<(usize, Frame)> = groups
@@ -74,13 +86,17 @@ pub(super) fn frames_as_cells(groups: Vec<Group>, glyphs: &mut Glyphs<'_>) -> Ve
     let edges = Edges::of(&frames);
     let mut sets = Sets::new(frames.len());
     let mut seams: Vec<(usize, Side, usize, f64)> = Vec::new();
+    let mut gaps: Vec<(usize, Across, f64)> = Vec::new();
+    work::add(2 * frames.len());
     let rows = order(&frames, |frame| edges.row(frame), |frame| frame.x0);
     for pair in rows.windows(2) {
         let ((key_a, a), (key_b, b)) = (pair[0], pair[1]);
         let (left, right) = (frames[a], frames[b]);
-        if key_a != key_b || left.x1 >= right.x0 {
+        let gap = right.x0 - left.x1;
+        if key_a != key_b || gap <= 0.0 || gap >= left.width().min(right.width()) {
             continue;
         }
+        gaps.push((a, Across::Columns, gap));
         let middle = (left.x1 + right.x0) / 2.0;
         seams.push((a, Side::Right, slot(&edges.rights, left.x1), middle));
         seams.push((b, Side::Left, slot(&edges.lefts, right.x0), middle));
@@ -90,9 +106,11 @@ pub(super) fn frames_as_cells(groups: Vec<Group>, glyphs: &mut Glyphs<'_>) -> Ve
     for pair in columns.windows(2) {
         let ((key_a, a), (key_b, b)) = (pair[0], pair[1]);
         let (above, below) = (frames[a], frames[b]);
-        if key_a != key_b || below.y1 >= above.y0 {
+        let gap = above.y0 - below.y1;
+        if key_a != key_b || gap <= 0.0 || gap >= above.height().min(below.height()) {
             continue;
         }
+        gaps.push((a, Across::Rows, gap));
         let middle = (below.y1 + above.y0) / 2.0;
         seams.push((a, Side::Bottom, slot(&edges.bottoms, above.y0), middle));
         seams.push((b, Side::Top, slot(&edges.tops, below.y1), middle));
@@ -101,15 +119,32 @@ pub(super) fn frames_as_cells(groups: Vec<Group>, glyphs: &mut Glyphs<'_>) -> Ve
     if seams.is_empty() {
         return groups;
     }
-    let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for &(frame, ..) in &seams {
         members.entry(sets.find(frame)).or_default().push(frame);
     }
+    let mut spreads: HashMap<(usize, Across), (f64, f64)> = HashMap::new();
+    for &(frame, across, gap) in &gaps {
+        let spread = spreads
+            .entry((sets.find(frame), across))
+            .or_insert((f64::INFINITY, f64::NEG_INFINITY));
+        *spread = (spread.0.min(gap), spread.1.max(gap));
+    }
+    let even = |root: usize| {
+        [Across::Rows, Across::Columns].iter().all(|across| {
+            spreads
+                .get(&(root, *across))
+                .is_none_or(|(low, high)| high - low <= TOLERANCE)
+        })
+    };
     let mut paired = vec![false; frames.len()];
-    for group in members.values_mut() {
+    for (&root, group) in members.iter_mut() {
         group.sort_unstable();
         group.dedup();
-        if is_lattice(group, &frames, &edges) && !holds_text_outside(group, &frames, glyphs) {
+        if even(root)
+            && is_lattice(group, &frames, &edges)
+            && !holds_text_outside(group, &frames, glyphs)
+        {
             for &frame in group.iter() {
                 paired[frame] = true;
             }
@@ -152,6 +187,12 @@ pub(super) fn frames_as_cells(groups: Vec<Group>, glyphs: &mut Glyphs<'_>) -> Ve
         .filter_map(|(group, taken)| (!taken).then_some(group))
         .chain(merged.into_iter().flatten())
         .collect()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Across {
+    Rows,
+    Columns,
 }
 
 fn is_lattice(group: &[usize], frames: &[Frame], edges: &Edges) -> bool {
