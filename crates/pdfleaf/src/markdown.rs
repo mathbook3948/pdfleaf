@@ -771,12 +771,11 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
                         && marker.opens()
                         && line.rect.x0 - x > crate::list::INDENT_STEP * line.size
                 });
-                let mid_sentence = marker.kind() != Kind::Bullet
+                let runs_on = marker.kind() != Kind::Bullet
                     && !sibling
-                    && !nested
                     && line_at > 0
                     && crate::list::continues_sentence(&text.lines[line_at - 1], line, edge(line));
-                if mid_sentence {
+                if runs_on && !nested {
                     continue;
                 }
                 open = Some((marker, line.rect.x0));
@@ -792,6 +791,7 @@ fn list_markers(blocks: &[Block], levels: &[Option<Level>]) -> Vec<Vec<Option<Ma
                     hangs: text.lines.get(line_at + 1).is_none_or(|next| {
                         next.rect.x0 >= line.rect.x0 - crate::list::INDENT_STEP * line.size
                     }),
+                    pressed: runs_on,
                 });
             }
         }

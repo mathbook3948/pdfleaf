@@ -101,7 +101,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
 - A line that starts at the item's marker after a line it would have fitted on ends the list, and so does a line clearly left of the marker.
 - A line is never a marker when it carries on the line above, meaning the line above was full and does not end a sentence, so initials and numbers inside wrapped prose stay text.
-- A marker that opens its sequence, such as `1.1.` or `a.`, right under a line that opens an item and set clearly right of that item's marker starts a nested item even when the line above looks full, since a block of two short lines gives no margin to judge a line full by.
+- A marker that opens its sequence, such as `1.1.` or `a.`, right under a line that opens an item and set clearly right of that item's marker starts a nested item even when the line above looks full, since a block of two short lines gives no margin to judge a line full by, but only when a sibling item carries on its count, so a name initial opening the wrapped line of an item stays in its text.
 - A numbered marker that sits at the open item's marker, has its style, and carries the next number starts the next item even after a full line, so items that are each one full line stay a list.
 - A marker is backed by looking up its two neighbours in an index of its stretch of blocks, so the cost grows with the number of markers.
 - An item whose marker sits clearly right of the item before it opens a deeper level, and an item whose marker sits left of it returns to the level it matches, or the nearest shallower one.

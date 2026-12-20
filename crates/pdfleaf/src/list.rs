@@ -589,6 +589,7 @@ pub(crate) struct Spot {
     pub(crate) lines: usize,
     pub(crate) structure: usize,
     pub(crate) hangs: bool,
+    pub(crate) pressed: bool,
 }
 
 impl Spot {
@@ -658,6 +659,7 @@ pub(crate) fn confirmed(candidates: &[(usize, Marker)], spots: &[Spot]) -> Vec<b
             && first
             && nested
             && here.hangs
+            && !here.pressed
             && block - candidates[at - 1].0 <= 1
             && before.structure == here.structure
         {

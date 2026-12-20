@@ -192,6 +192,7 @@ fn spot(x: f64, structure: usize) -> Spot {
         lines: 3,
         structure,
         hangs: true,
+        pressed: false,
     }
 }
 
@@ -1124,6 +1125,7 @@ fn a_one_line_block_or_an_indented_start_does_not_bridge_letters() {
             lines,
             structure: 0,
             hangs: true,
+            pressed: false,
         };
         confirmed(&candidates, &[spot, spot])
     };

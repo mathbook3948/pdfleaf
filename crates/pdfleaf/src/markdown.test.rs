@@ -2163,3 +2163,26 @@ fn a_sub_item_right_under_a_short_item_in_its_block_nests_under_it() {
         "1. Prepare the room\n   - 1.1. Clear floor\n   - 1.2. Cover the furniture\n2. Paint the walls\n"
     );
 }
+
+#[test]
+fn an_initial_opening_the_wrapped_line_of_an_item_stays_in_its_text() {
+    let Block::Text(mut item) = block_of(vec![
+        worded(
+            "1. Results were reported in the survey carried out by",
+            36.0,
+            500.0,
+        ),
+        worded("A. Smith and the team.", 48.0, 486.0),
+    ]) else {
+        unreachable!()
+    };
+    item.rect.x1 = item.lines[0].rect.x1;
+    let rendered = page(vec![
+        Block::Text(item),
+        block_of(vec![worded("2. Paint the walls", 36.0, 472.0)]),
+    ]);
+    assert_eq!(
+        rendered,
+        "1. Results were reported in the survey carried out by A. Smith and the team.\n2. Paint the walls\n"
+    );
+}
