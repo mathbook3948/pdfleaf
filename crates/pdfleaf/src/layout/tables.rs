@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use crate::layout::Inline;
 use crate::layout::Line;
 use crate::layout::Rect;
@@ -233,17 +235,273 @@ pub(super) struct Segment {
     pub(super) to: f64,
 }
 
-pub(super) fn joined(rulings: &[Ruling], orientation: Orientation) -> Vec<Segment> {
-    let mut segments: Vec<Segment> = rulings
+fn narrowest(chars: &[TextChar], span: fn(&TextChar) -> f64) -> f64 {
+    chars
         .iter()
-        .filter(|ruling| ruling.orientation == orientation)
-        .map(|ruling| Segment {
-            at: ruling.at,
-            from: ruling.from,
-            to: ruling.to,
-        })
-        .filter(|segment| segment.to - segment.from >= MIN_LINE_LENGTH)
-        .collect();
+        .filter(|char| char.text.chars().any(|piece| !piece.is_whitespace()))
+        .map(span)
+        .filter(|span| *span > 0.0)
+        .min_by(f64::total_cmp)
+        .unwrap_or(0.0)
+}
+
+fn doubled_as_one<'a>(
+    segments: Vec<Segment>,
+    orientation: Orientation,
+    centres: &dyn Fn() -> &'a Centres,
+    gap: impl FnOnce() -> f64,
+) -> Vec<Segment> {
+    if segments.len() < 2 {
+        return segments;
+    }
+    let gap = gap();
+    let mut order: Vec<usize> = (0..segments.len()).collect();
+    order.sort_by(|&a, &b| segments[a].at.total_cmp(&segments[b].at));
+    let mut by_start = order.clone();
+    by_start.sort_by(|&a, &b| segments[a].from.total_cmp(&segments[b].from));
+    let mut slot = vec![0; segments.len()];
+    for (place, &index) in by_start.iter().enumerate() {
+        slot[index] = place;
+    }
+    let mut reach = Farthest::new(by_start.len());
+    let mut live = vec![false; segments.len()];
+    let mut sets = Sets::new(segments.len());
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    let mut between: Vec<Between> = Vec::new();
+    let (mut entered, mut left, mut held) = (0, 0, 0);
+    for &index in &order {
+        let here = segments[index];
+        while entered < order.len() && segments[order[entered]].at < here.at - TOLERANCE {
+            let next = order[entered];
+            if segments[next].at > here.at - gap {
+                reach.set(slot[next], segments[next].to);
+                live[next] = true;
+                held += 1;
+            }
+            entered += 1;
+        }
+        while left < entered && segments[order[left]].at <= here.at - gap {
+            let gone = order[left];
+            if live[gone] {
+                reach.set(slot[gone], f64::NEG_INFINITY);
+                live[gone] = false;
+                held -= 1;
+            }
+            left += 1;
+        }
+        if held == 0 {
+            continue;
+        }
+        let starts = by_start.partition_point(|&at| segments[at].from < here.to);
+        let Some((_, place)) = reach.farthest_before(starts) else {
+            continue;
+        };
+        let partner = by_start[place];
+        let before = segments[partner];
+        let along = (before.from.max(here.from), before.to.min(here.to));
+        let longer = (before.to - before.from).max(here.to - here.from);
+        if along.1 - along.0 >= PRESENT_SHARE * longer {
+            pairs.push((index, partner));
+            between.push(Between {
+                across: (before.at, here.at),
+                along,
+            });
+        }
+    }
+    if !between.is_empty() {
+        let held = centres().held_in(orientation, &between);
+        for (&(index, partner), held) in pairs.iter().zip(held) {
+            if !held {
+                sets.union(index, partner);
+            }
+        }
+    }
+    let mut spread = vec![(f64::INFINITY, f64::NEG_INFINITY); segments.len()];
+    for (index, segment) in segments.iter().enumerate() {
+        let root = sets.find(index);
+        spread[root] = (
+            spread[root].0.min(segment.at),
+            spread[root].1.max(segment.at),
+        );
+    }
+    let mut out = segments.clone();
+    for (index, line) in out.iter_mut().enumerate() {
+        let (low, high) = spread[sets.find(index)];
+        if high - low < gap {
+            line.at = low;
+        }
+    }
+    merge_collinear(out)
+}
+
+struct Centres {
+    points: Vec<(f64, f64)>,
+}
+
+struct Between {
+    across: (f64, f64),
+    along: (f64, f64),
+}
+
+impl Centres {
+    fn of(chars: &[TextChar]) -> Centres {
+        let points: Vec<(f64, f64)> = chars
+            .iter()
+            .map(|char| ((char.y0 + char.y1) / 2.0, (char.x0 + char.x1) / 2.0))
+            .filter(|(y, x)| y.is_finite() && x.is_finite())
+            .collect();
+        Centres { points }
+    }
+
+    fn held_in(&self, orientation: Orientation, between: &[Between]) -> Vec<bool> {
+        let mut points: Vec<(f64, f64)> = match orientation {
+            Orientation::Horizontal => self.points.clone(),
+            Orientation::Vertical => self.points.iter().map(|&(y, x)| (x, y)).collect(),
+        };
+        work::add(points.len() + between.len());
+        work::held(|| {
+            points.len() * 3 * size_of::<f64>()
+                + between.len() * (size_of::<Between>() + 3 * size_of::<usize>())
+        });
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut alongs: Vec<f64> = points.iter().map(|point| point.1).collect();
+        alongs.sort_by(f64::total_cmp);
+        let mut edges: Vec<(f64, bool, usize)> = between
+            .iter()
+            .enumerate()
+            .flat_map(|(at, pair)| [(pair.across.0, false, at), (pair.across.1, true, at)])
+            .collect();
+        edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut counts = Counts::new(alongs.len());
+        let mut below = vec![0; between.len()];
+        let mut held = vec![false; between.len()];
+        let mut added = 0;
+        for &(across, closing, at) in &edges {
+            while added < points.len()
+                && (points[added].0 < across || closing && points[added].0 <= across)
+            {
+                let rank = alongs.partition_point(|&along| along < points[added].1);
+                counts.add(rank);
+                added += 1;
+            }
+            let (from, to) = between[at].along;
+            let start = alongs.partition_point(|&along| along <= from);
+            let end = alongs.partition_point(|&along| along < to);
+            let inside = if end > start {
+                counts.before(end) - counts.before(start)
+            } else {
+                0
+            };
+            if closing {
+                held[at] = inside > below[at];
+            } else {
+                below[at] = inside;
+            }
+        }
+        held
+    }
+}
+
+struct Counts {
+    tree: Vec<usize>,
+}
+
+impl Counts {
+    fn new(len: usize) -> Counts {
+        Counts {
+            tree: vec![0; len + 1],
+        }
+    }
+
+    fn add(&mut self, rank: usize) {
+        let mut node = rank + 1;
+        while node < self.tree.len() {
+            work::add(1);
+            self.tree[node] += 1;
+            node += node.isolate_lowest_one();
+        }
+    }
+
+    fn before(&self, end: usize) -> usize {
+        let mut node = end;
+        let mut total = 0;
+        while node > 0 {
+            work::add(1);
+            total += self.tree[node];
+            node -= node.isolate_lowest_one();
+        }
+        total
+    }
+}
+
+struct Farthest {
+    leaves: usize,
+    nodes: Vec<(f64, usize)>,
+}
+
+impl Farthest {
+    fn new(count: usize) -> Farthest {
+        let leaves = count.next_power_of_two();
+        let nodes = (0..2 * leaves)
+            .map(|node| (f64::NEG_INFINITY, node.saturating_sub(leaves)))
+            .collect();
+        Farthest { leaves, nodes }
+    }
+
+    fn set(&mut self, place: usize, to: f64) {
+        let mut node = self.leaves + place;
+        self.nodes[node].0 = to;
+        while node > 1 {
+            work::add(1);
+            node /= 2;
+            self.nodes[node] = farther(self.nodes[2 * node], self.nodes[2 * node + 1]);
+        }
+    }
+
+    fn farthest_before(&self, end: usize) -> Option<(f64, usize)> {
+        let (mut left, mut right) = (self.leaves, self.leaves + end);
+        let mut best = (f64::NEG_INFINITY, usize::MAX);
+        while left < right {
+            work::add(1);
+            if left % 2 == 1 {
+                best = farther(best, self.nodes[left]);
+                left += 1;
+            }
+            if right % 2 == 1 {
+                right -= 1;
+                best = farther(best, self.nodes[right]);
+            }
+            left /= 2;
+            right /= 2;
+        }
+        best.0.is_finite().then_some(best)
+    }
+}
+
+fn farther(a: (f64, usize), b: (f64, usize)) -> (f64, usize) {
+    if b.0 > a.0 || (b.0 == a.0 && b.1 < a.1) {
+        b
+    } else {
+        a
+    }
+}
+
+pub(super) fn joined(rulings: &[Ruling], orientation: Orientation) -> Vec<Segment> {
+    merge_collinear(
+        rulings
+            .iter()
+            .filter(|ruling| ruling.orientation == orientation)
+            .map(|ruling| Segment {
+                at: ruling.at,
+                from: ruling.from,
+                to: ruling.to,
+            })
+            .filter(|segment| segment.to - segment.from >= MIN_LINE_LENGTH)
+            .collect(),
+    )
+}
+
+fn merge_collinear(mut segments: Vec<Segment>) -> Vec<Segment> {
     segments.sort_by(|a, b| a.at.total_cmp(&b.at));
     let mut out = Vec::new();
     let mut index = 0;
@@ -697,8 +955,20 @@ pub(crate) fn detect(
     siblings: &Siblings,
     cells: &[TableCell],
 ) -> Found {
-    let horizontals = joined(rulings, Orientation::Horizontal);
-    let verticals = joined(rulings, Orientation::Vertical);
+    let centres = OnceCell::new();
+    let centres = || centres.get_or_init(|| Centres::of(chars));
+    let horizontals = doubled_as_one(
+        joined(rulings, Orientation::Horizontal),
+        Orientation::Horizontal,
+        &centres,
+        || narrowest(chars, |char| char.y1 - char.y0),
+    );
+    let verticals = doubled_as_one(
+        joined(rulings, Orientation::Vertical),
+        Orientation::Vertical,
+        &centres,
+        || narrowest(chars, |char| char.x1 - char.x0),
+    );
     let mut grids: Vec<Grid> = components(&horizontals, &verticals)
         .iter()
         .filter_map(|(hs, vs)| grid_of(hs, vs))

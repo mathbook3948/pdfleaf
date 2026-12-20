@@ -122,6 +122,110 @@ fn a_two_by_three_grid_with_text_is_a_table_with_those_cells() {
     assert_eq!(table.cells.len(), 6);
 }
 
+fn boxed(x0: f64, y0: f64, x1: f64, y1: f64) -> [Ruling; 4] {
+    let half = 0.375;
+    [
+        hline(y0, x0 - half, x1 + half),
+        hline(y1, x0 - half, x1 + half),
+        vline(x0, y0 - half, y1 + half),
+        vline(x1, y0 - half, y1 + half),
+    ]
+}
+
+#[test]
+fn a_table_whose_cells_each_have_their_own_border_reads_as_one_table() {
+    let mut rulings = boxed(-2.25, 97.75, 302.25, 202.25).to_vec();
+    for (x0, x1) in [(0.0, 98.5), (100.75, 199.25), (201.5, 300.0)] {
+        for (y0, y1) in [(100.0, 148.875), (151.125, 200.0)] {
+            rulings.extend(boxed(x0, y0, x1, y1));
+        }
+    }
+    let (tables, rest) = detect(&rulings, two_by_three_chars());
+    assert!(rest.is_empty());
+    assert_eq!(tables.len(), 1);
+    assert_eq!(
+        texts(&tables[0]),
+        vec![
+            vec!["Alpha", "Beta", "Gamma"],
+            vec!["Delta", "Epsilon", "Zeta"]
+        ]
+    );
+}
+
+#[test]
+fn a_short_line_beside_a_long_one_or_a_line_with_text_between_stays_apart() {
+    let segment = |at: f64, from: f64, to: f64| Segment { at, from, to };
+    let centres = Centres::of(&word("ab", 120.0, 98.0));
+    let lines = doubled_as_one(
+        vec![
+            segment(0.0, 0.0, 300.0),
+            segment(4.0, 20.0, 40.0),
+            segment(50.0, 0.0, 300.0),
+            segment(54.0, 0.0, 300.0),
+            segment(100.0, 0.0, 300.0),
+            segment(106.0, 0.0, 300.0),
+        ],
+        Orientation::Horizontal,
+        &|| &centres,
+        || 10.0,
+    );
+    let ats: Vec<f64> = lines.iter().map(|line| line.at).collect();
+    assert_eq!(ats, vec![0.0, 4.0, 50.0, 100.0, 106.0]);
+}
+
+#[test]
+fn a_run_of_close_parallel_lines_such_as_hatching_stays_apart() {
+    let centres = Centres::of(&[]);
+    let segments: Vec<Segment> = (0..20)
+        .map(|step| Segment {
+            at: 3.0 * f64::from(step),
+            from: 0.0,
+            to: 300.0,
+        })
+        .collect();
+    let lines = doubled_as_one(segments, Orientation::Horizontal, &|| &centres, || 10.0);
+    assert_eq!(lines.len(), 20);
+}
+
+fn doubled_under_a_row(count: usize) -> (u64, usize) {
+    let mut chars = Vec::new();
+    let mut segments = Vec::new();
+    for step in 0..count {
+        let x = 12.0 * step as f64;
+        chars.extend(word("a", x, -3.0));
+        segments.push(Segment {
+            at: 0.0,
+            from: x + 4.0,
+            to: x + 10.0,
+        });
+        segments.push(Segment {
+            at: 4.0,
+            from: x + 4.0,
+            to: x + 10.0,
+        });
+    }
+    let centres = Centres::of(&chars);
+    let (lines, counted) = crate::work::measure(|| {
+        crate::work::measure_held(|| {
+            doubled_as_one(segments, Orientation::Horizontal, &|| &centres, || 10.0)
+        })
+    });
+    assert_eq!(lines.0.len(), count);
+    (counted, lines.1)
+}
+
+#[test]
+fn doubled_lines_under_a_long_row_of_text_cost_in_step_with_their_number() {
+    let (small, small_held) = doubled_under_a_row(400);
+    let (large, large_held) = doubled_under_a_row(1_600);
+    assert!(large <= 5 * small + 2_000, "{small} then {large}");
+    assert!(small_held > 0);
+    assert!(
+        large_held <= 4 * small_held,
+        "{small_held} then {large_held}"
+    );
+}
+
 #[test]
 fn rulings_drawn_in_pieces_and_slightly_off_still_make_one_grid() {
     let mut rulings = vec![

@@ -8,6 +8,7 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 - Superscripts and subscripts in a page printed from a browser, such as `mc²`, `1st`, `H₂O`, or a Wikipedia reference mark like `[4]`, read inside their line as `<sup>` and `<sub>`, where a raised mark came out as a paragraph of its own above the text it belongs to and split the line in two. Browsers set them only a little smaller than the text, so a run set smaller than the glyph it touches, with its baseline inside that glyph's box and its own box reaching past it, is raised or lowered text, and the line goes on after it on the baseline it left.
 - A line that opens with a long run of digits, such as a serial number or a damaged content stream, reads as text, where reading it as a code line number could overflow and stop the parse in a build with overflow checks. A run of digits stops being a line number as soon as it is longer than any line number.
+- A table whose cells each draw their own border apart from the table's, such as an HTML `table border=1` printed from a browser, reads as a table, where it came out as one paragraph of its cell text. Two parallel rulings closer than the narrowest letter on the page, side by side over most of their length and with no letter between them, are one border.
 
 ## 0.1.23
 
