@@ -187,7 +187,7 @@ fn a_run_of_close_parallel_lines_such_as_hatching_stays_apart() {
     assert_eq!(lines.len(), 20);
 }
 
-fn doubled_under_a_row(count: usize) -> u64 {
+fn doubled_under_a_row(count: usize) -> (u64, usize) {
     let mut chars = Vec::new();
     let mut segments = Vec::new();
     for step in 0..count {
@@ -205,17 +205,25 @@ fn doubled_under_a_row(count: usize) -> u64 {
         });
     }
     let centres = Centres::of(&chars);
-    crate::work::measure(|| {
-        doubled_as_one(segments, Orientation::Horizontal, &|| &centres, || 10.0)
-    })
-    .1
+    let (lines, counted) = crate::work::measure(|| {
+        crate::work::measure_held(|| {
+            doubled_as_one(segments, Orientation::Horizontal, &|| &centres, || 10.0)
+        })
+    });
+    assert_eq!(lines.0.len(), count);
+    (counted, lines.1)
 }
 
 #[test]
 fn doubled_lines_under_a_long_row_of_text_cost_in_step_with_their_number() {
-    let small = doubled_under_a_row(400);
-    let large = doubled_under_a_row(1_600);
+    let (small, small_held) = doubled_under_a_row(400);
+    let (large, large_held) = doubled_under_a_row(1_600);
     assert!(large <= 5 * small + 2_000, "{small} then {large}");
+    assert!(small_held > 0);
+    assert!(
+        large_held <= 4 * small_held,
+        "{small_held} then {large_held}"
+    );
 }
 
 #[test]
