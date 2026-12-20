@@ -721,28 +721,92 @@ fn very_long_columns_of_prose_are_survived() {
 }
 
 #[test]
-fn very_long_and_very_deep_lists_are_survived() {
+fn a_long_list_of_20_000_is_survived() {
     survives(hostile::long_list(20_000));
+}
+
+#[test]
+fn a_long_numbered_list_of_20_000_is_survived() {
     survives(hostile::long_numbered_list(20_000));
+}
+
+#[test]
+fn a_long_lettered_list_of_20_000_is_survived() {
     survives(hostile::long_lettered_list(20_000));
+}
+
+#[test]
+fn a_deepening_list_of_20_000_is_survived() {
     survives(hostile::deepening_list(20_000));
+}
+
+#[test]
+fn a_sawtooth_list_of_20_000_is_survived() {
     survives(hostile::sawtooth_list(20_000));
+}
+
+#[test]
+fn a_vector_bullet_list_of_20_000_is_survived() {
     survives(hostile::vector_bullet_list(20_000));
+}
+
+#[test]
+fn an_image_bullet_list_of_20_000_is_survived() {
     survives(hostile::image_bullet_list(20_000));
+}
+
+#[test]
+fn an_inline_image_bullet_list_of_20_000_is_survived() {
     survives(hostile::inline_image_bullet_list(20_000));
+}
+
+#[test]
+fn a_checked_box_list_of_20_000_is_survived() {
     survives(hostile::checked_box_list(20_000));
+}
+
+#[test]
+fn a_marker_set_apart_list_of_20_000_is_survived() {
     survives(hostile::marker_set_apart_list(20_000));
+}
+
+#[test]
+fn a_far_marker_list_of_20_000_is_survived() {
     survives(hostile::far_marker_list(20_000));
+}
+
+#[test]
+fn alike_far_markers_of_20_000_are_survived() {
     survives(hostile::alike_far_markers(20_000));
+}
+
+#[test]
+fn misaligned_far_markers_of_20_000_are_survived() {
     survives(hostile::misaligned_far_markers(20_000));
+}
+
+#[test]
+fn a_numbered_table_of_20_000_is_survived() {
     survives(hostile::numbered_table(20_000));
+}
+
+#[test]
+fn a_numbered_table_with_inner_gap_of_20_000_is_survived() {
     survives(hostile::numbered_table_with_inner_gap(20_000));
+}
+
+#[test]
+fn a_list_in_two_columns_of_20_000_is_survived() {
     survives(hostile::list_in_two_columns(20_000));
 }
 
 #[test]
-fn very_many_charts_and_bars_are_survived() {
+fn charts_of_20_000_are_survived() {
     survives(hostile::many_charts(20_000));
+}
+
+#[test]
+fn one_chart_of_20_000_bars_is_survived() {
     survives(hostile::one_chart_of_many_bars(20_000));
 }
 
