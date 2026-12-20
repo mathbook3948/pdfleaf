@@ -384,6 +384,45 @@ fn a_smaller_lowered_glyph_is_a_subscript_of_its_line() {
 }
 
 #[test]
+fn a_mark_set_a_little_smaller_and_raised_against_its_word_is_a_superscript() {
+    let word = glyph("mc", 0.0, 100.0, 10.0);
+    let mark = with_script("2", &word, 8.5, 4.2);
+    let after = glyph("in", mark.x1 + 2.5, 100.0, 10.0);
+    let lines = build(vec![word, mark, after]);
+    assert_eq!(texts(&lines), vec!["mc2 in"]);
+    assert_eq!(
+        scripts(&lines[0]),
+        vec![
+            ("mc", Script::Normal),
+            ("2", Script::Superscript),
+            (" in", Script::Normal)
+        ]
+    );
+}
+
+#[test]
+fn a_word_a_little_smaller_and_raised_after_a_space_stays_plain() {
+    let word = glyph("method:", 0.0, 100.0, 10.0);
+    let answer = glyph("transfer", word.x1 + 3.0, 101.0, 8.5);
+    let lines = build(vec![word, answer]);
+    assert_eq!(texts(&lines), vec!["method: transfer"]);
+    assert_eq!(
+        scripts(&lines[0]),
+        vec![("method: transfer", Script::Normal)]
+    );
+}
+
+#[test]
+fn a_little_smaller_text_raised_beyond_a_space_starts_its_own_line() {
+    let word = glyph("considered", 0.0, 100.0, 10.0);
+    let beside = glyph("alien", word.x1 + 3.0, 105.0, 9.0);
+    assert_eq!(
+        texts(&build(vec![word, beside])),
+        vec!["considered", "alien"]
+    );
+}
+
+#[test]
 fn a_line_keeps_the_baseline_and_size_of_its_body_glyphs() {
     let word = glyph("word", 0.0, 100.0, 10.0);
     let first = with_script("1", &word, 6.0, 3.5);
