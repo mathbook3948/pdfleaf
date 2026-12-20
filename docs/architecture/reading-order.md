@@ -117,6 +117,7 @@ A PDF draws glyphs in whatever order its producer chose, which is often not the 
 - A region that cannot be cut comes out top to bottom, then left to right.
 - Running headers, footers, and page numbers stay in reading order here, and page furniture decides which of them to drop.
 - A code block is one block, ordered by its box as any text block is.
+- A horizontal rule that meets no other rule, with one row of glyphs over it and one under it that each lie within it and reach within their size of its ends, and a glyph beside it standing across it above its baseline, is the bar of a stacked fraction, read on that line as numerator, slash, and denominator.
 
 ## Open
 

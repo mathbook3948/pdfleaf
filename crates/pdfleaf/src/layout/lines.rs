@@ -21,7 +21,7 @@ use crate::text::TextChar;
 use crate::work;
 
 const SAME_BASELINE: f64 = 0.4;
-const WORD_GAP: f64 = 0.15;
+pub(super) const WORD_GAP: f64 = 0.15;
 const LINE_BREAK_GAP: f64 = 1.5;
 pub(crate) const MARKER_GAP: f64 = 4.0;
 const MAX_MARKER_CHARS: usize = 8;

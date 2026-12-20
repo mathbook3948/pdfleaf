@@ -20,6 +20,7 @@ mod columns;
 mod dropcap;
 mod figures;
 mod fixed;
+mod fraction;
 pub(crate) use figures::Drawn;
 mod inline;
 mod justified;
@@ -131,6 +132,8 @@ pub(crate) fn lay_out_with(
     work::add(chars.len() + rulings.len() + shading.grids.len() + shading.bands.len());
     overprint::dedupe(chars, memo);
     fixed::mark(chars);
+    let kept = fraction::fold(chars, rulings);
+    let rulings = kept.as_deref().unwrap_or(rulings);
     struck::mark(chars, rulings);
     clipped::clamp(chars);
     columns::mark(chars);
