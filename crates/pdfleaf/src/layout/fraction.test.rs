@@ -172,3 +172,13 @@ fn rules_and_glyphs_piled_on_one_spot_cost_in_step_with_their_number() {
     let (small, large) = (work_of(piled(1_000)), work_of(piled(4_000)));
     assert!(large <= 5 * small + 1_000, "{small} -> {large}");
 }
+
+#[test]
+fn a_rule_reaching_far_past_text_spread_far_apart_costs_no_more_than_its_budget() {
+    let (mut chars, mut bar) = formula("1", "2");
+    bar.to = 1.0e12;
+    chars.push(glyph("x", 1.0e9, BASELINE));
+    let count = chars.len() + 1;
+    let cost = work_of((chars, vec![bar]));
+    assert!(cost <= 4 * 64 * count as u64 + 1_000, "{cost}");
+}

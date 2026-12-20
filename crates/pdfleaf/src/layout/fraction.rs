@@ -37,7 +37,9 @@ pub(super) fn fold(chars: &mut Vec<TextChar>, rulings: &[Ruling]) -> Option<Vec<
         .collect();
     bars.sort_by(|&a, &b| length(&rulings[a]).total_cmp(&length(&rulings[b])));
     let mut grid: HashMap<(i64, i64), Vec<usize>, Seeded> = HashMap::with_hasher(Seeded::new());
+    let mut reach = (f64::INFINITY, f64::NEG_INFINITY);
     for (at, char) in chars.iter().enumerate().filter(|(_, char)| is_flat(char)) {
+        reach = (reach.0.min(char.x0), reach.1.max(char.x1));
         let key = (bucket(middle_x(char), cell), bucket(middle_y(char), cell));
         grid.entry(key).or_default().push(at);
     }
@@ -48,7 +50,12 @@ pub(super) fn fold(chars: &mut Vec<TextChar>, rulings: &[Ruling]) -> Option<Vec<
     let mut used = vec![false; rulings.len()];
     for at in bars {
         let bar = &rulings[at];
-        let Some(parts) = parts_of(bar, chars, &grid, cell, &mut budget) else {
+        let found = Grid {
+            cells: &grid,
+            cell,
+            reach,
+        };
+        let Some(parts) = parts_of(bar, chars, &found, &mut budget) else {
             if budget == 0 {
                 break;
             }
@@ -85,6 +92,12 @@ pub(super) fn fold(chars: &mut Vec<TextChar>, rulings: &[Ruling]) -> Option<Vec<
     )
 }
 
+struct Grid<'a> {
+    cells: &'a HashMap<(i64, i64), Vec<usize>, Seeded>,
+    cell: f64,
+    reach: (f64, f64),
+}
+
 struct Others {
     horizontal: Vec<(f64, usize)>,
     vertical: Vec<(f64, usize)>,
@@ -110,17 +123,12 @@ impl Others {
     fn meet(&self, bar: usize, rulings: &[Ruling], room: f64, budget: &mut usize) -> Option<bool> {
         let (x0, x1) = (rulings[bar].from - room, rulings[bar].to + room);
         let (y0, y1) = (rulings[bar].at - room, rulings[bar].at + room);
-        let near = |sorted: &'_ [(f64, usize)], low: f64, high: f64| {
-            let from = sorted.partition_point(|(at, _)| *at < low);
-            let to = sorted.partition_point(|(at, _)| *at <= high);
-            sorted[from..to.max(from)].to_vec()
-        };
         let lying = near(&self.horizontal, y0, y1)
-            .into_iter()
-            .map(|(_, at)| (at, x0, x1));
+            .iter()
+            .map(|&(_, at)| (at, x0, x1));
         let standing = near(&self.vertical, x0, x1)
-            .into_iter()
-            .map(|(_, at)| (at, y0, y1));
+            .iter()
+            .map(|&(_, at)| (at, y0, y1));
         for (at, low, high) in lying.chain(standing) {
             *budget = budget.checked_sub(1)?;
             work::add(1);
@@ -130,6 +138,12 @@ impl Others {
         }
         Some(false)
     }
+}
+
+fn near(sorted: &[(f64, usize)], low: f64, high: f64) -> &[(f64, usize)] {
+    let from = sorted.partition_point(|(at, _)| *at < low);
+    let to = sorted.partition_point(|(at, _)| *at <= high);
+    &sorted[from..to.max(from)]
 }
 
 fn length(ruling: &Ruling) -> f64 {
@@ -199,19 +213,22 @@ fn push_part(glyphs: &[usize], chars: &[TextChar], texts: &mut Vec<(usize, Strin
     }
 }
 
-fn parts_of(
-    bar: &Ruling,
-    chars: &[TextChar],
-    grid: &HashMap<(i64, i64), Vec<usize>, Seeded>,
-    cell: f64,
-    budget: &mut usize,
-) -> Option<Parts> {
+fn parts_of(bar: &Ruling, chars: &[TextChar], grid: &Grid, budget: &mut usize) -> Option<Parts> {
+    let (cell, reach) = (grid.cell, grid.reach);
     let mut near = Vec::new();
-    for column in bucket(bar.from - cell, cell)..=bucket(bar.to + cell, cell) {
+    let from = (bar.from - cell).max(reach.0 - cell);
+    let to = (bar.to + cell).min(reach.1 + cell);
+    if from > to {
+        return None;
+    }
+    for column in bucket(from, cell)..=bucket(to, cell) {
         for row in bucket(bar.at - 2.0 * cell, cell)..=bucket(bar.at + 2.0 * cell, cell) {
             work::add(1);
-            let found = grid.get(&(column, row)).map_or(&[][..], Vec::as_slice);
-            *budget = budget.checked_sub(found.len())?;
+            let found = grid
+                .cells
+                .get(&(column, row))
+                .map_or(&[][..], Vec::as_slice);
+            *budget = budget.checked_sub(1 + found.len())?;
             work::add(found.len());
             near.extend_from_slice(found);
         }
