@@ -192,6 +192,7 @@ fn spot(x: f64, structure: usize) -> Spot {
         lines: 3,
         structure,
         hangs: true,
+        pressed: false,
     }
 }
 
@@ -1124,6 +1125,7 @@ fn a_one_line_block_or_an_indented_start_does_not_bridge_letters() {
             lines,
             structure: 0,
             hangs: true,
+            pressed: false,
         };
         confirmed(&candidates, &[spot, spot])
     };
@@ -1362,4 +1364,15 @@ fn an_indented_paragraph_after_an_item_that_starts_with_an_initial_stays_text() 
     let mut spots = vec![spot(72.0, 0), spot(72.0, 0), spot(90.0, 0)];
     spots[2].hangs = false;
     assert_eq!(confirmed(&candidates, &spots), [true, true, false]);
+}
+
+#[test]
+fn a_dotted_outline_number_is_a_marker_that_keeps_its_text() {
+    let marker = Marker::parse("1.2. Cover the furniture").unwrap();
+    assert!(marker.is_weak());
+    assert!(!marker.kind().is_numbered());
+    assert_eq!(marker.dropped(), 0);
+    assert!(Marker::parse("2.1.3. Third level").is_some());
+    assert!(Marker::parse("3.5 percent").is_none());
+    assert!(Marker::parse("1..2. Odd").is_none());
 }

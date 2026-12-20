@@ -62,6 +62,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A quote between two items of one list, set in from the text of the item before it as much as from the right edge of the running text, is a `>` quote inside that item, and the list goes on after it.
 - A marker also reads fullwidth letters and digits, the closers `．`, `、`, and `）`, and the wrapped `（`, circled numbers up to fifty, their parenthesized and full stop forms, and CJK numerals up to ninety-nine, each as the ASCII value it stands for.
 - A marker also reads the Hangul letters `가` to `하` in the order of the Korean alphabet, as Korean documents letter the items under a numbered item, as letters of a sequence of their own that never mixes with Latin letters.
+- A marker also reads a dotted outline number such as `1.1.` or `2.3.1.`, ending in a dot, as an item that keeps its marker in its text and counts by its last number among markers with as many parts, and it is an item only when a neighbouring item carries on that count.
 - A marker also reads the roman numeral characters `Ⅰ` to `Ⅻ` and `ⅰ` to `ⅻ` as the roman numerals they stand for.
 - A roman numeral character followed by a space and no delimiter is a marker only when a neighbouring item carries on its sequence, as a fullwidth marker with no closer is.
 - A fullwidth letter or digit with no closer is a marker when a space follows, and a marker that is circled or ends in `、` or a fullwidth closer or is wrapped by `（` may be followed by its text without a space.
@@ -100,6 +101,7 @@ A host that feeds a PDF to a language model or an index wants the structure of t
 - A line that starts at the item's marker never joins an item whose predecessor was a single full line, so the paragraph after a list of one-line items stays a paragraph.
 - A line that starts at the item's marker after a line it would have fitted on ends the list, and so does a line clearly left of the marker.
 - A line is never a marker when it carries on the line above, meaning the line above was full and does not end a sentence, so initials and numbers inside wrapped prose stay text.
+- A marker that opens its sequence, such as `1.1.` or `a.`, right under a line that opens an item and set clearly right of that item's marker starts a nested item even when the line above looks full, since a block of two short lines gives no margin to judge a line full by, but only when a sibling item carries on its count, so a name initial opening the wrapped line of an item stays in its text.
 - A numbered marker that sits at the open item's marker, has its style, and carries the next number starts the next item even after a full line, so items that are each one full line stay a list.
 - A marker is backed by looking up its two neighbours in an index of its stretch of blocks, so the cost grows with the number of markers.
 - An item whose marker sits clearly right of the item before it opens a deeper level, and an item whose marker sits left of it returns to the level it matches, or the nearest shallower one.

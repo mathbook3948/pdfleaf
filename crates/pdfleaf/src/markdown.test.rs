@@ -2143,3 +2143,46 @@ fn a_lone_line_between_an_item_and_the_next_one_reads_as_part_of_the_item() {
     ]);
     assert_eq!(rendered, "1. First item\n\nA note after the list.\n");
 }
+
+#[test]
+fn a_sub_item_right_under_a_short_item_in_its_block_nests_under_it() {
+    let Block::Text(mut pair) = block_of(vec![
+        worded("1. Prepare the room", 36.0, 500.0),
+        worded("1.1. Clear floor", 54.0, 486.0),
+    ]) else {
+        unreachable!()
+    };
+    pair.rect.x1 = pair.lines[1].rect.x1;
+    let rendered = page(vec![
+        Block::Text(pair),
+        block_of(vec![worded("1.2. Cover the furniture", 54.0, 472.0)]),
+        block_of(vec![worded("2. Paint the walls", 36.0, 458.0)]),
+    ]);
+    assert_eq!(
+        rendered,
+        "1. Prepare the room\n   - 1.1. Clear floor\n   - 1.2. Cover the furniture\n2. Paint the walls\n"
+    );
+}
+
+#[test]
+fn an_initial_opening_the_wrapped_line_of_an_item_stays_in_its_text() {
+    let Block::Text(mut item) = block_of(vec![
+        worded(
+            "1. Results were reported in the survey carried out by",
+            36.0,
+            500.0,
+        ),
+        worded("A. Smith and the team.", 48.0, 486.0),
+    ]) else {
+        unreachable!()
+    };
+    item.rect.x1 = item.lines[0].rect.x1;
+    let rendered = page(vec![
+        Block::Text(item),
+        block_of(vec![worded("2. Paint the walls", 36.0, 472.0)]),
+    ]);
+    assert_eq!(
+        rendered,
+        "1. Results were reported in the survey carried out by A. Smith and the team.\n2. Paint the walls\n"
+    );
+}
