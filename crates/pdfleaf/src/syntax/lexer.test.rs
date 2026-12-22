@@ -126,3 +126,34 @@ fn hands_an_operator_back_borrowed_from_the_bytes() {
     assert!(matches!(lexer.next_lexeme(), Some(Lexeme::Operator(b"Tj"))));
     assert!(lexer.next_lexeme().is_none());
 }
+
+#[test]
+fn reads_a_real_as_the_text_parses_at_every_length() {
+    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = |bound: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % bound
+    };
+    for _ in 0..20_000 {
+        let before = next(19) as usize;
+        let after = next(19) as usize;
+        let mut text = String::new();
+        for _ in 0..before {
+            text.push(char::from(b'0' + next(10) as u8));
+        }
+        text.push('.');
+        for _ in 0..after {
+            text.push(char::from(b'0' + next(10) as u8));
+        }
+        if before + after == 0 {
+            continue;
+        }
+        let expected: f64 = text.trim_end_matches('.').parse().unwrap();
+        let [Token::Real(read)] = tokens(&text)[..] else {
+            panic!("{text} does not read as one real");
+        };
+        assert_eq!(read.to_bits(), expected.to_bits(), "{text}");
+    }
+}
