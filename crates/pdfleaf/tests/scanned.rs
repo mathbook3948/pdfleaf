@@ -22,127 +22,99 @@ const SENTENCES: [&str; 3] = [
 ];
 
 #[cfg(feature = "ocr")]
-#[test]
-fn a_group_4_scan_reads_as_its_text() {
-    let text = markdown("scanned-g4.pdf");
+fn read(name: &str) -> String {
+    let text = markdown(name);
     for sentence in SENTENCES {
         assert!(text.contains(sentence), "{sentence} not in\n{text}");
     }
+    text
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn a_group_4_scan_reads_as_its_text() {
+    read("scanned-g4.pdf");
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_four_line_group_4_scan_drawn_with_a_half_turn_reads_as_its_text() {
-    let text = markdown("scanned-g4-turned.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
-    assert_eq!(text, markdown("scanned-g4.pdf"));
+    assert_eq!(read("scanned-g4-turned.pdf"), markdown("scanned-g4.pdf"));
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_gray_flate_scan_reads_as_its_text() {
-    let text = markdown("scanned-gray.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
+    read("scanned-gray.pdf");
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_jpeg_scan_under_flate_reads_as_its_text() {
-    let text = markdown("scanned-jpeg.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
+    read("scanned-jpeg.pdf");
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_jbig2_scan_with_globals_reads_as_its_text() {
-    let text = markdown("scanned-jbig2.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
+    read("scanned-jbig2.pdf");
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_generic_region_jbig2_scan_reads_as_its_text() {
-    let text = markdown("scanned-jbig2-generic.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
+    read("scanned-jbig2-generic.pdf");
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn an_inline_group_4_scan_reads_as_its_text() {
-    let text = markdown("scanned-inline.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
-    assert_eq!(text, markdown("scanned-g4.pdf"));
+    assert_eq!(read("scanned-inline.pdf"), markdown("scanned-g4.pdf"));
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_scan_cut_into_inline_strips_reads_as_its_text_whole() {
-    let text = markdown("scanned-strips.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
-    assert_eq!(text, markdown("scanned-gray.pdf"));
+    assert_eq!(read("scanned-strips.pdf"), markdown("scanned-gray.pdf"));
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_scan_cut_into_image_objects_reads_as_its_text_whole() {
-    let text = markdown("scanned-xstrips.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
-    assert_eq!(text, markdown("scanned-gray.pdf"));
+    assert_eq!(read("scanned-xstrips.pdf"), markdown("scanned-gray.pdf"));
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn image_objects_of_flate_and_jpeg_strips_read_as_one_page() {
-    let text = markdown("scanned-xstrips-mixed.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
+    read("scanned-xstrips-mixed.pdf");
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_scan_drawn_with_a_negative_d_reads_as_the_page_it_shows() {
-    let text = markdown("scanned-gray-flipped.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
-    assert_eq!(text, markdown("scanned-gray.pdf"));
+    assert_eq!(
+        read("scanned-gray-flipped.pdf"),
+        markdown("scanned-gray.pdf")
+    );
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn a_scan_drawn_with_a_negative_a_reads_as_the_page_it_shows() {
-    let text = markdown("scanned-gray-mirrored.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
-    assert_eq!(text, markdown("scanned-gray.pdf"));
+    assert_eq!(
+        read("scanned-gray-mirrored.pdf"),
+        markdown("scanned-gray.pdf")
+    );
 }
 
 #[cfg(feature = "ocr")]
 #[test]
 fn inline_strips_drawn_with_a_negative_d_read_as_the_page_they_show() {
-    let text = markdown("scanned-strips-flipped.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
-    assert_eq!(text, markdown("scanned-gray.pdf"));
+    assert_eq!(
+        read("scanned-strips-flipped.pdf"),
+        markdown("scanned-gray.pdf")
+    );
 }
 
 #[cfg(feature = "ocr")]
@@ -177,8 +149,5 @@ fn without_the_ocr_feature_a_scan_has_no_text() {
 #[cfg(feature = "ocr")]
 #[test]
 fn a_jpeg_2000_scan_reads_as_its_text() {
-    let text = markdown("scanned-jpx.pdf");
-    for sentence in SENTENCES {
-        assert!(text.contains(sentence), "{sentence} not in\n{text}");
-    }
+    read("scanned-jpx.pdf");
 }
