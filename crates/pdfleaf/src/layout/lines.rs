@@ -232,13 +232,11 @@ impl Line {
     /// The words of the line with the x range of each, when they are known for every word.
     pub(crate) fn word_spans(&self) -> Option<Vec<(usize, f64, f64)>> {
         let mut spans = Vec::with_capacity(self.words.len());
-        let mut at = 0;
         let mut words = self.words.iter();
         for word in self.text.split_whitespace() {
             let (x0, x1) = *words.next()?;
-            at += self.text[at..].find(word)?;
+            let at = word.as_ptr() as usize - self.text.as_ptr() as usize;
             spans.push((at, x0, x1));
-            at += word.len();
         }
         words.next().is_none().then_some(spans)
     }

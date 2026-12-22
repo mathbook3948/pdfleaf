@@ -29,19 +29,42 @@ impl Token {
     }
 }
 
-pub(crate) fn is_whitespace(byte: u8) -> bool {
+pub(crate) const fn is_whitespace(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | 0x0C | 0x00)
 }
 
-pub(crate) fn is_delimiter(byte: u8) -> bool {
+pub(crate) const fn is_delimiter(byte: u8) -> bool {
     matches!(
         byte,
         b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
     )
 }
 
+const REGULAR: [bool; 256] = {
+    let mut regular = [false; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        regular[byte] = !is_whitespace(byte as u8) && !is_delimiter(byte as u8);
+        byte += 1;
+    }
+    regular
+};
+
 fn is_regular(byte: u8) -> bool {
-    !is_whitespace(byte) && !is_delimiter(byte)
+    REGULAR[usize::from(byte)]
+}
+
+const MAX_I64_DIGITS: usize = 18;
+const MAX_EXACT_DIGITS: usize = 15;
+const POWERS_OF_TEN: [f64; MAX_EXACT_DIGITS + 1] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+];
+
+fn parsed(digits: &[u8]) -> f64 {
+    let text = std::str::from_utf8(digits)
+        .unwrap_or_default()
+        .trim_end_matches('.');
+    text.parse().unwrap_or(0.0)
 }
 
 fn integer_of(digits: &[u8], negative: bool) -> Option<i64> {
@@ -179,40 +202,52 @@ impl<'a> Lexer<'a> {
     }
 
     fn number(&mut self) -> Token {
-        let run = self.regular_run();
+        let bytes = self.bytes;
+        let mut at = self.position;
         let mut negative = false;
-        let mut rest = run;
-        while let Some((&first, tail)) = rest.split_first() {
-            match first {
-                b'-' => negative = !negative,
-                b'+' => {}
+        while let Some(sign @ (b'+' | b'-')) = bytes.get(at) {
+            negative ^= *sign == b'-';
+            at += 1;
+        }
+        let start = at;
+        let mut whole: u64 = 0;
+        let mut count = 0;
+        let mut before_point = None;
+        loop {
+            match bytes.get(at) {
+                Some(digit @ b'0'..=b'9') => {
+                    if count < MAX_I64_DIGITS {
+                        whole = whole * 10 + u64::from(digit - b'0');
+                    }
+                    count += 1;
+                }
+                Some(b'.') if before_point.is_none() => before_point = Some(count),
                 _ => break,
             }
-            rest = tail;
+            at += 1;
         }
-        let mut seen_point = false;
-        let length = rest
-            .iter()
-            .take_while(|byte| match byte {
-                b'0'..=b'9' => true,
-                b'.' if !seen_point => {
-                    seen_point = true;
-                    true
-                }
-                _ => false,
-            })
-            .count();
-        let digits = &rest[..length];
-        if !digits.iter().any(u8::is_ascii_digit) {
+        let digits = &bytes[start..at];
+        while bytes.get(at).copied().is_some_and(is_regular) {
+            at += 1;
+        }
+        self.position = at;
+        if count == 0 {
             return Token::Integer(0);
         }
-        if !seen_point && let Some(integer) = integer_of(digits, negative) {
-            return Token::Integer(integer);
-        }
-        let text = std::str::from_utf8(digits)
-            .unwrap_or_default()
-            .trim_end_matches('.');
-        let magnitude: f64 = text.parse().unwrap_or(0.0);
+        let magnitude = match before_point {
+            None if count <= MAX_I64_DIGITS => {
+                let integer = whole as i64;
+                return Token::Integer(if negative { -integer } else { integer });
+            }
+            None => match integer_of(digits, negative) {
+                Some(integer) => return Token::Integer(integer),
+                None => parsed(digits),
+            },
+            Some(before) if count <= MAX_EXACT_DIGITS => {
+                whole as f64 / POWERS_OF_TEN[count - before]
+            }
+            Some(_) => parsed(digits),
+        };
         Token::Real(if negative { -magnitude } else { magnitude })
     }
 

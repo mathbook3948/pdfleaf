@@ -150,13 +150,17 @@ pub(crate) fn lay_out_with(
         })
         .collect();
     toggles::seat(chars, toggles);
+    let mut last = None;
     for char in chars.iter() {
-        let direction = char.direction;
-        let key = (direction, char.vertical, char.mirrored);
-        let slot = *slots.entry(key).or_insert_with(|| {
-            keys.push((key, 0));
-            keys.len() - 1
-        });
+        let key = (char.direction, char.vertical, char.mirrored);
+        let slot = match last {
+            Some((seen, slot)) if seen == key => slot,
+            _ => *slots.entry(key).or_insert_with(|| {
+                keys.push((key, 0));
+                keys.len() - 1
+            }),
+        };
+        last = Some((key, slot));
         keys[slot].1 += 1;
         slot_of.push(slot);
     }
