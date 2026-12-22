@@ -150,7 +150,7 @@ A scanned page is a picture of text, so it gives no text by default. Build with 
 cargo add pdfleaf --features ocr
 ```
 
-The feature changes no API, only what a scanned page gives. It reads the image formats that scanners and PDF producers write, CCITT fax, JBIG2, JPEG, and JPEG 2000 among them, and leaves out words that lie over a text layer the page already has, so a searchable scan is not read twice. The feature adds about 8 MB to the binary.
+The feature changes no API, only what a scanned page gives. It reads the image formats that scanners and PDF producers write, CCITT fax, JBIG2, JPEG, and JPEG 2000 among them, and leaves out words that lie over a text layer the page already has, so a searchable scan is not read twice. The feature adds about 12 MB to the binary.
 
 ## Errors and limits
 
