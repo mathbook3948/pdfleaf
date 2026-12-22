@@ -35,6 +35,9 @@ pub(super) fn fold(chars: &mut Vec<TextChar>, rulings: &[Ruling]) -> Option<Vec<
             ruling.orientation == Orientation::Horizontal && ruling.to > ruling.from
         })
         .collect();
+    if bars.is_empty() {
+        return None;
+    }
     bars.sort_by(|&a, &b| length(&rulings[a]).total_cmp(&length(&rulings[b])));
     let mut grid: HashMap<(i64, i64), Vec<usize>, Seeded> = HashMap::with_hasher(Seeded::new());
     let mut reach = (f64::INFINITY, f64::NEG_INFINITY);
