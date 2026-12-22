@@ -26,3 +26,7 @@ opt-level = 3
 
 [profile.dev.package.hayro-ccitt]
 opt-level = 3
+
+[profile.optimized]
+inherits = "dev"
+opt-level = 2
