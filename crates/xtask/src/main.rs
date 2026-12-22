@@ -8,6 +8,7 @@ mod forbidden_chars;
 mod hooks;
 mod readme;
 mod standard_metrics;
+mod systems;
 mod unicode_tables;
 
 use std::path::Path;
@@ -28,6 +29,7 @@ fn main() -> ExitCode {
         "docs-write" => docs::write(&workspace_root),
         "hooks" => hooks::check(&workspace_root),
         "readme" => readme::check(&workspace_root),
+        "systems" => systems::run(&workspace_root),
         "corpus" => corpus::run(&workspace_root, rest),
         "corpus-fetch" => corpus::fetch(&workspace_root, rest),
         "unicode-tables" => unicode_tables::run(&workspace_root, rest),
@@ -43,7 +45,7 @@ fn main() -> ExitCode {
         },
         _ => {
             eprintln!(
-                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|corpus|corpus-fetch|cmap-data|standard-metrics|unicode-tables>"
+                "usage: xtask <commit-msg|commits|forbidden-chars|docs|docs-write|hooks|readme|systems|corpus|corpus-fetch|cmap-data|standard-metrics|unicode-tables>"
             );
             return ExitCode::from(2);
         }
