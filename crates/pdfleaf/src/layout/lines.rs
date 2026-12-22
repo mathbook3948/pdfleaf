@@ -66,6 +66,7 @@ pub(crate) struct Mono {
 /// them no one thing. `mono` is set when every glyph that
 /// shows ink is in a monospace font and all have the same advance.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct Line {
     pub(crate) text: String,
     pub(crate) runs: Vec<Run>,

@@ -1,7 +1,6 @@
 use super::*;
 use crate::layout::Block;
 use crate::layout::lay_out;
-use std::sync::Arc;
 
 fn cell(text: &str, x: f64, top: f64) -> TextChar {
     TextChar {
@@ -13,20 +12,7 @@ fn cell(text: &str, x: f64, top: f64) -> TextChar {
         origin_x: x,
         origin_y: top - 8.0,
         size: 10.0,
-        direction: Direction::Rightward,
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(crate::text::FontStyle::default()),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

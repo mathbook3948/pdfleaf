@@ -1,6 +1,5 @@
 use super::*;
 use crate::text::CellId;
-use crate::text::FontStyle;
 use crate::text::Tag;
 
 const SIZE: f64 = 10.0;
@@ -15,20 +14,9 @@ fn glyph(text: &str, x: f64, run: usize, tag: Tag) -> TextChar {
         origin_x: x,
         origin_y: 100.0,
         size: SIZE,
-        direction: Direction::Rightward,
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(FontStyle::default()),
-        link: None,
         run,
-        apart: false,
-        cell: None,
-        annotation: false,
         tag,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

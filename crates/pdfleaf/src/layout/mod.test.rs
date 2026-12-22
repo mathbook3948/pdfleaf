@@ -1,6 +1,5 @@
 use super::*;
 use crate::text::Drawing;
-use std::sync::Arc;
 
 fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
     TextChar {
@@ -13,19 +12,7 @@ fn glyph(text: &str, x: f64, y: f64, direction: Direction) -> TextChar {
         origin_y: y,
         size: 10.0,
         direction,
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(crate::text::FontStyle::default()),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

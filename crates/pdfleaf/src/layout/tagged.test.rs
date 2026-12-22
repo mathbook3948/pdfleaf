@@ -6,9 +6,7 @@ use crate::hostile::spot;
 use crate::hostile::tagged_tables;
 use crate::layout::uniform_runs;
 use crate::text::CellId;
-use crate::text::FontStyle;
 use std::cell::RefCell;
-use std::sync::Arc;
 
 fn markdown(file: Vec<u8>) -> String {
     Document::from_bytes(file).unwrap().markdown(..).unwrap()
@@ -257,30 +255,16 @@ fn block_at(cell: TableCell, x0: f64, baseline: f64) -> TextBlock {
         rect,
         baseline,
         size: 12.0,
-        font: Arc::new(FontStyle::default()),
-        first_word: 0.0,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
-        annotation: false,
         tag: LineTag::Cell {
             table: cell.table,
             id: id_of(cell),
         },
-        mono: None,
+        ..Default::default()
     };
     TextBlock {
         lines: vec![line],
         rect,
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        code: false,
-        vertical: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
+        ..Default::default()
     }
 }
 

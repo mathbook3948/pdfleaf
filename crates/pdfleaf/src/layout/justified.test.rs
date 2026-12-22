@@ -1,9 +1,6 @@
 use super::*;
-use crate::layout::LineTag;
 use crate::layout::Rect;
 use crate::layout::plain_runs;
-use crate::text::FontStyle;
-use std::sync::Arc;
 
 fn line(words: &[(&str, f64, f64)], baseline: f64, size: f64) -> Line {
     let text = words
@@ -14,9 +11,6 @@ fn line(words: &[(&str, f64, f64)], baseline: f64, size: f64) -> Line {
     let x0 = words.first().map_or(0.0, |word| word.1);
     let x1 = words.last().map_or(0.0, |word| word.2);
     Line {
-        mono: None,
-        annotation: false,
-        tag: LineTag::None,
         runs: plain_runs(&text),
         text,
         rect: Rect {
@@ -27,11 +21,9 @@ fn line(words: &[(&str, f64, f64)], baseline: f64, size: f64) -> Line {
         },
         baseline,
         size,
-        font: Arc::new(FontStyle::default()),
         first_word: words.first().map_or(0.0, |word| word.2 - word.1),
-        bullet: 0,
-        splits_word: false,
         words: words.iter().map(|word| (word.1, word.2)).collect(),
+        ..Default::default()
     }
 }
 

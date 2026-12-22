@@ -5,7 +5,6 @@ use crate::hostile;
 use crate::syntax::object::Dictionary;
 use crate::syntax::object::Name;
 use crate::syntax::object::Object;
-use crate::text::FontStyle;
 use crate::text::TextChar;
 use crate::work;
 use std::sync::Arc;
@@ -50,27 +49,10 @@ pub(super) fn dict(entries: &[(&str, Object)]) -> Dictionary {
 fn glyph(text: &str) -> TextChar {
     TextChar {
         text: Arc::from(text),
-        x0: 0.0,
-        y0: 0.0,
         x1: 1.0,
         y1: 1.0,
-        origin_x: 0.0,
-        origin_y: 0.0,
         size: 1.0,
-        direction: crate::text::Direction::Rightward,
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(FontStyle::default()),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
-        tag: crate::text::Tag::default(),
+        ..Default::default()
     }
 }
 

@@ -3,8 +3,6 @@ use crate::layout::Line;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::layout::plain_runs;
-use crate::text::FontStyle;
-use std::sync::Arc;
 
 fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
     let rect = Rect {
@@ -14,31 +12,16 @@ fn block(text: &str, x0: f64, x1: f64, top: f64) -> Block {
         y1: top,
     };
     Block::Text(TextBlock {
-        code: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
         lines: vec![Line {
-            mono: None,
-            annotation: false,
-            tag: crate::layout::LineTag::None,
             text: text.into(),
             runs: plain_runs(text),
             rect,
             baseline: top - 8.0,
             size: 10.0,
-            font: Arc::new(FontStyle::default()),
-            first_word: 0.0,
-            bullet: 0,
-            splits_word: false,
-            words: Vec::new(),
+            ..Default::default()
         }],
         rect,
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
+        ..Default::default()
     })
 }
 
@@ -171,19 +154,13 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
             };
             let text = format!("{label} line {n}");
             Line {
-                mono: None,
-                annotation: false,
-                tag: crate::layout::LineTag::None,
                 runs: plain_runs(&text),
                 text,
                 rect,
                 baseline: line_top - 8.0,
                 size: 10.0,
-                font: Arc::new(FontStyle::default()),
                 first_word: 20.0,
-                bullet: 0,
-                splits_word: false,
-                words: Vec::new(),
+                ..Default::default()
             }
         })
         .collect();
@@ -194,17 +171,9 @@ fn paragraph(label: &str, x0: f64, x1: f64, top: f64, count: usize) -> Block {
         y1: top,
     };
     Block::Text(TextBlock {
-        code: false,
         lines,
         rect,
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
+        ..Default::default()
     })
 }
 

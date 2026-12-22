@@ -1,5 +1,4 @@
 use crate::layout::lay_out;
-use crate::text::Direction;
 use crate::text::FontStyle;
 use crate::text::Orientation;
 use crate::text::Ruling;
@@ -42,20 +41,8 @@ fn glyph(text: &str, x: f64, baseline: f64, width: f64, style: Arc<FontStyle>) -
         origin_x: x,
         origin_y: baseline,
         size: SIZE,
-        direction: Direction::Rightward,
-        vertical: false,
-        mirrored: false,
         font: style,
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

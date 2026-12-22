@@ -2,8 +2,6 @@ use super::*;
 use crate::error::Result;
 use crate::syntax::object::Name;
 use crate::syntax::object::Stream;
-use crate::text::Direction;
-use crate::text::FontStyle;
 
 struct Direct;
 
@@ -83,20 +81,7 @@ fn glyph(x0: f64, y0: f64, x1: f64, y1: f64) -> TextChar {
         origin_x: x0,
         origin_y: y0,
         size: 10.0,
-        direction: Direction::Rightward,
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(FontStyle::default()),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

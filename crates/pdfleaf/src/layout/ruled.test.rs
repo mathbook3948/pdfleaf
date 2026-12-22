@@ -19,9 +19,6 @@ fn words_of(text: &str, x: f64) -> Vec<(f64, f64)> {
 fn styled(text: &str, x: f64, baseline: f64, bold: bool) -> Line {
     let width = 5.0 * text.chars().count() as f64;
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {
@@ -37,9 +34,8 @@ fn styled(text: &str, x: f64, baseline: f64, bold: bool) -> Line {
             ..FontStyle::default()
         }),
         first_word: 5.0 * text.split(' ').next().unwrap_or("").chars().count() as f64,
-        bullet: 0,
-        splits_word: false,
         words: words_of(text, x),
+        ..Default::default()
     }
 }
 

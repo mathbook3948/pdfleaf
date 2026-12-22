@@ -1,5 +1,4 @@
 use super::*;
-use crate::layout::LineTag;
 use crate::layout::Rect;
 use crate::layout::join_inline;
 use crate::layout::plain_runs;
@@ -8,9 +7,6 @@ use std::sync::Arc;
 
 fn line(text: &str, baseline: f64, word_end: f64, x1: f64) -> Line {
     Line {
-        mono: None,
-        annotation: false,
-        tag: LineTag::None,
         runs: plain_runs(text),
         text: text.into(),
         rect: Rect {
@@ -21,11 +17,9 @@ fn line(text: &str, baseline: f64, word_end: f64, x1: f64) -> Line {
         },
         baseline,
         size: 11.0,
-        font: Arc::new(FontStyle::default()),
         first_word: 11.0,
-        bullet: 0,
-        splits_word: false,
         words: vec![(90.0, word_end)],
+        ..Default::default()
     }
 }
 

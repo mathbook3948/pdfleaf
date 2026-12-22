@@ -14,9 +14,6 @@ const BODY: &str =
 
 fn line(text: &str, size: f64, bold: bool, x0: f64, baseline: f64) -> Line {
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.to_string(),
         runs: uniform_runs(text, bold),
         rect: Rect {
@@ -26,15 +23,12 @@ fn line(text: &str, size: f64, bold: bool, x0: f64, baseline: f64) -> Line {
             y1: baseline + 0.8 * size,
         },
         baseline,
-        first_word: 0.0,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
         size,
         font: Arc::new(FontStyle {
             bold,
             ..FontStyle::default()
         }),
+        ..Default::default()
     }
 }
 
@@ -45,17 +39,9 @@ fn block_of(lines: Vec<Line>) -> Block {
         .reduce(Rect::union)
         .unwrap();
     Block::Text(TextBlock {
-        code: false,
         lines,
         rect,
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
+        ..Default::default()
     })
 }
 
@@ -672,17 +658,9 @@ fn from_annotation(mut line: Line) -> Line {
 fn a_larger_block_of_annotation_text_is_never_a_heading() {
     let large = || at("Abstract", 20.0, false, 650.0);
     let marked = Block::Text(TextBlock {
-        code: false,
         lines: vec![from_annotation(line("Abstract", 20.0, false, 50.0, 650.0))],
         rect: large().rect(),
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
-        vertical: false,
+        ..Default::default()
     });
     assert_eq!(
         levels_of(vec![page_of(vec![large()])])[0].last(),

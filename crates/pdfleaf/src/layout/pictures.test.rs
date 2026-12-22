@@ -4,8 +4,6 @@ use crate::layout::Picture;
 use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::layout::plain_runs;
-use crate::text::FontStyle;
-use std::sync::Arc;
 
 fn picture(alt: &str, x0: f64, x1: f64, top: f64) -> Block {
     Block::Image(Picture {
@@ -40,31 +38,16 @@ fn text(label: &str, x0: f64, x1: f64, top: f64) -> Item {
         y1: top,
     };
     Item::Block(Block::Text(TextBlock {
-        code: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
         lines: vec![Line {
-            mono: None,
-            annotation: false,
-            tag: crate::layout::LineTag::None,
             text: label.into(),
             runs: plain_runs(label),
             rect,
             baseline: top - 8.0,
             size: 10.0,
-            font: Arc::new(FontStyle::default()),
-            first_word: 0.0,
-            bullet: 0,
-            splits_word: false,
-            words: Vec::new(),
+            ..Default::default()
         }],
         rect,
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
+        ..Default::default()
     }))
 }
 

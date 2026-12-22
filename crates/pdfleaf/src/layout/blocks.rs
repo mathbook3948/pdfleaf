@@ -44,6 +44,7 @@ const OPEN_BLOCKS_SCANNED: usize = 32;
 /// no block between, and no farther from the picture than from the text beyond it, give or take
 /// the slack of its lines.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct TextBlock {
     pub(crate) lines: Vec<Line>,
     pub(crate) rect: Rect,

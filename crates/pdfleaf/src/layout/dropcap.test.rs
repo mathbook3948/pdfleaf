@@ -1,16 +1,10 @@
 use super::*;
-use crate::layout::LineTag;
 use crate::layout::Rect;
 use crate::layout::plain_runs;
-use crate::text::FontStyle;
-use std::sync::Arc;
 
 fn line(text: &str, x0: f64, word: f64, baseline: f64, size: f64) -> Line {
     let x1 = word + 8.0 * size;
     Line {
-        mono: None,
-        annotation: false,
-        tag: LineTag::None,
         runs: plain_runs(text),
         text: text.into(),
         rect: Rect {
@@ -21,11 +15,9 @@ fn line(text: &str, x0: f64, word: f64, baseline: f64, size: f64) -> Line {
         },
         baseline,
         size,
-        font: Arc::new(FontStyle::default()),
         first_word: size,
-        bullet: 0,
-        splits_word: false,
         words: vec![(word, x1)],
+        ..Default::default()
     }
 }
 

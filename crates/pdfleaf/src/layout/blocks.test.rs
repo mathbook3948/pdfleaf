@@ -5,9 +5,6 @@ use std::sync::Arc;
 
 fn line(text: &str, x0: f64, x1: f64, baseline: f64, size: f64) -> Line {
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {
@@ -18,11 +15,8 @@ fn line(text: &str, x0: f64, x1: f64, baseline: f64, size: f64) -> Line {
         },
         baseline,
         size,
-        font: Arc::new(FontStyle::default()),
         first_word: (x1 - x0) * first_word_share(text),
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -1097,17 +1091,9 @@ fn paragraph(rows: &[(&str, f64)], size: f64) -> TextBlock {
         .reduce(Rect::union)
         .unwrap();
     TextBlock {
-        code: false,
         lines,
         rect,
-        tilted: false,
-        direction: Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
+        ..Default::default()
     }
 }
 

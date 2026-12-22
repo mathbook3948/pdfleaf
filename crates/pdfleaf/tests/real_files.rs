@@ -14,21 +14,25 @@ fn page_markdown(document: &pdfleaf::Document, index: usize) -> String {
     body.strip_prefix('\n').unwrap_or(body).to_string()
 }
 
+#[track_caller]
+fn has(text: &str, part: &str) {
+    assert!(text.contains(part), "{text}");
+}
+
+#[track_caller]
+fn lacks(text: &str, part: &str) {
+    assert!(!text.contains(part), "{text}");
+}
+
 #[test]
 fn a_report_keeps_its_headings_lists_and_reading_order() {
     let document = pdfleaf::Document::open(fixture("report.pdf")).unwrap();
     assert_eq!(document.page_count(), 2);
     let markdown = page_markdown(&document, 0);
     assert!(markdown.starts_with("# Quarterly Report\n"), "{markdown}");
-    assert!(markdown.contains("## Findings\n"), "{markdown}");
-    assert!(
-        markdown.contains("- The first finding, written plainly.\n"),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains("\n1. Open the file.\n2. Read the pages."),
-        "{markdown}"
-    );
+    has(&markdown, "## Findings\n");
+    has(&markdown, "- The first finding, written plainly.\n");
+    has(&markdown, "\n1. Open the file.\n2. Read the pages.");
     assert!(
         page_markdown(&document, 1).contains("Page two starts here"),
         "second page"
@@ -50,14 +54,14 @@ fn a_whole_document_is_one_markdown_string_with_page_markers() {
     let document = pdfleaf::Document::open(fixture("report.pdf")).unwrap();
     let markdown = document.markdown(..).unwrap();
     assert!(markdown.starts_with("<!-- page 1 -->\n"), "{markdown}");
-    assert!(markdown.contains("\n<!-- page 2 -->\n"), "{markdown}");
+    has(&markdown, "\n<!-- page 2 -->\n");
 }
 
 #[test]
 fn every_heading_of_the_report_is_marked_up() {
     let document = pdfleaf::Document::open(fixture("report.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
-    assert!(markdown.contains("Numbered steps"), "{markdown}");
+    has(&markdown, "Numbered steps");
     let heading = markdown
         .lines()
         .find(|line| line.contains("Numbered steps"))
@@ -69,14 +73,11 @@ fn every_heading_of_the_report_is_marked_up() {
 fn wrapped_bullets_and_numbers_keep_their_markers() {
     let document = pdfleaf::Document::open(fixture("bullet-and-numbered-lists.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
-    assert!(
-        markdown.contains("- Bullet one. This item is deliberately long"),
-        "{markdown}"
-    );
-    assert!(markdown.contains("\n- Bullet two."), "{markdown}");
-    assert!(markdown.contains("\n1. Numbered one."), "{markdown}");
-    assert!(markdown.contains("\n2. Numbered two."), "{markdown}");
-    assert!(markdown.contains("for the test."), "{markdown}");
+    has(&markdown, "- Bullet one. This item is deliberately long");
+    has(&markdown, "\n- Bullet two.");
+    has(&markdown, "\n1. Numbered one.");
+    has(&markdown, "\n2. Numbered two.");
+    has(&markdown, "for the test.");
 }
 
 #[test]
@@ -141,9 +142,9 @@ fn line_numbers_beside_a_transcript_are_left_out() {
             .all(|block| !block.chars().all(|char| char.is_ascii_digit())),
         "{markdown}"
     );
-    assert!(
-        markdown.contains("the witness said that he had walked along the river road toward the mill just after the church bell struck six"),
-        "{markdown}"
+    has(
+        &markdown,
+        "the witness said that he had walked along the river road toward the mill just after the church bell struck six",
     );
     assert!(
         markdown.ends_with("That is all I remember, he finished.\n"),
@@ -187,10 +188,10 @@ fn table_cells_of_two_lines_are_joined_with_a_space() {
 fn a_landscape_page_keeps_its_text() {
     let document = pdfleaf::Document::open(fixture("landscape-page.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
-    assert!(markdown.contains("Landscape"), "{markdown}");
-    assert!(
-        markdown.contains("plenty of text on a wide line to check the geometry handling."),
-        "{markdown}"
+    has(&markdown, "Landscape");
+    has(
+        &markdown,
+        "plenty of text on a wide line to check the geometry handling.",
     );
 }
 
@@ -198,11 +199,8 @@ fn a_landscape_page_keeps_its_text() {
 fn a_page_with_rotate_keeps_its_text() {
     let document = pdfleaf::Document::open(fixture("rotated-90-page.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
-    assert!(markdown.contains("Bold Heading Here"), "{markdown}");
-    assert!(
-        markdown.contains("Body text follows the heading"),
-        "{markdown}"
-    );
+    has(&markdown, "Bold Heading Here");
+    has(&markdown, "Body text follows the heading");
 }
 
 #[test]
@@ -211,9 +209,9 @@ fn a_page_range_returns_exactly_those_pages() {
     assert_eq!(document.page_count(), 5);
     let markdown = document.markdown(1..3).unwrap();
     assert!(markdown.starts_with("<!-- page 2 -->\n"), "{markdown}");
-    assert!(markdown.contains("\n<!-- page 3 -->\n"), "{markdown}");
-    assert!(markdown.contains("Chapter 2"), "{markdown}");
-    assert!(markdown.contains("Chapter 3"), "{markdown}");
+    has(&markdown, "\n<!-- page 3 -->\n");
+    has(&markdown, "Chapter 2");
+    has(&markdown, "Chapter 3");
     for absent in [
         "<!-- page 1 -->",
         "<!-- page 4 -->",
@@ -366,7 +364,7 @@ fn a_range_keeps_the_header_on_its_own_first_page_and_drops_the_numbers() {
 fn a_cover_year_at_the_bottom_stays() {
     let document = pdfleaf::Document::open(fixture("cover-with-year-at-bottom.pdf")).unwrap();
     let markdown = document.markdown(..).unwrap();
-    assert!(markdown.contains("2024"), "{markdown}");
+    has(&markdown, "2024");
 }
 
 #[test]
@@ -473,8 +471,8 @@ fn a_table_header_repeated_on_every_page_is_the_header_of_the_one_table_the_page
         1,
         "{markdown}"
     );
-    assert!(!markdown.contains("# Name"), "{markdown}");
-    assert!(markdown.contains("Person 19"), "{markdown}");
+    lacks(&markdown, "# Name");
+    has(&markdown, "Person 19");
 }
 
 #[test]
@@ -495,9 +493,9 @@ fn a_source_line_right_below_an_unruled_table_stays_outside_its_last_row() {
     content.push_str(&text_at(72, 652, "Source: OECD"));
     let document = pdfleaf::Document::from_bytes(inline_pdf(&[content])).unwrap();
     let markdown = page_markdown(&document, 0);
-    assert!(markdown.contains("| France | 3.0 | 0.9% |"), "{markdown}");
-    assert!(markdown.contains("\nSource: OECD"), "{markdown}");
-    assert!(!markdown.contains("France Source"), "{markdown}");
+    has(&markdown, "| France | 3.0 | 0.9% |");
+    has(&markdown, "\nSource: OECD");
+    lacks(&markdown, "France Source");
 }
 
 #[test]
@@ -510,7 +508,7 @@ fn printed_numbers_that_start_past_the_first_page_are_all_dropped() {
         lines.iter().all(|line| line.parse::<usize>().is_err()),
         "{markdown}"
     );
-    assert!(markdown.contains("Body text of page 6."), "{markdown}");
+    has(&markdown, "Body text of page 6.");
 }
 
 #[test]
@@ -671,8 +669,8 @@ fn footnotes_become_markdown_footnotes_and_a_subscript_keeps_its_place() {
 fn a_page_read_alone_numbers_its_footnotes_from_one() {
     let document = pdfleaf::Document::open(fixture("footnotes.pdf")).unwrap();
     let second = document.markdown(1..=1).unwrap();
-    assert!(second.contains("visit[^1]"), "{second}");
-    assert!(second.contains("\n[^1]: The follow-up"), "{second}");
+    has(&second, "visit[^1]");
+    has(&second, "\n[^1]: The follow-up");
 }
 
 fn text_run(size: u32, rise: i32, text: &str) -> String {
@@ -914,16 +912,13 @@ fn a_cff_font_without_an_encoding_entry_reads_through_its_own_encoding() {
 fn text_in_a_layer_the_file_hides_by_default_is_left_out() {
     let document = pdfleaf::Document::open(fixture("optional-content-hidden-layer.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
-    assert!(
-        markdown.contains("The visible layer says the report is final."),
-        "{markdown}"
+    has(&markdown, "The visible layer says the report is final.");
+    has(
+        &markdown,
+        "A second visible paragraph follows the hidden one.",
     );
-    assert!(
-        markdown.contains("A second visible paragraph follows the hidden one."),
-        "{markdown}"
-    );
-    assert!(!markdown.contains("hidden layer"), "{markdown}");
-    assert!(!markdown.contains("confidential"), "{markdown}");
+    lacks(&markdown, "hidden layer");
+    lacks(&markdown, "confidential");
 }
 
 #[test]
@@ -1060,10 +1055,7 @@ fn bold_captions_table_headers_and_numbers_are_not_headings() {
         .filter(|line| line.starts_with('#'))
         .collect();
     assert_eq!(headings, ["# Results Overview"], "{markdown}");
-    assert!(
-        markdown.contains("Figure 1: Rainfall by district"),
-        "{markdown}"
-    );
+    has(&markdown, "Figure 1: Rainfall by district");
 }
 
 #[test]
@@ -1217,13 +1209,13 @@ fn a_borderless_table_with_padded_cells_is_read_across_its_rows() {
     let document =
         pdfleaf::Document::open(fixture("borderless-table-with-padded-cells.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
-    assert!(
-        markdown.contains("| alpha | and the and input warnings from record and | 721 | ok |"),
-        "{markdown}"
+    has(
+        &markdown,
+        "| alpha | and the and input warnings from record and | 721 | ok |",
     );
-    assert!(
-        markdown.contains("| juliet | fields module summary the a writes | 421 | ok |"),
-        "{markdown}"
+    has(
+        &markdown,
+        "| juliet | fields module summary the a writes | 421 | ok |",
     );
 }
 
@@ -1485,10 +1477,7 @@ and # hashes as they are\n    for page in doc.pages() {\n        println!(\"{}\"
 #[test]
 fn a_fence_is_longer_than_the_backticks_inside_the_listing() {
     let markdown = first_page("code-listings.pdf");
-    assert!(
-        markdown.contains("````\n$ echo ```fenced```\n$ cargo run\n````\n"),
-        "{markdown}"
-    );
+    has(&markdown, "````\n$ echo ```fenced```\n$ cargo run\n````\n");
 }
 
 #[test]
@@ -1519,24 +1508,21 @@ done\n\nif [ -n \"$CI\" ]; then\n    cargo test --workspace\nfi\n```\n"
 #[test]
 fn a_table_set_in_a_monospace_font_stays_a_table() {
     let markdown = first_page("code-in-a-table.pdf");
-    assert!(!markdown.contains("```"), "{markdown}");
-    assert!(
-        markdown.contains("| --format | md | choose the output |"),
-        "{markdown}"
-    );
+    lacks(&markdown, "```");
+    has(&markdown, "| --format | md | choose the output |");
 }
 
 #[test]
 fn a_page_typed_wholly_in_one_fixed_font_is_not_a_code_block() {
     let markdown = first_page("typewritten-page.pdf");
-    assert!(!markdown.contains("```"), "{markdown}");
+    lacks(&markdown, "```");
 }
 
 #[test]
 fn a_monospace_word_in_prose_is_not_a_code_block() {
     let markdown = first_page("code-face-word-in-prose.pdf");
-    assert!(!markdown.contains("```"), "{markdown}");
-    assert!(markdown.contains("page_text(x);"), "{markdown}");
+    lacks(&markdown, "```");
+    has(&markdown, "page_text(x);");
 }
 
 #[test]
@@ -1564,13 +1550,13 @@ fn an_inline_code_span_sits_in_a_heading_beside_bold_text_and_inside_a_link() {
         markdown.starts_with("# Reading with `open_page()`\n\n"),
         "{markdown}"
     );
-    assert!(
-        markdown.contains("**Use** **`cargo build`** **now** for a bold sentence"),
-        "{markdown}"
+    has(
+        &markdown,
+        "**Use** **`cargo build`** **now** for a bold sentence",
     );
-    assert!(
-        markdown.contains("[the `docs.rs` page][1] or [`https://example.com/x`][2]"),
-        "{markdown}"
+    has(
+        &markdown,
+        "[the `docs.rs` page][1] or [`https://example.com/x`][2]",
     );
 }
 
@@ -1588,12 +1574,9 @@ fn an_inline_code_span_keeps_its_text_as_typed_and_its_fence_clear_of_the_backti
 #[test]
 fn an_inline_code_span_sits_in_a_list_item_and_a_table_cell() {
     let markdown = first_page("inline-code-in-prose.pdf");
-    assert!(markdown.contains("- Run `make test` first\n"), "{markdown}");
-    assert!(
-        markdown.contains("| Use `--fast` | quick build |"),
-        "{markdown}"
-    );
-    assert!(markdown.contains("| Use `a\\|b` | pipe |"), "{markdown}");
+    has(&markdown, "- Run `make test` first\n");
+    has(&markdown, "| Use `--fast` | quick build |");
+    has(&markdown, "| Use `a\\|b` | pipe |");
 }
 
 #[test]
@@ -1613,11 +1596,8 @@ fn a_word_processor_source_text_style_is_an_inline_code_span() {
 #[test]
 fn a_line_that_is_all_monospace_stays_plain_while_a_word_in_a_sentence_is_code() {
     let markdown = first_page("code-face-word-in-prose.pdf");
-    assert!(markdown.contains("\n\npage_text(x);\n\n"), "{markdown}");
-    assert!(
-        markdown.contains("Use `read_all()` in a sentence"),
-        "{markdown}"
-    );
+    has(&markdown, "\n\npage_text(x);\n\n");
+    has(&markdown, "Use `read_all()` in a sentence");
 }
 
 #[test]
@@ -1629,10 +1609,7 @@ fn a_page_typed_wholly_in_one_fixed_font_has_no_inline_code() {
 fn values_in_a_fixed_font_beside_proportional_labels_are_not_inline_code() {
     let markdown = first_page("inline-code-form-values.pdf");
     assert!(!markdown.contains('`'), "{markdown}");
-    assert!(
-        markdown.contains("Name of payee JOHN Q SMITH"),
-        "{markdown}"
-    );
+    has(&markdown, "Name of payee JOHN Q SMITH");
 }
 
 #[test]
@@ -1683,28 +1660,16 @@ fn the_tail_of_a_listing_that_fails_the_gate_goes_on_as_code() {
         markdown.ends_with("    put row 59\n<!-- page 2 -->\nend run\n```\n"),
         "{markdown}"
     );
-    assert!(
-        markdown.contains("\n<!-- page 2 -->\nend run\n"),
-        "{markdown}"
-    );
+    has(&markdown, "\n<!-- page 2 -->\nend run\n");
 }
 
 #[test]
 fn a_listing_over_three_pages_is_one_fence() {
     let markdown = whole("code-three-pages-writer.pdf");
     assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
-    assert!(
-        markdown.contains("\n<!-- page 2 -->\n    total["),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains("\n<!-- page 3 -->\n    total["),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains("\n}\n```\n\nAfter the listing ends"),
-        "{markdown}"
-    );
+    has(&markdown, "\n<!-- page 2 -->\n    total[");
+    has(&markdown, "\n<!-- page 3 -->\n    total[");
+    has(&markdown, "\n}\n```\n\nAfter the listing ends");
 }
 
 #[test]
@@ -1757,17 +1722,14 @@ fn a_prose_header_over_a_page_of_code_is_one_running_header() {
 fn a_monospace_header_on_the_last_page_stays_out_of_the_fence() {
     let markdown = whole("code-header-on-the-last-page-writer.pdf");
     assert_eq!(copies_of(&markdown, "build notes for run"), 1, "{markdown}");
-    assert!(
-        markdown.contains("\n<!-- page 4 -->\n   total["),
-        "{markdown}"
-    );
+    has(&markdown, "\n<!-- page 4 -->\n   total[");
 }
 
 #[test]
 fn a_monospace_header_over_one_code_line_on_the_last_page_stays_out_of_the_fence() {
     let markdown = whole("code-header-over-a-lone-brace-writer.pdf");
     assert_eq!(copies_of(&markdown, "build notes for run"), 1, "{markdown}");
-    assert!(markdown.contains("\n<!-- page 3 -->\n}\n```"), "{markdown}");
+    has(&markdown, "\n<!-- page 3 -->\n}\n```");
     assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
 }
 
@@ -1781,14 +1743,8 @@ fn a_closing_brace_at_the_top_of_every_page_of_a_listing_stays() {
 #[test]
 fn a_listing_that_starts_a_page_with_its_own_code_stays_whole() {
     let markdown = whole("listing-continued-at-the-top-of-a-page-writer.pdf");
-    assert!(
-        markdown.contains("<!-- page 2 -->\n   total[13]"),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains("<!-- page 3 -->\n   total[25]"),
-        "{markdown}"
-    );
+    has(&markdown, "<!-- page 2 -->\n   total[13]");
+    has(&markdown, "<!-- page 3 -->\n   total[25]");
     assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
 }
 
@@ -1859,7 +1815,7 @@ total += values[1] + offset;\n"
     );
     assert!(markdown.ends_with("    total\n}\n```\n"), "{markdown}");
     assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
-    assert!(!markdown.contains("\\["), "{markdown}");
+    lacks(&markdown, "\\[");
 }
 
 #[test]
@@ -1880,7 +1836,7 @@ fn a_document_of_one_line_of_prose_and_a_long_listing_is_one_fence() {
         let at = lines.iter().position(|line| *line == page).unwrap();
         assert!(fences[0] < at && at < fences[1], "{page}\n{markdown}");
     }
-    assert!(!markdown.contains("\\["), "{markdown}");
+    lacks(&markdown, "\\[");
 }
 
 #[test]
@@ -1893,22 +1849,19 @@ fn a_middle_page_of_a_listing_read_alone_is_a_fence() {
     );
     assert!(markdown.ends_with("\n```\n"), "{markdown}");
     assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
-    assert!(!markdown.contains("\\["), "{markdown}");
+    lacks(&markdown, "\\[");
 }
 
 #[test]
 fn a_typewritten_letter_in_a_fixed_font_stays_prose() {
     let markdown = first_page("typewritten-letter-writer.pdf");
-    assert!(!markdown.contains("```"), "{markdown}");
+    lacks(&markdown, "```");
     assert!(!markdown.contains('|'), "{markdown}");
-    assert!(
-        markdown.contains("\n\nDear Mr Perkins,\n\nThank you for your letter"),
-        "{markdown}"
+    has(
+        &markdown,
+        "\n\nDear Mr Perkins,\n\nThank you for your letter",
     );
-    assert!(
-        markdown.contains("usual carrier.\n\nShould the parcel"),
-        "{markdown}"
-    );
+    has(&markdown, "usual carrier.\n\nShould the parcel");
 }
 
 #[test]
@@ -1929,7 +1882,7 @@ fn a_page_of_figures_in_columns_in_a_fixed_font_is_a_table() {
         30,
         "{markdown}"
     );
-    assert!(!markdown.contains("```"), "{markdown}");
+    lacks(&markdown, "```");
 }
 
 #[test]
@@ -1976,7 +1929,7 @@ fn a_cell_wrapped_in_the_last_row_of_a_plain_text_table_stays_in_its_row() {
 #[test]
 fn a_note_that_would_have_fit_on_the_last_line_of_a_plain_text_table_stays_text() {
     let markdown = first_page("plain-text-table-with-a-note-that-fits-the-line-above.pdf");
-    assert!(markdown.contains("| Phone | A number. |\n"), "{markdown}");
+    has(&markdown, "| Phone | A number. |\n");
     assert!(
         markdown
             .trim_end()
@@ -2001,14 +1954,8 @@ fn a_cell_wrapped_in_the_middle_of_a_plain_text_table_stays_in_its_row() {
 fn a_listing_of_assignments_and_comments_padded_into_columns_stays_code() {
     let markdown = first_page("aligned-assignments-code-writer.pdf");
     assert!(!markdown.contains('|'), "{markdown}");
-    assert!(
-        markdown.contains("```\nRED        = 1\nGREEN      = 2\n"),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains("    result = 0        # the sum so far\n"),
-        "{markdown}"
-    );
+    has(&markdown, "```\nRED        = 1\nGREEN      = 2\n");
+    has(&markdown, "    result = 0        # the sum so far\n");
     assert_eq!(fence_lines(&markdown).len(), 2, "{markdown}");
 }
 
@@ -2021,11 +1968,8 @@ fn a_list_of_single_words_in_a_fixed_font_is_no_table() {
 #[test]
 fn a_plain_text_dump_of_paragraphs_in_a_fixed_font_stays_prose() {
     let markdown = first_page("plain-text-dump-writer.pdf");
-    assert!(!markdown.contains("```"), "{markdown}");
-    assert!(
-        markdown.contains("usual carrier.\n\nShould the parcel"),
-        "{markdown}"
-    );
+    lacks(&markdown, "```");
+    has(&markdown, "usual carrier.\n\nShould the parcel");
 }
 
 #[test]
@@ -2061,9 +2005,9 @@ fn a_two_column_index_reads_down_the_left_column_then_the_right_one_entry_by_ent
 #[test]
 fn the_subentries_of_an_index_nest_under_their_main_entry() {
     let markdown = first_page("book-index-writer.pdf");
-    assert!(
-        markdown.contains("\n- Adobe, 12, 45\u{2013}47\n  - Reader, 14\n- Algorithms, 101\n"),
-        "{markdown}"
+    has(
+        &markdown,
+        "\n- Adobe, 12, 45\u{2013}47\n  - Reader, 14\n- Algorithms, 101\n",
     );
     assert!(
         markdown.contains(
@@ -2076,13 +2020,13 @@ fn the_subentries_of_an_index_nest_under_their_main_entry() {
 #[test]
 fn a_main_entry_of_an_index_with_no_page_numbers_heads_its_subentries() {
     let markdown = first_page("book-index-levels-writer.pdf");
-    assert!(
-        markdown.contains("\n- Arrays\n  - dynamic, 7, 9\n  - fixed size, 12\n- Atlas"),
-        "{markdown}"
+    has(
+        &markdown,
+        "\n- Arrays\n  - dynamic, 7, 9\n  - fixed size, 12\n- Atlas",
     );
-    assert!(
-        markdown.contains("\n- Binary trees\n  - balancing, 91\u{2013}95\n  - traversal, 96\n"),
-        "{markdown}"
+    has(
+        &markdown,
+        "\n- Binary trees\n  - balancing, 91\u{2013}95\n  - traversal, 96\n",
     );
 }
 
@@ -2103,24 +2047,18 @@ fn the_turnover_lines_of_an_index_entry_stay_in_it_at_every_level() {
 #[test]
 fn the_subentries_that_open_the_right_column_of_an_index_stay_under_the_entry_that_ends_the_left() {
     let markdown = first_page("book-index-levels-writer.pdf");
-    assert!(
-        markdown.contains("\n- Compilers\n  - lexing, 141\n  - parsing, 143"),
-        "{markdown}"
+    has(
+        &markdown,
+        "\n- Compilers\n  - lexing, 141\n  - parsing, 143",
     );
-    assert!(
-        markdown.contains("\n- Cycles, 17\u{2013}19\n"),
-        "{markdown}"
-    );
+    has(&markdown, "\n- Cycles, 17\u{2013}19\n");
 }
 
 #[test]
 fn a_list_of_prices_and_a_glossary_beside_an_index_style_page_stay_tables() {
     let markdown = first_page("book-index-negatives-writer.pdf");
-    assert!(markdown.contains("| Widget | $4.50 |"), "{markdown}");
-    assert!(
-        markdown.contains("| Glossary | A list of words |"),
-        "{markdown}"
-    );
+    has(&markdown, "| Widget | $4.50 |");
+    has(&markdown, "| Glossary | A list of words |");
 }
 
 #[test]
@@ -2130,7 +2068,7 @@ fn the_long_entries_of_a_two_column_index_that_wrap_stay_one_entry_each() {
     let binary = "\n- Binary trees, theory and practice of the subject as taught in early schools, \
 4, 18, 30, 45, 59\n- Compilers, 6\n";
     assert!(markdown.contains(binary), "{markdown}");
-    assert!(!markdown.contains("59 Compilers"), "{markdown}");
+    lacks(&markdown, "59 Compilers");
     let networks = "\n- Networks, theory and practice of the subject as taught in early schools, \
 16, 30, 42, 57, 71\n- Algorithms, 18\n";
     assert!(markdown.contains(networks), "{markdown}");
@@ -2142,7 +2080,7 @@ fn a_column_of_an_index_that_opens_with_subentries_still_reads_as_an_index() {
     assert!(!markdown.contains('|'), "{markdown}");
     let opening = "\n- continued item 0, 5\n- continued item 1, 6\n";
     assert!(markdown.contains(opening), "{markdown}");
-    assert!(markdown.contains("\n- Algorithms, 2\n"), "{markdown}");
+    has(&markdown, "\n- Algorithms, 2\n");
     let second = "\n- orphan at column top, 77\n  - more sub 0, 9\n  - more sub 1, 10\n";
     assert!(markdown.contains(second), "{markdown}");
 }
@@ -2162,12 +2100,9 @@ fn the_short_last_page_of_an_index_reads_as_one_list() {
 #[test]
 fn a_lower_case_row_with_an_empty_cell_is_not_a_wrapped_header() {
     let markdown = first_page("table-with-a-lower-case-row-with-an-empty-cell-writer.pdf");
-    assert!(
-        markdown.contains("| Country | Capital | Population |"),
-        "{markdown}"
-    );
-    assert!(markdown.contains("| france | paris |"), "{markdown}");
-    assert!(!markdown.contains("Country france"), "{markdown}");
+    has(&markdown, "| Country | Capital | Population |");
+    has(&markdown, "| france | paris |");
+    lacks(&markdown, "Country france");
 }
 
 #[test]
@@ -2240,10 +2175,7 @@ fn the_section_rows_of_a_grouped_table_stay_body_rows() {
         ),
         "{markdown}"
     );
-    assert!(
-        markdown.contains("| | Asia | Asia | Asia |\n"),
-        "{markdown}"
-    );
+    has(&markdown, "| | Asia | Asia | Asia |\n");
 }
 
 #[test]
@@ -2264,14 +2196,11 @@ fn two_columns_of_plain_text_prose_read_one_after_the_other() {
     let council = markdown.find("A vote is set for next month.").unwrap();
     let library = markdown.find("In other news the library").unwrap();
     assert!(council < library, "{markdown}");
-    assert!(
-        markdown.contains("The council met on Monday to discuss the new road."),
-        "{markdown}"
+    has(
+        &markdown,
+        "The council met on Monday to discuss the new road.",
     );
-    assert!(
-        markdown.contains("Volunteers are still needed for the summer."),
-        "{markdown}"
-    );
+    has(&markdown, "Volunteers are still needed for the summer.");
 }
 
 #[test]
@@ -2291,9 +2220,9 @@ town hall on the first of the week so that every resident may read it.";
 fn a_listing_of_trailing_comments_in_a_fixed_font_keeps_its_lines_whole() {
     let markdown = first_page("aligned-trailing-comments-code-writer.pdf");
     assert!(!markdown.contains('|'), "{markdown}");
-    assert!(
-        markdown.contains("```\ntotal = 0            -- the sum so far of all the items we have seen\nfor i in items"),
-        "{markdown}"
+    has(
+        &markdown,
+        "```\ntotal = 0            -- the sum so far of all the items we have seen\nfor i in items",
     );
 }
 
@@ -2309,22 +2238,19 @@ for i = 1, 10 do     -- loop\n  y = y * i          -- scale\nend                
 #[test]
 fn a_column_of_heading_marks_beside_typed_prose_is_not_a_listing() {
     let markdown = first_page("typed-heading-marks-beside-prose.pdf");
-    assert!(!markdown.contains("```"), "{markdown}");
-    assert!(
-        markdown.contains("before the fire, which I understand are kept in the basement store"),
-        "{markdown}"
+    lacks(&markdown, "```");
+    has(
+        &markdown,
+        "before the fire, which I understand are kept in the basement store",
     );
 }
 
 #[test]
 fn a_form_answer_below_its_label_is_not_pulled_into_the_label() {
     let markdown = first_page("form-answer-below-label.pdf");
-    assert!(markdown.contains("Jane Smith"), "{markdown}");
-    assert!(!markdown.contains("signed Jane Smith"), "{markdown}");
-    assert!(
-        !markdown.contains("district where it lies 12 High"),
-        "{markdown}"
-    );
+    has(&markdown, "Jane Smith");
+    lacks(&markdown, "signed Jane Smith");
+    lacks(&markdown, "district where it lies 12 High");
 }
 
 #[test]
@@ -2334,14 +2260,14 @@ fn a_line_with_a_code_set_far_from_its_words_is_not_a_heading() {
         markdown.starts_with("RIVERSIDE COMMUNITY COLLEGE OF ARTS AND SCIENCES AND ARTS ENG101\n"),
         "{markdown}"
     );
-    assert!(markdown.contains("# Household survey\n"), "{markdown}");
+    has(&markdown, "# Household survey\n");
 }
 
 #[test]
 fn a_title_set_apart_from_its_number_and_short_of_the_margin_is_a_heading() {
     let markdown = first_page("chapter-with-a-title-set-apart.pdf");
-    assert!(markdown.contains("# Chapter 3 Methods\n"), "{markdown}");
-    assert!(markdown.contains("# Chapter 4 Results\n"), "{markdown}");
+    has(&markdown, "# Chapter 3 Methods\n");
+    has(&markdown, "# Chapter 4 Results\n");
 }
 
 #[test]
@@ -2350,11 +2276,8 @@ fn headings_only_the_tags_mark_are_headings() {
         pdfleaf::Document::open(fixture("tagged-body-size-headings-writer.pdf")).unwrap();
     let markdown = page_markdown(&document, 0);
     assert!(markdown.starts_with("# CHAPTER 7.\n"), "{markdown}");
-    assert!(
-        markdown.contains("\n## Methods of the study\n"),
-        "{markdown}"
-    );
-    assert!(markdown.contains("\n## Findings by campus\n"), "{markdown}");
+    has(&markdown, "\n## Methods of the study\n");
+    has(&markdown, "\n## Findings by campus\n");
     assert_eq!(markdown.matches("\n#").count(), 2, "{markdown}");
 }
 
