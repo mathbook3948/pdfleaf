@@ -7,9 +7,6 @@ use std::sync::Arc;
 fn line(text: &str, x: f64, baseline: f64, size: f64, bold: bool) -> Line {
     let width = 0.5 * size * text.chars().count() as f64;
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {
@@ -25,9 +22,7 @@ fn line(text: &str, x: f64, baseline: f64, size: f64, bold: bool) -> Line {
             ..FontStyle::default()
         }),
         first_word: 0.5 * size * text.split(' ').next().unwrap_or("").chars().count() as f64,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
+        ..Default::default()
     }
 }
 

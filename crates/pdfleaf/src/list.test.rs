@@ -580,24 +580,16 @@ fn bridging_costs_a_fixed_amount_of_work_for_each_marker() {
 fn row(text: &str, x0: f64, width: f64, first_word: f64) -> Line {
     use crate::layout::Rect;
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.to_string(),
-        runs: Vec::new(),
         rect: Rect {
             x0,
             y0: 0.0,
             x1: x0 + width,
             y1: 10.0,
         },
-        baseline: 0.0,
         size: 10.0,
-        font: Default::default(),
         first_word,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
+        ..Default::default()
     }
 }
 

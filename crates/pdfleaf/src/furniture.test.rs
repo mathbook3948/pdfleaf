@@ -4,8 +4,6 @@ use crate::layout::Table;
 use crate::layout::TextBlock;
 use crate::layout::plain_runs;
 use crate::text::Direction;
-use crate::text::FontStyle;
-use std::sync::Arc;
 
 const PAGE: Rect = Rect {
     x0: 0.0,
@@ -26,32 +24,17 @@ fn rect(y0: f64, y1: f64) -> Rect {
 fn block_at(text: &str, y0: f64, y1: f64) -> Block {
     let rect = rect(y0, y1);
     let line = Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.to_string(),
         runs: plain_runs(text),
         rect,
         baseline: y0,
         size: 10.0,
-        font: Arc::new(FontStyle::default()),
-        first_word: 0.0,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
+        ..Default::default()
     };
     Block::Text(TextBlock {
-        code: false,
         lines: vec![line],
         rect,
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
+        ..Default::default()
     })
 }
 

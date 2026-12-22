@@ -23,20 +23,8 @@ fn glyph(text: &str, x: f64, width: f64, font: &Arc<FontStyle>) -> TextChar {
         origin_x: x,
         origin_y: 100.0,
         size: 10.0,
-        direction: Direction::Rightward,
-        vertical: false,
-        mirrored: false,
         font: Arc::clone(font),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 
@@ -174,13 +162,8 @@ fn row(prose: &str, value: &str, baseline: f64, value_x: f64) -> Line {
         baseline,
         size: 10.0,
         font: font("Serif", false),
-        first_word: 0.0,
-        bullet: 0,
-        splits_word: false,
         words,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
-        mono: None,
+        ..Default::default()
     }
 }
 

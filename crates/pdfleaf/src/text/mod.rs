@@ -220,6 +220,7 @@ pub(crate) struct TableCell {
 /// in that frame. The page box above is then the box of the tilted glyph, which says too little
 /// about its shape to lay it out.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct TextChar {
     pub(crate) text: Arc<str>,
     pub(crate) x0: f64,

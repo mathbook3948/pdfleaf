@@ -1,7 +1,5 @@
 use super::*;
 use crate::layout::plain_runs;
-use crate::text::FontStyle;
-use std::sync::Arc;
 
 const PITCH: f64 = 6.0;
 
@@ -11,8 +9,6 @@ fn line(text: &str, x0: f64, baseline: f64, mono: Option<Mono>) -> Line {
     });
     Line {
         mono: mono.map(Box::new),
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {
@@ -23,11 +19,8 @@ fn line(text: &str, x0: f64, baseline: f64, mono: Option<Mono>) -> Line {
         },
         baseline,
         size: 10.0,
-        font: Arc::new(FontStyle::default()),
         first_word: 10.0,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
+        ..Default::default()
     }
 }
 

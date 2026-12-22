@@ -94,31 +94,14 @@ fn blocks_taken_out_for_a_read_are_put_back_where_they_were() {
 
 fn text(word: &str) -> crate::layout::TextBlock {
     crate::layout::TextBlock {
-        code: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
         lines: vec![crate::layout::Line {
-            mono: None,
-            annotation: false,
-            tag: crate::layout::LineTag::None,
             text: word.to_string(),
             runs: crate::layout::plain_runs(word),
-            rect: Rect::default(),
-            baseline: 0.0,
             size: 10.0,
             font: std::sync::Arc::new(crate::text::FontStyle::default()),
-            first_word: 0.0,
-            bullet: 0,
-            splits_word: false,
-            words: Vec::new(),
+            ..Default::default()
         }],
-        rect: Rect::default(),
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
+        ..Default::default()
     }
 }
 

@@ -5,9 +5,7 @@ use crate::layout::Rect;
 use crate::layout::plain_runs;
 use crate::text::Drawing;
 use crate::text::DrawingKind;
-use crate::text::FontStyle;
 use crate::text::ink::Ink;
-use std::sync::Arc;
 
 use super::Cluster;
 use super::Drawn;
@@ -603,9 +601,6 @@ fn short_labels_stacked_under_a_chart_still_join_the_figure() {
 
 fn label(x: f64, baseline: f64, size: f64, words: &str) -> Line {
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: words.to_string(),
         runs: plain_runs(words),
         rect: Rect {
@@ -616,11 +611,7 @@ fn label(x: f64, baseline: f64, size: f64, words: &str) -> Line {
         },
         baseline,
         size,
-        font: Arc::new(FontStyle::default()),
-        first_word: 0.0,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
+        ..Default::default()
     }
 }
 

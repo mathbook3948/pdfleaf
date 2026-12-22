@@ -1,10 +1,7 @@
 use crate::layout::lay_out;
-use crate::text::Direction;
-use crate::text::FontStyle;
 use crate::text::Orientation;
 use crate::text::Ruling;
 use crate::text::TextChar;
-use std::sync::Arc;
 
 const SIZE: f64 = 10.0;
 const PITCH: f64 = 14.0;
@@ -25,20 +22,7 @@ fn glyph(text: &str, x: f64, baseline: f64) -> TextChar {
         origin_x: x,
         origin_y: baseline,
         size: SIZE,
-        direction: Direction::Rightward,
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(FontStyle::default()),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

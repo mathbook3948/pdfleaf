@@ -1,8 +1,6 @@
 use super::*;
 use crate::layout::Run;
 use crate::layout::Style;
-use crate::text::FontStyle;
-use std::sync::Arc;
 
 const PAGE: Rect = Rect {
     x0: 0.0,
@@ -25,9 +23,6 @@ fn line(parts: &[(&str, Script)], size: f64, y: f64) -> Line {
         );
     }
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         rect: Rect {
             x0: 72.0,
             y0: y,
@@ -36,13 +31,9 @@ fn line(parts: &[(&str, Script)], size: f64, y: f64) -> Line {
         },
         baseline: y,
         size,
-        font: Arc::new(FontStyle::default()),
-        first_word: 0.0,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
         text: inline.text,
         runs: inline.runs,
+        ..Default::default()
     }
 }
 
@@ -53,17 +44,9 @@ fn block(lines: Vec<Line>) -> Block {
         .reduce(Rect::union)
         .unwrap();
     Block::Text(TextBlock {
-        code: false,
         lines,
         rect,
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
+        ..Default::default()
     })
 }
 

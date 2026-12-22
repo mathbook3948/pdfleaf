@@ -1,31 +1,15 @@
 use super::*;
-use crate::text::Direction;
-use std::sync::Arc;
 
 fn glyph(text: &str, x: f64, clipped: bool) -> TextChar {
     TextChar {
         text: text.into(),
         x0: x,
-        y0: 0.0,
         x1: x + 5.0,
         y1: 10.0,
         origin_x: x,
-        origin_y: 0.0,
         size: 10.0,
-        direction: Direction::Rightward,
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(crate::text::FontStyle::default()),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
         clipped,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

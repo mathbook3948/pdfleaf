@@ -17,9 +17,6 @@ const COLUMN_EDGE: f64 = 400.0;
 
 pub(super) fn styled(text: &str, size: f64, bold: bool) -> Line {
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.to_string(),
         runs: uniform_runs(text, bold),
         rect: Rect {
@@ -28,16 +25,12 @@ pub(super) fn styled(text: &str, size: f64, bold: bool) -> Line {
             x1: 100.0,
             y1: size,
         },
-        baseline: 0.0,
-        first_word: 0.0,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
         size,
         font: Arc::new(FontStyle {
             bold,
             ..FontStyle::default()
         }),
+        ..Default::default()
     }
 }
 
@@ -92,17 +85,9 @@ pub(super) fn block_of(lines: Vec<Line>) -> Block {
         .unwrap_or_default();
     rect.x1 = rect.x1.max(COLUMN_EDGE);
     Block::Text(TextBlock {
-        code: false,
         lines,
         rect,
-        tilted: false,
-        direction: crate::text::Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
+        ..Default::default()
     })
 }
 

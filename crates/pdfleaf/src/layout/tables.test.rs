@@ -12,20 +12,7 @@ fn glyph(text: &str, x: f64, y: f64) -> TextChar {
         origin_x: x,
         origin_y: y + 2.0,
         size: 10.0,
-        direction: crate::text::Direction::Rightward,
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(FontStyle::default()),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

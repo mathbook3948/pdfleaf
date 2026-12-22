@@ -1,6 +1,5 @@
 use super::*;
 use crate::layout::Block;
-use std::sync::Arc;
 
 fn tilted_glyph(text: &str, degrees: f64, along: f64, across: f64) -> TextChar {
     let tilt = Tilt::of(degrees.to_radians());
@@ -19,19 +18,8 @@ fn tilted_glyph(text: &str, degrees: f64, along: f64, across: f64) -> TextChar {
         origin_y: y,
         size: 10.0,
         direction: Direction::Tilted(tilt),
-        vertical: false,
-        mirrored: false,
-        font: Arc::new(crate::text::FontStyle::default()),
-        link: None,
-        run: 0,
-        apart: false,
         cell: Some([0.0, -2.0, 6.0, 8.0]),
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 

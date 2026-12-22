@@ -8,9 +8,6 @@ use crate::layout::Rect;
 use crate::layout::TextBlock;
 use crate::layout::uniform_runs;
 use crate::store::Store;
-use crate::text::Direction;
-use crate::text::FontStyle;
-use std::sync::Arc;
 
 const PAGE: ObjRef = ObjRef {
     number: 3,
@@ -254,9 +251,6 @@ fn labels_are_left_out_of_the_words_a_title_matches_by() {
 
 fn line(text: &str, x0: f64, baseline: f64) -> Line {
     Line {
-        mono: None,
-        annotation: false,
-        tag: LineTag::None,
         text: text.to_string(),
         runs: uniform_runs(text, false),
         rect: Rect {
@@ -266,12 +260,8 @@ fn line(text: &str, x0: f64, baseline: f64) -> Line {
             y1: baseline + 8.0,
         },
         baseline,
-        first_word: 0.0,
-        bullet: 0,
-        splits_word: false,
-        words: Vec::new(),
         size: 10.0,
-        font: Arc::new(FontStyle::default()),
+        ..Default::default()
     }
 }
 
@@ -287,17 +277,9 @@ fn block(text: &str, baseline: f64) -> Block {
         .reduce(Rect::union)
         .unwrap();
     Block::Text(TextBlock {
-        code: false,
         lines,
         rect,
-        tilted: false,
-        direction: Direction::Rightward,
-        mirrored: false,
-        figure: false,
-        vertical: false,
-        entry: None,
-        right_margin: None,
-        captions: false,
+        ..Default::default()
     })
 }
 

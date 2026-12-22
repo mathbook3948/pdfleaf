@@ -6,9 +6,7 @@ fn detect(lines: Vec<Line>) -> (Vec<Table>, Vec<Panels>, Vec<Line>) {
 use crate::layout::Mono;
 use crate::layout::Rect;
 use crate::layout::plain_runs;
-use crate::text::FontStyle;
 use crate::work;
-use std::sync::Arc;
 
 const PITCH: f64 = 6.0;
 const LEFT: f64 = 72.0;
@@ -37,8 +35,6 @@ fn typed(text: &str, baseline: f64) -> Line {
             listed: false,
             wraps: false,
         })),
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         runs: plain_runs(&flat),
         text: flat,
         rect: Rect {
@@ -49,11 +45,9 @@ fn typed(text: &str, baseline: f64) -> Line {
         },
         baseline,
         size: 10.0,
-        font: Arc::new(FontStyle::default()),
         first_word: words.first().map_or(24.0, |word| word.1 - LEFT),
-        bullet: 0,
-        splits_word: false,
         words,
+        ..Default::default()
     }
 }
 

@@ -1,7 +1,6 @@
 use super::*;
 use crate::layout::Style;
 use crate::layout::plain_runs;
-use crate::text::Direction;
 
 fn font(bold: bool) -> Arc<FontStyle> {
     Arc::new(FontStyle {
@@ -26,20 +25,8 @@ fn glyph(text: &str, x: f64, baseline: f64, size: f64) -> TextChar {
         origin_x: x,
         origin_y: baseline,
         size,
-        direction: Direction::Rightward,
-        vertical: false,
-        mirrored: false,
         font: font(false),
-        link: None,
-        run: 0,
-        apart: false,
-        cell: None,
-        annotation: false,
-        tag: crate::text::Tag::None,
-        clipped: false,
-        clip: None,
-        fixed: false,
-        struck: false,
+        ..Default::default()
     }
 }
 
@@ -912,9 +899,6 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
     inline.push("one two ", &Style::default());
     inline.push("three four", &Style::default());
     let line = Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: inline.text.clone(),
         runs: inline.runs.clone(),
         rect: Rect {
@@ -927,9 +911,8 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
         size: 10.0,
         font: font(false),
         first_word: 20.0,
-        bullet: 0,
-        splits_word: false,
         words: vec![(0.0, 20.0), (30.0, 50.0), (60.0, 80.0), (85.0, 100.0)],
+        ..Default::default()
     };
     let spans = line.word_spans().unwrap();
     let pieces = line.split_at_words(&spans, &[1, 3]);
@@ -943,9 +926,6 @@ fn a_line_is_cut_into_pieces_before_the_named_words() {
 
 fn spaced(text: &str, words: &[(f64, f64)]) -> Line {
     Line {
-        mono: None,
-        annotation: false,
-        tag: crate::layout::LineTag::None,
         text: text.into(),
         runs: plain_runs(text),
         rect: Rect {
@@ -956,11 +936,9 @@ fn spaced(text: &str, words: &[(f64, f64)]) -> Line {
         },
         baseline: 2.0,
         size: 10.0,
-        font: Arc::new(FontStyle::default()),
         first_word: words[0].1 - words[0].0,
-        bullet: 0,
-        splits_word: false,
         words: words.to_vec(),
+        ..Default::default()
     }
 }
 
