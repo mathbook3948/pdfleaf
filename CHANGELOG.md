@@ -2,6 +2,12 @@
 
 All notable changes to `pdfleaf` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A released section's heading is exactly `## <version>`, such as `## 0.1.0`.
 
+## Unreleased
+
+### Fixed
+
+- With the `ocr` feature, every page of a long scan at a high resolution is read when a caller asks for its pages a few at a time, such as a letter of 8 pages scanned at 600 dpi in black and white, whose pages from the sixth on came out empty. The number of pixels a document may read is now counted for each call of `Document::markdown` and not over the life of the document, and an image that one call had no pixels left for is read by the next.
+
 ## 0.1.24
 
 ### Fixed

@@ -3,10 +3,10 @@
 //! A scanned page is an image, so its content shows no glyph. With the `ocr` feature the images
 //! the page shows are read with ocrleaf, and the words found join the page's glyphs, as
 //! annotation glyphs, where the image lies on the page. A word that lies over text the page
-//! draws itself is left out. What an image object read is kept for the whole document, and a
-//! document reads only as many pixels as its size allows. Inline images are read the same way for
-//! the page that draws them and kept nowhere, and images that make up one page as strips are read
-//! as one.
+//! draws itself is left out. What an image object read is kept for the whole document, and each
+//! call that lays out pages reads only as many pixels as the size of the document allows. Inline
+//! images are read the same way for the page that draws them and kept nowhere, and images that
+//! make up one page as strips are read as one.
 
 mod dct;
 mod fax;
@@ -21,10 +21,12 @@ mod raster;
 mod strips;
 
 use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::OnceLock;
+use std::sync::MutexGuard;
 use std::sync::PoisonError;
 
 use crate::error::Error;
@@ -100,141 +102,145 @@ struct Recognized {
     height: f64,
 }
 
-#[derive(Debug)]
+type Key = Vec<(ObjRef, bool)>;
+
+#[derive(Debug, Default)]
 struct Memory {
+    read: HashMap<Key, Option<Arc<Recognized>>>,
+    globals: HashMap<ObjRef, Arc<Mutex<Option<jbig2::Loaded>>>>,
     #[cfg(test)]
-    budget: u64,
-    read: HashMap<Vec<(ObjRef, bool)>, Option<Arc<Recognized>>>,
-    globals: HashMap<ObjRef, Arc<OnceLock<jbig2::Loaded>>>,
-    pixels_left: u64,
+    spent: u64,
 }
 
 /// What a document has read of its images so far: the words found in each image object, or in
 /// each ordered run of image objects read as one, as the page shows it plain or mirrored, or that
-/// the image cannot be read, and how many pixels the document may still read.
+/// the image cannot be read.
 #[derive(Debug)]
 pub(crate) struct Scans {
+    budget: u64,
     memory: Mutex<Memory>,
 }
 
 impl Scans {
-    /// The reads of a document held in `file_bytes` bytes, which may read a fixed number of pixels
-    /// and a fixed number more for each byte of the file.
+    /// The reads of a document held in `file_bytes` bytes. Each call may read a fixed number of
+    /// pixels and a fixed number more for each byte of the file.
     pub(crate) fn new(file_bytes: usize) -> Scans {
-        let budget = BASE_DOCUMENT_PIXELS
-            .saturating_add(PIXELS_PER_FILE_BYTE.saturating_mul(file_bytes as u64));
         Scans {
-            memory: Mutex::new(Memory {
-                #[cfg(test)]
-                budget,
-                read: HashMap::new(),
-                globals: HashMap::new(),
-                pixels_left: budget,
-            }),
+            budget: BASE_DOCUMENT_PIXELS
+                .saturating_add(PIXELS_PER_FILE_BYTE.saturating_mul(file_bytes as u64)),
+            memory: Mutex::default(),
+        }
+    }
+
+    /// Starts a call that lays out pages, with every pixel one call may read.
+    pub(crate) fn call(&self) -> Call<'_> {
+        Call {
+            scans: self,
+            pixels_left: Cell::new(self.budget),
+            unpaid: RefCell::default(),
+            unpaid_globals: RefCell::default(),
         }
     }
 
     /// How many pixels have been read so far.
     #[cfg(test)]
     pub(crate) fn spent(&self) -> u64 {
-        let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        memory.budget - memory.pixels_left
+        self.memory().spent
     }
 
-    /// Leaves the document no pixels to read.
+    /// Lets each call from the next on read `budget` pixels.
     #[cfg(test)]
-    pub(crate) fn spend_all(&self) {
-        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        memory.pixels_left = 0;
+    pub(crate) fn set_budget(&mut self, budget: u64) {
+        self.budget = budget;
     }
 
-    /// How many image objects, or runs of them, have a remembered read.
-    #[cfg(test)]
-    pub(crate) fn remembered(&self) -> usize {
-        let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        memory.read.len()
+    fn memory(&self) -> MutexGuard<'_, Memory> {
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
 
+/// One call that lays out pages: how many pixels it may still read, and the images and shared
+/// data it left unread because it had none left, which the next call may read.
+#[derive(Debug)]
+pub(crate) struct Call<'a> {
+    scans: &'a Scans,
+    pixels_left: Cell<u64>,
+    unpaid: RefCell<HashSet<Key>>,
+    unpaid_globals: RefCell<HashSet<ObjRef>>,
+}
+
+impl Call<'_> {
     fn lookup(&self, key: &[(ObjRef, bool)]) -> Option<Option<Arc<Recognized>>> {
-        let memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        memory.read.get(key).cloned()
-    }
-
-    fn remember(&self, key: Vec<(ObjRef, bool)>, read: Option<Arc<Recognized>>) {
-        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        memory.read.insert(key, read);
-    }
-
-    fn globals_cell(&self, key: ObjRef) -> Arc<OnceLock<jbig2::Loaded>> {
-        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        Arc::clone(memory.globals.entry(key).or_default())
-    }
-
-    fn spend_document(&self, pixels: u64) -> std::result::Result<(), Refusal> {
-        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        match memory.pixels_left.checked_sub(pixels) {
-            Some(document) => {
-                memory.pixels_left = document;
-                Ok(())
-            }
-            None => Err(Refusal::Document),
+        if self.unpaid.borrow().contains(key) {
+            return Some(None);
         }
+        self.scans.memory().read.get(key).cloned()
+    }
+
+    fn remember(&self, key: Key, read: Option<Arc<Recognized>>) {
+        self.scans.memory().read.insert(key, read);
+    }
+
+    fn remember_unpaid(&self, key: Key) {
+        self.unpaid.borrow_mut().insert(key);
+    }
+
+    fn spend_call(&self, pixels: u64) -> std::result::Result<(), Refusal> {
+        let left = self.pixels_left.get().checked_sub(pixels);
+        self.pixels_left.set(left.ok_or(Refusal::Call)?);
+        #[cfg(test)]
+        {
+            self.scans.memory().spent += pixels;
+        }
+        Ok(())
     }
 
     fn spend(&self, pixels: u64, page_left: &mut u64) -> std::result::Result<(), Refusal> {
-        let mut memory = self.memory.lock().unwrap_or_else(PoisonError::into_inner);
-        match (
-            page_left.checked_sub(pixels),
-            memory.pixels_left.checked_sub(pixels),
-        ) {
-            (Some(page), Some(document)) => {
-                *page_left = page;
-                memory.pixels_left = document;
-                Ok(())
-            }
-            (_, None) => Err(Refusal::Document),
-            (None, Some(_)) => Err(Refusal::Page),
+        if pixels > self.pixels_left.get() {
+            return Err(Refusal::Call);
         }
+        *page_left = page_left.checked_sub(pixels).ok_or(Refusal::Page)?;
+        self.spend_call(pixels)
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refusal {
     Page,
-    Document,
+    Call,
 }
 
-/// The pixels a page and its document may still read, which a decoder spends for every pass it
-/// makes over an image beyond the first and for the shared data it decodes.
+/// The pixels a page and the call that reads it may still read, which a decoder spends for every
+/// pass it makes over an image beyond the first and for the shared data it decodes.
 pub(crate) struct Allowance<'a> {
-    scans: &'a Scans,
+    call: &'a Call<'a>,
     page_left: &'a mut u64,
     refused: Cell<Option<(Refusal, u64)>>,
 }
 
 impl<'a> Allowance<'a> {
-    /// The allowance of a page with `page_left` pixels left in a document that `scans` tracks.
-    pub(crate) fn new(scans: &'a Scans, page_left: &'a mut u64) -> Self {
+    /// The allowance of a page with `page_left` pixels left in `call`.
+    pub(crate) fn new(call: &'a Call<'a>, page_left: &'a mut u64) -> Self {
         Allowance {
-            scans,
+            call,
             page_left,
             refused: Cell::new(None),
         }
     }
 
-    /// Spends `pixels` from the page and the document, or spends nothing and refuses.
+    /// Spends `pixels` from the page and the call, or spends nothing and refuses.
     pub(crate) fn pixels(&mut self, pixels: u64) -> Result<()> {
-        self.scans.spend(pixels, self.page_left).map_err(|refusal| {
+        self.call.spend(pixels, self.page_left).map_err(|refusal| {
             self.refused.set(Some((refusal, pixels)));
             Error::limit("an image needs more pixels than are left")
         })
     }
 
-    /// Spends `pixels` from the document alone, or spends nothing and refuses.
-    pub(crate) fn document_pixels(&self, pixels: u64) -> Result<()> {
-        self.scans.spend_document(pixels).map_err(|refusal| {
+    /// Spends `pixels` from the call alone, or spends nothing and refuses.
+    pub(crate) fn call_pixels(&self, pixels: u64) -> Result<()> {
+        self.call.spend_call(pixels).map_err(|refusal| {
             self.refused.set(Some((refusal, pixels)));
-            Error::limit("a document needs more pixels than are left")
+            Error::limit("a call needs more pixels than are left")
         })
     }
 
@@ -242,8 +248,23 @@ impl<'a> Allowance<'a> {
         self.refused.get()
     }
 
-    fn globals_cell(&self, key: ObjRef) -> Arc<OnceLock<jbig2::Loaded>> {
-        self.scans.globals_cell(key)
+    fn unpaid(&self) -> bool {
+        matches!(self.refused(), Some((Refusal::Call, _)))
+    }
+
+    fn unpaid_globals(&self, key: ObjRef) -> bool {
+        self.call.unpaid_globals.borrow().contains(&key)
+    }
+
+    fn refuse_globals(&self, key: ObjRef) -> Error {
+        self.call.unpaid_globals.borrow_mut().insert(key);
+        self.refused.set(Some((Refusal::Call, 0)));
+        Error::limit("the JBIG2 globals need more pixels than are left")
+    }
+
+    fn globals_cell(&self, key: ObjRef) -> Arc<Mutex<Option<jbig2::Loaded>>> {
+        let mut memory = self.call.scans.memory();
+        Arc::clone(memory.globals.entry(key).or_default())
     }
 }
 
@@ -304,7 +325,7 @@ fn recognize(
 
 fn read_jpx(
     reader: &PageReader<'_>,
-    scans: &Scans,
+    call: &Call<'_>,
     stream: &Stream,
     header: &raster::Header,
     ctm: &[f64; 6],
@@ -315,7 +336,7 @@ fn read_jpx(
         return Err(Error::unsupported("an image does not end in JPXDecode"));
     }
     let plan = jpx::plan(header, &data, dpi(header.width, ctm))?;
-    if let Err(refusal) = scans.spend(plan.samples(), page_left) {
+    if let Err(refusal) = call.spend(plan.samples(), page_left) {
         return Ok(Err(refusal));
     }
     let size = (plan.width, plan.height);
@@ -327,34 +348,38 @@ fn read_jpx(
 
 fn read_jpx_object(
     reader: &PageReader<'_>,
-    scans: &Scans,
+    call: &Call<'_>,
     scan: &ScanImage,
     page_left: &mut u64,
 ) -> Option<Arc<Recognized>> {
     let mirrored = mirrors(&scan.ctm);
     let key = scan.entry.as_reference().map(|key| vec![(key, mirrored)]);
-    if let Some(known) = key.as_deref().and_then(|key| scans.lookup(key)) {
+    if let Some(known) = key.as_deref().and_then(|key| call.lookup(key)) {
         return known;
     }
     let read = match prepare(reader, scan) {
         Ok((stream, header)) => {
-            match read_jpx(reader, scans, &stream, &header, &scan.ctm, page_left) {
+            match read_jpx(reader, call, &stream, &header, &scan.ctm, page_left) {
                 Ok(Err(Refusal::Page)) => return None,
-                Ok(Err(Refusal::Document)) | Err(_) => None,
+                Ok(Err(Refusal::Call)) => {
+                    call.remember_unpaid(key?);
+                    return None;
+                }
+                Err(_) => None,
                 Ok(Ok(found)) => Some(Arc::new(found)),
             }
         }
         Err(_) => None,
     };
     if let Some(key) = key {
-        scans.remember(key, read.clone());
+        call.remember(key, read.clone());
     }
     read
 }
 
 fn read_strips(
     reader: &PageReader<'_>,
-    scans: &Scans,
+    call: &Call<'_>,
     joined: &Joined,
     page_left: &mut u64,
 ) -> Option<Arc<Recognized>> {
@@ -364,18 +389,18 @@ fn read_strips(
             .map(|key| (key, mirrored))
             .collect::<Vec<_>>()
     });
-    if let Some(known) = key.as_deref().and_then(|key| scans.lookup(key)) {
+    if let Some(known) = key.as_deref().and_then(|key| call.lookup(key)) {
         return known;
     }
     let pixels = (joined.width * joined.height) as u64;
-    if let Err(refusal) = scans.spend(pixels, page_left) {
-        if refusal == Refusal::Document {
-            scans.remember(key?, None);
+    if let Err(refusal) = call.spend(pixels, page_left) {
+        if refusal == Refusal::Call {
+            call.remember_unpaid(key?);
         }
         return None;
     }
     let dpi = dpi(joined.width, &joined.ctm);
-    let mut allowance = Allowance::new(scans, page_left);
+    let mut allowance = Allowance::new(call, page_left);
     let parts: Vec<(&Stream, &raster::Header)> = joined
         .parts
         .iter()
@@ -389,9 +414,13 @@ fn read_strips(
     if read.is_err() && allowance.refused().is_some_and(page_could_pay) {
         return None;
     }
+    if read.is_err() && allowance.unpaid() {
+        call.remember_unpaid(key?);
+        return None;
+    }
     let read = read.ok().map(Arc::new);
     if let Some(key) = key {
-        scans.remember(key, read.clone());
+        call.remember(key, read.clone());
     }
     read
 }
@@ -438,7 +467,7 @@ fn area(shown: &Shown) -> f64 {
 }
 
 /// Reads the images a page shows and adds the words found to its glyphs and the rules found to
-/// its rulings. An image that cannot be read, or that the document has no pixels left for, is
+/// its rulings. An image that cannot be read, or that the call has no pixels left for, is
 /// skipped.
 ///
 /// A word that lies over a glyph the page drew itself is left out, so a page that has text of
@@ -446,7 +475,7 @@ fn area(shown: &Shown) -> f64 {
 /// displayed page, and words that lie wholly outside it are left out.
 pub(crate) fn read_scans(
     reader: &PageReader<'_>,
-    scans: &Scans,
+    call: &Call<'_>,
     content: &mut PageContent,
     displayed: (f64, f64),
 ) {
@@ -465,8 +494,8 @@ pub(crate) fn read_scans(
         .map_or(0, |last| last + 1);
     for image in shown.iter().take(MAX_READ_IMAGES) {
         let read = match image {
-            Shown::Jpx(scan) => read_jpx_object(reader, scans, scan, &mut page_left),
-            Shown::Strips(joined) => read_strips(reader, scans, joined, &mut page_left),
+            Shown::Jpx(scan) => read_jpx_object(reader, call, scan, &mut page_left),
+            Shown::Strips(joined) => read_strips(reader, call, joined, &mut page_left),
         };
         if let Some(read) = read {
             let frame = Frame {

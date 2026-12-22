@@ -1,6 +1,7 @@
 //! The rows of a JBIG2Decode image, turned into packed 1-bit rows.
 
 use std::sync::Arc;
+use std::sync::PoisonError;
 
 use hayro_jbig2::DecodeSettings;
 use hayro_jbig2::Globals;
@@ -93,18 +94,24 @@ fn globals_of(
     let Some(key) = entry.as_reference() else {
         return decode_globals(resolver, entry, |pixels| allowance.pixels(pixels));
     };
+    if allowance.unpaid_globals(key) {
+        return Err(allowance.refuse_globals(key));
+    }
     let cell = allowance.globals_cell(key);
-    let loaded = cell.get_or_init(|| {
-        match decode_globals(resolver, entry, |pixels| allowance.document_pixels(pixels)) {
+    let mut loaded = cell.lock().unwrap_or_else(PoisonError::into_inner);
+    if loaded.is_none() {
+        let decoded = decode_globals(resolver, entry, |pixels| allowance.call_pixels(pixels));
+        *loaded = Some(match decoded {
             Ok(None) => Loaded::Absent,
             Ok(Some(globals)) => Loaded::Ready(globals),
+            Err(_) if allowance.unpaid() => return Err(allowance.refuse_globals(key)),
             Err(_) => Loaded::Failed,
-        }
-    });
-    match loaded {
-        Loaded::Absent => Ok(None),
-        Loaded::Ready(globals) => Ok(Some(Arc::clone(globals))),
-        Loaded::Failed => Err(Error::damaged("the JBIG2 globals cannot be decoded")),
+        });
+    }
+    match loaded.as_ref() {
+        None | Some(Loaded::Absent) => Ok(None),
+        Some(Loaded::Ready(globals)) => Ok(Some(Arc::clone(globals))),
+        Some(Loaded::Failed) => Err(Error::damaged("the JBIG2 globals cannot be decoded")),
     }
 }
 
