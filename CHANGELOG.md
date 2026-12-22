@@ -4,6 +4,12 @@ All notable changes to `pdfleaf` are recorded here. The format follows [Keep a C
 
 ## Unreleased
 
+## 0.1.25
+
+### Changed
+
+- The `ocr` feature reads with ocrleaf 0.1.4, which reads small print in low-resolution scans, Korean and Japanese set in serif fonts, and numbers and marks in Korean lines right far more often, and it adds about 12 MB to the binary where it added about 8 MB.
+
 ### Fixed
 
 - With the `ocr` feature, every page of a long scan at a high resolution is read when a caller asks for its pages a few at a time, such as a letter of 8 pages scanned at 600 dpi in black and white, whose pages from the sixth on came out empty. The number of pixels a document may read is now counted for each call of `Document::markdown` and not over the life of the document, and an image that one call had no pixels left for is read by the next.

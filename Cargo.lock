@@ -47,13 +47,13 @@ dependencies = [
 
 [[package]]
 name = "ocrleaf"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85f9e8abda4791beb52ae049dcf52957da8333b34084cdd37fea50159cba60aa"
+checksum = "189519b956f9c8ba7b5b7ac3c4a7174dfb41b8acf6642b5b579ad786c87eb5b0"
 
 [[package]]
 name = "pdfleaf"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",
