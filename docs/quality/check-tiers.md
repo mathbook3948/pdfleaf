@@ -12,7 +12,8 @@ The checks should catch a mistake as early as they can without slowing every com
 - The `commit-msg` hook checks that the subject is a Conventional Commit and that a `feat` or breaking commit updates the changelog.
 - The `pre-push` hook runs `mise run check`.
 - `mise run check` adds clippy with warnings denied, rustdoc with warnings denied, and every test.
-- Every pull request and every push to `main` runs `mise run check` on Linux, macOS, and Windows, packages the crate, and checks every commit subject.
+- Every pull request and every push to `main` runs `mise run check`, packages the crate, and checks every commit subject.
+- A pull request runs on macOS and Windows only when a file it changes can behave differently there, since those runners are scarce, and every push to `main` runs all three systems and keeps an issue open while one fails.
 - Code carries no comments, and doc comments only on items with a visibility modifier, which `ast-grep` rules check.
 - Unit tests live in a sibling `<name>.test.rs` file, which an `ast-grep` rule checks.
 - Repository files use no en dashes, em dashes, middle dots, or CJK angle and corner brackets, except vendored skills and test PDFs.
