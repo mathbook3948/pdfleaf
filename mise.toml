@@ -26,7 +26,9 @@ run = [
   "cargo clippy --workspace --all-targets -- -D warnings",
   "cargo clippy --workspace --all-targets --features pdfleaf/ocr -- -D warnings",
   "cargo rustdoc --package pdfleaf -- -D warnings",
-  "cargo test --workspace",
+  "cargo test --workspace --lib --bins",
+  "cargo test --workspace --test '*' --profile optimized",
+  "cargo test --workspace --doc",
   "cargo test --package pdfleaf --features ocr --lib scan::",
   "cargo test --package pdfleaf --features ocr --test scanned",
 ]
