@@ -30,7 +30,7 @@ impl RowSink for Recorder {
 pub(super) fn allowed<T>(page_left: u64, run: impl FnOnce(&mut Allowance<'_>) -> T) -> (T, u64) {
     let scans = Scans::new(0);
     let mut left = page_left;
-    let out = run(&mut Allowance::new(&scans, &mut left));
+    let out = run(&mut Allowance::new(&scans.call(), &mut left));
     (out, scans.spent())
 }
 
@@ -425,6 +425,42 @@ fn images_claiming_far_more_pixels_than_their_bytes_stop_at_the_budget() {
     assert!(many <= 3 * one + 50_000, "{one} then {many}");
 }
 
+#[test]
+fn every_page_of_a_long_scan_is_read_when_each_call_reads_one() {
+    let mut images: Vec<Vec<u8>> = (0..4).map(|_| white_g4_image(SIDE)).collect();
+    images.push(fixture_image());
+    let file = scan_pdf(&[0, 1, 2, 3, 4], &images, "");
+    let document = Document::from_bytes(file).unwrap();
+    for page in 0..4 {
+        document.markdown(page..=page).unwrap();
+        assert_eq!(spent(&document), (page + 1) as u64 * (SIDE * SIDE) as u64);
+    }
+    let last = document.markdown(4..5).unwrap();
+    assert!(last.contains(FIRST), "{last}");
+}
+
+#[test]
+fn an_image_one_call_had_no_pixels_for_is_read_by_the_next() {
+    let images = [white_g4_image(SIDE), white_g4_image(SIDE)];
+    let document = Document::from_bytes(scan_pdf(&[0, 1], &images, "")).unwrap();
+    document.markdown(..).unwrap();
+    assert_eq!(spent(&document), (SIDE * SIDE) as u64);
+    document.markdown(1..2).unwrap();
+    assert_eq!(spent(&document), 2 * (SIDE * SIDE) as u64);
+}
+
+#[test]
+fn globals_one_call_had_no_pixels_for_are_decoded_by_the_next() {
+    let mut document = Document::from_bytes(tiny_jbig2_pdf(2, true)).unwrap();
+    document.scans().set_budget(2 * TINY_PIXELS);
+    document.markdown(..).unwrap();
+    assert_eq!(spent(&document), 2 * TINY_PIXELS);
+    document.scans().set_budget(MAX_PAGE_PIXELS);
+    document.markdown(..).unwrap();
+    let globals = GLOBALS.len() as u64 * PIXELS_PER_FILE_BYTE;
+    assert_eq!(spent(&document), 4 * TINY_PIXELS + globals);
+}
+
 const SYMBOLS: &[u8] = include_bytes!("../tests/fixtures/jbig2-symbols.jb2");
 const GLOBALS: &[u8] = include_bytes!("../tests/fixtures/jbig2-globals.jb2");
 const TINY_PIXELS: u64 = 32 * 16;
@@ -664,12 +700,15 @@ fn a_jpeg_2000_image_with_no_color_space_or_depth_is_read_and_spends_its_samples
 }
 
 #[test]
-fn a_jpeg_2000_image_the_document_can_no_longer_afford_is_remembered_as_unread() {
+fn a_jpeg_2000_image_a_call_cannot_afford_is_left_unread_until_a_call_that_can() {
     let file = jpx_pdf("/Width 64 /Height 32", JPX_GRAY, "400 0 0 200 50 50");
-    let document = Document::from_bytes(file).unwrap();
-    document.scans().spend_all();
+    let mut document = Document::from_bytes(file).unwrap();
+    document.scans().set_budget(0);
     document.markdown(..).unwrap();
-    assert_eq!(document.scans().remembered(), 1);
+    assert_eq!(spent(&document), 0);
+    document.scans().set_budget(MAX_PAGE_PIXELS);
+    document.markdown(..).unwrap();
+    assert_eq!(spent(&document), 64 * 32);
 }
 
 #[test]

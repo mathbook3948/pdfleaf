@@ -23,6 +23,8 @@ use crate::outline;
 use crate::outline::Outline;
 use crate::page::Page;
 use crate::plan::Plan;
+#[cfg(feature = "ocr")]
+use crate::scan::Call;
 use crate::store::PageReader;
 use crate::store::Store;
 use crate::syntax::object::Dictionary;
@@ -111,6 +113,9 @@ fn hold_cached<'a>(store: &Store, value: &'a Object) -> Result<Held<'a>> {
         direct => Ok(Held::Borrowed(direct)),
     }
 }
+
+#[cfg(not(feature = "ocr"))]
+struct Call;
 
 /// A PDF file opened for reading.
 ///
@@ -217,7 +222,8 @@ impl Document {
 
     #[cfg(test)]
     pub(crate) fn page(&self, index: usize) -> Result<Page> {
-        self.page_reading(index, true)
+        let call = self.call();
+        self.page_reading(index, Some(&call))
     }
 
     #[cfg(all(test, feature = "ocr"))]
@@ -226,11 +232,21 @@ impl Document {
     }
 
     #[cfg(all(test, feature = "ocr"))]
-    pub(crate) fn scans(&self) -> &crate::scan::Scans {
-        &self.scans
+    pub(crate) fn scans(&mut self) -> &mut crate::scan::Scans {
+        &mut self.scans
     }
 
-    fn page_reading(&self, index: usize, scanned: bool) -> Result<Page> {
+    #[cfg(feature = "ocr")]
+    fn call(&self) -> Call<'_> {
+        self.scans.call()
+    }
+
+    #[cfg(not(feature = "ocr"))]
+    fn call(&self) -> Call {
+        Call
+    }
+
+    fn page_reading(&self, index: usize, scanned: Option<&Call>) -> Result<Page> {
         if index >= self.pages.len() {
             return Err(Error::new(
                 ErrorKind::PageOutOfRange,
@@ -249,7 +265,9 @@ impl Document {
     /// Page numbers and running headers and footers that repeat across the range are left out.
     /// Heading levels are ranked across all pages of the document, so a page has the same
     /// levels whatever range it is read in.
-    /// With the `ocr` feature, only the pages in `range` have their images read as text.
+    /// With the `ocr` feature, only the pages in `range` have their images read as text, and one
+    /// call reads a limited number of pixels, which grows with the size of the file. An image past
+    /// it is skipped, so read a long scan a few pages at a time.
     /// A page that cannot be read appears as its marker alone, and the first error is returned
     /// only when no page in the range could be read. A bound that names a page past the end
     /// gives [`ErrorKind::PageOutOfRange`], and an unbounded end means the last page.
@@ -273,6 +291,7 @@ impl Document {
                 ),
             ));
         }
+        let call = self.call();
         let range = start..end;
         let known = self.headings.get();
         let scope = if known.is_some() {
@@ -280,7 +299,7 @@ impl Document {
         } else {
             0..self.pages.len()
         };
-        let read = |index: usize| self.page_reading(index, range.contains(&index));
+        let read = |index: usize| self.page_reading(index, range.contains(&index).then_some(&call));
         let mut plan = Plan::scan(scope, range.clone(), known, read);
         if let Some(error) = plan.unreadable() {
             return Err(error);
@@ -297,7 +316,7 @@ impl Document {
         Ok(out)
     }
 
-    fn read_page(&self, entry: &PageEntry, scanned: bool) -> Result<Page> {
+    fn read_page(&self, entry: &PageEntry, scanned: Option<&Call>) -> Result<Page> {
         work::laid_out();
         let shared;
         let page: &Dictionary = match &entry.page {
@@ -371,13 +390,8 @@ impl Document {
             held,
         )?;
         #[cfg(feature = "ocr")]
-        if scanned {
-            crate::scan::read_scans(
-                &reader,
-                &self.scans,
-                &mut content,
-                geometry.displayed_size(),
-            );
+        if let Some(call) = scanned {
+            crate::scan::read_scans(&reader, call, &mut content, geometry.displayed_size());
         }
         #[cfg(not(feature = "ocr"))]
         let _ = scanned;

@@ -17,7 +17,7 @@ A scanned page draws one image and no text, so the glyph layout has nothing to r
 - JPEG and JPEG 2000 are decoded by pdfleaf's own decoders, written from their specifications, and CCITT and JBIG2 by the hayro crates.
 - Images that a scanner split into strips of one page are joined and read as one image.
 - A high-resolution image is read at a resolution that is enough for OCR, not at full size.
-- A document has a pixel budget that grows with its file size, and a page reads a bounded number of images, largest first.
+- Each call for Markdown has a pixel budget that grows with the file size, so a long scan reads whole when its pages are asked for a few at a time, and a page reads a bounded number of images, largest first.
 - An image that cannot be decoded is skipped, and the page still reads.
 
 ## Open
