@@ -30,7 +30,7 @@ fn allows_ascii_punctuation() {
 
 #[test]
 fn skips_vendored_skills_and_pdf_fixtures() {
-    assert!(is_vendored(".claude/skills/rigor-mode/SKILL.md"));
+    assert!(is_vendored(".agents/skills/rigor-mode/SKILL.md"));
     assert!(is_vendored("crates/pdfleaf/tests/fixtures/two-columns.pdf"));
 }
 
