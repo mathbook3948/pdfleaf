@@ -73,7 +73,7 @@ fn lets_a_feat_commit_to_unpublished_tools_docs_and_ci_leave_the_changelog_alone
                 "guard-tests/no-comments-test.yml",
                 ".githooks/pre-commit",
                 ".github/workflows/check.yml",
-                ".claude/skills/rigor-mode/SKILL.md",
+                ".agents/skills/rigor-mode/SKILL.md",
                 "mise.toml",
             ]
         )
